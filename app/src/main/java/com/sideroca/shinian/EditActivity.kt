@@ -65,6 +65,11 @@ class EditActivity : AppCompatActivity() {
         etContent.setText(note.content)
         etContent.setSelection(etContent.text.length)
         updateMeta()
+        etContent.requestFocus()
+        etContent.post {
+            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(etContent, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
 
         findViewById<TextView>(R.id.tvBack3).setOnClickListener { finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {

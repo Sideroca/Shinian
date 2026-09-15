@@ -18,14 +18,18 @@ import kotlin.math.abs
 
 class FolderActivity : AppCompatActivity() {
 
-    private lateinit var col: StackColumn
+    private lateinit var colBox: LinearLayout
+    private lateinit var colL: StackColumn
+    private lateinit var colR: StackColumn
     private val cards = mutableListOf<FrameLayout>()
     private val circles = mutableMapOf<FrameLayout, TextView>()
     private val selected = mutableSetOf<FrameLayout>()
     private var selecting = false
+    private var step = 0f
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
+    private fun minStep() = dp(14f).toFloat()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,45 +39,67 @@ class FolderActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvBack).setOnClickListener { finish() }
         findViewById<TextView>(R.id.tvSelClose).setOnClickListener { exitSelection() }
 
-        val host = findViewById<FrameLayout>(R.id.colHost)
-        col = StackColumn(this)
-        host.addView(col, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ))
+        colBox = findViewById(R.id.colBox)
+        colL = StackColumn(this)
+        colR = StackColumn(this)
+        val lpL = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        lpL.marginEnd = dp(5f)
+        val lpR = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        lpR.marginStart = dp(5f)
+        colBox.addView(colL, lpL)
+        colBox.addView(colR, lpR)
 
         findViewById<LinearLayout>(R.id.actPrivate).setOnClickListener { actPrivate() }
         findViewById<LinearLayout>(R.id.actPin).setOnClickListener { actPin() }
         findViewById<LinearLayout>(R.id.actMove).setOnClickListener { actMove() }
         findViewById<LinearLayout>(R.id.actDel).setOnClickListener { actDel() }
 
-        buildCards()
+        rebuild()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::col.isInitialized && !selecting) refreshKeepStep()
+        if (::colL.isInitialized && !selecting) refreshKeepStep()
     }
 
     override fun onBackPressed() {
         if (selecting) exitSelection() else super.onBackPressed()
     }
 
-    private fun buildCards() {
-        col.removeAllViews()
+    // ===== 两列布局 =====
+    private fun rebuild() {
+        colL.myCards.clear()
+        colR.myCards.clear()
+        colL.removeAllViews()
+        colR.removeAllViews()
         cards.clear()
         circles.clear()
         selected.clear()
         selecting = false
-        Data.notes.forEach { n ->
+        Data.notes.forEachIndexed { i, n ->
             val c = makeCard(n)
+            val col = if (i % 2 == 0) colL else colR
+            col.myCards.add(c)
+            col.addView(c)
             cards.add(c)
             circles[c] = c.getChildAt(1) as TextView
-            col.addView(c)
         }
-        col.step = dp(32f).toFloat()
-        col.post { col.applyStep(Math.min(col.step, col.maxStep())) }
+        step = dp(32f).toFloat()
+        colL.post { if (colBox.height > 0) setSpread(Math.min(step, maxStep())) else setSpread(step) }
         updateSelectionUi()
+    }
+
+    fun setSpread(ns: Float) {
+        step = ns
+        colL.layoutWith(ns)
+        colR.layoutWith(ns)
+    }
+
+    fun maxStep(): Float {
+        val hostH = colBox.height
+        val avail = (hostH - dp(92f) - dp(12f)).toFloat()
+        val n = (maxOf(colL.myCards.size, colR.myCards.size) - 1).coerceAtLeast(1)
+        return (avail / n).coerceAtLeast(minStep())
     }
 
     private fun makeCard(n: Data.Note): FrameLayout {
@@ -88,7 +114,7 @@ class FolderActivity : AppCompatActivity() {
             textSize = 13.5f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(14f), dp(9f), dp(60f), 0)
+            setPadding(dp(12f), dp(9f), dp(36f), 0)
         }
         card.addView(title, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
@@ -100,14 +126,14 @@ class FolderActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         val clp = FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.TOP or Gravity.END)
-        clp.topMargin = dp(7f)
-        clp.marginEnd = dp(12f)
+        clp.topMargin = dp(6f)
+        clp.marginEnd = dp(8f)
         card.addView(circle, clp)
 
         if (n.isPrivate) card.addView(badge("私", R.color.red))
         if (n.pinned) card.addView(badge("钉", R.color.accent))
 
-        card.setOnClickListener { if (selecting) toggle(card) else openNote(n) }
+        card.setOnClickListener { if (selecting) toggle(card) else openEditor(n) }
         card.setOnLongClickListener {
             if (!selecting) enterSelection(card)
             true
@@ -124,12 +150,13 @@ class FolderActivity : AppCompatActivity() {
             background = ContextCompat.getDrawable(this@FolderActivity, R.drawable.bg_badge)
         }
         val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
-        lp.marginStart = dp(14f)
+        lp.marginStart = dp(12f)
         lp.bottomMargin = dp(6f)
         b.layoutParams = lp
         return b
     }
 
+    // ===== 多选 =====
     private fun enterSelection(card: FrameLayout) {
         selecting = true
         toggle(card)
@@ -137,11 +164,7 @@ class FolderActivity : AppCompatActivity() {
 
     private fun toggle(card: FrameLayout) {
         if (selected.contains(card)) selected.remove(card) else selected.add(card)
-        if (selected.isEmpty()) {
-            exitSelection()
-        } else {
-            updateSelectionUi()
-        }
+        if (selected.isEmpty()) exitSelection() else updateSelectionUi()
     }
 
     private fun updateSelectionUi() {
@@ -171,15 +194,13 @@ class FolderActivity : AppCompatActivity() {
     private fun selectedNotes(): List<Data.Note> = selected.mapNotNull { it.tag as? Data.Note }
 
     private fun actPrivate() {
-        val ns = selectedNotes()
-        ns.forEach { it.isPrivate = true }
+        selectedNotes().forEach { it.isPrivate = true }
         toast("已设为隐私")
         refreshKeepStep()
     }
 
     private fun actPin() {
-        val ns = selectedNotes()
-        ns.forEach { it.pinned = true }
+        selectedNotes().forEach { it.pinned = true }
         val sorted = Data.notes.sortedByDescending { if (it.pinned) 1 else 0 }
         Data.notes.clear()
         Data.notes.addAll(sorted)
@@ -215,45 +236,39 @@ class FolderActivity : AppCompatActivity() {
     }
 
     private fun refreshKeepStep() {
-        val s = col.step
-        buildCards()
-        col.step = s
-        col.post { col.applyStep(Math.min(s, col.maxStep())) }
+        val s = step
+        rebuild()
+        step = s
+        colL.post { if (colBox.height > 0) setSpread(Math.min(s, maxStep())) else setSpread(s) }
     }
 
-    private fun openNote(n: Data.Note) {
+    // ===== 点一下 = 直接写 =====
+    private fun openEditor(n: Data.Note) {
         val idx = Data.notes.indexOfFirst { it === n }
         if (idx < 0) return
-        startActivity(Intent(this, NoteActivity::class.java).putExtra("index", idx))
+        startActivity(Intent(this, EditActivity::class.java).putExtra("index", idx))
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
+    // ===== 可拖动的堆叠列 =====
     inner class StackColumn(context: Context) : FrameLayout(context) {
 
-        var step = 0f
+        val myCards = mutableListOf<FrameLayout>()
         private var downY = 0f
         private var startStep = 0f
         private var dragging = false
         private var blankDown = false
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
-        fun maxStep(): Float {
-            val hostH = (parent as? View)?.height ?: height
-            val avail = (hostH - dp(92f) - dp(10f)).toFloat()
-            val n = (cards.size - 1).coerceAtLeast(1)
-            return (avail / n).coerceAtLeast(dp(14f).toFloat())
-        }
-
-        fun applyStep(ns: Float) {
-            step = ns
-            cards.forEachIndexed { i, c ->
+        fun layoutWith(s: Float) {
+            myCards.forEachIndexed { i, c ->
                 val lp = c.layoutParams as FrameLayout.LayoutParams
-                lp.topMargin = (i * step).toInt()
+                lp.topMargin = (i * s).toInt()
                 c.layoutParams = lp
             }
-            val lp = layoutParams as FrameLayout.LayoutParams
-            lp.height = ((cards.size - 1) * step).toInt() + dp(92f) + dp(8f)
+            val lp = layoutParams as LinearLayout.LayoutParams
+            lp.height = ((myCards.size - 1) * s).toInt() + dp(92f) + dp(6f)
             layoutParams = lp
         }
 
@@ -294,8 +309,7 @@ class FolderActivity : AppCompatActivity() {
                     val dy = ev.y - downY
                     if (abs(dy) > slop) dragging = true
                     if (dragging) {
-                        val ns = (startStep + delta(dy)).coerceIn(dp(14f).toFloat(), maxStep())
-                        applyStep(ns)
+                        setSpread((startStep + delta(dy)).coerceIn(minStep(), maxStep()))
                     }
                     return true
                 }
