@@ -1,0 +1,269 @@
+package com.sideroca.shinian
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.Bundle
+import android.text.Editable
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.TextWatcher
+import android.text.style.CharacterStyle
+import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.ArrayDeque
+import java.util.Date
+import java.util.Locale
+
+class EditActivity : AppCompatActivity() {
+
+    private var index = -1
+    private lateinit var etTitle: EditText
+    private lateinit var etContent: EditText
+    private lateinit var tvMeta: TextView
+
+    private data class Snap(val title: String, val content: SpannableStringBuilder)
+
+    private val undoStack = ArrayDeque<Snap>()
+    private val redoStack = ArrayDeque<Snap>()
+    private var prevSnap: Snap? = null
+    private var lastChangeAt = 0L
+    private var suppress = false
+
+    private val d by lazy { resources.displayMetrics.density }
+    private fun dp(v: Float) = (v * d).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_edit)
+        index = intent.getIntExtra("index", -1)
+        val note = Data.notes.getOrNull(index)
+        if (note == null) {
+            finish()
+            return
+        }
+
+        etTitle = findViewById(R.id.etTitle)
+        etContent = findViewById(R.id.etContent)
+        tvMeta = findViewById(R.id.tvMeta)
+
+        findViewById<TextView>(R.id.tvChip3).text = note.tag
+        etTitle.setText(note.title)
+        etContent.setText(note.content)
+        etContent.setSelection(etContent.text.length)
+        updateMeta()
+
+        findViewById<TextView>(R.id.tvBack3).setOnClickListener { finish() }
+        findViewById<TextView>(R.id.tvDone).setOnClickListener {
+            Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+        findViewById<TextView>(R.id.tvUndo).setOnClickListener { undo() }
+        findViewById<TextView>(R.id.tvRedo).setOnClickListener { redo() }
+
+        prevSnap = snapshot()
+        etTitle.addTextChangedListener(watcher)
+        etContent.addTextChangedListener(watcher)
+        updateButtons()
+
+        fmtButton("B") { toggleStyle(Typeface.BOLD) }
+        fmtButton("I") { toggleStyle(Typeface.ITALIC) }
+        fmtButton("U") { toggleSimple(UnderlineSpan::class.java) { UnderlineSpan() } }
+        fmtButton("S") { toggleSimple(StrikethroughSpan::class.java) { StrikethroughSpan() } }
+        fmtButton("阴影") { toggleSimple(ShadowSpan::class.java) { ShadowSpan() } }
+        fmtButton("A+") { cycleSize() }
+        fmtButton("❝") { toggleQuote() }
+        fmtButton("—") { insertDivider() }
+    }
+
+    private fun fmtButton(label: String, action: () -> Unit) {
+        val row = findViewById<LinearLayout>(R.id.fmtRow)
+        val b = TextView(this).apply {
+            text = label
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+            setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_badge)
+            isClickable = true
+            setOnClickListener { action() }
+        }
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.marginEnd = dp(8f)
+        row.addView(b, lp)
+    }
+
+    private fun selRange(): Pair<Int, Int> {
+        val s = etContent.selectionStart
+        val e = etContent.selectionEnd
+        return if (s < 0 || e < 0 || s == e) 0 to etContent.length() else minOf(s, e) to maxOf(s, e)
+    }
+
+    private fun toggleStyle(styleConst: Int) {
+        commit()
+        val t = etContent.text
+        val (a, b) = selRange()
+        val spans = t.getSpans(a, b, StyleSpan::class.java).filter { it.style == styleConst }
+        if (spans.isNotEmpty()) spans.forEach { t.removeSpan(it) }
+        else t.setSpan(StyleSpan(styleConst), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    private fun <T : Any> toggleSimple(clazz: Class<T>, factory: () -> T) {
+        commit()
+        val t = etContent.text
+        val (a, b) = selRange()
+        val spans = t.getSpans(a, b, clazz)
+        if (spans.isNotEmpty()) spans.forEach { t.removeSpan(it) }
+        else t.setSpan(factory(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    private fun cycleSize() {
+        commit()
+        val t = etContent.text
+        val (a, b) = selRange()
+        val spans = t.getSpans(a, b, RelativeSizeSpan::class.java)
+        val cur = spans.firstOrNull()?.sizeChange ?: 1f
+        spans.forEach { t.removeSpan(it) }
+        val next = when {
+            cur < 1.1f -> 1.15f
+            cur < 1.25f -> 1.3f
+            else -> 1.0f
+        }
+        if (next != 1f) t.setSpan(RelativeSizeSpan(next), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    private fun toggleQuote() {
+        commit()
+        val t = etContent.text
+        var (a, b) = selRange()
+        val layout: Layout? = etContent.layout
+        if (layout != null) {
+            val l1 = layout.getLineForOffset(a)
+            val l2 = layout.getLineForOffset(b)
+            a = layout.getLineStart(l1)
+            b = layout.getLineEnd(l2)
+        }
+        val spans = t.getSpans(a, b, QuoteBarSpan::class.java)
+        if (spans.isNotEmpty()) {
+            spans.forEach { t.removeSpan(it) }
+            t.getSpans(a, b, ForegroundColorSpan::class.java).forEach { t.removeSpan(it) }
+        } else {
+            t.setSpan(QuoteBarSpan(dp(4f), 0xFFD8CDB4.toInt()), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            t.setSpan(ForegroundColorSpan(0xFF8D8370.toInt()), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun insertDivider() {
+        commit()
+        val pos = etContent.selectionStart.coerceAtLeast(0).coerceAtMost(etContent.text.length)
+        etContent.text.insert(pos, "\n────────\n")
+        etContent.setSelection((pos + 10).coerceAtMost(etContent.text.length))
+    }
+
+    private fun snapshot(): Snap =
+        Snap(etTitle.text.toString(), SpannableStringBuilder(etContent.text))
+
+    private fun commit() {
+        prevSnap?.let { undoStack.addLast(it) }
+        if (undoStack.size > 80) undoStack.removeFirst()
+        redoStack.clear()
+        prevSnap = snapshot()
+        lastChangeAt = System.currentTimeMillis()
+        updateButtons()
+    }
+
+    private fun undo() {
+        val s = undoStack.pollLast() ?: return
+        redoStack.addLast(snapshot())
+        applySnap(s)
+    }
+
+    private fun redo() {
+        val s = redoStack.pollLast() ?: return
+        undoStack.addLast(snapshot())
+        applySnap(s)
+    }
+
+    private fun applySnap(s: Snap) {
+        suppress = true
+        etTitle.setText(s.title)
+        etContent.setText(s.content)
+        etContent.setSelection(etContent.text.length)
+        suppress = false
+        prevSnap = snapshot()
+        lastChangeAt = System.currentTimeMillis()
+        autoSave()
+        updateButtons()
+    }
+
+    private val watcher = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) {
+            if (suppress) return
+            autoSave()
+            val now = System.currentTimeMillis()
+            if (now - lastChangeAt > 1000) {
+                prevSnap?.let { undoStack.addLast(it) }
+                if (undoStack.size > 80) undoStack.removeFirst()
+                redoStack.clear()
+            }
+            lastChangeAt = now
+            prevSnap = snapshot()
+            updateButtons()
+        }
+    }
+
+    private fun autoSave() {
+        val n = Data.notes.getOrNull(index) ?: return
+        n.title = etTitle.text.toString()
+        n.content = SpannableStringBuilder(etContent.text)
+        updateMeta()
+    }
+
+    private fun updateMeta() {
+        val df = SimpleDateFormat("M月d日", Locale.CHINA)
+        tvMeta.text = df.format(Date()) + " · " + etContent.text.length + " 字"
+    }
+
+    private fun updateButtons() {
+        findViewById<TextView>(R.id.tvUndo).alpha = if (undoStack.isEmpty()) 0.3f else 1f
+        findViewById<TextView>(R.id.tvRedo).alpha = if (redoStack.isEmpty()) 0.3f else 1f
+    }
+}
+
+class ShadowSpan : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        tp.setShadowLayer(4f, 0f, 2f, 0x66000000)
+    }
+}
+
+class QuoteBarSpan(private val widthPx: Int, private val color: Int) : LeadingMarginSpan {
+    override fun getLeadingMargin(first: Boolean): Int = widthPx * 3
+    override fun drawLeadingMargin(
+        c: Canvas?, p: Paint?, x: Int, dir: Int, top: Int, baseline: Int,
+        bottom: Int, text: CharSequence?, start: Int, end: Int, first: Boolean, layout: Layout?
+    ) {
+        if (first && c != null && p != null) {
+            val oldStyle = p.style
+            val oldColor = p.color
+            p.style = Paint.Style.FILL
+            p.color = color
+            c.drawRect(x.toFloat(), top.toFloat(), (x + widthPx).toFloat(), bottom.toFloat(), p)
+            p.style = oldStyle
+            p.color = oldColor
+        }
+    }
+}

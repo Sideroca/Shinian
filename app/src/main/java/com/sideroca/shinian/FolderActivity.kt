@@ -18,25 +18,6 @@ import kotlin.math.abs
 
 class FolderActivity : AppCompatActivity() {
 
-    private data class Note(
-        val title: String,
-        val body: String,
-        val tag: String,
-        var pinned: Boolean = false,
-        var isPrivate: Boolean = false
-    )
-
-    private val notes = mutableListOf(
-        Note("主角失忆的第二种处理", "不直接失忆，而是「记忆被替换」——旧照片里的自己，他完全不认识了。", "剧情"),
-        Note("开场十分钟", "十分钟内必须发生一次「反常」，让玩家意识到世界不对劲。", "结构"),
-        Note("第二章 · 雨夜", "雨夜是信息交换的场景；伞是道具，也是情绪。", "剧情"),
-        Note("动机藏三层", "表层 / 里层 / 真层，逐章剥开。", "剧情"),
-        Note("对白节奏笔记", "长句之后跟一个短句，节奏会「落地」。", "写作"),
-        Note("道具与伞", "伞在第 2 章出现三次：遮雨、指路、告别。", "道具"),
-        Note("主题词：雨", "雨 = 记忆的载体。每场雨都要推进一层。", "主题"),
-        Note("下章待办", "列出三件：换场景、引入新角色、回收伏笔。", "待办")
-    )
-
     private lateinit var col: StackColumn
     private val cards = mutableListOf<FrameLayout>()
     private val circles = mutableMapOf<FrameLayout, TextView>()
@@ -69,6 +50,11 @@ class FolderActivity : AppCompatActivity() {
         buildCards()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::col.isInitialized && !selecting) refreshKeepStep()
+    }
+
     override fun onBackPressed() {
         if (selecting) exitSelection() else super.onBackPressed()
     }
@@ -79,7 +65,7 @@ class FolderActivity : AppCompatActivity() {
         circles.clear()
         selected.clear()
         selecting = false
-        notes.forEach { n ->
+        Data.notes.forEach { n ->
             val c = makeCard(n)
             cards.add(c)
             circles[c] = c.getChildAt(1) as TextView
@@ -90,7 +76,7 @@ class FolderActivity : AppCompatActivity() {
         updateSelectionUi()
     }
 
-    private fun makeCard(n: Note): FrameLayout {
+    private fun makeCard(n: Data.Note): FrameLayout {
         val card = FrameLayout(this)
         card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(92f))
         card.background = ContextCompat.getDrawable(this, R.drawable.bg_card)
@@ -182,7 +168,7 @@ class FolderActivity : AppCompatActivity() {
         updateSelectionUi()
     }
 
-    private fun selectedNotes(): List<Note> = selected.mapNotNull { it.tag as? Note }
+    private fun selectedNotes(): List<Data.Note> = selected.mapNotNull { it.tag as? Data.Note }
 
     private fun actPrivate() {
         val ns = selectedNotes()
@@ -194,9 +180,9 @@ class FolderActivity : AppCompatActivity() {
     private fun actPin() {
         val ns = selectedNotes()
         ns.forEach { it.pinned = true }
-        val sorted = notes.sortedByDescending { if (it.pinned) 1 else 0 }
-        notes.clear()
-        notes.addAll(sorted)
+        val sorted = Data.notes.sortedByDescending { if (it.pinned) 1 else 0 }
+        Data.notes.clear()
+        Data.notes.addAll(sorted)
         toast("已置顶")
         refreshKeepStep()
     }
@@ -207,7 +193,7 @@ class FolderActivity : AppCompatActivity() {
             .setTitle("移动到：")
             .setItems(names.toTypedArray()) { _, i ->
                 val ns = selectedNotes()
-                notes.removeAll(ns)
+                Data.notes.removeAll(ns)
                 toast("已移动到「" + names[i] + "」（" + ns.size + " 项）")
                 refreshKeepStep()
             }
@@ -220,7 +206,7 @@ class FolderActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("删除 " + ns.size + " 项？")
             .setPositiveButton("删除") { _, _ ->
-                notes.removeAll(ns)
+                Data.notes.removeAll(ns)
                 toast("已删除 " + ns.size + " 项")
                 refreshKeepStep()
             }
@@ -235,13 +221,10 @@ class FolderActivity : AppCompatActivity() {
         col.post { col.applyStep(Math.min(s, col.maxStep())) }
     }
 
-    private fun openNote(n: Note) {
-        startActivity(
-            Intent(this, NoteActivity::class.java)
-                .putExtra("title", n.title)
-                .putExtra("body", n.body)
-                .putExtra("tag", n.tag)
-        )
+    private fun openNote(n: Data.Note) {
+        val idx = Data.notes.indexOfFirst { it === n }
+        if (idx < 0) return
+        startActivity(Intent(this, NoteActivity::class.java).putExtra("index", idx))
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()

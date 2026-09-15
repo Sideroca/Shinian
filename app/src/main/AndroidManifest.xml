@@ -23,5 +23,10 @@
         <activity
             android:name=".NoteActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".EditActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>
