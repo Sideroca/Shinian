@@ -53,12 +53,11 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/colBox"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="horizontal"
         android:paddingStart="12dp"
         android:paddingTop="6dp"
         android:paddingEnd="12dp"

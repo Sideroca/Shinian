@@ -18,9 +18,11 @@ import kotlin.math.abs
 
 class FolderActivity : AppCompatActivity() {
 
-    private lateinit var colBox: LinearLayout
-    private lateinit var colL: StackColumn
-    private lateinit var colR: StackColumn
+    private lateinit var colBox: FrameLayout
+    private lateinit var colL: FrameLayout
+    private lateinit var colR: FrameLayout
+    private val leftCards = mutableListOf<FrameLayout>()
+    private val rightCards = mutableListOf<FrameLayout>()
     private val cards = mutableListOf<FrameLayout>()
     private val circles = mutableMapOf<FrameLayout, TextView>()
     private val selected = mutableSetOf<FrameLayout>()
@@ -40,14 +42,17 @@ class FolderActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvSelClose).setOnClickListener { exitSelection() }
 
         colBox = findViewById(R.id.colBox)
-        colL = StackColumn(this)
-        colR = StackColumn(this)
-        val lpL = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        lpL.marginEnd = dp(5f)
-        val lpR = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        lpR.marginStart = dp(5f)
-        colBox.addView(colL, lpL)
-        colBox.addView(colR, lpR)
+        colL = FrameLayout(this)
+        colR = FrameLayout(this)
+        colL.layoutParams = FrameLayout.LayoutParams(0, 0)
+        colR.layoutParams = FrameLayout.LayoutParams(0, 0)
+        val spread = SpreadHost(this)
+        spread.addView(colL)
+        spread.addView(colR)
+        colBox.addView(spread, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
 
         findViewById<LinearLayout>(R.id.actPrivate).setOnClickListener { actPrivate() }
         findViewById<LinearLayout>(R.id.actPin).setOnClickListener { actPin() }
@@ -68,37 +73,47 @@ class FolderActivity : AppCompatActivity() {
 
     // ===== 两列布局 =====
     private fun rebuild() {
-        colL.myCards.clear()
-        colR.myCards.clear()
         colL.removeAllViews()
         colR.removeAllViews()
+        leftCards.clear()
+        rightCards.clear()
         cards.clear()
         circles.clear()
         selected.clear()
         selecting = false
         Data.notes.forEachIndexed { i, n ->
             val c = makeCard(n)
-            val col = if (i % 2 == 0) colL else colR
-            col.myCards.add(c)
-            col.addView(c)
+            if (i % 2 == 0) {
+                leftCards.add(c)
+                colL.addView(c)
+            } else {
+                rightCards.add(c)
+                colR.addView(c)
+            }
             cards.add(c)
             circles[c] = c.getChildAt(1) as TextView
         }
         step = dp(32f).toFloat()
-        colL.post { if (colBox.height > 0) setSpread(Math.min(step, maxStep())) else setSpread(step) }
+        colBox.post { if (colBox.height > 0) setSpread(Math.min(step, maxStep())) else setSpread(step) }
         updateSelectionUi()
     }
 
     fun setSpread(ns: Float) {
         step = ns
-        colL.layoutWith(ns)
-        colR.layoutWith(ns)
+        leftCards.forEachIndexed { i, c -> setTop(c, i * ns) }
+        rightCards.forEachIndexed { i, c -> setTop(c, i * ns) }
+    }
+
+    private fun setTop(c: FrameLayout, top: Float) {
+        val lp = c.layoutParams as FrameLayout.LayoutParams
+        lp.topMargin = top.toInt()
+        c.layoutParams = lp
     }
 
     fun maxStep(): Float {
         val hostH = colBox.height
         val avail = (hostH - dp(92f) - dp(12f)).toFloat()
-        val n = (maxOf(colL.myCards.size, colR.myCards.size) - 1).coerceAtLeast(1)
+        val n = (maxOf(leftCards.size, rightCards.size) - 1).coerceAtLeast(1)
         return (avail / n).coerceAtLeast(minStep())
     }
 
@@ -239,10 +254,9 @@ class FolderActivity : AppCompatActivity() {
         val s = step
         rebuild()
         step = s
-        colL.post { if (colBox.height > 0) setSpread(Math.min(s, maxStep())) else setSpread(s) }
+        colBox.post { if (colBox.height > 0) setSpread(Math.min(s, maxStep())) else setSpread(s) }
     }
 
-    // ===== 点一下 = 直接写 =====
     private fun openEditor(n: Data.Note) {
         val idx = Data.notes.indexOfFirst { it === n }
         if (idx < 0) return
@@ -251,25 +265,30 @@ class FolderActivity : AppCompatActivity() {
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
-    // ===== 可拖动的堆叠列 =====
-    inner class StackColumn(context: Context) : FrameLayout(context) {
+    // ===== 整层接管手势：手指放哪都能拖 =====
+    inner class SpreadHost(context: Context) : FrameLayout(context) {
 
-        val myCards = mutableListOf<FrameLayout>()
         private var downY = 0f
         private var startStep = 0f
         private var dragging = false
         private var blankDown = false
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
-        fun layoutWith(s: Float) {
-            myCards.forEachIndexed { i, c ->
-                val lp = c.layoutParams as FrameLayout.LayoutParams
-                lp.topMargin = (i * s).toInt()
-                c.layoutParams = lp
-            }
-            val lp = layoutParams as LinearLayout.LayoutParams
-            lp.height = ((myCards.size - 1) * s).toInt() + dp(92f) + dp(6f)
-            layoutParams = lp
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            val gap = dp(10)
+            val colW = ((w - gap) / 2).coerceAtLeast(1)
+            val lpL = colL.layoutParams as LayoutParams
+            lpL.width = colW
+            lpL.height = h
+            lpL.leftMargin = 0
+            lpL.topMargin = 0
+            colL.layoutParams = lpL
+            val lpR = colR.layoutParams as LayoutParams
+            lpR.width = colW
+            lpR.height = h
+            lpR.leftMargin = colW + gap
+            lpR.topMargin = 0
+            colR.layoutParams = lpR
         }
 
         private fun delta(dy: Float): Float {
