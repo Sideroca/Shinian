@@ -42,16 +42,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ===== 拖拽排序状态 =====
+    // ===== 拖拽排序状态（全程不改视图树：只做位移 + 幽灵层）=====
     private val blockViews = LinkedHashMap<String, View>()
-    private var dragBlock: View? = null
+    private val snap = HashMap<String, FloatArray>()
+    private var dragGhost: View? = null
+    private var dragOriginal: View? = null
     private var dragFolder: FolderEntity? = null
     private var dragOrder: List<FolderEntity> = emptyList()
     private var targetIndex = -1
-    private var trashView: TextView? = null
     private val hostLoc = IntArray(2)
     private var grabDX = 0f
     private var grabDY = 0f
+    private var ghostW = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,11 +99,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        if (dragBlock != null) endDrag(0f, 0f, true)
+        if (dragGhost != null) endDrag(0f, 0f, true)
         super.onPause()
     }
 
-    // ===== 文件夹网格（宽度自适应，最多每行 4 个）=====
+    // ===== 文件夹网格（宽度自适应，每行最多 4 个）=====
     private fun fillRows() {
         renderFolders(Repo.folders())
     }
@@ -245,7 +247,7 @@ class MainActivity : AppCompatActivity() {
         return block
     }
 
-    // ===== 拖拽交互 =====
+    // ===== 拖拽交互（安全版）=====
     private fun attachBlockTouch(block: View, folder: FolderEntity) {
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -254,7 +256,7 @@ class MainActivity : AppCompatActivity() {
         var lastX = 0f
         var lastY = 0f
         val startDrag = Runnable {
-            if (dragBlock == null) {
+            if (dragGhost == null) {
                 beginDrag(block, folder, lastX, lastY)
             }
         }
@@ -272,7 +274,7 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_MOVE -> {
                     lastX = e.rawX
                     lastY = e.rawY
-                    if (dragBlock === v) {
+                    if (dragGhost != null) {
                         moveDrag(e.rawX, e.rawY)
                         true
                     } else {
@@ -284,7 +286,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(startDrag)
-                    if (dragBlock === v) {
+                    if (dragGhost != null) {
                         endDrag(e.rawX, e.rawY, false)
                         true
                     } else {
@@ -294,7 +296,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(startDrag)
-                    if (dragBlock === v) {
+                    if (dragGhost != null) {
                         endDrag(lastX, lastY, true)
                     } else {
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
@@ -306,6 +308,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildGhost(name: String, count: Int): LinearLayout {
+        val g = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_block)
+            setPadding(dp(12f), 0, dp(12f), 0)
+        }
+        val nameView = TextView(this).apply {
+            text = name
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+            textSize = 15f
+            maxLines = 1
+            typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
+        }
+        val countView = TextView(this).apply {
+            text = String.format("%02d", count)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            textSize = 10.5f
+            letterSpacing = 0.1f
+        }
+        g.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        g.addView(countView)
+        return g
+    }
+
     private fun beginDrag(view: View, folder: FolderEntity, rawX: Float, rawY: Float) {
         val host = findViewById<ViewGroup>(android.R.id.content) ?: return
         host.getLocationOnScreen(hostLoc)
@@ -313,110 +340,182 @@ class MainActivity : AppCompatActivity() {
         view.getLocationOnScreen(loc)
         grabDX = rawX - loc[0]
         grabDY = rawY - loc[1]
-        dragBlock = view
+        ghostW = view.width
+        dragOriginal = view
         dragFolder = folder
         dragOrder = Repo.folders()
-        (view.parent as? ViewGroup)?.removeView(view)
-        val lp = FrameLayout.LayoutParams(view.width, view.height)
-        host.addView(view, lp)
-        view.x = (loc[0] - hostLoc[0]).toFloat()
-        view.y = (loc[1] - hostLoc[1]).toFloat()
-        view.animate().scaleX(1.06f).scaleY(1.06f).setDuration(140).start()
-        view.translationZ = dp(12f).toFloat()
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        targetIndex = -1
 
-        val t = TextView(this).apply {
-            text = "拖到这里删除"
-            textSize = 12f
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_line)
-            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+        snap.clear()
+        for ((nm, v) in blockViews) {
+            if (nm == folder.name) continue
+            if (v.width == 0) continue
+            v.getLocationOnScreen(loc)
+            snap[nm] = floatArrayOf(
+                loc[0].toFloat(), loc[1].toFloat(),
+                loc[0] + v.width / 2f, loc[1] + v.height / 2f
+            )
         }
-        val tlp = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        )
-        tlp.topMargin = dp(16f)
-        host.addView(t, tlp)
-        trashView = t
+
+        val ghost = buildGhost(folder.name, Repo.inFolder(folder.name).size)
+        val lp = FrameLayout.LayoutParams(view.width, view.height)
+        host.addView(ghost, lp)
+        ghost.x = (loc2(view, hostLoc, 0)).toFloat()
+        ghost.y = (loc2(view, hostLoc, 1)).toFloat()
+        ghost.scaleX = 1.06f
+        ghost.scaleY = 1.06f
+        ghost.translationZ = dp(12f).toFloat()
+        dragGhost = ghost
+
+        view.visibility = View.INVISIBLE
+        findViewById<TextView>(R.id.trashChip).visibility = View.VISIBLE
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
 
         updateDragTarget(rawX, rawY, true)
     }
 
+    private fun loc2(v: View, hostLoc: IntArray, idx: Int): Int {
+        val l = IntArray(2)
+        v.getLocationOnScreen(l)
+        return l[idx] - hostLoc[idx]
+    }
+
     private fun moveDrag(rawX: Float, rawY: Float) {
-        val b = dragBlock ?: return
-        b.x = rawX - hostLoc[0] - grabDX
-        b.y = rawY - hostLoc[1] - grabDY
+        val g = dragGhost ?: return
+        g.x = rawX - hostLoc[0] - grabDX
+        g.y = rawY - hostLoc[1] - grabDY
         updateDragTarget(rawX, rawY, false)
     }
 
     private fun updateDragTarget(rawX: Float, rawY: Float, force: Boolean) {
         val folder = dragFolder ?: return
-        val b = dragBlock ?: return
         val others = dragOrder.filter { it.name != folder.name }
-        val fx = rawX - hostLoc[0]
-        val fy = rawY - hostLoc[1]
         var bestI = -1
         var bestD = Float.MAX_VALUE
         var bestCx = 0f
         var bestCy = 0f
-        val loc = IntArray(2)
         for (i in others.indices) {
-            val v = blockViews[others[i].name] ?: continue
-            if (v.width == 0) continue
-            v.getLocationOnScreen(loc)
-            val cx = loc[0] - hostLoc[0] + v.width / 2f
-            val cy = loc[1] - hostLoc[1] + v.height / 2f
-            val dx = fx - cx
-            val dy = fy - cy
+            val sp = snap[others[i].name] ?: continue
+            val dx = rawX - sp[2]
+            val dy = rawY - sp[3]
             val dist = dx * dx + dy * dy
             if (dist < bestD) {
                 bestD = dist
                 bestI = i
-                bestCx = cx
-                bestCy = cy
+                bestCx = sp[2]
+                bestCy = sp[3]
             }
         }
         val target: Int
         if (bestI == -1) {
             target = others.size
         } else {
-            val before = if (abs(fy - bestCy) < dp(26f)) fx < bestCx else fy < bestCy
+            val before = if (abs(rawY - bestCy) < dp(26f)) rawX < bestCx else rawY < bestCy
             target = if (before) bestI else bestI + 1
         }
         if (force || target != targetIndex) {
             targetIndex = target
-            renderFolders(others, target, b.width.coerceAtLeast(dp(56f)))
+            applyArrangement(others, target)
+        }
+    }
+
+    /** 按"插入空位后"的最终排布算出每个文件夹的目标位置，用平移让位（零视图树手术） */
+    private fun applyArrangement(others: List<FolderEntity>, target: Int) {
+        val box = findViewById<LinearLayout>(R.id.rowsBox)
+        val boxLoc = IntArray(2)
+        box.getLocationOnScreen(boxLoc)
+        val screenW = resources.displayMetrics.widthPixels
+        val avail = screenW - dp(24f)
+
+        val list = ArrayList<Pair<String, Int>>()
+        for ((i, f) in others.withIndex()) {
+            if (i == target) list.add("__gap__" to ghostW)
+            list.add(f.name to blockWidth(f.name))
+        }
+        if (target == others.size) list.add("__gap__" to ghostW)
+
+        val targets = HashMap<String, FloatArray>()
+        var rowIndex = 0
+        var inRow = 0
+        var rowUse = 0f
+        var rowItems = ArrayList<Pair<String, Int>>()
+        fun flushRow() {
+            var total = 0
+            for (it in rowItems) total += it.second
+            total += dp(9f) * rowItems.size
+            var x = (screenW - total) / 2f + dp(4.5f)
+            val y = boxLoc[1].toFloat() + rowIndex * (dp(46f) + dp(12f))
+            for ((nm, w) in rowItems) {
+                if (nm != "__gap__") targets[nm] = floatArrayOf(x, y)
+                x += (w + dp(9f)).toFloat()
+            }
+            rowItems = ArrayList()
+        }
+        for ((nm, w) in list) {
+            if (inRow >= 4 || rowUse + w + dp(9f) > avail) {
+                flushRow()
+                rowIndex++
+                inRow = 0
+                rowUse = 0f
+            }
+            rowItems.add(nm to w)
+            inRow++
+            rowUse += w + dp(9f)
+        }
+        flushRow()
+
+        for ((nm, v) in blockViews) {
+            val sp = snap[nm] ?: continue
+            val tt = targets[nm] ?: continue
+            val dx = tt[0] - sp[0]
+            val dy = tt[1] - sp[1]
+            v.animate().translationX(dx).translationY(dy).setDuration(110).start()
         }
     }
 
     private fun endDrag(rawX: Float, rawY: Float, cancel: Boolean) {
-        val b = dragBlock ?: return
         val folder = dragFolder
-        val trash = trashView
         var droppedOnTrash = false
-        if (!cancel && trash != null) {
+        val chip = findViewById<TextView>(R.id.trashChip)
+        if (!cancel && chip.visibility == View.VISIBLE) {
             val loc = IntArray(2)
-            trash.getLocationOnScreen(loc)
-            if (rawX >= loc[0] && rawX <= loc[0] + trash.width &&
-                rawY >= loc[1] && rawY <= loc[1] + trash.height
+            chip.getLocationOnScreen(loc)
+            if (rawX >= loc[0] && rawX <= loc[0] + chip.width &&
+                rawY >= loc[1] && rawY <= loc[1] + chip.height
             ) {
                 droppedOnTrash = true
             }
         }
-        (b.parent as? ViewGroup)?.removeView(b)
-        trash?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        dragBlock = null
-        dragFolder = null
-        trashView = null
-        if (!cancel && !droppedOnTrash && folder != null) {
+        dragGhost?.let {
+            try {
+                (it.parent as? ViewGroup)?.removeView(it)
+            } catch (t: Throwable) {
+            }
+        }
+        dragGhost = null
+        chip.visibility = View.GONE
+
+        if (cancel) {
+            dragOriginal?.visibility = View.VISIBLE
+            for ((nm, v) in blockViews) {
+                if (nm == folder?.name) continue
+                v.animate().translationX(0f).translationY(0f).setDuration(120).start()
+            }
+            dragOriginal = null
+            dragFolder = null
+            targetIndex = -1
+            return
+        }
+
+        if (!droppedOnTrash && folder != null) {
             val others = dragOrder.filter { it.name != folder.name }.toMutableList()
             val at = targetIndex.coerceIn(0, others.size)
             others.add(at, folder)
             Repo.reorderFolders(others.map { it.name })
         }
         val deleteName = if (droppedOnTrash) folder?.name else null
+        dragOriginal = null
+        dragFolder = null
         targetIndex = -1
         fillRows()
         if (deleteName != null) confirmDeleteFolder(deleteName)

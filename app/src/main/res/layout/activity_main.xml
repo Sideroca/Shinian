@@ -99,6 +99,22 @@
             android:orientation="vertical" />
     </LinearLayout>
     <TextView
+        android:id="@+id/trashChip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/bg_btn_line"
+        android:paddingStart="14dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="8dp"
+        android:text="拖到这里删除"
+        android:textColor="@color/ink"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/fabAdd"
         android:layout_width="45dp"
         android:layout_height="45dp"
