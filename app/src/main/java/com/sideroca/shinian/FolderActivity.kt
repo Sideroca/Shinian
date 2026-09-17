@@ -73,7 +73,7 @@ class FolderActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvFolderName).text = folder
         findViewById<TextView>(R.id.tvBack).setOnClickListener { finish() }
         findViewById<TextView>(R.id.tvSelClose).setOnClickListener { exitSelection() }
-        topOffset = (resources.displayMetrics.heightPixels * 0.16f).toInt()
+        topOffset = (resources.displayMetrics.heightPixels * 0.08f).toInt()
         findViewById<TextView>(R.id.fabAddNote).setOnClickListener {
             val id = Repo.create(folder)
             startActivity(Intent(this, EditActivity::class.java).putExtra("id", id))
@@ -88,8 +88,9 @@ class FolderActivity : AppCompatActivity() {
             { Settings.setWall("stack", it) },
             "stack",
             { Settings.customFile(this, "stack") },
-            { applyLook() },
-            { pickWall.launch("image/*") }
+            { applyLook(); updateCardAlpha() },
+            { pickWall.launch("image/*") },
+            "stack"
         )
         lookBar.attach(findViewById(R.id.lookInnerF))
 
@@ -220,7 +221,12 @@ class FolderActivity : AppCompatActivity() {
         val cardH = dp(80f + (h % 4) * 13f)
         val card = FrameLayout(this)
         card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, cardH)
-        card.background = cardBackground(n) ?: ContextCompat.getDrawable(this, R.drawable.bg_card)
+        val bg = cardBackground(n) ?: ContextCompat.getDrawable(this, R.drawable.bg_card)
+        if (bg != null) {
+            bg.mutate()
+            bg.alpha = (Settings.cardOpacity("stack") * 255 / 100).coerceIn(26, 255)
+            card.background = bg
+        }
         card.tag = n
 
         val content = LinearLayout(this).apply {
@@ -292,6 +298,11 @@ class FolderActivity : AppCompatActivity() {
         revealMap[card] = 0.88f + ((h / 7) % 3) * 0.12f
         heightMap[card] = cardH
         return card
+    }
+
+    private fun updateCardAlpha() {
+        val a = (Settings.cardOpacity("stack") * 255 / 100).coerceIn(26, 255)
+        cards.forEach { c2 -> c2.background?.alpha = a }
     }
 
     private fun cardBackground(n: Note): android.graphics.drawable.Drawable? {

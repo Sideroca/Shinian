@@ -22,7 +22,8 @@ class LookBar(
     private val scrimTarget: String,
     private val customProvider: () -> File,
     private val onChange: () -> Unit,
-    private val onPick: () -> Unit
+    private val onPick: () -> Unit,
+    private val cardOpTarget: String? = null
 ) {
 
     private var root: LinearLayout? = null
@@ -87,6 +88,45 @@ class LookBar(
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
         c.addView(sr)
+
+        if (cardOpTarget != null) {
+            val cr = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6f), 0, 0)
+            }
+            val ct1 = TextView(activity).apply {
+                text = "卡片透明度"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(activity, R.color.sub))
+            }
+            cr.addView(ct1)
+            val cb = SeekBar(activity)
+            cb.max = 100
+            cb.progress = Settings.cardOpacity(cardOpTarget)
+            val lpCb = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            lpCb.marginStart = dp(8f)
+            cr.addView(cb, lpCb)
+            val ctv = TextView(activity).apply {
+                text = Settings.cardOpacity(cardOpTarget).toString() + "%"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(activity, R.color.ink))
+                minWidth = dp(42f)
+                gravity = Gravity.CENTER
+            }
+            cr.addView(ctv)
+            cb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    ctv.text = p.toString() + "%"
+                    Settings.setCardOpacity(cardOpTarget, p)
+                    onChange()
+                }
+
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+            c.addView(cr)
+        }
 
         val credit = TextView(activity).apply {
             text = "精选壁纸：开放版权（维基共享资源）· 作者：D. Rabich / Tournasol7 / Wellcome Collection 等"

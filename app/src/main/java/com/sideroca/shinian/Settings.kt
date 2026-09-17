@@ -108,6 +108,12 @@ object Settings {
 
     fun scrim(target: String): Int = sp.getInt("scrim_" + target, 0)
 
+    fun cardOpacity(target: String): Int = sp.getInt("cardop_" + target, 100)
+
+    fun setCardOpacity(target: String, v: Int) {
+        sp.edit().putInt("cardop_" + target, v).apply()
+    }
+
     fun setScrim(target: String, v: Int) {
         sp.edit().putInt("scrim_" + target, v).apply()
     }
