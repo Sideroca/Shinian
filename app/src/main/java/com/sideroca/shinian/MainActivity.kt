@@ -67,8 +67,9 @@ class MainActivity : AppCompatActivity() {
             { Settings.setWall("page", it) },
             "page",
             { Settings.customFile(this, "page") },
-            { applyLook() },
-            { pickWall.launch("image/*") }
+            { applyLook(); updateBlockAlpha() },
+            { pickWall.launch("image/*") },
+            "page"
         )
         lookBar.attach(findViewById(R.id.lookInner))
         findViewById<TextView>(R.id.btnAppear).setOnClickListener { toggleLook() }
@@ -195,6 +196,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateBlockAlpha() {
+        val a = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
+        for (v in blockViews.values) v.background?.alpha = a
+    }
+
     private fun blockWidth(name: String): Int {
         val tp = android.graphics.Paint()
         tp.typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
@@ -230,6 +236,10 @@ class MainActivity : AppCompatActivity() {
         block.addView(countView)
         block.setOnClickListener {
             startActivity(Intent(this, FolderActivity::class.java).putExtra("name", name))
+        }
+        block.background?.let {
+            it.mutate()
+            it.alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
         }
         block.translationZ = dp(1f).toFloat()
         if (firstRows) {
@@ -314,6 +324,10 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_block)
             setPadding(dp(12f), 0, dp(12f), 0)
+        }
+        g.background?.let {
+            it.mutate()
+            it.alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
         }
         val nameView = TextView(this).apply {
             text = name
