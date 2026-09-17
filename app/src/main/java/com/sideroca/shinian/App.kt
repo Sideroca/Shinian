@@ -1,0 +1,26 @@
+package com.sideroca.shinian
+
+import android.app.Application
+import java.io.PrintWriter
+import java.io.StringWriter
+
+/** 黑匣子：任何崩溃都把堆栈存下来，下次打开 App 时展示（方便截图反馈） */
+class App : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                val sw = StringWriter()
+                e.printStackTrace(PrintWriter(sw))
+                val stamp = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA)
+                    .format(java.util.Date())
+                val full = "拾念崩溃日志\n时间：" + stamp + "\n线程：" + t.name + "\n\n" + sw.toString()
+                getSharedPreferences("crash", MODE_PRIVATE).edit().putString("last", full).commit()
+            } catch (ignored: Exception) {
+            }
+            old?.uncaughtException(t, e)
+        }
+    }
+}

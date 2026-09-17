@@ -12,8 +12,8 @@ android {
         applicationId = "com.sideroca.shinian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "0.19"
+        versionCode = 26
+        versionName = "0.19.1"
     }
 
     signingConfigs {
@@ -42,6 +42,13 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("robolectric.sqliteMode", "LEGACY")
+            it.systemProperty("robolectric.graphicsMode", "LEGACY")
+        }
+    }
     buildFeatures {
         buildConfig = true
     }
@@ -59,6 +66,9 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.17")
+
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.9.0")

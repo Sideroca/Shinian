@@ -58,6 +58,37 @@ class MainActivity : AppCompatActivity() {
 
         applyLook()
         fillRows()
+
+        val crash = getSharedPreferences("crash", MODE_PRIVATE).getString("last", null)
+        if (!crash.isNullOrEmpty()) {
+            showCrashDialog(crash)
+        }
+    }
+
+    private fun showCrashDialog(trace: String) {
+        val tv = TextView(this).apply {
+            text = trace
+            textSize = 10f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+        }
+        val sv = android.widget.ScrollView(this)
+        sv.addView(tv)
+        com.sideroca.shinian.App::class.java // 引用保住，避免未用警告（无实际作用）
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("上次崩溃日志（请截图发我）")
+            .setView(sv)
+            .setPositiveButton("复制") { _, _ ->
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
+                Toast.makeText(this, "已复制，粘贴发我即可", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("清除") { _, _ ->
+                getSharedPreferences("crash", MODE_PRIVATE).edit().remove("last").apply()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     override fun onResume() {
