@@ -27,11 +27,13 @@ class FolderActivity : AppCompatActivity() {
     private val cards = mutableListOf<FrameLayout>()
     private val circles = mutableMapOf<FrameLayout, TextView>()
     private val selected = mutableSetOf<FrameLayout>()
-    private var selecting = false
-    private var step = 0f
     private val revealMap = mutableMapOf<FrameLayout, Float>()
     private val heightMap = mutableMapOf<FrameLayout, Int>()
     private var maxCardH = 0
+    private var selecting = false
+    private var step = 0f
+    private var folder = "剧情"
+    private var notes: List<Note> = emptyList()
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
@@ -46,12 +48,18 @@ class FolderActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_folder)
         Settings.init(this)
+        Repo.init(this)
+        setContentView(R.layout.activity_folder)
 
-        findViewById<TextView>(R.id.tvFolderName).text = intent.getStringExtra("name") ?: "文件夹"
+        folder = intent.getStringExtra("name") ?: "剧情"
+        findViewById<TextView>(R.id.tvFolderName).text = folder
         findViewById<TextView>(R.id.tvBack).setOnClickListener { finish() }
         findViewById<TextView>(R.id.tvSelClose).setOnClickListener { exitSelection() }
+        findViewById<TextView>(R.id.tvAdd).setOnClickListener {
+            val id = Repo.create(folder)
+            startActivity(Intent(this, EditActivity::class.java).putExtra("id", id))
+        }
 
         colBox = findViewById(R.id.colBox)
         colL = FrameLayout(this)
@@ -71,21 +79,32 @@ class FolderActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.actMove).setOnClickListener { actMove() }
         findViewById<LinearLayout>(R.id.actDel).setOnClickListener { actDel() }
 
-        rebuild()
-        applyLook()
+        reload()
     }
 
     override fun onResume() {
         super.onResume()
         applyLook()
-        if (::colL.isInitialized && !selecting) refreshKeepStep()
+        reloadKeepStep()
     }
 
     override fun onBackPressed() {
         if (selecting) exitSelection() else super.onBackPressed()
     }
 
-    // ===== 两列布局 =====
+    private fun reload() {
+        notes = Repo.inFolder(folder)
+        rebuild()
+    }
+
+    private fun reloadKeepStep() {
+        notes = Repo.inFolder(folder)
+        val s = step
+        rebuild()
+        step = s
+        colBox.post { if (colBox.height > 0) setSpread(Math.min(s, maxStep())) else setSpread(s) }
+    }
+
     private fun rebuild() {
         colL.removeAllViews()
         colR.removeAllViews()
@@ -93,11 +112,21 @@ class FolderActivity : AppCompatActivity() {
         rightCards.clear()
         cards.clear()
         circles.clear()
+        selected.clear()
         revealMap.clear()
         heightMap.clear()
-        selected.clear()
         selecting = false
-        Data.notes.forEachIndexed { i, n ->
+        if (notes.isEmpty()) {
+            val hint = TextView(this).apply {
+                text = "这里还空着 · 点右上角「＋」写第一条"
+                setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(20f), dp(34f), dp(20f), dp(20f))
+            }
+            colL.addView(hint)
+        }
+        notes.forEachIndexed { i, n ->
             val c = makeCard(n)
             if (i % 2 == 0) {
                 leftCards.add(c)
@@ -142,8 +171,9 @@ class FolderActivity : AppCompatActivity() {
         return (avail / (n * 1.12f)).coerceAtLeast(minStep())
     }
 
-    private fun makeCard(n: Data.Note): FrameLayout {
-        val h = hashOf(n.title)
+    private fun makeCard(n: Note): FrameLayout {
+        val titleText = n.title.ifBlank { "无标题" }
+        val h = hashOf(titleText)
         val cardH = dp(80f + (h % 4) * 13f)
         val card = FrameLayout(this)
         card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, cardH)
@@ -155,15 +185,14 @@ class FolderActivity : AppCompatActivity() {
             setPadding(dp(12f), dp(9f), dp(36f), dp(6f))
         }
         val title = TextView(this).apply {
-            text = n.title
+            text = titleText
             setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.ink))
             textSize = 13.5f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val excerpt = TextView(this).apply {
-            val raw = (n.content.toString().ifBlank { n.body }).replace('\n', ' ').trim()
-            text = raw
+            text = RichText.plain(n.content)
             setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
             textSize = 11.5f
             maxLines = 2
@@ -216,7 +245,6 @@ class FolderActivity : AppCompatActivity() {
         return b
     }
 
-    // ===== 多选 =====
     private fun enterSelection(card: FrameLayout) {
         selecting = true
         toggle(card)
@@ -240,6 +268,7 @@ class FolderActivity : AppCompatActivity() {
         val normal = if (selecting) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.tvBack).visibility = normal
         findViewById<TextView>(R.id.tvFolderName).visibility = normal
+        findViewById<TextView>(R.id.tvAdd).visibility = normal
         findViewById<TextView>(R.id.tvSelClose).visibility = vis
         findViewById<TextView>(R.id.tvSelTitle).visibility = vis
         findViewById<LinearLayout>(R.id.selBar).visibility = vis
@@ -251,61 +280,51 @@ class FolderActivity : AppCompatActivity() {
         updateSelectionUi()
     }
 
-    private fun selectedNotes(): List<Data.Note> = selected.mapNotNull { it.tag as? Data.Note }
+    private fun selectedNotes(): List<Note> = selected.mapNotNull { it.tag as? Note }
 
     private fun actPrivate() {
-        selectedNotes().forEach { it.isPrivate = true }
+        val ids = selectedNotes().map { it.id }
+        Repo.privatize(ids)
         toast("已设为隐私")
-        refreshKeepStep()
+        reloadKeepStep()
     }
 
     private fun actPin() {
-        selectedNotes().forEach { it.pinned = true }
-        val sorted = Data.notes.sortedByDescending { if (it.pinned) 1 else 0 }
-        Data.notes.clear()
-        Data.notes.addAll(sorted)
+        val ids = selectedNotes().map { it.id }
+        Repo.pin(ids)
         toast("已置顶")
-        refreshKeepStep()
+        reloadKeepStep()
     }
 
     private fun actMove() {
-        val names = Data.folderNames
+        val names = Repo.folderNames
         AlertDialog.Builder(this)
             .setTitle("移动到：")
             .setItems(names.toTypedArray()) { _, i ->
-                val ns = selectedNotes()
-                Data.notes.removeAll(ns)
-                toast("已移动到「" + names[i] + "」（" + ns.size + " 项）")
-                refreshKeepStep()
+                val ids = selectedNotes().map { it.id }
+                Repo.moveTo(ids, names[i])
+                toast("已移动到「" + names[i] + "」（" + ids.size + " 项）")
+                reloadKeepStep()
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
     private fun actDel() {
-        val ns = selectedNotes()
+        val ids = selectedNotes().map { it.id }
         AlertDialog.Builder(this)
-            .setTitle("删除 " + ns.size + " 项？")
+            .setTitle("删除 " + ids.size + " 项？")
             .setPositiveButton("删除") { _, _ ->
-                Data.notes.removeAll(ns)
-                toast("已删除 " + ns.size + " 项")
-                refreshKeepStep()
+                Repo.deleteByIds(ids)
+                toast("已删除 " + ids.size + " 项")
+                reloadKeepStep()
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
-    private fun refreshKeepStep() {
-        val s = step
-        rebuild()
-        step = s
-        colBox.post { if (colBox.height > 0) setSpread(Math.min(s, maxStep())) else setSpread(s) }
-    }
-
-    private fun openEditor(n: Data.Note) {
-        val idx = Data.notes.indexOfFirst { it === n }
-        if (idx < 0) return
-        startActivity(Intent(this, EditActivity::class.java).putExtra("index", idx))
+    private fun openEditor(n: Note) {
+        startActivity(Intent(this, EditActivity::class.java).putExtra("id", n.id))
     }
 
     private fun applyLook() {
@@ -319,7 +338,6 @@ class FolderActivity : AppCompatActivity() {
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
-    // ===== 整层接管手势：手指放哪都能拖 =====
     inner class SpreadHost(context: Context) : FrameLayout(context) {
 
         private var downY = 0f
@@ -331,13 +349,13 @@ class FolderActivity : AppCompatActivity() {
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
             val gap = dp(10f)
             val colW = ((w - gap) / 2).coerceAtLeast(1)
-            val lpL = colL.layoutParams as FrameLayout.LayoutParams
+            val lpL = colL.layoutParams as LayoutParams
             lpL.width = colW
             lpL.height = h
             lpL.leftMargin = 0
             lpL.topMargin = 0
             colL.layoutParams = lpL
-            val lpR = colR.layoutParams as FrameLayout.LayoutParams
+            val lpR = colR.layoutParams as LayoutParams
             lpR.width = colW
             lpR.height = h
             lpR.leftMargin = colW + gap

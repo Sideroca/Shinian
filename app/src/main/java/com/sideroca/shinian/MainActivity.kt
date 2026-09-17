@@ -16,13 +16,13 @@ import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
-    private data class Folder(val name: String, val count: Int, val w: Int)
+    private data class Folder(val name: String, val w: Int)
 
     private val row1 = listOf(
-        Folder("剧情", 12, 106), Folder("角色", 8, 88), Folder("系统", 15, 112)
+        Folder("剧情", 106), Folder("角色", 88), Folder("系统", 112)
     )
     private val row2 = listOf(
-        Folder("素材", 6, 74), Folder("待遴选", 9, 92), Folder("闪译", 21, 78), Folder("杂想", 33, 80)
+        Folder("素材", 74), Folder("待遴选", 92), Folder("闪译", 78), Folder("杂想", 80)
     )
 
     private val d by lazy { resources.displayMetrics.density }
@@ -43,19 +43,66 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Settings.init(this)
+        Repo.init(this)
         setContentView(R.layout.activity_main)
-        fillRow(findViewById(R.id.row1), row1)
-        fillRow(findViewById(R.id.row2), row2)
         lookBar = LookBar(this, "page", { applyLook() }, { pickWall.launch("image/*") })
         lookBar.attach(findViewById(R.id.lookInner))
         findViewById<TextView>(R.id.btnAppear).setOnClickListener { toggleLook() }
         findViewById<TextView>(R.id.lookClose).setOnClickListener { toggleLook() }
         applyLook()
+        fillRows()
     }
 
     override fun onResume() {
         super.onResume()
         applyLook()
+        fillRows()
+    }
+
+    private fun fillRows() {
+        val counts = HashMap<String, Int>()
+        Repo.counts().forEach { counts[it.folder] = it.cnt }
+        fillRow(findViewById(R.id.row1), row1, counts)
+        fillRow(findViewById(R.id.row2), row2, counts)
+    }
+
+    private fun fillRow(row: LinearLayout, items: List<Folder>, counts: Map<String, Int>) {
+        row.removeAllViews()
+        for (f in items) {
+            val block = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_block)
+                setPadding(dp(12f), 0, dp(12f), 0)
+                isClickable = true
+                isFocusable = true
+            }
+            val lp = LinearLayout.LayoutParams(dp(f.w.toFloat()), dp(44f))
+            lp.marginStart = dp(4.5f)
+            lp.marginEnd = dp(4.5f)
+            block.layoutParams = lp
+
+            val name = TextView(this).apply {
+                text = f.name
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+                textSize = 14.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            val count = TextView(this).apply {
+                text = String.format("%02d", counts[f.name] ?: 0)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                textSize = 10.5f
+            }
+            block.addView(name)
+            block.addView(TextView(this), LinearLayout.LayoutParams(0, 0, 1f))
+            block.addView(count)
+            block.setOnClickListener {
+                startActivity(
+                    Intent(this, FolderActivity::class.java).putExtra("name", f.name)
+                )
+            }
+            row.addView(block)
+        }
     }
 
     private fun applyLook() {
@@ -85,46 +132,6 @@ class MainActivity : AppCompatActivity() {
             )
         } catch (e: Exception) {
             Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun fillRow(row: LinearLayout, items: List<Folder>) {
-        for (f in items) {
-            val block = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_block)
-                setPadding(dp(12f), 0, dp(12f), 0)
-                isClickable = true
-                isFocusable = true
-            }
-            val lp = LinearLayout.LayoutParams(dp(f.w.toFloat()), dp(44f))
-            lp.marginStart = dp(4.5f)
-            lp.marginEnd = dp(4.5f)
-            block.layoutParams = lp
-
-            val name = TextView(this).apply {
-                text = f.name
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-                textSize = 14.5f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            }
-            val count = TextView(this).apply {
-                text = String.format("%02d", f.count)
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
-                textSize = 10.5f
-            }
-            block.addView(name)
-            block.addView(TextView(this), LinearLayout.LayoutParams(0, 0, 1f))
-            block.addView(count)
-            block.setOnClickListener {
-                startActivity(
-                    Intent(this, FolderActivity::class.java)
-                        .putExtra("name", f.name)
-                        .putExtra("count", f.count)
-                )
-            }
-            row.addView(block)
         }
     }
 }

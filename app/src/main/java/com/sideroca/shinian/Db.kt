@@ -1,0 +1,61 @@
+package com.sideroca.shinian
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Update
+
+@Entity(tableName = "notes")
+data class Note(
+    @PrimaryKey(autoGenerate = true) var id: Long = 0,
+    var title: String = "",
+    var content: String = "",
+    var folder: String = "剧情",
+    var pinned: Boolean = false,
+    var isPrivate: Boolean = false,
+    var updatedAt: Long = 0L
+)
+
+data class FolderCount(val folder: String, val cnt: Int)
+
+@Dao
+interface NoteDao {
+    @Query("SELECT * FROM notes WHERE folder = :folder ORDER BY pinned DESC, updatedAt DESC, id ASC")
+    fun inFolder(folder: String): List<Note>
+
+    @Query("SELECT * FROM notes WHERE id = :id")
+    fun byId(id: Long): Note?
+
+    @Query("SELECT folder, COUNT(*) AS cnt FROM notes GROUP BY folder")
+    fun counts(): List<FolderCount>
+
+    @Query("SELECT COUNT(*) FROM notes")
+    fun countAll(): Int
+
+    @Insert
+    fun insert(n: Note): Long
+
+    @Update
+    fun update(n: Note)
+
+    @Query("UPDATE notes SET pinned = 1 WHERE id IN (:ids)")
+    fun pin(ids: List<Long>)
+
+    @Query("UPDATE notes SET isPrivate = 1 WHERE id IN (:ids)")
+    fun privatize(ids: List<Long>)
+
+    @Query("UPDATE notes SET folder = :folder WHERE id IN (:ids)")
+    fun moveTo(ids: List<Long>, folder: String)
+
+    @Query("DELETE FROM notes WHERE id IN (:ids)")
+    fun deleteByIds(ids: List<Long>)
+}
+
+@Database(entities = [Note::class], version = 1, exportSchema = false)
+abstract class AppDb : RoomDatabase() {
+    abstract fun noteDao(): NoteDao
+}

@@ -1,0 +1,62 @@
+package com.sideroca.shinian
+
+import android.content.Context
+import androidx.room.Room
+
+/** 数据仓库：纯本地数据库（Room），不联网 */
+object Repo {
+
+    val folderNames = listOf("剧情", "角色", "系统", "素材", "待遴选", "闪译", "杂想")
+
+    private var db: AppDb? = null
+
+    fun init(c: Context) {
+        if (db == null) {
+            db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
+                .allowMainThreadQueries()
+                .build()
+            seedIfNeeded()
+        }
+    }
+
+    private fun d(): AppDb = db ?: throw IllegalStateException("Repo 未初始化")
+
+    fun inFolder(folder: String): List<Note> = d().noteDao().inFolder(folder)
+    fun byId(id: Long): Note? = d().noteDao().byId(id)
+    fun update(n: Note) = d().noteDao().update(n)
+    fun counts(): List<FolderCount> = d().noteDao().counts()
+
+    fun create(folder: String): Long {
+        val n = Note(title = "", content = "", folder = folder, updatedAt = System.currentTimeMillis())
+        return d().noteDao().insert(n)
+    }
+
+    fun pin(ids: List<Long>) = d().noteDao().pin(ids)
+    fun privatize(ids: List<Long>) = d().noteDao().privatize(ids)
+    fun moveTo(ids: List<Long>, folder: String) = d().noteDao().moveTo(ids, folder)
+    fun deleteByIds(ids: List<Long>) = d().noteDao().deleteByIds(ids)
+
+    private fun seedIfNeeded() {
+        if (d().noteDao().countAll() > 0) return
+        val demo = listOf(
+            Triple("主角失忆的第二种处理", "不直接失忆，而是「记忆被替换」——旧照片里的自己，他完全不认识了。", "剧情"),
+            Triple("开场十分钟", "十分钟内必须发生一次「反常」，让玩家意识到世界不对劲。", "剧情"),
+            Triple("第二章 · 雨夜", "雨夜是信息交换的场景；伞是道具，也是情绪。", "剧情"),
+            Triple("动机藏三层", "表层 / 里层 / 真层，逐章剥开。", "剧情"),
+            Triple("下章待办", "列出三件：换场景、引入新角色、回收伏笔。", "剧情"),
+            Triple("对白节奏笔记", "长句之后跟一个短句，节奏会「落地」。", "角色"),
+            Triple("道具与伞", "伞在第 2 章出现三次：遮雨、指路、告别。", "素材"),
+            Triple("主题词：雨", "雨 = 记忆的载体。每场雨都要推进一层。", "待遴选")
+        )
+        demo.forEach { (t, b, f) ->
+            d().noteDao().insert(
+                Note(
+                    title = t,
+                    content = RichText.fromPlain(b),
+                    folder = f,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+}

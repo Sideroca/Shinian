@@ -37,7 +37,7 @@ import java.util.Locale
 
 class EditActivity : AppCompatActivity() {
 
-    private var index = -1
+    private var noteId = -1L
     private lateinit var etTitle: EditText
     private lateinit var etContent: EditText
     private lateinit var tvMeta: TextView
@@ -73,8 +73,9 @@ class EditActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_edit)
         Settings.init(this)
-        index = intent.getIntExtra("index", -1)
-        val note = Data.notes.getOrNull(index)
+        Repo.init(this)
+        noteId = intent.getLongExtra("id", -1L)
+        val note = Repo.byId(noteId)
         if (note == null) {
             finish()
             return
@@ -84,9 +85,9 @@ class EditActivity : AppCompatActivity() {
         etContent = findViewById(R.id.etContent)
         tvMeta = findViewById(R.id.tvMeta)
 
-        findViewById<TextView>(R.id.tvChip3).text = note.tag
+        findViewById<TextView>(R.id.tvChip3).text = note.folder
         etTitle.setText(note.title)
-        etContent.setText(note.content)
+        etContent.setText(RichText.fromJson(note.content, d))
         etContent.setSelection(etContent.text.length)
         updateMeta()
         etContent.requestFocus()
@@ -276,15 +277,21 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun autoSave() {
-        val n = Data.notes.getOrNull(index) ?: return
-        n.title = etTitle.text.toString()
-        n.content = SpannableStringBuilder(etContent.text)
+        val n = Repo.byId(noteId) ?: return
+        Repo.update(
+            n.copy(
+                title = etTitle.text.toString(),
+                content = RichText.toJson(etContent.text, d),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
         updateMeta()
     }
 
     private fun updateMeta() {
         val df = SimpleDateFormat("M月d日", Locale.CHINA)
-        tvMeta.text = df.format(Date()) + " · " + etContent.text.length + " 字"
+        val ts = Repo.byId(noteId)?.updatedAt ?: System.currentTimeMillis()
+        tvMeta.text = df.format(Date(ts)) + " · " + etContent.text.length + " 字"
     }
 
     private fun updateButtons() {
