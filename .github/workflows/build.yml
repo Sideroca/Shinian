@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main, master ]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,8 +37,20 @@ jobs:
           mv "$f" Shinian.apk
           ls -l Shinian.apk
 
-      - name: Upload APK
+      - name: Upload APK (Artifacts)
         uses: actions/upload-artifact@v4
         with:
           name: Shinian-apk
           path: app/build/outputs/apk/debug/Shinian.apk
+
+      # ===== 手机书签一个直链，永远下最新版 =====
+      # https://github.com/Sideroca/Shinian/releases/latest/download/Shinian.apk
+      - name: 更新「latest」直链发布
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest app/build/outputs/apk/debug/Shinian.apk \
+            --title "拾念 · 最新构建（latest）" \
+            --notes "每次推送自动更新。直接点 Assets 里的 Shinian.apk 下载安装（覆盖安装即可）。" \
+            --latest
