@@ -275,15 +275,15 @@ class FolderActivity : AppCompatActivity() {
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-            val gap = dp(10)
+            val gap = dp(10f)
             val colW = ((w - gap) / 2).coerceAtLeast(1)
-            val lpL = colL.layoutParams as LayoutParams
+            val lpL = colL.layoutParams as FrameLayout.LayoutParams
             lpL.width = colW
             lpL.height = h
             lpL.leftMargin = 0
             lpL.topMargin = 0
             colL.layoutParams = lpL
-            val lpR = colR.layoutParams as LayoutParams
+            val lpR = colR.layoutParams as FrameLayout.LayoutParams
             lpR.width = colW
             lpR.height = h
             lpR.leftMargin = colW + gap
