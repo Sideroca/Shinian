@@ -146,6 +146,10 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.bgBase),
             findViewById<View>(R.id.bgScrim)
         )
+        val w = Settings.wall("page")
+        val deco = w == "none" || w == "0"
+        findViewById<View>(R.id.markView).visibility = if (deco) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.hairLine).visibility = if (deco) View.VISIBLE else View.GONE
     }
 
     private fun toggleLook() {

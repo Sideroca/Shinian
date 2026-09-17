@@ -63,6 +63,7 @@
             </LinearLayout>
 
             <ImageView
+                android:id="@+id/markView"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:layout_marginEnd="10dp"
@@ -83,6 +84,7 @@
         </LinearLayout>
 
         <View
+            android:id="@+id/hairLine"
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginStart="20dp"
