@@ -85,6 +85,14 @@ class LookBar(
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
         c.addView(sr)
+
+        val credit = TextView(activity).apply {
+            text = "精选壁纸：开放版权（维基共享资源）· 作者：D. Rabich / Tournasol7 / Wellcome Collection 等"
+            textSize = 9f
+            setTextColor(ContextCompat.getColor(activity, R.color.sub))
+            setPadding(0, dp(8f), 0, 0)
+        }
+        c.addView(credit)
     }
 
     private fun buildTile(i: Int, name: String, d: Float): LinearLayout {
