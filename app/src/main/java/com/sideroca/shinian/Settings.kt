@@ -75,8 +75,8 @@ object Settings {
 
     fun boxDrawable(idx: Int, sel: Boolean, density: Float): GradientDrawable {
         val d = gradientOf(idx, "page")
-        d.cornerRadius = 10 * density
-        val w = if (sel) (2 * density).toInt() else (1 * density).toInt()
+        d.cornerRadius = 16 * density
+        val w = if (sel) (2.5f * density).toInt() else (1 * density).toInt()
         d.setStroke(w, if (sel) 0xFFB08D4F.toInt() else 0xFFE6DDC6.toInt())
         return d
     }
