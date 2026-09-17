@@ -231,9 +231,26 @@ class EditActivity : AppCompatActivity() {
 
     private fun insertDivider() {
         commit()
-        val pos = etContent.selectionStart.coerceAtLeast(0).coerceAtMost(etContent.text.length)
-        etContent.text.insert(pos, "\n────────\n")
-        etContent.setSelection((pos + 10).coerceAtMost(etContent.text.length))
+        val t = etContent.text
+        val pos = etContent.selectionStart.coerceIn(0, t.length)
+        var a = pos
+        while (a > 0 && t[a - 1] != '\n') a--
+        var b = pos
+        while (b < t.length && t[b] != '\n') b++
+        val line = t.subSequence(a, b).toString().trim()
+        if (line.isNotEmpty() && line.all { it == '─' }) {
+            // 光标已经站在一条分割线上：往它右边延长（最多铺满一屏）
+            if (line.length < 26) {
+                val add = "─".repeat(minOf(8, 26 - line.length))
+                t.insert(b, add)
+                etContent.setSelection((b + add.length).coerceAtMost(t.length))
+            }
+            return
+        }
+        // 否则新起一条分割线（半屏起步，继续点它会向右延长）
+        val seg = "\n" + "─".repeat(12) + "\n"
+        t.insert(pos, seg)
+        etContent.setSelection((pos + seg.length).coerceAtMost(t.length))
     }
 
     private fun snapshot(): Snap =

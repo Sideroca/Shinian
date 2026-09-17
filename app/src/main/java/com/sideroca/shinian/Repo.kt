@@ -2,17 +2,26 @@ package com.sideroca.shinian
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** 数据仓库：纯本地数据库（Room），不联网 */
 object Repo {
 
-    val folderNames = listOf("剧情", "角色", "系统", "素材", "待遴选", "闪译", "杂想")
+    private val defaultFolders = listOf("剧情", "角色", "系统", "素材", "待遴选", "闪译", "杂想")
+
+    private val MIGRATION_1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `folders` (`name` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`name`))")
+        }
+    }
 
     private var db: AppDb? = null
 
     fun init(c: Context) {
         if (db == null) {
             db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
+                .addMigrations(MIGRATION_1_2)
                 .allowMainThreadQueries()
                 .build()
             seedIfNeeded()
@@ -26,6 +35,18 @@ object Repo {
     fun update(n: Note) = d().noteDao().update(n)
     fun counts(): List<FolderCount> = d().noteDao().counts()
 
+    fun folders(): List<FolderEntity> = d().noteDao().folders()
+
+    fun folderNames(): List<String> = folders().map { it.name }
+
+    fun addFolder(name: String): Boolean {
+        val n = name.trim()
+        if (n.isEmpty() || n.length > 6) return false
+        if (folders().any { it.name == n }) return false
+        d().noteDao().insertFolder(FolderEntity(name = n, createdAt = System.currentTimeMillis()))
+        return true
+    }
+
     fun create(folder: String): Long {
         val n = Note(title = "", content = "", folder = folder, updatedAt = System.currentTimeMillis())
         return d().noteDao().insert(n)
@@ -37,6 +58,11 @@ object Repo {
     fun deleteByIds(ids: List<Long>) = d().noteDao().deleteByIds(ids)
 
     private fun seedIfNeeded() {
+        if (d().noteDao().folderCount() == 0) {
+            defaultFolders.forEachIndexed { i, n ->
+                d().noteDao().insertFolder(FolderEntity(name = n, createdAt = i.toLong()))
+            }
+        }
         if (d().noteDao().countAll() > 0) return
         val demo = listOf(
             Triple("主角失忆的第二种处理", "不直接失忆，而是「记忆被替换」——旧照片里的自己，他完全不认识了。", "剧情"),

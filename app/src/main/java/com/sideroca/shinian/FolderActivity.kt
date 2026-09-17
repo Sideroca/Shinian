@@ -324,7 +324,7 @@ class FolderActivity : AppCompatActivity() {
     }
 
     private fun actMove() {
-        val names = Repo.folderNames
+        val names = Repo.folderNames()
         AlertDialog.Builder(this)
             .setTitle("移动到：")
             .setItems(names.toTypedArray()) { _, i ->

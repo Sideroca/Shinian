@@ -22,6 +22,12 @@ data class Note(
 
 data class FolderCount(val folder: String, val cnt: Int)
 
+@Entity(tableName = "folders")
+data class FolderEntity(
+    @PrimaryKey var name: String,
+    var createdAt: Long = 0L
+)
+
 @Dao
 interface NoteDao {
     @Query("SELECT * FROM notes WHERE folder = :folder ORDER BY pinned DESC, updatedAt DESC, id ASC")
@@ -35,6 +41,15 @@ interface NoteDao {
 
     @Query("SELECT COUNT(*) FROM notes")
     fun countAll(): Int
+
+    @Query("SELECT * FROM folders ORDER BY createdAt ASC")
+    fun folders(): List<FolderEntity>
+
+    @Query("SELECT COUNT(*) FROM folders")
+    fun folderCount(): Int
+
+    @Insert
+    fun insertFolder(f: FolderEntity)
 
     @Insert
     fun insert(n: Note): Long
@@ -55,7 +70,7 @@ interface NoteDao {
     fun deleteByIds(ids: List<Long>)
 }
 
-@Database(entities = [Note::class], version = 1, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class], version = 2, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 }
