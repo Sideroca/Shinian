@@ -26,7 +26,8 @@ data class FolderCount(val folder: String, val cnt: Int)
 @Entity(tableName = "folders")
 data class FolderEntity(
     @PrimaryKey var name: String,
-    var createdAt: Long = 0L
+    var createdAt: Long = 0L,
+    var pos: Long = 0L
 )
 
 @Dao
@@ -43,7 +44,7 @@ interface NoteDao {
     @Query("SELECT COUNT(*) FROM notes")
     fun countAll(): Int
 
-    @Query("SELECT * FROM folders ORDER BY createdAt ASC")
+    @Query("SELECT * FROM folders ORDER BY pos ASC, createdAt ASC")
     fun folders(): List<FolderEntity>
 
     @Query("SELECT COUNT(*) FROM folders")
@@ -54,6 +55,9 @@ interface NoteDao {
 
     @Query("DELETE FROM folders WHERE name = :name")
     fun deleteFolder(name: String)
+
+    @Query("UPDATE folders SET pos = :pos WHERE name = :name")
+    fun setFolderPos(name: String, pos: Long)
 
     @Insert
     fun insert(n: Note): Long
@@ -74,7 +78,7 @@ interface NoteDao {
     fun deleteByIds(ids: List<Long>)
 }
 
-@Database(entities = [Note::class, FolderEntity::class], version = 3, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class], version = 4, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 }

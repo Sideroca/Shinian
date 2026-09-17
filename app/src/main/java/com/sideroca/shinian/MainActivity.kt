@@ -4,8 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -15,6 +20,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.io.File
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -36,13 +42,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ===== 拖拽排序状态 =====
+    private val blockViews = LinkedHashMap<String, View>()
+    private var dragBlock: View? = null
+    private var dragFolder: FolderEntity? = null
+    private var dragOrder: List<FolderEntity> = emptyList()
+    private var targetIndex = -1
+    private var trashView: TextView? = null
+    private val hostLoc = IntArray(2)
+    private var grabDX = 0f
+    private var grabDY = 0f
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Settings.init(this)
         Repo.init(this)
         setContentView(R.layout.activity_main)
 
-        lookBar = LookBar(this, { Settings.wall("page") }, { Settings.setWall("page", it) }, "page", { Settings.customFile(this, "page") }, { applyLook() }, { pickWall.launch("image/*") })
+        lookBar = LookBar(
+            this,
+            { Settings.wall("page") },
+            { Settings.setWall("page", it) },
+            "page",
+            { Settings.customFile(this, "page") },
+            { applyLook() },
+            { pickWall.launch("image/*") }
+        )
         lookBar.attach(findViewById(R.id.lookInner))
         findViewById<TextView>(R.id.btnAppear).setOnClickListener { toggleLook() }
         Touch.press(findViewById(R.id.btnAppear), 0.95f)
@@ -65,41 +90,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showCrashDialog(trace: String) {
-        val tv = TextView(this).apply {
-            text = trace
-            textSize = 10f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setTextIsSelectable(true)
-            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
-        }
-        val sv = android.widget.ScrollView(this)
-        sv.addView(tv)
-        com.sideroca.shinian.App::class.java // 引用保住，避免未用警告（无实际作用）
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("上次崩溃日志（请截图发我）")
-            .setView(sv)
-            .setPositiveButton("复制") { _, _ ->
-                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
-                Toast.makeText(this, "已复制，粘贴发我即可", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("清除") { _, _ ->
-                getSharedPreferences("crash", MODE_PRIVATE).edit().remove("last").apply()
-            }
-            .setCancelable(false)
-            .show()
-    }
-
     override fun onResume() {
         super.onResume()
         applyLook()
         fillRows()
     }
 
-    // ===== 文件夹行：动态打包（首行 3 个，之后每行 4 个；放不下自动另起行） =====
+    override fun onPause() {
+        if (dragBlock != null) endDrag(0f, 0f, true)
+        super.onPause()
+    }
+
+    // ===== 文件夹网格（宽度自适应，最多每行 4 个）=====
     private fun fillRows() {
-        val names = Repo.folderNames()
+        renderFolders(Repo.folders())
+    }
+
+    private fun renderFolders(list: List<FolderEntity>, placeholderAt: Int = -1, phWidth: Int = 0) {
         val counts = HashMap<String, Int>()
         Repo.counts().forEach { counts[it.folder] = it.cnt }
         val total = counts.values.sum()
@@ -108,11 +115,10 @@ class MainActivity : AppCompatActivity() {
 
         val box = findViewById<LinearLayout>(R.id.rowsBox)
         box.removeAllViews()
+        blockViews.clear()
         animIndex = 0
 
         val avail = resources.displayMetrics.widthPixels - dp(24f)
-        val caps = intArrayOf(3, 4, 4, 4, 4, 4, 4, 4, 4)
-        var capI = 0
         var row: LinearLayout? = null
         var inRow = 0
         var rowUse = 0f
@@ -133,26 +139,45 @@ class MainActivity : AppCompatActivity() {
             rowUse = 0f
         }
 
-        for (name in names) {
-            val w = blockWidth(name)
-            val cap = caps[minOf(capI, caps.size - 1)]
-            if (row == null || inRow >= cap || rowUse + w + dp(9f) > avail) {
-                if (row != null) capI = minOf(capI + 1, caps.size - 1)
-                startRow()
-            }
-            val blk = makeFolderBlock(name, counts[name] ?: 0)
+        fun place(v: View, w: Int) {
             val lp = LinearLayout.LayoutParams(w, dp(46f))
             lp.marginStart = dp(4.5f)
             lp.marginEnd = dp(4.5f)
-            blk.layoutParams = lp
-            row?.addView(blk)
+            v.layoutParams = lp
+            row?.addView(v)
             inRow++
             rowUse += w + dp(9f)
         }
 
-        // 「＋」搬到右下角（悬浮按钮）：首次入场给个弹入
-        val fab = findViewById<TextView>(R.id.fabAdd)
+        fun phantom(): View {
+            val ph = View(this)
+            ph.background = ContextCompat.getDrawable(this, R.drawable.bg_block)
+            ph.alpha = 0.22f
+            return ph
+        }
+
+        for ((i, f) in list.withIndex()) {
+            val w = blockWidth(f.name)
+            if (row == null || inRow >= 4 || rowUse + w + dp(9f) > avail) {
+                startRow()
+            }
+            if (i == placeholderAt) {
+                place(phantom(), phWidth.coerceAtLeast(dp(56f)))
+            }
+            val b = makeFolderBlock(f.name, counts[f.name] ?: 0)
+            blockViews[f.name] = b
+            attachBlockTouch(b, f)
+            place(b, w)
+        }
+        if (placeholderAt == list.size) {
+            if (row == null || inRow >= 4 || rowUse + phWidth + dp(9f) > avail) {
+                startRow()
+            }
+            place(phantom(), phWidth.coerceAtLeast(dp(56f)))
+        }
+
         if (firstRows) {
+            val fab = findViewById<TextView>(R.id.fabAdd)
             fab.alpha = 0f
             fab.scaleX = 0.9f
             fab.scaleY = 0.9f
@@ -164,9 +189,8 @@ class MainActivity : AppCompatActivity() {
                 .setStartDelay((animIndex * 46 + 120).toLong())
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
                 .start()
+            firstRows = false
         }
-
-        firstRows = false
     }
 
     private fun blockWidth(name: String): Int {
@@ -205,12 +229,7 @@ class MainActivity : AppCompatActivity() {
         block.setOnClickListener {
             startActivity(Intent(this, FolderActivity::class.java).putExtra("name", name))
         }
-        block.setOnLongClickListener {
-            confirmDeleteFolder(name)
-            true
-        }
         block.translationZ = dp(1f).toFloat()
-        Touch.pressLift(block, 0.96f, 1f)
         if (firstRows) {
             block.alpha = 0f
             block.translationY = dp(14f).toFloat()
@@ -226,21 +245,184 @@ class MainActivity : AppCompatActivity() {
         return block
     }
 
-    private fun confirmDeleteFolder(name: String) {
-        val n = Repo.inFolder(name).size
-        val msg = if (n > 0) "其中的 " + n + " 条笔记会一起删除。" else "这个文件夹是空的。"
-        AlertDialog.Builder(this)
-            .setTitle("删除文件夹「" + name + "」？")
-            .setMessage(msg)
-            .setPositiveButton("删除") { _, _ ->
-                Repo.deleteFolder(name)
-                Toast.makeText(this, "已删除「" + name + "」", Toast.LENGTH_SHORT).show()
-                fillRows()
+    // ===== 拖拽交互 =====
+    private fun attachBlockTouch(block: View, folder: FolderEntity) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var downX = 0f
+        var downY = 0f
+        var lastX = 0f
+        var lastY = 0f
+        val startDrag = Runnable {
+            if (dragBlock == null) {
+                beginDrag(block, folder, lastX, lastY)
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
+        block.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX
+                    downY = e.rawY
+                    lastX = downX
+                    lastY = downY
+                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
+                    handler.postDelayed(startDrag, 380)
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    lastX = e.rawX
+                    lastY = e.rawY
+                    if (dragBlock === v) {
+                        moveDrag(e.rawX, e.rawY)
+                        true
+                    } else {
+                        if (abs(e.rawX - downX) > slop || abs(e.rawY - downY) > slop) {
+                            handler.removeCallbacks(startDrag)
+                        }
+                        false
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(startDrag)
+                    if (dragBlock === v) {
+                        endDrag(e.rawX, e.rawY, false)
+                        true
+                    } else {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        false
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(startDrag)
+                    if (dragBlock === v) {
+                        endDrag(lastX, lastY, true)
+                    } else {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                    }
+                    false
+                }
+            }
+            false
+        }
     }
 
+    private fun beginDrag(view: View, folder: FolderEntity, rawX: Float, rawY: Float) {
+        val host = findViewById<ViewGroup>(android.R.id.content) ?: return
+        host.getLocationOnScreen(hostLoc)
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        grabDX = rawX - loc[0]
+        grabDY = rawY - loc[1]
+        dragBlock = view
+        dragFolder = folder
+        dragOrder = Repo.folders()
+        (view.parent as? ViewGroup)?.removeView(view)
+        val lp = FrameLayout.LayoutParams(view.width, view.height)
+        host.addView(view, lp)
+        view.x = (loc[0] - hostLoc[0]).toFloat()
+        view.y = (loc[1] - hostLoc[1]).toFloat()
+        view.animate().scaleX(1.06f).scaleY(1.06f).setDuration(140).start()
+        view.translationZ = dp(12f).toFloat()
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+
+        val t = TextView(this).apply {
+            text = "拖到这里删除"
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_line)
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+        }
+        val tlp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        )
+        tlp.topMargin = dp(16f)
+        host.addView(t, tlp)
+        trashView = t
+
+        updateDragTarget(rawX, rawY, true)
+    }
+
+    private fun moveDrag(rawX: Float, rawY: Float) {
+        val b = dragBlock ?: return
+        b.x = rawX - hostLoc[0] - grabDX
+        b.y = rawY - hostLoc[1] - grabDY
+        updateDragTarget(rawX, rawY, false)
+    }
+
+    private fun updateDragTarget(rawX: Float, rawY: Float, force: Boolean) {
+        val folder = dragFolder ?: return
+        val b = dragBlock ?: return
+        val others = dragOrder.filter { it.name != folder.name }
+        val fx = rawX - hostLoc[0]
+        val fy = rawY - hostLoc[1]
+        var bestI = -1
+        var bestD = Float.MAX_VALUE
+        var bestCx = 0f
+        var bestCy = 0f
+        val loc = IntArray(2)
+        for (i in others.indices) {
+            val v = blockViews[others[i].name] ?: continue
+            if (v.width == 0) continue
+            v.getLocationOnScreen(loc)
+            val cx = loc[0] - hostLoc[0] + v.width / 2f
+            val cy = loc[1] - hostLoc[1] + v.height / 2f
+            val dx = fx - cx
+            val dy = fy - cy
+            val dist = dx * dx + dy * dy
+            if (dist < bestD) {
+                bestD = dist
+                bestI = i
+                bestCx = cx
+                bestCy = cy
+            }
+        }
+        val target: Int
+        if (bestI == -1) {
+            target = others.size
+        } else {
+            val before = if (abs(fy - bestCy) < dp(26f)) fx < bestCx else fy < bestCy
+            target = if (before) bestI else bestI + 1
+        }
+        if (force || target != targetIndex) {
+            targetIndex = target
+            renderFolders(others, target, b.width.coerceAtLeast(dp(56f)))
+        }
+    }
+
+    private fun endDrag(rawX: Float, rawY: Float, cancel: Boolean) {
+        val b = dragBlock ?: return
+        val folder = dragFolder
+        val trash = trashView
+        var droppedOnTrash = false
+        if (!cancel && trash != null) {
+            val loc = IntArray(2)
+            trash.getLocationOnScreen(loc)
+            if (rawX >= loc[0] && rawX <= loc[0] + trash.width &&
+                rawY >= loc[1] && rawY <= loc[1] + trash.height
+            ) {
+                droppedOnTrash = true
+            }
+        }
+        (b.parent as? ViewGroup)?.removeView(b)
+        trash?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        dragBlock = null
+        dragFolder = null
+        trashView = null
+        if (!cancel && !droppedOnTrash && folder != null) {
+            val others = dragOrder.filter { it.name != folder.name }.toMutableList()
+            val at = targetIndex.coerceIn(0, others.size)
+            others.add(at, folder)
+            Repo.reorderFolders(others.map { it.name })
+        }
+        val deleteName = if (droppedOnTrash) folder?.name else null
+        targetIndex = -1
+        fillRows()
+        if (deleteName != null) confirmDeleteFolder(deleteName)
+    }
+
+    // ===== 其它 =====
     private fun askNewFolder() {
         val input = EditText(this).apply {
             hint = "文件夹名（最多 6 个字）"
@@ -266,6 +448,21 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     Toast.makeText(this, "名字不行（空 / 重复 / 超过 6 字）", Toast.LENGTH_SHORT).show()
                 }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun confirmDeleteFolder(name: String) {
+        val n = Repo.inFolder(name).size
+        val msg = if (n > 0) "其中的 " + n + " 条笔记会一起删除。" else "这个文件夹是空的。"
+        AlertDialog.Builder(this)
+            .setTitle("删除文件夹「" + name + "」？")
+            .setMessage(msg)
+            .setPositiveButton("删除") { _, _ ->
+                Repo.deleteFolder(name)
+                Toast.makeText(this, "已删除「" + name + "」", Toast.LENGTH_SHORT).show()
+                fillRows()
             }
             .setNegativeButton("取消", null)
             .show()
@@ -305,5 +502,30 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun showCrashDialog(trace: String) {
+        val tv = TextView(this).apply {
+            text = trace
+            textSize = 10f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+        }
+        val sv = android.widget.ScrollView(this)
+        sv.addView(tv)
+        AlertDialog.Builder(this)
+            .setTitle("上次崩溃日志（请截图发我）")
+            .setView(sv)
+            .setPositiveButton("复制") { _, _ ->
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
+                Toast.makeText(this, "已复制，粘贴发我即可", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("清除") { _, _ ->
+                getSharedPreferences("crash", MODE_PRIVATE).edit().remove("last").apply()
+            }
+            .setCancelable(false)
+            .show()
     }
 }

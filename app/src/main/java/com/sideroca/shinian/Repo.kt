@@ -22,12 +22,19 @@ object Repo {
         }
     }
 
+    private val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE folders ADD COLUMN pos INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE folders SET pos = rowid")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
         if (db == null) {
             db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .allowMainThreadQueries()
                 .build()
             seedIfNeeded()
@@ -45,6 +52,10 @@ object Repo {
 
     fun folderNames(): List<String> = folders().map { it.name }
 
+    fun reorderFolders(names: List<String>) {
+        names.forEachIndexed { i, n -> d().noteDao().setFolderPos(n, i.toLong()) }
+    }
+
     fun deleteFolder(name: String) {
         val ids = inFolder(name).map { it.id }
         if (ids.isNotEmpty()) deleteByIds(ids)
@@ -55,7 +66,8 @@ object Repo {
         val n = name.trim()
         if (n.isEmpty() || n.length > 6) return false
         if (folders().any { it.name == n }) return false
-        d().noteDao().insertFolder(FolderEntity(name = n, createdAt = System.currentTimeMillis()))
+        val nextPos = (folders().maxOfOrNull { it.pos } ?: -1L) + 1L
+        d().noteDao().insertFolder(FolderEntity(name = n, createdAt = System.currentTimeMillis(), pos = nextPos))
         return true
     }
 
@@ -72,7 +84,7 @@ object Repo {
     private fun seedIfNeeded() {
         if (d().noteDao().folderCount() == 0) {
             defaultFolders.forEachIndexed { i, n ->
-                d().noteDao().insertFolder(FolderEntity(name = n, createdAt = i.toLong()))
+                d().noteDao().insertFolder(FolderEntity(name = n, createdAt = i.toLong(), pos = i.toLong()))
             }
         }
         if (d().noteDao().countAll() > 0) return
