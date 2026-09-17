@@ -172,7 +172,7 @@
             android:paddingStart="14dp"
             android:paddingTop="8dp"
             android:paddingEnd="14dp"
-            android:paddingBottom="10dp"
+            android:paddingBottom="22dp"
             android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>
