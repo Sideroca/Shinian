@@ -84,6 +84,11 @@ class FolderActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.tvLookF).setOnClickListener { toggleLookF() }
         findViewById<TextView>(R.id.lookCloseF).setOnClickListener { toggleLookF() }
+        // 首次进入某文件夹：把现有通用配置当作起点继承，之后各文件夹独立
+        if (!Settings.prefHas("wall_$wallKey")) Settings.setWall(wallKey, Settings.wall("stack"))
+        if (!Settings.prefHas("scrim_$wallKey")) Settings.setScrim(wallKey, Settings.scrim("stack"))
+        if (!Settings.prefHas("cardop_$wallKey")) Settings.setCardOpacity(wallKey, Settings.cardOpacity("stack"))
+
         lookBar = LookBar(
             this,
             { Settings.wall(wallKey) },
