@@ -107,8 +107,8 @@ class EditActivity : AppCompatActivity() {
         fmtScroll = findViewById(R.id.fmtScroll)
         lookBar = LookBar(this, "note", { applyLook() }, { pickWall.launch("image/*") })
         lookBar.attach(lookInner)
-        findViewById<TextView>(R.id.tvUndo).setOnClickListener { undo() }
-        findViewById<TextView>(R.id.tvRedo).setOnClickListener { redo() }
+        findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }
+        findViewById<ImageView>(R.id.tvRedo).setOnClickListener { redo() }
 
         prevSnap = snapshot()
         etTitle.addTextChangedListener(watcher)
@@ -288,8 +288,8 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun updateButtons() {
-        findViewById<TextView>(R.id.tvUndo).alpha = if (undoStack.isEmpty()) 0.3f else 1f
-        findViewById<TextView>(R.id.tvRedo).alpha = if (redoStack.isEmpty()) 0.3f else 1f
+        findViewById<ImageView>(R.id.tvUndo).alpha = if (undoStack.isEmpty()) 0.3f else 1f
+        findViewById<ImageView>(R.id.tvRedo).alpha = if (redoStack.isEmpty()) 0.3f else 1f
     }
 
     override fun onResume() {
@@ -298,12 +298,11 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun applyLook() {
-        Settings.applyLook(
-            this, "note",
-            findViewById<ImageView>(R.id.bgImage),
-            findViewById<View>(R.id.bgBase),
-            findViewById<View>(R.id.bgScrim)
-        )
+        // 壁纸挂到「窗口背景」：键盘弹出时窗口不缩放，壁纸就不会跟着动
+        window.setBackgroundDrawable(Settings.windowDrawable(this, "note"))
+        findViewById<View>(R.id.bgBase).visibility = View.GONE
+        findViewById<View>(R.id.bgImage).visibility = View.GONE
+        findViewById<View>(R.id.bgScrim).visibility = View.GONE
     }
 
     private fun toggleLook() {

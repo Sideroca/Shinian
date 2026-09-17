@@ -4,8 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import java.io.File
@@ -78,6 +82,25 @@ object Settings {
         while ((o.outWidth / s > maxDim || o.outHeight / s > maxDim) && s < 64) s *= 2
         val o2 = BitmapFactory.Options().apply { inSampleSize = s }
         return BitmapFactory.decodeFile(path, o2)
+    }
+
+    /** 给「窗口背景」用的合成壁纸（壁纸 + 遮罩），键盘弹出也不会跟着缩放 */
+    fun windowDrawable(c: Context, target: String): Drawable {
+        val w = wall(target)
+        val f = customFile(c, target)
+        val base: Drawable = if (w == "custom" && f.exists()) {
+            val bmp = decode(f.absolutePath)
+            if (bmp != null) {
+                BitmapDrawable(c.resources, bmp).apply { gravity = Gravity.FILL }
+            } else {
+                presetDrawable(w.toIntOrNull() ?: 0, target)
+            }
+        } else {
+            presetDrawable(w.toIntOrNull() ?: 0, target)
+        }
+        val scrimLayer = ColorDrawable(baseColor(target))
+        scrimLayer.alpha = scrim(target) * 255 / 100
+        return LayerDrawable(arrayOf(base, scrimLayer))
     }
 
     fun applyLook(c: Context, target: String, image: ImageView, base: View, scrimView: View) {
