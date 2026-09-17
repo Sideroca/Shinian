@@ -122,7 +122,7 @@ class FolderActivity : AppCompatActivity() {
         selecting = false
         if (notes.isEmpty()) {
             val hint = TextView(this).apply {
-                text = "这里还空着 · 点右上角「＋」写第一条"
+                text = "这里还空着 · 点右下角「＋」写第一条"
                 setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
                 textSize = 13f
                 gravity = Gravity.CENTER

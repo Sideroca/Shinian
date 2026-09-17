@@ -102,6 +102,19 @@ class EditActivity : AppCompatActivity() {
             imm.showSoftInput(etContent, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
         }
         etContent.onImageTap = { span -> showImageSizeDialog(span) }
+        // 外观栏打开时：点内容区=收起外观栏（不弹键盘）
+        etContent.setOnTouchListener { _, e ->
+            if (showingLook && e.actionMasked == MotionEvent.ACTION_DOWN) {
+                toggleLook()
+                true
+            } else false
+        }
+        etTitle.setOnTouchListener { _, e ->
+            if (showingLook && e.actionMasked == MotionEvent.ACTION_DOWN) {
+                toggleLook()
+                true
+            } else false
+        }
         etContent.setOnTouchListener { _, e ->
             if (showingLook) {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) toggleLook()
@@ -119,7 +132,7 @@ class EditActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<TextView>(R.id.tvBack3).setOnClickListener { finish() }
+        findViewById<TextView>(R.id.tvBack3).setOnClickListener { if (showingLook) toggleLook() else finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {
             if (showingLook) {
                 toggleLook()
@@ -428,6 +441,10 @@ class EditActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyLook()
+    }
+
+    override fun onBackPressed() {
+        if (showingLook) toggleLook() else super.onBackPressed()
     }
 
     private fun applyLook() {
