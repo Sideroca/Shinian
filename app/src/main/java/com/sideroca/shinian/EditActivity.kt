@@ -1,8 +1,10 @@
 package com.sideroca.shinian
 
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.text.Editable
@@ -19,12 +21,15 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
@@ -44,6 +49,22 @@ class EditActivity : AppCompatActivity() {
     private var prevSnap: Snap? = null
     private var lastChangeAt = 0L
     private var suppress = false
+
+    private lateinit var lookBar: LookBar
+    private lateinit var lookInner: LinearLayout
+    private lateinit var fmtScroll: HorizontalScrollView
+    private var showingLook = false
+
+    private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) startCropFor(uri)
+    }
+    private val cropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            Settings.setWall("note", "custom")
+            lookBar.rebuild()
+            applyLook()
+        }
+    }
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
@@ -80,9 +101,12 @@ class EditActivity : AppCompatActivity() {
             finish()
         }
 
-        findViewById<TextView>(R.id.tvLook).setOnClickListener {
-            startActivity(android.content.Intent(this, AppearanceActivity::class.java).putExtra("target", "note"))
-        }
+        findViewById<TextView>(R.id.tvLook).setOnClickListener { toggleLook() }
+
+        lookInner = findViewById(R.id.lookInner)
+        fmtScroll = findViewById(R.id.fmtScroll)
+        lookBar = LookBar(this, "note", { applyLook() }, { pickWall.launch("image/*") })
+        lookBar.attach(lookInner)
         findViewById<TextView>(R.id.tvUndo).setOnClickListener { undo() }
         findViewById<TextView>(R.id.tvRedo).setOnClickListener { redo() }
 
@@ -280,6 +304,32 @@ class EditActivity : AppCompatActivity() {
             findViewById<View>(R.id.bgBase),
             findViewById<View>(R.id.bgScrim)
         )
+    }
+
+    private fun toggleLook() {
+        showingLook = !showingLook
+        lookInner.visibility = if (showingLook) View.VISIBLE else View.GONE
+        fmtScroll.visibility = if (showingLook) View.GONE else View.VISIBLE
+        if (showingLook) {
+            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(etContent.windowToken, 0)
+        }
+    }
+
+    private fun startCropFor(uri: Uri) {
+        try {
+            val src = File(cacheDir, "crop_src_note.jpg")
+            contentResolver.openInputStream(uri)?.use { input ->
+                src.outputStream().use { out -> input.copyTo(out) }
+            }
+            cropResult.launch(
+                Intent(this, CropActivity::class.java)
+                    .putExtra("src", src.absolutePath)
+                    .putExtra("target", "note")
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+        }
     }
 }
 
