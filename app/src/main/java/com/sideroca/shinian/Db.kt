@@ -51,6 +51,9 @@ interface NoteDao {
     @Insert
     fun insertFolder(f: FolderEntity)
 
+    @Query("DELETE FROM folders WHERE name = :name")
+    fun deleteFolder(name: String)
+
     @Insert
     fun insert(n: Note): Long
 

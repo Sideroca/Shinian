@@ -39,6 +39,12 @@ object Repo {
 
     fun folderNames(): List<String> = folders().map { it.name }
 
+    fun deleteFolder(name: String) {
+        val ids = inFolder(name).map { it.id }
+        if (ids.isNotEmpty()) deleteByIds(ids)
+        d().noteDao().deleteFolder(name)
+    }
+
     fun addFolder(name: String): Boolean {
         val n = name.trim()
         if (n.isEmpty() || n.length > 6) return false

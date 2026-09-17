@@ -28,6 +28,10 @@ object Touch {
 
     fun pressLift(view: View, scale: Float = 0.96f, liftDp: Float = 1.5f) {
         val density = view.resources.displayMetrics.density
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            view.outlineSpotShadowColor = 0x1823201A
+            view.outlineAmbientShadowColor = 0x1223201A
+        }
         view.translationZ = liftDp * density
         view.setOnTouchListener { v, e ->
             when (e.actionMasked) {

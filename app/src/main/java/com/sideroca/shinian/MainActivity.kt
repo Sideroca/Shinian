@@ -45,11 +45,11 @@ class MainActivity : AppCompatActivity() {
         lookBar = LookBar(this, "page", { applyLook() }, { pickWall.launch("image/*") })
         lookBar.attach(findViewById(R.id.lookInner))
         findViewById<TextView>(R.id.btnAppear).setOnClickListener { toggleLook() }
-        Touch.pressLift(findViewById(R.id.btnAppear), 0.95f, 1.5f)
+        Touch.press(findViewById(R.id.btnAppear), 0.95f)
         findViewById<TextView>(R.id.lookClose).setOnClickListener { toggleLook() }
         val fab = findViewById<TextView>(R.id.fabAdd)
         fab.setOnClickListener { askNewFolder() }
-        Touch.pressLift(fab, 0.92f, 2f)
+        Touch.press(fab, 0.92f)
 
         val box = findViewById<LinearLayout>(R.id.rowsBox)
         val lpBox = box.layoutParams as LinearLayout.LayoutParams
@@ -174,6 +174,10 @@ class MainActivity : AppCompatActivity() {
         block.setOnClickListener {
             startActivity(Intent(this, FolderActivity::class.java).putExtra("name", name))
         }
+        block.setOnLongClickListener {
+            confirmDeleteFolder(name)
+            true
+        }
         block.translationZ = dp(1f).toFloat()
         Touch.pressLift(block, 0.96f, 1f)
         if (firstRows) {
@@ -189,6 +193,21 @@ class MainActivity : AppCompatActivity() {
         }
         animIndex++
         return block
+    }
+
+    private fun confirmDeleteFolder(name: String) {
+        val n = Repo.inFolder(name).size
+        val msg = if (n > 0) "其中的 " + n + " 条笔记会一起删除。" else "这个文件夹是空的。"
+        AlertDialog.Builder(this)
+            .setTitle("删除文件夹「" + name + "」？")
+            .setMessage(msg)
+            .setPositiveButton("删除") { _, _ ->
+                Repo.deleteFolder(name)
+                Toast.makeText(this, "已删除「" + name + "」", Toast.LENGTH_SHORT).show()
+                fillRows()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun askNewFolder() {

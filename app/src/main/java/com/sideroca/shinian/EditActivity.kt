@@ -142,7 +142,7 @@ class EditActivity : AppCompatActivity() {
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.marginEnd = dp(8f)
         row.addView(b, lp)
-        Touch.pressLift(b, 0.95f, 1.5f)
+        Touch.press(b, 0.95f)
     }
 
     /** 选中了就作用于选中段；没选中就只作用于「光标所在段落」（不再改全篇） */
