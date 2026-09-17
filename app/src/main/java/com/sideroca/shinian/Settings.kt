@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -13,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import java.io.File
+import kotlin.math.max
 
 /** 外观设置：壁纸（预设 / 相册图）与遮罩浓度，按「页面 / 笔记」分开保存 */
 object Settings {
@@ -91,7 +97,7 @@ object Settings {
         val base: Drawable = if (w == "custom" && f.exists()) {
             val bmp = decode(f.absolutePath)
             if (bmp != null) {
-                BitmapDrawable(c.resources, bmp).apply { gravity = Gravity.FILL }
+                WallDrawable(bmp)
             } else {
                 presetDrawable(w.toIntOrNull() ?: 0, target)
             }
@@ -118,4 +124,30 @@ object Settings {
         scrimView.setBackgroundColor(baseColor(target))
         scrimView.alpha = scrim(target) / 100f
     }
+}
+
+/** 等比裁切绘制（center-crop）：无论容器比例怎么变，都只裁切、不拉伸 */
+class WallDrawable(private val bmp: Bitmap) : Drawable() {
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.isEmpty || bmp.isRecycled) return
+        val scale = max(b.width().toFloat() / bmp.width, b.height().toFloat() / bmp.height)
+        val dw = bmp.width * scale
+        val dh = bmp.height * scale
+        val l = b.left + (b.width() - dw) / 2f
+        val t = b.top + (b.height() - dh) / 2f
+        canvas.drawBitmap(bmp, null, RectF(l, t, l + dw, t + dh), paint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = PixelFormat.OPAQUE
 }
