@@ -34,6 +34,7 @@ class FolderActivity : AppCompatActivity() {
     private var step = 0f
     private var folder = "剧情"
     private var firstBuild = true
+    private var topOffset = 0
     private var notes: List<Note> = emptyList()
 
     private val d by lazy { resources.displayMetrics.density }
@@ -57,10 +58,12 @@ class FolderActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvFolderName).text = folder
         findViewById<TextView>(R.id.tvBack).setOnClickListener { finish() }
         findViewById<TextView>(R.id.tvSelClose).setOnClickListener { exitSelection() }
-        findViewById<TextView>(R.id.tvAdd).setOnClickListener {
+        topOffset = (resources.displayMetrics.heightPixels * 0.16f).toInt()
+        findViewById<TextView>(R.id.fabAddNote).setOnClickListener {
             val id = Repo.create(folder)
             startActivity(Intent(this, EditActivity::class.java).putExtra("id", id))
         }
+        Touch.press(findViewById(R.id.fabAddNote), 0.92f)
 
         colBox = findViewById(R.id.colBox)
         colL = FrameLayout(this)
@@ -164,7 +167,7 @@ class FolderActivity : AppCompatActivity() {
     }
 
     private fun layoutColumn(list: List<FrameLayout>, ns: Float) {
-        var top = 0f
+        var top = topOffset.toFloat()
         for (c in list) {
             setTop(c, top)
             top += ns * (revealMap[c] ?: 1f)
@@ -180,7 +183,7 @@ class FolderActivity : AppCompatActivity() {
     fun maxStep(): Float {
         val hostH = colBox.height
         val n = (maxOf(leftCards.size, rightCards.size) - 1).coerceAtLeast(1)
-        val avail = (hostH - maxCardH - dp(14f)).toFloat()
+        val avail = (hostH - topOffset - maxCardH - dp(14f)).toFloat()
         return (avail / (n * 1.12f)).coerceAtLeast(minStep())
     }
 
@@ -295,7 +298,7 @@ class FolderActivity : AppCompatActivity() {
         val normal = if (selecting) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.tvBack).visibility = normal
         findViewById<TextView>(R.id.tvFolderName).visibility = normal
-        findViewById<TextView>(R.id.tvAdd).visibility = normal
+        findViewById<TextView>(R.id.fabAddNote).visibility = normal
         findViewById<TextView>(R.id.tvSelClose).visibility = vis
         findViewById<TextView>(R.id.tvSelTitle).visibility = vis
         findViewById<LinearLayout>(R.id.selBar).visibility = vis

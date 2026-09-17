@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import android.text.Editable
 import android.text.Layout
@@ -101,11 +102,31 @@ class EditActivity : AppCompatActivity() {
             imm.showSoftInput(etContent, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
         }
         etContent.onImageTap = { span -> showImageSizeDialog(span) }
+        etContent.setOnTouchListener { _, e ->
+            if (showingLook) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) toggleLook()
+                true
+            } else {
+                false
+            }
+        }
+        etTitle.setOnTouchListener { _, e ->
+            if (showingLook) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) toggleLook()
+                true
+            } else {
+                false
+            }
+        }
 
         findViewById<TextView>(R.id.tvBack3).setOnClickListener { finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {
-            Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
-            finish()
+            if (showingLook) {
+                toggleLook()
+            } else {
+                Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
+                finish()
+            }
         }
 
         findViewById<TextView>(R.id.tvLook).setOnClickListener { toggleLook() }
@@ -131,7 +152,7 @@ class EditActivity : AppCompatActivity() {
         fmtButton("A+") { changeSize(true) }
         fmtButton("❝") { toggleQuote() }
         fmtButton("—") { insertDivider() }
-        fmtButton("图") { imageResult.launch("image/*") }
+        fmtButton("插图") { imageResult.launch("image/*") }
     }
 
     private fun fmtButton(label: String, action: () -> Unit) {
