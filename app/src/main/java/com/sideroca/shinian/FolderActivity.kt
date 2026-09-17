@@ -168,7 +168,6 @@ class FolderActivity : AppCompatActivity() {
                 colR.addView(c)
             }
             cards.add(c)
-            circles[c] = c.getChildAt(1) as TextView
             if (firstBuild) {
                 c.alpha = 0f
                 c.translationY = dp(16f).toFloat()
@@ -245,14 +244,6 @@ class FolderActivity : AppCompatActivity() {
             textSize = 9f
             letterSpacing = 0.08f
         }
-        val dateLp = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.START
-        )
-        dateLp.marginStart = dp(12f)
-        dateLp.bottomMargin = dp(7f)
-        card.addView(date, dateLp)
         val excerpt = TextView(this).apply {
             text = RichText.plain(n.content)
             setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
@@ -266,6 +257,14 @@ class FolderActivity : AppCompatActivity() {
         content.addView(titleRow)
         content.addView(excerpt, lpEx)
         card.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        val dateLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START
+        )
+        dateLp.marginStart = dp(12f)
+        dateLp.bottomMargin = dp(7f)
+        card.addView(date, dateLp)
 
         val circle = TextView(this).apply {
             gravity = Gravity.CENTER
@@ -278,6 +277,7 @@ class FolderActivity : AppCompatActivity() {
         clp.topMargin = dp(6f)
         clp.marginEnd = dp(8f)
         card.addView(circle, clp)
+        circles[card] = circle
 
         if (n.isPrivate) card.addView(badge("私", R.color.red))
         if (n.pinned) card.addView(badge("钉", R.color.accent))
