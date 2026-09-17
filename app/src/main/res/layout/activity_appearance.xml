@@ -142,7 +142,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="壁纸与浓度按「页面 / 笔记」分别保存，改完返回即可看到效果。"
+                android:text="选图后可取景裁剪（拖动 / 双指缩放）。壁纸与浓度按「页面 / 笔记」分别保存。"
                 android:textColor="@color/sub"
                 android:textSize="11sp" />
         </LinearLayout>

@@ -66,6 +66,15 @@
             android:layout_weight="1" />
 
         <TextView
+            android:id="@+id/tvLook"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="8dp"
+            android:text="外观"
+            android:textColor="@color/ink"
+            android:textSize="14sp" />
+
+        <TextView
             android:id="@+id/tvDone"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

@@ -1,5 +1,6 @@
 package com.sideroca.shinian
 
+import android.content.Intent
 import android.graphics.Outline
 import android.net.Uri
 import android.os.Bundle
@@ -15,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.io.File
 
 class AppearanceActivity : AppCompatActivity() {
 
@@ -25,12 +27,21 @@ class AppearanceActivity : AppCompatActivity() {
         if (uri != null) saveCustom(pickTarget, uri)
     }
 
+    private val cropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            Settings.setWall(pickTarget, "custom")
+            toast("壁纸已设置")
+            refresh()
+        }
+    }
+
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Settings.init(this)
+        target = intent.getStringExtra("target") ?: "page"
         setContentView(R.layout.activity_appearance)
 
         findViewById<TextView>(R.id.tvBackA).setOnClickListener { finish() }
@@ -59,12 +70,16 @@ class AppearanceActivity : AppCompatActivity() {
 
     private fun saveCustom(t: String, uri: Uri) {
         try {
+            val src = File(cacheDir, "crop_src.jpg")
             contentResolver.openInputStream(uri)?.use { input ->
-                Settings.customFile(this, t).outputStream().use { out -> input.copyTo(out) }
+                src.outputStream().use { out -> input.copyTo(out) }
             }
-            Settings.setWall(t, "custom")
-            toast("壁纸已设置")
-            refresh()
+            pickTarget = t
+            cropResult.launch(
+                Intent(this, CropActivity::class.java)
+                    .putExtra("src", src.absolutePath)
+                    .putExtra("target", t)
+            )
         } catch (e: Exception) {
             toast("图片读取失败，换一张试试")
         }

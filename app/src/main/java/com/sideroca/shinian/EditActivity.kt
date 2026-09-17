@@ -79,6 +79,10 @@ class EditActivity : AppCompatActivity() {
             Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
             finish()
         }
+
+        findViewById<TextView>(R.id.tvLook).setOnClickListener {
+            startActivity(android.content.Intent(this, AppearanceActivity::class.java).putExtra("target", "note"))
+        }
         findViewById<TextView>(R.id.tvUndo).setOnClickListener { undo() }
         findViewById<TextView>(R.id.tvRedo).setOnClickListener { redo() }
 
