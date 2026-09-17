@@ -27,6 +27,60 @@ object Settings {
 
     val presetNames = listOf("无", "米白", "暖黄", "雾蓝", "暮金")
 
+    val openNames = listOf("雾岭", "沙丘", "水彩", "雾原", "蓝湖", "书布")
+
+    private val assetCache = HashMap<String, Bitmap>()
+
+    fun assetPath(i: Int): String = "wallpapers/wl" + (i + 1).toString().padStart(2, '0') + ".jpg"
+
+    fun assetBitmap(c: Context, i: Int, maxDim: Int = 0): Bitmap? {
+        val key = i.toString() + "-" + maxDim
+        assetCache[key]?.let { return it }
+        return try {
+            c.assets.open(assetPath(i)).use { input ->
+                val bmp = if (maxDim <= 0) {
+                    BitmapFactory.decodeStream(input)
+                } else {
+                    val bytes = input.readBytes()
+                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                    var smp = 1
+                    while ((o.outWidth / smp > maxDim || o.outHeight / smp > maxDim) && smp < 32) smp *= 2
+                    val o2 = BitmapFactory.Options().apply { inSampleSize = smp }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o2)
+                }
+                bmp?.also { assetCache[key] = it }
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun openIndex(w: String): Int {
+        if (!w.startsWith("open:")) return -1
+        val i = w.substringAfter("open:").toIntOrNull() ?: -1
+        return if (i in 0 until openNames.size) i else -1
+    }
+
+    /** 相册选图入库前用：带 EXIF 方向纠正的读取 */
+    fun decodeUpright(path: String, maxDim: Int = 1600): Bitmap? {
+        val b = decode(path, maxDim) ?: return null
+        val ori = try {
+            androidx.exifinterface.media.ExifInterface(path)
+                .getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)
+        } catch (e: Exception) {
+            1
+        }
+        val m = android.graphics.Matrix()
+        when (ori) {
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+        }
+        if (m.isIdentity) return b
+        return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+    }
+
     fun init(c: Context) {
         if (!::sp.isInitialized) {
             sp = c.applicationContext.getSharedPreferences("shinian", Context.MODE_PRIVATE)
@@ -94,6 +148,7 @@ object Settings {
     fun windowDrawable(c: Context, target: String): Drawable {
         val w = wall(target)
         val f = customFile(c, target)
+        val oi = openIndex(w)
         val base: Drawable = if (w == "custom" && f.exists()) {
             val bmp = decode(f.absolutePath)
             if (bmp != null) {
@@ -101,6 +156,9 @@ object Settings {
             } else {
                 presetDrawable(w.toIntOrNull() ?: 0, target)
             }
+        } else if (oi >= 0) {
+            val bmp = assetBitmap(c, oi)
+            if (bmp != null) WallDrawable(bmp) else presetDrawable(w.toIntOrNull() ?: 0, target)
         } else {
             presetDrawable(w.toIntOrNull() ?: 0, target)
         }
@@ -112,9 +170,14 @@ object Settings {
     fun applyLook(c: Context, target: String, image: ImageView, base: View, scrimView: View) {
         val w = wall(target)
         val f = customFile(c, target)
+        val oi = openIndex(w)
         if (w == "custom" && f.exists()) {
             image.visibility = View.VISIBLE
             image.setImageBitmap(decode(f.absolutePath))
+            base.background = ColorDrawable(baseColor(target))
+        } else if (oi >= 0 && assetBitmap(c, oi) != null) {
+            image.visibility = View.VISIBLE
+            image.setImageBitmap(assetBitmap(c, oi))
             base.background = ColorDrawable(baseColor(target))
         } else {
             image.visibility = View.GONE

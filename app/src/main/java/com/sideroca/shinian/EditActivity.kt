@@ -1,6 +1,7 @@
 package com.sideroca.shinian
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -27,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.io.File
@@ -39,7 +41,7 @@ class EditActivity : AppCompatActivity() {
 
     private var noteId = -1L
     private lateinit var etTitle: EditText
-    private lateinit var etContent: EditText
+    private lateinit var etContent: NoteEditText
     private lateinit var tvMeta: TextView
 
     private data class Snap(val title: String, val content: SpannableStringBuilder)
@@ -57,6 +59,9 @@ class EditActivity : AppCompatActivity() {
 
     private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) startCropFor(uri)
+    }
+    private val imageResult = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) insertImage(uri)
     }
     private val cropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK) {
@@ -87,7 +92,7 @@ class EditActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.tvChip3).text = note.folder
         etTitle.setText(note.title)
-        etContent.setText(RichText.fromJson(note.content, d))
+        etContent.setText(RichText.fromJson(this, note.content, d))
         etContent.setSelection(etContent.text.length)
         updateMeta()
         etContent.requestFocus()
@@ -95,6 +100,7 @@ class EditActivity : AppCompatActivity() {
             val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             imm.showSoftInput(etContent, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
         }
+        etContent.onImageTap = { span -> showImageSizeDialog(span) }
 
         findViewById<TextView>(R.id.tvBack3).setOnClickListener { finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {
@@ -125,6 +131,7 @@ class EditActivity : AppCompatActivity() {
         fmtButton("A+") { changeSize(true) }
         fmtButton("❝") { toggleQuote() }
         fmtButton("—") { insertDivider() }
+        fmtButton("图") { imageResult.launch("image/*") }
     }
 
     private fun fmtButton(label: String, action: () -> Unit) {
@@ -251,6 +258,73 @@ class EditActivity : AppCompatActivity() {
         val seg = "\n" + "─".repeat(12) + "\n"
         t.insert(pos, seg)
         etContent.setSelection((pos + seg.length).coerceAtMost(t.length))
+    }
+
+    private fun insertImage(uri: Uri) {
+        try {
+            val bmp = contentResolver.openInputStream(uri)?.use { input ->
+                val tmp = File(cacheDir, "note_img_src.jpg")
+                tmp.outputStream().use { out -> input.copyTo(out) }
+                Settings.decodeUpright(tmp.absolutePath, 1600)
+            }
+            if (bmp == null) {
+                Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val file = File(filesDir, "image_" + System.currentTimeMillis() + ".jpg")
+            file.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 88, out) }
+            commit()
+            val pos = etContent.selectionStart.coerceIn(0, etContent.text.length)
+            val seg = "\n\uFFFC\n"
+            etContent.text.insert(pos, seg)
+            val imgPos = pos + 1
+            val maxW = (etContent.width - dp(44f)).coerceAtLeast(dp(120f))
+            val w = maxW.coerceAtMost(bmp.width).coerceAtLeast(dp(96f))
+            etContent.text.setSpan(RichImageSpan(this, bmp, file.absolutePath, w), imgPos, imgPos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            etContent.setSelection(imgPos + 2)
+            etContent.invalidate()
+        } catch (e: Exception) {
+            Toast.makeText(this, "图片插入失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showImageSizeDialog(span: RichImageSpan) {
+        val maxW = (etContent.width - dp(44f)).coerceAtLeast(dp(120f))
+        val minW = (maxW * 0.25f).toInt()
+        val range = (maxW - minW).coerceAtLeast(1)
+        val slider = android.widget.SeekBar(this)
+        slider.max = 100
+        slider.progress = (((span.widthPx - minW).toFloat() / range) * 100).toInt().coerceIn(0, 100)
+        val wrap = LinearLayout(this)
+        wrap.setPadding(dp(20f), dp(16f), dp(20f), 0)
+        wrap.addView(slider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        slider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                span.widthPx = minW + (range * p / 100f).toInt()
+                val t = etContent.text
+                val st = t.getSpanStart(span)
+                if (st >= 0) {
+                    t.setSpan(span, st, st + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                etContent.invalidate()
+            }
+
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        AlertDialog.Builder(this)
+            .setTitle("图片大小")
+            .setView(wrap)
+            .setPositiveButton("完成") { _, _ -> commit() }
+            .setNeutralButton("删除图片") { _, _ ->
+                commit()
+                val t = etContent.text
+                val st = t.getSpanStart(span)
+                val en = t.getSpanEnd(span)
+                if (st >= 0 && en > st) t.delete(st, en)
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun snapshot(): Snap =

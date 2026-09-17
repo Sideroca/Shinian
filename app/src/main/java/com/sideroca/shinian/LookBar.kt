@@ -39,6 +39,9 @@ class LookBar(
         Settings.presetNames.forEachIndexed { i, nm ->
             row.addView(buildTile(i, nm, d))
         }
+        Settings.openNames.forEachIndexed { i, nm ->
+            row.addView(buildOpenTile(i, nm, d))
+        }
         row.addView(buildCustomTile(d))
         val hsv = HorizontalScrollView(activity)
         hsv.isHorizontalScrollBarEnabled = false
@@ -110,6 +113,71 @@ class LookBar(
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).also { it.topMargin = dp(6f) }
         cell.addView(box)
+        cell.addView(lab)
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.marginEnd = dp(10f)
+        cell.layoutParams = lp
+        Touch.press(cell, 0.96f)
+        return cell
+    }
+
+    private fun buildOpenTile(i: Int, name: String, d: Float): LinearLayout {
+        val sel = Settings.wall(target) == "open:" + i
+        fun dp(v: Float) = (v * d).toInt()
+        val cell = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isClickable = true
+            setOnClickListener {
+                Settings.setWall(target, "open:" + i)
+                rebuild()
+                onChange()
+            }
+        }
+        val holder = FrameLayout(activity)
+        holder.layoutParams = LinearLayout.LayoutParams(dp(82f), dp(146f))
+        holder.clipToOutline = true
+        holder.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, o: Outline) {
+                o.setRoundRect(0, 0, v.width, v.height, 16 * d)
+            }
+        }
+        val bmp = Settings.assetBitmap(activity, i, 360)
+        if (bmp != null) {
+            val im = ImageView(activity)
+            im.scaleType = ImageView.ScaleType.CENTER_CROP
+            im.setImageBitmap(bmp)
+            holder.addView(im, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        } else {
+            holder.background = Settings.boxDrawable(0, false, d)
+        }
+        val rim = View(activity)
+        val rd = android.graphics.drawable.GradientDrawable()
+        rd.cornerRadius = 16 * d
+        rd.setColor(0x00000000)
+        val rw = if (sel) (2.5f * d).toInt() else (1 * d).toInt()
+        rd.setStroke(rw, if (sel) 0xFFB08D4F.toInt() else 0xFFE6DDC6.toInt())
+        rim.background = rd
+        holder.addView(rim, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        val lab = TextView(activity).apply {
+            text = name
+            textSize = 10f
+            setTextColor(ContextCompat.getColor(activity, if (sel) R.color.accent else R.color.ink))
+        }
+        lab.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).also { it.topMargin = dp(6f) }
+        cell.addView(holder)
         cell.addView(lab)
         val lp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
