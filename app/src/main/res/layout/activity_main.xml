@@ -93,20 +93,10 @@
             android:background="@drawable/bg_hair" />
 
         <LinearLayout
-            android:id="@+id/row1"
+            android:id="@+id/rowsBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:gravity="center"
-            android:orientation="horizontal" />
-
-        <LinearLayout
-            android:id="@+id/row2"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:orientation="horizontal" />
+            android:orientation="vertical" />
     </LinearLayout>
     <LinearLayout
         android:id="@+id/lookPanel"
