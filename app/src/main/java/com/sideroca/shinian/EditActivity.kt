@@ -135,13 +135,14 @@ class EditActivity : AppCompatActivity() {
             maxLines = 1
             setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
             setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
-            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_badge)
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
             setOnClickListener { action() }
         }
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.marginEnd = dp(8f)
         row.addView(b, lp)
+        Touch.pressLift(b, 0.95f, 1.5f)
     }
 
     /** 选中了就作用于选中段；没选中就只作用于「光标所在段落」（不再改全篇） */

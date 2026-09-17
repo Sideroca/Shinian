@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity() {
         lookBar = LookBar(this, "page", { applyLook() }, { pickWall.launch("image/*") })
         lookBar.attach(findViewById(R.id.lookInner))
         findViewById<TextView>(R.id.btnAppear).setOnClickListener { toggleLook() }
+        Touch.pressLift(findViewById(R.id.btnAppear), 0.95f, 1.5f)
         findViewById<TextView>(R.id.lookClose).setOnClickListener { toggleLook() }
         applyLook()
         fillRows()
@@ -116,13 +117,8 @@ class MainActivity : AppCompatActivity() {
                     Intent(this, FolderActivity::class.java).putExtra("name", f.name)
                 )
             }
-            block.setOnTouchListener { v, e ->
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
-                }
-                false
-            }
+            block.translationZ = dp(1f).toFloat()
+            Touch.pressLift(block, 0.96f, 1f)
             if (animate) {
                 block.alpha = 0f
                 block.translationY = dp(14f).toFloat()

@@ -45,6 +45,7 @@ class LookBar(
                     onChange()
                 }
             }
+            Touch.press(cell, 0.95f)
             val box = View(activity)
             box.layoutParams = LinearLayout.LayoutParams(dp(42f), dp(48f))
             box.background = Settings.boxDrawable(i, sel, d)
@@ -75,6 +76,7 @@ class LookBar(
             isClickable = true
             setOnClickListener { onPick() }
         }
+        Touch.press(cell, 0.95f)
         val holder = FrameLayout(activity)
         holder.layoutParams = LinearLayout.LayoutParams(dp(42f), dp(48f))
         holder.background = Settings.boxDrawable(0, Settings.wall(target) == "custom", d)

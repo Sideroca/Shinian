@@ -73,7 +73,7 @@
                 android:id="@+id/btnAppear"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_badge"
+                android:background="@drawable/bg_btn_line"
                 android:paddingStart="14dp"
                 android:paddingTop="7dp"
                 android:paddingEnd="14dp"

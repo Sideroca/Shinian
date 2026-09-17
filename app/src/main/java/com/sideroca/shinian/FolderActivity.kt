@@ -245,13 +245,8 @@ class FolderActivity : AppCompatActivity() {
         if (n.isPrivate) card.addView(badge("私", R.color.red))
         if (n.pinned) card.addView(badge("钉", R.color.accent))
 
-        card.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.975f).scaleY(0.975f).setDuration(70).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
-            }
-            false
-        }
+        card.translationZ = dp(1.2f).toFloat()
+        Touch.pressLift(card, 0.975f, 1.2f)
         card.setOnClickListener { if (selecting) toggle(card) else openEditor(n) }
         card.setOnLongClickListener {
             if (!selecting) enterSelection(card)
