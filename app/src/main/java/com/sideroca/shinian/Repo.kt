@@ -16,12 +16,18 @@ object Repo {
         }
     }
 
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE notes ADD COLUMN wall TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
         if (db == null) {
             db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .allowMainThreadQueries()
                 .build()
             seedIfNeeded()

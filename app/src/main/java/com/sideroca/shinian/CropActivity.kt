@@ -235,7 +235,8 @@ class CropActivity : AppCompatActivity() {
         val outH = max(1, (outW * (fh / fw)).toInt())
         val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
         try {
-            Settings.customFile(this, target).outputStream().use { out ->
+            val outFile = intent.getStringExtra("outPath")?.let { File(it) } ?: Settings.customFile(this, target)
+            outFile.outputStream().use { out ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
             }
             File(srcPath).delete()

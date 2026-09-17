@@ -12,11 +12,15 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.io.File
 
-/** 壁纸浮层：大缩略图条（照小米规格）+ 遮罩浓度（我们的加项），改一下实时生效 */
+/** 壁纸浮层：大缩略图条 + 遮罩浓度；壁纸目标由外部读写（页面/堆叠页/单条笔记均可） */
 class LookBar(
     private val activity: AppCompatActivity,
-    private val target: String,
+    private val wallGet: () -> String,
+    private val wallSet: (String) -> Unit,
+    private val scrimTarget: String,
+    private val customProvider: () -> File,
     private val onChange: () -> Unit,
     private val onPick: () -> Unit
 ) {
@@ -34,7 +38,6 @@ class LookBar(
         val d = activity.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
 
-        // ===== 壁纸大图条 =====
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         Settings.presetNames.forEachIndexed { i, nm ->
             row.addView(buildTile(i, nm, d))
@@ -48,7 +51,6 @@ class LookBar(
         hsv.addView(row)
         c.addView(hsv)
 
-        // ===== 遮罩浓度 =====
         val sr = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -62,12 +64,12 @@ class LookBar(
         sr.addView(t1)
         val sb = SeekBar(activity)
         sb.max = 100
-        sb.progress = Settings.scrim(target)
+        sb.progress = Settings.scrim(scrimTarget)
         val lpSb = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         lpSb.marginStart = dp(8f)
         sr.addView(sb, lpSb)
         val tv = TextView(activity).apply {
-            text = Settings.scrim(target).toString() + "%"
+            text = Settings.scrim(scrimTarget).toString() + "%"
             textSize = 12f
             setTextColor(ContextCompat.getColor(activity, R.color.ink))
             minWidth = dp(42f)
@@ -77,7 +79,7 @@ class LookBar(
         sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                 tv.text = p.toString() + "%"
-                Settings.setScrim(target, p)
+                Settings.setScrim(scrimTarget, p)
                 onChange()
             }
 
@@ -96,14 +98,14 @@ class LookBar(
     }
 
     private fun buildTile(i: Int, name: String, d: Float): LinearLayout {
-        val sel = Settings.wall(target) == i.toString()
+        val sel = wallGet() == i.toString()
         fun dp(v: Float) = (v * d).toInt()
         val cell = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
             setOnClickListener {
-                Settings.setWall(target, i.toString())
+                wallSet(i.toString())
                 rebuild()
                 onChange()
             }
@@ -132,15 +134,26 @@ class LookBar(
         return cell
     }
 
+    private fun ringView(sel: Boolean, d: Float): View {
+        val rim = View(activity)
+        val rd = android.graphics.drawable.GradientDrawable()
+        rd.cornerRadius = 16 * d
+        rd.setColor(0x00000000)
+        val rw = if (sel) (2.5f * d).toInt() else (1 * d).toInt()
+        rd.setStroke(rw, if (sel) 0xFFB08D4F.toInt() else 0xFFE6DDC6.toInt())
+        rim.background = rd
+        return rim
+    }
+
     private fun buildOpenTile(i: Int, name: String, d: Float): LinearLayout {
-        val sel = Settings.wall(target) == "open:" + i
+        val sel = wallGet() == "open:" + i
         fun dp(v: Float) = (v * d).toInt()
         val cell = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
             setOnClickListener {
-                Settings.setWall(target, "open:" + i)
+                wallSet("open:" + i)
                 rebuild()
                 onChange()
             }
@@ -165,14 +178,7 @@ class LookBar(
         } else {
             holder.background = Settings.boxDrawable(0, false, d)
         }
-        val rim = View(activity)
-        val rd = android.graphics.drawable.GradientDrawable()
-        rd.cornerRadius = 16 * d
-        rd.setColor(0x00000000)
-        val rw = if (sel) (2.5f * d).toInt() else (1 * d).toInt()
-        rd.setStroke(rw, if (sel) 0xFFB08D4F.toInt() else 0xFFE6DDC6.toInt())
-        rim.background = rd
-        holder.addView(rim, FrameLayout.LayoutParams(
+        holder.addView(ringView(sel, d), FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
@@ -198,7 +204,7 @@ class LookBar(
     }
 
     private fun buildCustomTile(d: Float): LinearLayout {
-        val sel = Settings.wall(target) == "custom"
+        val sel = wallGet() == "custom"
         fun dp(v: Float) = (v * d).toInt()
         val cell = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -208,7 +214,7 @@ class LookBar(
         }
         val holder = FrameLayout(activity)
         holder.layoutParams = LinearLayout.LayoutParams(dp(82f), dp(146f))
-        val f = Settings.customFile(activity, target)
+        val f = customProvider()
         if (f.exists()) {
             holder.clipToOutline = true
             holder.outlineProvider = object : ViewOutlineProvider() {
@@ -223,14 +229,7 @@ class LookBar(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
-            val rim = View(activity)
-            val rd = android.graphics.drawable.GradientDrawable()
-            rd.cornerRadius = 16 * d
-            rd.setColor(0x00000000)
-            val rw = if (sel) (2.5f * d).toInt() else (1 * d).toInt()
-            rd.setStroke(rw, if (sel) 0xFFB08D4F.toInt() else 0xFFE6DDC6.toInt())
-            rim.background = rd
-            holder.addView(rim, FrameLayout.LayoutParams(
+            holder.addView(ringView(sel, d), FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))

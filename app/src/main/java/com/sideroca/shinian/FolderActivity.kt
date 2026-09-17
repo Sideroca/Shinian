@@ -2,6 +2,7 @@ package com.sideroca.shinian
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -12,9 +13,11 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.io.File
 import kotlin.math.abs
 
 class FolderActivity : AppCompatActivity() {
@@ -35,6 +38,18 @@ class FolderActivity : AppCompatActivity() {
     private var folder = "剧情"
     private var firstBuild = true
     private var topOffset = 0
+
+    private lateinit var lookBar: LookBar
+    private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) startCropFor(uri)
+    }
+    private val cropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            Settings.setWall("stack", "custom")
+            lookBar.rebuild()
+            applyLook()
+        }
+    }
     private var notes: List<Note> = emptyList()
 
     private val d by lazy { resources.displayMetrics.density }
@@ -64,6 +79,19 @@ class FolderActivity : AppCompatActivity() {
             startActivity(Intent(this, EditActivity::class.java).putExtra("id", id))
         }
         Touch.press(findViewById(R.id.fabAddNote), 0.92f)
+
+        findViewById<TextView>(R.id.tvLookF).setOnClickListener { toggleLookF() }
+        findViewById<TextView>(R.id.lookCloseF).setOnClickListener { toggleLookF() }
+        lookBar = LookBar(
+            this,
+            { Settings.wall("stack") },
+            { Settings.setWall("stack", it) },
+            "stack",
+            { Settings.customFile(this, "stack") },
+            { applyLook() },
+            { pickWall.launch("image/*") }
+        )
+        lookBar.attach(findViewById(R.id.lookInnerF))
 
         colBox = findViewById(R.id.colBox)
         colL = FrameLayout(this)
@@ -193,7 +221,7 @@ class FolderActivity : AppCompatActivity() {
         val cardH = dp(80f + (h % 4) * 13f)
         val card = FrameLayout(this)
         card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, cardH)
-        card.background = ContextCompat.getDrawable(this, R.drawable.bg_card)
+        card.background = cardBackground(n) ?: ContextCompat.getDrawable(this, R.drawable.bg_card)
         card.tag = n
 
         val content = LinearLayout(this).apply {
@@ -216,9 +244,15 @@ class FolderActivity : AppCompatActivity() {
             setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
             textSize = 9f
             letterSpacing = 0.08f
-            setPadding(dp(4f), dp(2f), dp(26f), 0)
         }
-        titleRow.addView(date)
+        val dateLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START
+        )
+        dateLp.marginStart = dp(12f)
+        dateLp.bottomMargin = dp(7f)
+        card.addView(date, dateLp)
         val excerpt = TextView(this).apply {
             text = RichText.plain(n.content)
             setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
@@ -260,6 +294,29 @@ class FolderActivity : AppCompatActivity() {
         return card
     }
 
+    private fun cardBackground(n: Note): android.graphics.drawable.Drawable? {
+        val w = n.wall
+        if (w.isEmpty()) return null
+        val oi = Settings.openIndex(w)
+        val custom = File(filesDir, "wallnote_" + n.id + ".jpg")
+        return when {
+            w == "custom" && custom.exists() -> {
+                val bmp = Settings.decode(custom.absolutePath, 720) ?: return null
+                CardWallDrawable(bmp, dp(14f).toFloat(), 0x59FBF8F0.toInt(), 0xFFE6DDC6.toInt(), dp(1f).toFloat())
+            }
+            oi >= 0 -> {
+                val bmp = Settings.assetBitmap(this, oi, 720) ?: return null
+                CardWallDrawable(bmp, dp(14f).toFloat(), 0x59FBF8F0.toInt(), 0xFFE6DDC6.toInt(), dp(1f).toFloat())
+            }
+            else -> {
+                val d = Settings.presetDrawable(w.toIntOrNull() ?: 0, "page")
+                d.cornerRadius = dp(14f).toFloat()
+                d.setStroke(dp(1f), 0xFFE6DDC6.toInt())
+                d
+            }
+        }
+    }
+
     private fun badge(text: String, colorRes: Int): TextView {
         val b = TextView(this).apply {
             this.text = text
@@ -299,6 +356,7 @@ class FolderActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvBack).visibility = normal
         findViewById<TextView>(R.id.tvFolderName).visibility = normal
         findViewById<TextView>(R.id.fabAddNote).visibility = normal
+        findViewById<TextView>(R.id.tvLookF).visibility = normal
         findViewById<TextView>(R.id.tvSelClose).visibility = vis
         findViewById<TextView>(R.id.tvSelTitle).visibility = vis
         findViewById<LinearLayout>(R.id.selBar).visibility = vis
@@ -357,9 +415,32 @@ class FolderActivity : AppCompatActivity() {
         startActivity(Intent(this, EditActivity::class.java).putExtra("id", n.id))
     }
 
+    private fun toggleLookF() {
+        val p = findViewById<LinearLayout>(R.id.lookPanelF)
+        val show = p.visibility != View.VISIBLE
+        p.visibility = if (show) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.fabAddNote).visibility = if (show) View.GONE else View.VISIBLE
+    }
+
+    private fun startCropFor(uri: Uri) {
+        try {
+            val src = File(cacheDir, "crop_src_stack.jpg")
+            contentResolver.openInputStream(uri)?.use { input ->
+                src.outputStream().use { out -> input.copyTo(out) }
+            }
+            cropResult.launch(
+                Intent(this, CropActivity::class.java)
+                    .putExtra("src", src.absolutePath)
+                    .putExtra("target", "stack")
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun applyLook() {
         Settings.applyLook(
-            this, "page",
+            this, "stack",
             findViewById<ImageView>(R.id.bgImage),
             findViewById<View>(R.id.bgBase),
             findViewById<View>(R.id.bgScrim)

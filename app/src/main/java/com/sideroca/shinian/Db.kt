@@ -17,6 +17,7 @@ data class Note(
     var folder: String = "剧情",
     var pinned: Boolean = false,
     var isPrivate: Boolean = false,
+    var wall: String = "",
     var updatedAt: Long = 0L
 )
 
@@ -73,7 +74,7 @@ interface NoteDao {
     fun deleteByIds(ids: List<Long>)
 }
 
-@Database(entities = [Note::class, FolderEntity::class], version = 2, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class], version = 3, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 }

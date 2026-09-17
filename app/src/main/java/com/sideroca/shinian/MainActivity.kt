@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
         Repo.init(this)
         setContentView(R.layout.activity_main)
 
-        lookBar = LookBar(this, "page", { applyLook() }, { pickWall.launch("image/*") })
+        lookBar = LookBar(this, { Settings.wall("page") }, { Settings.setWall("page", it) }, "page", { Settings.customFile(this, "page") }, { applyLook() }, { pickWall.launch("image/*") })
         lookBar.attach(findViewById(R.id.lookInner))
         findViewById<TextView>(R.id.btnAppear).setOnClickListener { toggleLook() }
         Touch.press(findViewById(R.id.btnAppear), 0.95f)

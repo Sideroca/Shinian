@@ -25,7 +25,7 @@ object Settings {
 
     private lateinit var sp: SharedPreferences
 
-    val presetNames = listOf("无", "米白", "暖黄", "雾蓝", "暮金")
+    val presetNames = listOf("无", "米白", "暖黄", "雾蓝", "暮金", "天水碧", "竹青", "汝窑", "龙泉")
 
     val openNames = listOf("雾岭", "沙丘", "水彩", "雾原", "蓝湖", "书布")
 
@@ -53,6 +53,19 @@ object Settings {
             }
         } catch (e: Exception) {
             null
+        }
+    }
+
+    fun paperColor(target: String): Int = baseColor(target)
+
+    fun drawableFor(c: Context, w: String, custom: File?, target: String): Drawable {
+        val oi = openIndex(w)
+        return when {
+            w == "custom" && custom != null && custom.exists() ->
+                decode(custom.absolutePath)?.let { WallDrawable(it) } ?: presetDrawable(0, target)
+            oi >= 0 ->
+                assetBitmap(c, oi)?.let { WallDrawable(it) } ?: presetDrawable(0, target)
+            else -> presetDrawable(w.toIntOrNull() ?: 0, target)
         }
     }
 
@@ -120,6 +133,10 @@ object Settings {
                 d.colors = intArrayOf(0xFFF6EEDC.toInt(), 0xFFE9D9B8.toInt())
                 d.orientation = GradientDrawable.Orientation.TL_BR
             }
+            5 -> d.setColor(0xFFD6ECF0.toInt())
+            6 -> d.setColor(0xFFEFF3EA.toInt())
+            7 -> d.setColor(0xFFC7F2F9.toInt())
+            8 -> d.setColor(0xFFDBF9E9.toInt())
             else -> d.setColor(baseColor(target))
         }
         return d

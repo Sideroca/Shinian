@@ -41,6 +41,7 @@ import java.util.Locale
 class EditActivity : AppCompatActivity() {
 
     private var noteId = -1L
+    private var noteWall = ""
     private lateinit var etTitle: EditText
     private lateinit var etContent: NoteEditText
     private lateinit var tvMeta: TextView
@@ -66,7 +67,8 @@ class EditActivity : AppCompatActivity() {
     }
     private val cropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK) {
-            Settings.setWall("note", "custom")
+            noteWall = "custom"
+            autoSave()
             lookBar.rebuild()
             applyLook()
         }
@@ -86,6 +88,7 @@ class EditActivity : AppCompatActivity() {
             finish()
             return
         }
+        noteWall = note.wall
 
         etTitle = findViewById(R.id.etTitle)
         etContent = findViewById(R.id.etContent)
@@ -146,7 +149,7 @@ class EditActivity : AppCompatActivity() {
 
         lookInner = findViewById(R.id.lookInner)
         fmtScroll = findViewById(R.id.fmtScroll)
-        lookBar = LookBar(this, "note", { applyLook() }, { pickWall.launch("image/*") })
+        lookBar = LookBar(this, { noteWall }, { v -> noteWall = v; autoSave() }, "note", { File(filesDir, "wallnote_" + noteId + ".jpg") }, { applyLook() }, { pickWall.launch("image/*") })
         lookBar.attach(lookInner)
         findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }
         findViewById<ImageView>(R.id.tvRedo).setOnClickListener { redo() }
@@ -421,6 +424,7 @@ class EditActivity : AppCompatActivity() {
             n.copy(
                 title = etTitle.text.toString(),
                 content = RichText.toJson(etContent.text, d),
+                wall = noteWall,
                 updatedAt = System.currentTimeMillis()
             )
         )
@@ -448,8 +452,12 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun applyLook() {
-        // 壁纸挂到「窗口背景」：键盘弹出时窗口不缩放，壁纸就不会跟着动
-        window.setBackgroundDrawable(Settings.windowDrawable(this, "note"))
+        // 这条笔记自己的壁纸，挂到「窗口背景」：键盘弹出时窗口不缩放，壁纸不跟着动
+        val custom = File(filesDir, "wallnote_" + noteId + ".jpg")
+        val base = Settings.drawableFor(this, noteWall, custom, "note")
+        val scrimLayer = android.graphics.drawable.ColorDrawable(Settings.paperColor("note"))
+        scrimLayer.alpha = Settings.scrim("note") * 255 / 100
+        window.setBackgroundDrawable(android.graphics.drawable.LayerDrawable(arrayOf(base, scrimLayer)))
         findViewById<View>(R.id.bgBase).visibility = View.GONE
         findViewById<View>(R.id.bgImage).visibility = View.GONE
         findViewById<View>(R.id.bgScrim).visibility = View.GONE
@@ -475,6 +483,7 @@ class EditActivity : AppCompatActivity() {
                 Intent(this, CropActivity::class.java)
                     .putExtra("src", src.absolutePath)
                     .putExtra("target", "note")
+                    .putExtra("outPath", File(filesDir, "wallnote_" + noteId + ".jpg").absolutePath)
             )
         } catch (e: Exception) {
             Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
