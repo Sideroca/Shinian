@@ -47,6 +47,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.btnAppear).setOnClickListener { toggleLook() }
         Touch.pressLift(findViewById(R.id.btnAppear), 0.95f, 1.5f)
         findViewById<TextView>(R.id.lookClose).setOnClickListener { toggleLook() }
+        val fab = findViewById<TextView>(R.id.fabAdd)
+        fab.setOnClickListener { askNewFolder() }
+        Touch.pressLift(fab, 0.92f, 2f)
 
         val box = findViewById<LinearLayout>(R.id.rowsBox)
         val lpBox = box.layoutParams as LinearLayout.LayoutParams
@@ -116,17 +119,21 @@ class MainActivity : AppCompatActivity() {
             rowUse += w + dp(9f)
         }
 
-        val addW = dp(56f)
-        val cap = caps[minOf(capI, caps.size - 1)]
-        if (row == null || inRow >= cap || rowUse + addW + dp(9f) > avail) {
-            startRow()
+        // 「＋」搬到右下角（悬浮按钮）：首次入场给个弹入
+        val fab = findViewById<TextView>(R.id.fabAdd)
+        if (firstRows) {
+            fab.alpha = 0f
+            fab.scaleX = 0.9f
+            fab.scaleY = 0.9f
+            fab.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(280)
+                .setStartDelay((animIndex * 46 + 120).toLong())
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
         }
-        val add = makeAddBlock()
-        val lpA = LinearLayout.LayoutParams(addW, dp(46f))
-        lpA.marginStart = dp(4.5f)
-        lpA.marginEnd = dp(4.5f)
-        add.layoutParams = lpA
-        row?.addView(add)
 
         firstRows = false
     }
@@ -184,21 +191,6 @@ class MainActivity : AppCompatActivity() {
         return block
     }
 
-    private fun makeAddBlock(): TextView {
-        val v = TextView(this).apply {
-            text = "＋"
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_line)
-            isClickable = true
-            setOnClickListener { askNewFolder() }
-        }
-        v.translationZ = dp(1.5f).toFloat()
-        Touch.pressLift(v, 0.94f, 1.5f)
-        return v
-    }
-
     private fun askNewFolder() {
         val input = EditText(this).apply {
             hint = "文件夹名（最多 6 个字）"
@@ -244,7 +236,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleLook() {
         val p = findViewById<LinearLayout>(R.id.lookPanel)
-        p.visibility = if (p.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        val show = p.visibility != View.VISIBLE
+        p.visibility = if (show) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.fabAdd).visibility = if (show) View.GONE else View.VISIBLE
     }
 
     private fun startCropFor(uri: Uri) {
