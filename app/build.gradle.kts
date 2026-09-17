@@ -12,8 +12,8 @@ android {
         applicationId = "com.sideroca.shinian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "0.14.2"
+        versionCode = 18
+        versionName = "0.15"
     }
 
     signingConfigs {
@@ -41,6 +41,9 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    buildFeatures {
+        buildConfig = true
     }
     lint {
         disable.addAll(

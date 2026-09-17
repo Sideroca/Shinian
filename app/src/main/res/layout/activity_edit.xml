@@ -105,13 +105,14 @@
         android:layout_marginTop="12dp"
         android:layout_marginEnd="20dp"
         android:background="@null"
+        android:fontFamily="serif"
         android:hint="标题"
         android:inputType="text"
+        android:letterSpacing="0.02"
         android:maxLines="2"
         android:textColor="@color/ink"
         android:textColorHint="@color/sub"
-        android:textSize="21sp"
-        android:textStyle="bold" />
+        android:textSize="23sp" />
 
     <TextView
         android:id="@+id/tvMeta"

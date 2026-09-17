@@ -45,19 +45,28 @@
                     android:id="@+id/tvTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:fontFamily="serif"
+                    android:letterSpacing="0.06"
                     android:text="拾念"
                     android:textColor="@color/ink"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    android:textSize="26sp" />
 
                 <TextView
+                    android:id="@+id/tvInfo"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="v0.14.2 · 位置微调"
+                    android:layout_marginTop="4dp"
+                    android:letterSpacing="0.1"
+                    android:text="v0.15"
                     android:textColor="@color/sub"
-                    android:textSize="11sp" />
+                    android:textSize="10sp" />
             </LinearLayout>
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginEnd="10dp"
+                android:src="@drawable/ic_mark" />
 
             <TextView
                 android:id="@+id/btnAppear"
@@ -72,6 +81,14 @@
                 android:textColor="@color/ink"
                 android:textSize="13sp" />
         </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginStart="20dp"
+            android:layout_marginTop="12dp"
+            android:layout_marginEnd="20dp"
+            android:background="@drawable/bg_hair" />
 
         <LinearLayout
             android:id="@+id/row1"

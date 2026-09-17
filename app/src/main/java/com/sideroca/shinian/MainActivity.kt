@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -64,14 +65,22 @@ class MainActivity : AppCompatActivity() {
         fillRows()
     }
 
+    private var firstRows = true
+    private var animIndex = 0
+
     private fun fillRows() {
         val counts = HashMap<String, Int>()
         Repo.counts().forEach { counts[it.folder] = it.cnt }
-        fillRow(findViewById(R.id.row1), row1, counts)
-        fillRow(findViewById(R.id.row2), row2, counts)
+        val total = counts.values.sum()
+        findViewById<TextView>(R.id.tvInfo).text =
+            "v" + BuildConfig.VERSION_NAME + " · 共 " + total + " 条 · 本机存储"
+        animIndex = 0
+        fillRow(findViewById(R.id.row1), row1, counts, firstRows)
+        fillRow(findViewById(R.id.row2), row2, counts, firstRows)
+        firstRows = false
     }
 
-    private fun fillRow(row: LinearLayout, items: List<Folder>, counts: Map<String, Int>) {
+    private fun fillRow(row: LinearLayout, items: List<Folder>, counts: Map<String, Int>, animate: Boolean) {
         row.removeAllViews()
         for (f in items) {
             val block = LinearLayout(this).apply {
@@ -82,7 +91,7 @@ class MainActivity : AppCompatActivity() {
                 isClickable = true
                 isFocusable = true
             }
-            val lp = LinearLayout.LayoutParams(dp(f.w.toFloat()), dp(44f))
+            val lp = LinearLayout.LayoutParams(dp(f.w.toFloat()), dp(46f))
             lp.marginStart = dp(4.5f)
             lp.marginEnd = dp(4.5f)
             block.layoutParams = lp
@@ -90,13 +99,14 @@ class MainActivity : AppCompatActivity() {
             val name = TextView(this).apply {
                 text = f.name
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-                textSize = 14.5f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                textSize = 15f
+                setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             }
             val count = TextView(this).apply {
                 text = String.format("%02d", counts[f.name] ?: 0)
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
                 textSize = 10.5f
+                letterSpacing = 0.1f
             }
             block.addView(name)
             block.addView(TextView(this), LinearLayout.LayoutParams(0, 0, 1f))
@@ -106,6 +116,25 @@ class MainActivity : AppCompatActivity() {
                     Intent(this, FolderActivity::class.java).putExtra("name", f.name)
                 )
             }
+            block.setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                }
+                false
+            }
+            if (animate) {
+                block.alpha = 0f
+                block.translationY = dp(14f).toFloat()
+                block.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(280)
+                    .setStartDelay((animIndex * 46).toLong())
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+            }
+            animIndex++
             row.addView(block)
         }
     }

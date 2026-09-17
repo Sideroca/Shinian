@@ -33,6 +33,7 @@ class FolderActivity : AppCompatActivity() {
     private var selecting = false
     private var step = 0f
     private var folder = "剧情"
+    private var firstBuild = true
     private var notes: List<Note> = emptyList()
 
     private val d by lazy { resources.displayMetrics.density }
@@ -137,7 +138,19 @@ class FolderActivity : AppCompatActivity() {
             }
             cards.add(c)
             circles[c] = c.getChildAt(1) as TextView
+            if (firstBuild) {
+                c.alpha = 0f
+                c.translationY = dp(16f).toFloat()
+                c.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(300)
+                    .setStartDelay((i * 44).toLong())
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+            }
         }
+        firstBuild = false
         maxCardH = heightMap.values.maxOrNull() ?: dp(92f)
         step = dp(68f).toFloat()
         colBox.post { if (colBox.height > 0) setSpread(Math.min(step, maxStep())) else setSpread(step) }
@@ -182,15 +195,27 @@ class FolderActivity : AppCompatActivity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), dp(9f), dp(36f), dp(6f))
+            setPadding(dp(12f), dp(9f), dp(10f), dp(6f))
         }
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val title = TextView(this).apply {
             text = titleText
             setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.ink))
-            textSize = 13.5f
+            textSize = 14f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
         }
+        titleRow.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val date = TextView(this).apply {
+            val df = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
+            text = df.format(java.util.Date(n.updatedAt))
+            setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
+            textSize = 9f
+            letterSpacing = 0.08f
+            setPadding(dp(4f), dp(2f), dp(26f), 0)
+        }
+        titleRow.addView(date)
         val excerpt = TextView(this).apply {
             text = RichText.plain(n.content)
             setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
@@ -201,7 +226,7 @@ class FolderActivity : AppCompatActivity() {
         }
         val lpEx = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lpEx.topMargin = dp(3f)
-        content.addView(title)
+        content.addView(titleRow)
         content.addView(excerpt, lpEx)
         card.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
@@ -220,6 +245,13 @@ class FolderActivity : AppCompatActivity() {
         if (n.isPrivate) card.addView(badge("私", R.color.red))
         if (n.pinned) card.addView(badge("钉", R.color.accent))
 
+        card.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.975f).scaleY(0.975f).setDuration(70).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
+            }
+            false
+        }
         card.setOnClickListener { if (selecting) toggle(card) else openEditor(n) }
         card.setOnLongClickListener {
             if (!selecting) enterSelection(card)
