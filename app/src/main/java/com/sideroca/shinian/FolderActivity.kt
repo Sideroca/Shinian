@@ -29,10 +29,20 @@ class FolderActivity : AppCompatActivity() {
     private val selected = mutableSetOf<FrameLayout>()
     private var selecting = false
     private var step = 0f
+    private val revealMap = mutableMapOf<FrameLayout, Float>()
+    private val heightMap = mutableMapOf<FrameLayout, Int>()
+    private var maxCardH = 0
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
-    private fun minStep() = dp(14f).toFloat()
+
+    private fun hashOf(s: String): Int {
+        var h = 7
+        for (c in s) h = h * 31 + c.code
+        return h and 0x7fffffff
+    }
+
+    private fun minStep() = dp(28f).toFloat()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +93,8 @@ class FolderActivity : AppCompatActivity() {
         rightCards.clear()
         cards.clear()
         circles.clear()
+        revealMap.clear()
+        heightMap.clear()
         selected.clear()
         selecting = false
         Data.notes.forEachIndexed { i, n ->
@@ -97,15 +109,24 @@ class FolderActivity : AppCompatActivity() {
             cards.add(c)
             circles[c] = c.getChildAt(1) as TextView
         }
-        step = dp(32f).toFloat()
+        maxCardH = heightMap.values.maxOrNull() ?: dp(92f)
+        step = dp(68f).toFloat()
         colBox.post { if (colBox.height > 0) setSpread(Math.min(step, maxStep())) else setSpread(step) }
         updateSelectionUi()
     }
 
     fun setSpread(ns: Float) {
         step = ns
-        leftCards.forEachIndexed { i, c -> setTop(c, i * ns) }
-        rightCards.forEachIndexed { i, c -> setTop(c, i * ns) }
+        layoutColumn(leftCards, ns)
+        layoutColumn(rightCards, ns)
+    }
+
+    private fun layoutColumn(list: List<FrameLayout>, ns: Float) {
+        var top = 0f
+        for (c in list) {
+            setTop(c, top)
+            top += ns * (revealMap[c] ?: 1f)
+        }
     }
 
     private fun setTop(c: FrameLayout, top: Float) {
@@ -116,26 +137,44 @@ class FolderActivity : AppCompatActivity() {
 
     fun maxStep(): Float {
         val hostH = colBox.height
-        val avail = (hostH - dp(92f) - dp(12f)).toFloat()
         val n = (maxOf(leftCards.size, rightCards.size) - 1).coerceAtLeast(1)
-        return (avail / n).coerceAtLeast(minStep())
+        val avail = (hostH - maxCardH - dp(14f)).toFloat()
+        return (avail / (n * 1.12f)).coerceAtLeast(minStep())
     }
 
     private fun makeCard(n: Data.Note): FrameLayout {
+        val h = hashOf(n.title)
+        val cardH = dp(80f + (h % 4) * 13f)
         val card = FrameLayout(this)
-        card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(92f))
+        card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, cardH)
         card.background = ContextCompat.getDrawable(this, R.drawable.bg_card)
         card.tag = n
 
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(9f), dp(36f), dp(6f))
+        }
         val title = TextView(this).apply {
             text = n.title
             setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.ink))
             textSize = 13.5f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(12f), dp(9f), dp(36f), 0)
         }
-        card.addView(title, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        val excerpt = TextView(this).apply {
+            val raw = (n.content.toString().ifBlank { n.body }).replace('\n', ' ').trim()
+            text = raw
+            setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
+            textSize = 11.5f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setLineSpacing(dp(2f).toFloat(), 1f)
+        }
+        val lpEx = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lpEx.topMargin = dp(3f)
+        content.addView(title)
+        content.addView(excerpt, lpEx)
+        card.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
         val circle = TextView(this).apply {
             gravity = Gravity.CENTER
@@ -157,6 +196,8 @@ class FolderActivity : AppCompatActivity() {
             if (!selecting) enterSelection(card)
             true
         }
+        revealMap[card] = 0.88f + ((h / 7) % 3) * 0.12f
+        heightMap[card] = cardH
         return card
     }
 
