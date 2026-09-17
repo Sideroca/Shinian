@@ -51,6 +51,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.lookClose).setOnClickListener { toggleLook() }
         applyLook()
         fillRows()
+        // 文件夹块整体下移：屏幕高度的 16%
+        val row1v = findViewById<LinearLayout>(R.id.row1)
+        val lpRow1 = row1v.layoutParams as LinearLayout.LayoutParams
+        lpRow1.topMargin = (resources.displayMetrics.heightPixels * 0.16f).toInt() + dp(28f)
+        row1v.layoutParams = lpRow1
     }
 
     override fun onResume() {
