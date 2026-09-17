@@ -126,7 +126,9 @@ object Settings {
         sp.edit().putInt("scrim_" + target, v).apply()
     }
 
-    fun customFile(c: Context, target: String): File = File(c.filesDir, "wall_" + target + ".jpg")
+    fun customFile(c: Context, target: String): File = File(c.filesDir, "wall_" + target.replace(':', '_') + ".jpg")
+
+    fun prefHas(key: String): Boolean = sp.contains(key)
 
     private fun baseColor(target: String): Int =
         if (target == "note") 0xFFFBF8F0.toInt() else 0xFFF6F2E8.toInt()

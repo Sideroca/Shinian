@@ -55,6 +55,12 @@ class MainActivity : AppCompatActivity() {
     private var grabDY = 0f
     private var ghostW = 0
 
+    // ===== 画布（缩放/拖动）=====
+    private var canvasScale = 1f
+    private var canvasTx = 0f
+    private var canvasTy = 0f
+    private lateinit var scaleDetector: android.view.ScaleGestureDetector
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Settings.init(this)
@@ -84,8 +90,61 @@ class MainActivity : AppCompatActivity() {
         lpBox.topMargin = (resources.displayMetrics.heightPixels * 0.16f).toInt() + dp(28f)
         box.layoutParams = lpBox
 
+        // 画布：恢复上次的缩放/位移
+        val cp = getSharedPreferences("canvas", MODE_PRIVATE)
+        canvasScale = cp.getFloat("s", 1f)
+        canvasTx = cp.getFloat("x", 0f)
+        canvasTy = cp.getFloat("y", 0f)
+
+        // 双指缩放（以手指焦点为中心，0.5x ~ 4x）
+        scaleDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+                val old = canvasScale
+                val ns = (old * d.scaleFactor).coerceIn(0.5f, 4f)
+                if (abs(ns - old) < 0.001f) return true
+                val px = d.focusX - box.left
+                val py = d.focusY - box.top
+                val flX = (px - canvasTx) / old
+                val flY = (py - canvasTy) / old
+                canvasScale = ns
+                canvasTx = px - ns * flX
+                canvasTy = py - ns * flY
+                applyCanvas()
+                return true
+            }
+        })
+
+        // 单指拖动（在网格空白处平移画布，松手不归位）
+        var panLX = 0f
+        var panLY = 0f
+        box.isClickable = true
+        box.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    panLX = e.rawX
+                    panLY = e.rawY
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (e.pointerCount == 1) {
+                        canvasTx += e.rawX - panLX
+                        canvasTy += e.rawY - panLY
+                        panLX = e.rawX
+                        panLY = e.rawY
+                        applyCanvas()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
+
         applyLook()
         fillRows()
+        applyCanvas()
+        box.post { applyCanvas() }
 
         val crash = getSharedPreferences("crash", MODE_PRIVATE).getString("last", null)
         if (!crash.isNullOrEmpty()) {
@@ -101,7 +160,42 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         if (dragGhost != null) endDrag(0f, 0f, true)
+        getSharedPreferences("canvas", MODE_PRIVATE).edit()
+            .putFloat("s", canvasScale)
+            .putFloat("x", canvasTx)
+            .putFloat("y", canvasTy)
+            .apply()
         super.onPause()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        try {
+            if (this::scaleDetector.isInitialized) {
+                val pv = findViewById<View>(R.id.rowsBox)?.parent as? View
+                if (pv != null) {
+                    val pl = IntArray(2)
+                    pv.getLocationOnScreen(pl)
+                    val dl = IntArray(2)
+                    window.decorView.getLocationOnScreen(dl)
+                    val copy = MotionEvent.obtain(ev)
+                    copy.offsetLocation((dl[0] - pl[0]).toFloat(), (dl[1] - pl[1]).toFloat())
+                    scaleDetector.onTouchEvent(copy)
+                    copy.recycle()
+                }
+            }
+        } catch (t: Throwable) {
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun applyCanvas() {
+        val box = findViewById<LinearLayout>(R.id.rowsBox)
+        box.pivotX = 0f
+        box.pivotY = 0f
+        box.scaleX = canvasScale
+        box.scaleY = canvasScale
+        box.translationX = canvasTx
+        box.translationY = canvasTy
     }
 
     // ===== 文件夹网格（宽度自适应，每行最多 4 个）=====

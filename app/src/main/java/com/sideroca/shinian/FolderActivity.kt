@@ -36,6 +36,8 @@ class FolderActivity : AppCompatActivity() {
     private var selecting = false
     private var step = 0f
     private var folder = "剧情"
+
+    private val wallKey get() = "stack:" + folder
     private var firstBuild = true
     private var topOffset = 0
 
@@ -45,7 +47,7 @@ class FolderActivity : AppCompatActivity() {
     }
     private val cropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK) {
-            Settings.setWall("stack", "custom")
+            Settings.setWall(wallKey, "custom")
             lookBar.rebuild()
             applyLook()
         }
@@ -84,13 +86,13 @@ class FolderActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.lookCloseF).setOnClickListener { toggleLookF() }
         lookBar = LookBar(
             this,
-            { Settings.wall("stack") },
-            { Settings.setWall("stack", it) },
-            "stack",
-            { Settings.customFile(this, "stack") },
+            { Settings.wall(wallKey) },
+            { Settings.setWall(wallKey, it) },
+            wallKey,
+            { Settings.customFile(this, wallKey) },
             { applyLook(); updateCardAlpha() },
             { pickWall.launch("image/*") },
-            "stack"
+            wallKey
         )
         lookBar.attach(findViewById(R.id.lookInnerF))
 
@@ -224,7 +226,7 @@ class FolderActivity : AppCompatActivity() {
         val bg = cardBackground(n) ?: ContextCompat.getDrawable(this, R.drawable.bg_card)
         if (bg != null) {
             bg.mutate()
-            bg.alpha = (Settings.cardOpacity("stack") * 255 / 100).coerceIn(26, 255)
+            bg.alpha = (Settings.cardOpacity(wallKey) * 255 / 100).coerceIn(26, 255)
             card.background = bg
         }
         card.tag = n
@@ -301,7 +303,7 @@ class FolderActivity : AppCompatActivity() {
     }
 
     private fun updateCardAlpha() {
-        val a = (Settings.cardOpacity("stack") * 255 / 100).coerceIn(26, 255)
+        val a = (Settings.cardOpacity(wallKey) * 255 / 100).coerceIn(26, 255)
         cards.forEach { c2 -> c2.background?.alpha = a }
     }
 
@@ -442,7 +444,7 @@ class FolderActivity : AppCompatActivity() {
             cropResult.launch(
                 Intent(this, CropActivity::class.java)
                     .putExtra("src", src.absolutePath)
-                    .putExtra("target", "stack")
+                    .putExtra("target", wallKey)
             )
         } catch (e: Exception) {
             Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
@@ -451,7 +453,7 @@ class FolderActivity : AppCompatActivity() {
 
     private fun applyLook() {
         Settings.applyLook(
-            this, "stack",
+            this, wallKey,
             findViewById<ImageView>(R.id.bgImage),
             findViewById<View>(R.id.bgBase),
             findViewById<View>(R.id.bgScrim)
