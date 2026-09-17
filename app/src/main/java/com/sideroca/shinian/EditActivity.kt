@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Bundle
+import android.view.View
 import android.text.Editable
 import android.text.Layout
 import android.text.SpannableStringBuilder
@@ -18,6 +19,7 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -49,6 +51,7 @@ class EditActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_edit)
+        Settings.init(this)
         index = intent.getIntExtra("index", -1)
         val note = Data.notes.getOrNull(index)
         if (note == null) {
@@ -246,6 +249,20 @@ class EditActivity : AppCompatActivity() {
     private fun updateButtons() {
         findViewById<TextView>(R.id.tvUndo).alpha = if (undoStack.isEmpty()) 0.3f else 1f
         findViewById<TextView>(R.id.tvRedo).alpha = if (redoStack.isEmpty()) 0.3f else 1f
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyLook()
+    }
+
+    private fun applyLook() {
+        Settings.applyLook(
+            this, "note",
+            findViewById<ImageView>(R.id.bgImage),
+            findViewById<View>(R.id.bgBase),
+            findViewById<View>(R.id.bgScrim)
+        )
     }
 }
 

@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -36,6 +37,7 @@ class FolderActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_folder)
+        Settings.init(this)
 
         findViewById<TextView>(R.id.tvFolderName).text = intent.getStringExtra("name") ?: "文件夹"
         findViewById<TextView>(R.id.tvBack).setOnClickListener { finish() }
@@ -60,10 +62,12 @@ class FolderActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.actDel).setOnClickListener { actDel() }
 
         rebuild()
+        applyLook()
     }
 
     override fun onResume() {
         super.onResume()
+        applyLook()
         if (::colL.isInitialized && !selecting) refreshKeepStep()
     }
 
@@ -261,6 +265,15 @@ class FolderActivity : AppCompatActivity() {
         val idx = Data.notes.indexOfFirst { it === n }
         if (idx < 0) return
         startActivity(Intent(this, EditActivity::class.java).putExtra("index", idx))
+    }
+
+    private fun applyLook() {
+        Settings.applyLook(
+            this, "page",
+            findViewById<ImageView>(R.id.bgImage),
+            findViewById<View>(R.id.bgBase),
+            findViewById<View>(R.id.bgScrim)
+        )
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()

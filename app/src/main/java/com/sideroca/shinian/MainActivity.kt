@@ -3,8 +3,10 @@ package com.sideroca.shinian
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 
@@ -19,27 +21,48 @@ class MainActivity : AppCompatActivity() {
         Folder("素材", 6, 74), Folder("待遴选", 9, 92), Folder("闪译", 21, 78), Folder("杂想", 33, 80)
     )
 
+    private val d by lazy { resources.displayMetrics.density }
+    private fun dp(v: Float) = (v * d).toInt()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Settings.init(this)
         setContentView(R.layout.activity_main)
         fillRow(findViewById(R.id.row1), row1)
         fillRow(findViewById(R.id.row2), row2)
+        findViewById<TextView>(R.id.btnAppear).setOnClickListener {
+            startActivity(Intent(this, AppearanceActivity::class.java))
+        }
+        applyLook()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyLook()
+    }
+
+    private fun applyLook() {
+        Settings.applyLook(
+            this, "page",
+            findViewById<ImageView>(R.id.bgImage),
+            findViewById<View>(R.id.bgBase),
+            findViewById<View>(R.id.bgScrim)
+        )
     }
 
     private fun fillRow(row: LinearLayout, items: List<Folder>) {
-        val d = resources.displayMetrics.density
         for (f in items) {
             val block = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_block)
-                setPadding((12 * d).toInt(), 0, (12 * d).toInt(), 0)
+                setPadding(dp(12f), 0, dp(12f), 0)
                 isClickable = true
                 isFocusable = true
             }
-            val lp = LinearLayout.LayoutParams((f.w * d).toInt(), (44 * d).toInt())
-            lp.marginStart = (4.5f * d).toInt()
-            lp.marginEnd = (4.5f * d).toInt()
+            val lp = LinearLayout.LayoutParams(dp(f.w.toFloat()), dp(44f))
+            lp.marginStart = dp(4.5f)
+            lp.marginEnd = dp(4.5f)
             block.layoutParams = lp
 
             val name = TextView(this).apply {

@@ -1,0 +1,98 @@
+package com.sideroca.shinian
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import android.widget.ImageView
+import java.io.File
+
+/** 外观设置：壁纸（预设 / 相册图）与遮罩浓度，按「页面 / 笔记」分开保存 */
+object Settings {
+
+    private lateinit var sp: SharedPreferences
+
+    val presetNames = listOf("无", "米白", "暖黄", "雾蓝", "暮金")
+
+    fun init(c: Context) {
+        if (!::sp.isInitialized) {
+            sp = c.applicationContext.getSharedPreferences("shinian", Context.MODE_PRIVATE)
+        }
+    }
+
+    fun wall(target: String): String = sp.getString("wall_" + target, "none") ?: "none"
+
+    fun setWall(target: String, v: String) {
+        sp.edit().putString("wall_" + target, v).apply()
+    }
+
+    fun scrim(target: String): Int = sp.getInt("scrim_" + target, 0)
+
+    fun setScrim(target: String, v: Int) {
+        sp.edit().putInt("scrim_" + target, v).apply()
+    }
+
+    fun customFile(c: Context, target: String): File = File(c.filesDir, "wall_" + target + ".jpg")
+
+    private fun baseColor(target: String): Int =
+        if (target == "note") 0xFFFBF8F0.toInt() else 0xFFF6F2E8.toInt()
+
+    private fun gradientOf(idx: Int, target: String): GradientDrawable {
+        val d = GradientDrawable()
+        when (idx) {
+            1 -> d.setColor(0xFFFBF8F0.toInt())
+            2 -> {
+                d.colors = intArrayOf(0xFFFDF4D8.toInt(), 0xFFF7E9BA.toInt())
+                d.orientation = GradientDrawable.Orientation.TL_BR
+            }
+            3 -> {
+                d.colors = intArrayOf(0xFFEAF2F6.toInt(), 0xFFD9E7EF.toInt())
+                d.orientation = GradientDrawable.Orientation.TL_BR
+            }
+            4 -> {
+                d.colors = intArrayOf(0xFFF6EEDC.toInt(), 0xFFE9D9B8.toInt())
+                d.orientation = GradientDrawable.Orientation.TL_BR
+            }
+            else -> d.setColor(baseColor(target))
+        }
+        return d
+    }
+
+    fun presetDrawable(idx: Int, target: String): GradientDrawable = gradientOf(idx, target)
+
+    fun boxDrawable(idx: Int, sel: Boolean, density: Float): GradientDrawable {
+        val d = gradientOf(idx, "page")
+        d.cornerRadius = 10 * density
+        val w = if (sel) (2 * density).toInt() else (1 * density).toInt()
+        d.setStroke(w, if (sel) 0xFFB08D4F.toInt() else 0xFFE6DDC6.toInt())
+        return d
+    }
+
+    fun decode(path: String, maxDim: Int = 2048): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, o)
+        var s = 1
+        while ((o.outWidth / s > maxDim || o.outHeight / s > maxDim) && s < 64) s *= 2
+        val o2 = BitmapFactory.Options().apply { inSampleSize = s }
+        return BitmapFactory.decodeFile(path, o2)
+    }
+
+    fun applyLook(c: Context, target: String, image: ImageView, base: View, scrimView: View) {
+        val w = wall(target)
+        val f = customFile(c, target)
+        if (w == "custom" && f.exists()) {
+            image.visibility = View.VISIBLE
+            image.setImageBitmap(decode(f.absolutePath))
+            base.background = ColorDrawable(baseColor(target))
+        } else {
+            image.visibility = View.GONE
+            image.setImageDrawable(null)
+            base.background = presetDrawable(w.toIntOrNull() ?: 0, target)
+        }
+        scrimView.setBackgroundColor(baseColor(target))
+        scrimView.alpha = scrim(target) / 100f
+    }
+}
