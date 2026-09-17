@@ -143,10 +143,22 @@ class EditActivity : AppCompatActivity() {
         row.addView(b, lp)
     }
 
+    /** 选中了就作用于选中段；没选中就只作用于「光标所在段落」（不再改全篇） */
     private fun selRange(): Pair<Int, Int> {
         val s = etContent.selectionStart
         val e = etContent.selectionEnd
-        return if (s < 0 || e < 0 || s == e) 0 to etContent.length() else minOf(s, e) to maxOf(s, e)
+        if (s < 0 || e < 0 || s == e) return paraRange()
+        return minOf(s, e) to maxOf(s, e)
+    }
+
+    private fun paraRange(): Pair<Int, Int> {
+        val t = etContent.text ?: return 0 to 0
+        val pos = etContent.selectionStart.coerceIn(0, t.length)
+        var a = pos
+        while (a > 0 && t[a - 1] != '\n') a--
+        var b = pos
+        while (b < t.length && t[b] != '\n') b++
+        return a to b
     }
 
     private fun toggleStyle(styleConst: Int) {
