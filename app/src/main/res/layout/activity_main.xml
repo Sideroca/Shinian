@@ -54,7 +54,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="v0.9 · 壁纸取景"
+                    android:text="v0.10 · 格式增强"
                     android:textColor="@color/sub"
                     android:textSize="11sp" />
             </LinearLayout>

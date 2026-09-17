@@ -91,12 +91,13 @@ class EditActivity : AppCompatActivity() {
         etContent.addTextChangedListener(watcher)
         updateButtons()
 
-        fmtButton("B") { toggleStyle(Typeface.BOLD) }
+        fmtButton("B") { toggleBold() }
         fmtButton("I") { toggleStyle(Typeface.ITALIC) }
         fmtButton("U") { toggleSimple(UnderlineSpan::class.java) { UnderlineSpan() } }
         fmtButton("S") { toggleSimple(StrikethroughSpan::class.java) { StrikethroughSpan() } }
         fmtButton("阴影") { toggleSimple(ShadowSpan::class.java) { ShadowSpan() } }
-        fmtButton("A+") { cycleSize() }
+        fmtButton("A-") { changeSize(false) }
+        fmtButton("A+") { changeSize(true) }
         fmtButton("❝") { toggleQuote() }
         fmtButton("—") { insertDivider() }
     }
@@ -141,19 +142,31 @@ class EditActivity : AppCompatActivity() {
         else t.setSpan(factory(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
-    private fun cycleSize() {
+    private fun toggleBold() {
+        commit()
+        val t = etContent.text
+        val (a, b) = selRange()
+        val custom = t.getSpans(a, b, BoldSpan::class.java)
+        val legacy = t.getSpans(a, b, StyleSpan::class.java).filter { it.style == Typeface.BOLD }
+        if (custom.isNotEmpty() || legacy.isNotEmpty()) {
+            custom.forEach { t.removeSpan(it) }
+            legacy.forEach { t.removeSpan(it) }
+        } else {
+            t.setSpan(BoldSpan(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun changeSize(up: Boolean) {
         commit()
         val t = etContent.text
         val (a, b) = selRange()
         val spans = t.getSpans(a, b, RelativeSizeSpan::class.java)
         val cur = spans.firstOrNull()?.sizeChange ?: 1f
         spans.forEach { t.removeSpan(it) }
-        val next = when {
-            cur < 1.1f -> 1.15f
-            cur < 1.25f -> 1.3f
-            else -> 1.0f
+        val next = if (up) (cur * 1.12f).coerceAtMost(2.4f) else (cur * 0.89f).coerceAtLeast(0.6f)
+        if (next <= 0.99f || next >= 1.01f) {
+            t.setSpan(RelativeSizeSpan(next), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        if (next != 1f) t.setSpan(RelativeSizeSpan(next), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun toggleQuote() {
@@ -273,6 +286,14 @@ class EditActivity : AppCompatActivity() {
 class ShadowSpan : CharacterStyle() {
     override fun updateDrawState(tp: TextPaint) {
         tp.setShadowLayer(4f, 0f, 2f, 0x66000000)
+    }
+}
+
+/** 加强版加粗：真·粗体字面 + 仿粗体叠加，笔笔更厚、"加深"明显 */
+class BoldSpan : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        tp.typeface = Typeface.create(tp.typeface ?: Typeface.DEFAULT, Typeface.BOLD)
+        tp.isFakeBoldText = true
     }
 }
 
