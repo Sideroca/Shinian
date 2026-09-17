@@ -5,6 +5,10 @@ on:
   push:
     branches: [ main, master ]
 
+concurrency:
+  group: shinian-build
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -49,8 +53,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest app/build/outputs/apk/debug/Shinian.apk \
-            --title "拾念 · 最新构建（latest）" \
-            --notes "每次推送自动更新。直接点 Assets 里的 Shinian.apk 下载安装（覆盖安装即可）。" \
-            --latest
+          set -e
+          APK=app/build/outputs/apk/debug/Shinian.apk
+          # 有旧发布就覆盖上传（不再先删后建，避免出现"删了建不回来"的空窗）
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "$APK" --clobber
+            gh release edit latest --latest
+          else
+            gh release create latest "$APK" \
+              --title "拾念 · 最新构建（latest）" \
+              --notes "每次推送自动更新。直接点 Assets 里的 Shinian.apk 下载安装（覆盖安装即可）。" \
+              --latest
+          fi
+          # 把 latest 标签指向本次提交（失败不致命）
+          git tag -f latest "$GITHUB_SHA"
+          git push -f origin latest || true
