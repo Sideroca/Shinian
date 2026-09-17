@@ -132,6 +132,7 @@ class EditActivity : AppCompatActivity() {
         val b = TextView(this).apply {
             text = label
             textSize = 13f
+            maxLines = 1
             setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
             setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_badge)
