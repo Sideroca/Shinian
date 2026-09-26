@@ -32,7 +32,7 @@ class ParticleOverlay @JvmOverloads constructor(
     init {
         isClickable = false
         isFocusable = false
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean = false
