@@ -186,4 +186,9 @@
             android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>
+
+    <com.sideroca.shinian.ParticleOverlay
+        android:id="@+id/fxOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 </FrameLayout>

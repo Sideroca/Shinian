@@ -57,6 +57,10 @@ class EditActivity : AppCompatActivity() {
 
     private lateinit var lookBar: LookBar
     private lateinit var lookInner: LinearLayout
+    private lateinit var fxOverlay: ParticleOverlay
+    private var fxStart = 0
+    private var fxBefore = 0
+    private var fxAfter = 0
     private lateinit var fmtScroll: HorizontalScrollView
     private var showingLook = false
 
@@ -114,6 +118,10 @@ class EditActivity : AppCompatActivity() {
         val tfBody = Fonts.typeface(this, Settings.editorFont())
         etTitle.typeface = tfBody
         etContent.typeface = tfBody
+
+        // 燃烧的粒子：删除文字 → 余烬飘散；输入 → 少量火星
+        fxOverlay = findViewById(R.id.fxOverlay)
+        etContent.addTextChangedListener(fxWatcher)
 
         findViewById<TextView>(R.id.tvBack3).setOnClickListener { if (showingLook) toggleLook() else finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {
@@ -646,6 +654,65 @@ class EditActivity : AppCompatActivity() {
         lastChangeAt = System.currentTimeMillis()
         autoSave()
         updateButtons()
+    }
+
+    /** 粒子特效监听：只负责在删除/输入时放飞粒子，与 autosave 逻辑解耦 */
+    private val fxWatcher = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+            fxStart = start
+            fxBefore = count
+            fxAfter = after
+            if (count > after && count in 1..60) {
+                try {
+                    val lay = etContent.layout ?: return
+                    if (lay.text.isEmpty()) return
+                    val n = minOf(count, 6)
+                    val loc = IntArray(2)
+                    etContent.getLocationInWindow(loc)
+                    val loc2 = IntArray(2)
+                    fxOverlay.getLocationInWindow(loc2)
+                    for (i in 0 until n) {
+                        val off = (start + if (n == 1) 0 else i * (count - 1) / (n - 1))
+                            .coerceIn(0, lay.text.length - 1)
+                        val line = lay.getLineForOffset(off)
+                        val x = lay.getPrimaryHorizontal(off) + etContent.paddingLeft - etContent.scrollX
+                        val y = lay.getLineTop(line) + etContent.paddingTop - etContent.scrollY +
+                            lay.getLineHeight(line) * 0.7f
+                        fxOverlay.burn(
+                            (loc[0] - loc2[0] + x).toFloat(),
+                            (loc[1] - loc2[1] + y).toFloat()
+                        )
+                    }
+                } catch (e: Exception) {
+                    // 特效失败不影响编辑
+                }
+            }
+        }
+
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+        override fun afterTextChanged(s: Editable?) {
+            if (fxAfter > fxBefore && fxAfter in 1..4) {
+                try {
+                    val lay = etContent.layout ?: return
+                    if (lay.text.isEmpty()) return
+                    val off = (fxStart + fxAfter).coerceIn(0, lay.text.length - 1)
+                    val line = lay.getLineForOffset(off)
+                    val x = lay.getPrimaryHorizontal(off) + etContent.paddingLeft - etContent.scrollX
+                    val y = lay.getLineTop(line) + etContent.paddingTop - etContent.scrollY +
+                        lay.getLineHeight(line) * 0.7f
+                    val loc = IntArray(2)
+                    etContent.getLocationInWindow(loc)
+                    val loc2 = IntArray(2)
+                    fxOverlay.getLocationInWindow(loc2)
+                    fxOverlay.spark(
+                        (loc[0] - loc2[0] + x).toFloat(),
+                        (loc[1] - loc2[1] + y).toFloat()
+                    )
+                } catch (e: Exception) {
+                }
+            }
+        }
     }
 
     private val watcher = object : TextWatcher {
