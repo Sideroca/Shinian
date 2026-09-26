@@ -99,10 +99,11 @@ class EditActivity : AppCompatActivity() {
         etContent.setText(RichText.fromJson(this, note.content, d))
         etContent.setSelection(etContent.text.length)
         updateMeta()
-        etContent.requestFocus()
-        // 键盘不自动弹：双击正文/标题才唤出（防误触，单击可自由滚动浏览）
+        // 键盘不自动弹：不主动聚焦；双击正文/标题才唤出键盘
         etTitle.showSoftInputOnFocus = false
         etContent.showSoftInputOnFocus = false
+        etTitle.clearFocus()
+        etContent.clearFocus()
         etContent.onImageTap = { span -> showImageSizeDialog(span) }
         // 触摸策略：单击 = 浏览/放光标（不弹键盘）；双击 = 唤出键盘；外观栏打开时点一下 = 收起
         installTouch(etTitle)
@@ -149,6 +150,9 @@ class EditActivity : AppCompatActivity() {
     private var lastTapAt = 0L
     private var tapDownX = 0f
     private var tapDownY = 0f
+
+    /** 当前输入字号（A+ / A- 的档位；之后继续输入的文字会延续它） */
+    private var curSize = 1f
 
     private fun installTouch(et: EditText) {
         et.showSoftInputOnFocus = false
@@ -271,12 +275,24 @@ class EditActivity : AppCompatActivity() {
         val t = etContent.text
         val (a, b) = selRange()
         val spans = t.getSpans(a, b, RelativeSizeSpan::class.java)
-        val cur = spans.firstOrNull()?.sizeChange ?: 1f
-        spans.forEach { t.removeSpan(it) }
-        val next = if (up) (cur * 1.12f).coerceAtMost(2.4f) else (cur * 0.89f).coerceAtLeast(0.6f)
-        if (next <= 0.99f || next >= 1.01f) {
-            t.setSpan(RelativeSizeSpan(next), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val base = spans.firstOrNull()?.sizeChange ?: curSize
+        var lo = a
+        var hi = b
+        for (s in spans) {
+            val st = t.getSpanStart(s)
+            val en = t.getSpanEnd(s)
+            if (st >= 0 && st < lo) lo = st
+            if (en > hi) hi = en
         }
+        spans.forEach { t.removeSpan(it) }
+        var next = if (up) (base * 1.12f).coerceAtMost(2.4f) else (base * 0.89f).coerceAtLeast(0.6f)
+        if (next <= 0.99f || next >= 1.01f) {
+            // INCLUSIVE：继续输入的文字会"长进"这个范围 —— A+ 之后接着打字，字号得以延续
+            t.setSpan(RelativeSizeSpan(next), lo, hi, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        } else {
+            next = 1f
+        }
+        curSize = next
     }
 
     private fun toggleQuote() {
