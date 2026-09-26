@@ -6,12 +6,12 @@
 <title>拾念 · 试验田 01 — 推挤与回弹</title>
 <!--
   ===== 拾念 · 试验田 01 =====
-  目的：验证「卡片推挤 + 弹簧回弹」的物理手感（不完全堆叠的物理升级版）。
-  技术：Matter.js（本地 lib/matter.min.js，离线可用）；自绘 Canvas 保持拾念视觉。
+  目的：验证「自由摆放」——拖动卡片、松手即定；推挤/甩出保留物理味。（v0.2 起不再自动回位）
+  技术：Matter.js（已内联，单文件离线可用）；自绘 Canvas 保持拾念视觉。
   原理：每张卡 = 动态刚体（Matter 只管碰撞与积分）；「回家」与「连动」在速度层实现
         （软弹簧 + 偏差耦合，稳定可调、不会“钉死”）；
         手指拖动 = 向手指方向设置速度（有滞后、能撞开别的卡）；松手 = 速度交接（可甩出）。
-  参数：底部四个滑杆可直接改（跟手 / 回弹 / 阻尼 / 甩出）；两个按钮（重置位置 / 打乱试试）。
+  参数：底部滑杆实时生效（跟手 / 连动 / 回位 / 阻尼 / 甩出）；两个按钮（全部归位 / 打乱试试）。
   备注：v01 默认不旋转（保持整齐）；"邻居连动"由碰撞自然产生，不做人工衰减。
 -->
 <style>
@@ -65,16 +65,16 @@ h1{font-size:17px;margin:0;letter-spacing:.5px;font-family:"Noto Serif CJK SC","
 
   <div id="panel">
     <div class="row"><b>跟手</b><input id="sFollow" type="range" min="0" max="100" value="45"><span class="v" id="vFollow">45%</span></div>
-    <div class="row"><b>连动</b><input id="sChain" type="range" min="0" max="100" value="30"><span class="v" id="vChain">30%</span></div>
-    <div class="row"><b>回弹</b><input id="sHome" type="range" min="0" max="100" value="42"><span class="v" id="vHome">42%</span></div>
+    <div class="row"><b>连动</b><input id="sChain" type="range" min="0" max="100" value="0"><span class="v" id="vChain">0%</span></div>
+    <div class="row"><b>回位</b><input id="sHome" type="range" min="0" max="100" value="0"><span class="v" id="vHome">0%</span></div>
     <div class="row"><b>阻尼</b><input id="sDamp" type="range" min="0" max="100" value="35"><span class="v" id="vDamp">35%</span></div>
-    <div class="row"><b>甩出</b><input id="sThrow" type="range" min="0" max="100" value="70"><span class="v" id="vThrow">70%</span></div>
+    <div class="row"><b>甩出</b><input id="sThrow" type="range" min="0" max="100" value="0"><span class="v" id="vThrow">0%</span></div>
     <div id="btns">
-      <button class="btn" id="bReset">重置位置</button>
+      <button class="btn" id="bReset">全部归位</button>
       <button class="btn" id="bShuffle">打乱试试</button>
     </div>
   </div>
-  <div class="hint">拖起一张卡片 · 甩向另一列撞一撞 · 松手它会自己弹回原位<br>觉得哪里不对直接说：太弹 / 太黏 / 太慢 / 太乱 / 卡顿</div>
+  <div class="hint">拖动卡片 = 自由摆放，松手即定（就停在松手处）<br>「全部归位」一键复原 · 想玩"甩出去"拉高「甩出」</div>
 </div>
 
 <script>
@@ -108,13 +108,13 @@ const { Engine, Bodies, Body, Composite, Constraint } = Matter;
 /* ---------------- 配置 ---------------- */
 const CFG = {
   follow: 0.45,    // 跟手强度 0..1
-  homeStiff: 0.42, // 回弹刚度 0..1（映射到约束刚度）
+  homeStiff: 0.0,  // 回位强度 0..1（默认 0 = 松手即定；拉起来才有"吸回原位"）
   damp: 0.35,      // 阻尼 0..1（映射到约束阻尼）
-  throwKeep: 0.70, // 松手速度保留 0..1
+  throwKeep: 0.0,  // 松手速度保留 0..1（默认 0 = 松开即停；拉高才有"甩"）
   spread: 54,      // 堆叠露出高度
   margin: 14, gap: 12,
   vMax: 26,        // 速度上限（防飞太远）
-  couple: 0.006,    // 列内「连动」强度（滑杆 0..0.02；偏差耦合，不经过约束求解）
+  couple: 0.0,      // 列内「连动」强度（默认 0 = 关；滑杆 0..0.02）
   dt: 1000/60,
 };
 const MAX_V = () => CFG.vMax;
@@ -159,7 +159,7 @@ let pvx = 0, pvy = 0, lastPT = 0;   // 指针速度（松手时做「速度交�
 
 let fpsNow = 0, fpsAcc = 0, fpsFrames = 0;
 
-function homeK(){ return 0.002 + CFG.homeStiff * 0.018; }   // 回家弹簧（速度层，软、可回弹）
+function homeK(){ return CFG.homeStiff * 0.02; }   // 回位弹簧（默认 0 = 松手即定）
 function homeD(){ return 0.02 + CFG.damp * 0.23; }         // 回家阻尼
 function followOf(){ return 0.20 + CFG.follow * 0.80; }
 
@@ -176,7 +176,7 @@ function buildScene(){
       const w = colW, h = HEIGHTS[c][i];
       const cx = CFG.margin + c * (colW + CFG.gap) + w / 2;
       const cy = y + h / 2;
-      const body = Bodies.rectangle(cx, cy - 36, w, h, {   // 出生位置高一点，入场时“掉下来”
+      const body = Bodies.rectangle(cx, cy, w, h, {
         chamfer: { radius: 10 },
         friction: 0.25,
         frictionAir: 0.02,
@@ -322,8 +322,8 @@ function step(){
       y: v.y + (c.home.y - b.position.y) * hk - v.y * hd,
     });
   }
-  // 列内「连动」：相邻两张的“离位量”互相靠拢（偏差耦合；稳定、可控，不经过约束求解）
-  for (let ci = 0; ci < 2; ci++){
+  // 列内「连动」（仅拖动期间生效）：拖动时邻卡被带着走，松手即停
+  for (let ci = 0; ci < 2 && held; ci++){
     const col = colCards[ci];
     for (let i = 0; i < col.length - 1; i++){
       const up = col[i], lo = col[i + 1];
