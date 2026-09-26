@@ -4,18 +4,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 轨道 · 蓝环（外径 60/108，安全区内；描边 9） -->
+    <!-- 轨道 · 蓝环（外径 60/108；两段弧写法，与 ic_mark 同款、无歧义） -->
     <path
-        android:pathData="M54,28.5 a25.5,25.5 0 1 0 0.02,0 z"
+        android:pathData="M54,28.5 a25.5,25.5 0 1 0 0,51 a25.5,25.5 0 1 0 0,-51 z"
         android:strokeColor="#4D6BFE"
         android:strokeWidth="9"
         android:fillColor="#00000000" />
     <!-- 点周围的留白（与底色同色，在环上打出缺口） -->
     <path
         android:fillColor="#F7F8FA"
-        android:pathData="M64.4,39 a9.6,9.6 0 1 0 0.02,0 z" />
-    <!-- 金点（卫星） -->
+        android:pathData="M74,29.4 a9.6,9.6 0 1 0 0,19.2 a9.6,9.6 0 1 0 0,-19.2 z" />
+    <!-- 金点：位于环上右上（中心 74,39，半径 7.5） -->
     <path
         android:fillColor="#F0C239"
-        android:pathData="M66.5,39 a7.5,7.5 0 1 0 0.02,0 z" />
+        android:pathData="M74,31.5 a7.5,7.5 0 1 0 0,15 a7.5,7.5 0 1 0 0,-15 z" />
 </vector>
