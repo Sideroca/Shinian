@@ -478,18 +478,25 @@ class MainActivity : AppCompatActivity() {
     private fun beginDrag(view: View, folder: FolderEntity, rawX: Float, rawY: Float) {
         val host = findViewById<ViewGroup>(android.R.id.content) ?: return
         host.getLocationOnScreen(hostLoc)
-        val loc = IntArray(2)
-        view.getLocationOnScreen(loc)
-        grabDX = rawX - loc[0]
-        grabDY = rawY - loc[1]
+        val desk = findViewById<FrameLayout>(R.id.rowsBox)
+        val parent = desk.parent as? View ?: return
+        val pl = IntArray(2)
+        parent.getLocationOnScreen(pl)
+        // 正向公式算块的屏幕位置（画布坐标 → 屏幕）：不再向系统「问位」，避免测量口径不一致
+        val deskScreenX = pl[0] + desk.left + canvasTx
+        val deskScreenY = pl[1] + desk.top + canvasTy
+        val viewScreenX = deskScreenX + canvasScale * view.x
+        val viewScreenY = deskScreenY + canvasScale * view.y
+        grabDX = rawX - viewScreenX
+        grabDY = rawY - viewScreenY
         dragOriginal = view
         dragFolder = folder
 
         val ghost = buildGhost(folder.name, Repo.inFolder(folder.name).size)
         val lp = FrameLayout.LayoutParams(view.width, view.height)
         host.addView(ghost, lp)
-        ghost.x = (loc2(view, hostLoc, 0)).toFloat()
-        ghost.y = (loc2(view, hostLoc, 1)).toFloat()
+        ghost.x = viewScreenX - hostLoc[0]
+        ghost.y = viewScreenY - hostLoc[1]
         ghost.scaleX = 1.06f
         ghost.scaleY = 1.06f
         ghost.translationZ = dp(12f).toFloat()
@@ -550,7 +557,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // 松手即定：落点换算到画布坐标并写库
+        // 松手即定：落点 = 拿起时位置 + 手指位移（÷画布缩放）→ 画布坐标写库
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         val parent = box.parent as? View ?: run {
             orig.visibility = View.VISIBLE
@@ -558,10 +565,10 @@ class MainActivity : AppCompatActivity() {
         }
         val pl = IntArray(2)
         parent.getLocationOnScreen(pl)
-        val sx = rawX - grabDX
-        val sy = rawY - grabDY
-        val deskX = (sx - pl[0] - box.left - canvasTx) / canvasScale
-        val deskY = (sy - pl[1] - box.top - canvasTy) / canvasScale
+        val deskScreenX = pl[0] + box.left + canvasTx
+        val deskScreenY = pl[1] + box.top + canvasTy
+        val deskX = (rawX - grabDX - deskScreenX) / canvasScale
+        val deskY = (rawY - grabDY - deskScreenY) / canvasScale
         val w = orig.width
         val h = orig.height
         val nx = deskX.coerceIn(0f, (box.width - w).toFloat().coerceAtLeast(0f))
