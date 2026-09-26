@@ -4,18 +4,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 轨道 · 蓝环：外径 40/108（系统只显示中心 72/108 并放大 → 图形按 2/3 缩放后与预览一致） -->
+    <!-- 轨道 · 蓝环：外径 44/108（较上版放大 10%），描边 6.6 -->
     <path
-        android:pathData="M54,37 a17,17 0 1 0 0,34 a17,17 0 1 0 0,-34 z"
+        android:pathData="M54,35.3 a18.7,18.7 0 1 0 0,37.4 a18.7,18.7 0 1 0 0,-37.4 z"
         android:strokeColor="#4D6BFE"
-        android:strokeWidth="6"
+        android:strokeWidth="6.6"
         android:fillColor="#00000000" />
     <!-- 点周围的留白（与底色同色，在环上打出缺口） -->
     <path
         android:fillColor="#F7F8FA"
-        android:pathData="M67.3,37.6 a6.4,6.4 0 1 0 0,12.8 a6.4,6.4 0 1 0 0,-12.8 z" />
-    <!-- 金点（中心 67.3,44；半径 5） -->
+        android:pathData="M68.6,36 a7,7 0 1 0 0,14 a7,7 0 1 0 0,-14 z" />
+    <!-- 金点（中心 68.6,43；半径 5.5） -->
     <path
         android:fillColor="#F0C239"
-        android:pathData="M67.3,39 a5,5 0 1 0 0,10 a5,5 0 1 0 0,-10 z" />
+        android:pathData="M68.6,37.5 a5.5,5.5 0 1 0 0,11 a5.5,5.5 0 1 0 0,-11 z" />
 </vector>

@@ -212,7 +212,7 @@ class EditActivity : AppCompatActivity() {
             setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
-            setOnClickListener { action() }
+            setOnClickListener { action(); autoSave() }
         }
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.marginEnd = dp(8f)
@@ -275,7 +275,9 @@ class EditActivity : AppCompatActivity() {
         val t = etContent.text
         val (a, b) = selRange()
         val spans = t.getSpans(a, b, RelativeSizeSpan::class.java)
-        val base = spans.firstOrNull()?.sizeChange ?: curSize
+        // 选区字号混排时：以「选区起点处」的字号为基准 —— 先统一，再整体加减一档
+        val base = spans.filter { t.getSpanStart(it) >= 0 }
+            .minByOrNull { t.getSpanStart(it) }?.sizeChange ?: curSize
         var lo = a
         var hi = b
         for (s in spans) {
@@ -293,6 +295,7 @@ class EditActivity : AppCompatActivity() {
             next = 1f
         }
         curSize = next
+        autoSave()
     }
 
     private fun toggleQuote() {

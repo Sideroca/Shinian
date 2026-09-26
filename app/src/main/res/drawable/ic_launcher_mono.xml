@@ -6,11 +6,11 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M54,37 a17,17 0 1 0 0,34 a17,17 0 1 0 0,-34 z"
+        android:pathData="M54,35.3 a18.7,18.7 0 1 0 0,37.4 a18.7,18.7 0 1 0 0,-37.4 z"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="6"
+        android:strokeWidth="6.6"
         android:fillColor="#00000000" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M67.3,39 a5,5 0 1 0 0,10 a5,5 0 1 0 0,-10 z" />
+        android:pathData="M68.6,37.5 a5.5,5.5 0 1 0 0,11 a5.5,5.5 0 1 0 0,-11 z" />
 </vector>
