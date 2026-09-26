@@ -144,23 +144,38 @@ class EditActivity : AppCompatActivity() {
         fmtButton("插图") { imageResult.launch("image/*") }
     }
 
-    /** 单击不弹键盘（可自由滚动/浏览），双击才唤出键盘 */
+    /** 单击只浏览/放光标（不弹键盘）；700ms 内两次轻点 = 唤出键盘 */
+    private var lastTapAt = 0L
+
     private fun installTouch(et: EditText) {
-        val gd = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                et.requestFocus()
-                val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-                imm.showSoftInput(et, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-                return true
-            }
-        })
+        et.showSoftInputOnFocus = false
         et.setOnTouchListener { _, e ->
             if (showingLook) {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) toggleLook()
                 true
             } else {
-                gd.onTouchEvent(e)
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) noteTap(et)
                 false
+            }
+        }
+    }
+
+    private fun noteTap(et: EditText) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (lastTapAt > 0 && now - lastTapAt <= 700) {
+            lastTapAt = 0
+            showKeyboard(et)
+        } else {
+            lastTapAt = now
+        }
+    }
+
+    private fun showKeyboard(et: EditText) {
+        et.requestFocus()
+        et.post {
+            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            if (!imm.showSoftInput(et, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)) {
+                imm.toggleSoftInput(android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT, 0)
             }
         }
     }

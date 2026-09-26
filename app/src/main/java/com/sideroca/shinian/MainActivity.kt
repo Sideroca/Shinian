@@ -84,9 +84,10 @@ class MainActivity : AppCompatActivity() {
         val fab = findViewById<TextView>(R.id.fabAdd)
         fab.setOnClickListener { askNewFolder() }
         Touch.press(fab, 0.92f)
-        // 试验田入口（临时）：长按左上角版本号打开物理实验页
+        // 试验田入口 A：外观面板底部按钮；入口 B（备用）：长按左上角版本号
+        findViewById<TextView>(R.id.btnLab).setOnClickListener { openLab() }
         findViewById<TextView>(R.id.tvInfo).setOnLongClickListener {
-            startActivity(Intent(this, ExperimentActivity::class.java))
+            openLab()
             Toast.makeText(this, "试验田已打开", Toast.LENGTH_SHORT).show()
             true
         }
@@ -636,6 +637,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ===== 其它 =====
+    private fun openLab() {
+        startActivity(Intent(this, ExperimentActivity::class.java))
+    }
+
     private fun askNewFolder() {
         val input = EditText(this).apply {
             hint = "文件夹名（最多 6 个字）"

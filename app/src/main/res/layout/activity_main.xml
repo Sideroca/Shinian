@@ -179,5 +179,16 @@
             android:paddingStart="20dp"
             android:paddingEnd="20dp"
             android:paddingBottom="24dp" />
+
+        <TextView
+            android:id="@+id/btnLab"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="20dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="20dp"
+            android:text="🧪 试验田 · 物理实验"
+            android:textColor="@color/accent"
+            android:textSize="13sp" />
     </LinearLayout>
 </FrameLayout>
