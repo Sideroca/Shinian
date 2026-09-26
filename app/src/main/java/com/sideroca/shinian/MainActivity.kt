@@ -359,16 +359,12 @@ class MainActivity : AppCompatActivity() {
     /** 当前风格下每个块的占位（宽,高），单位 px */
     private fun blockSizeOf(name: String): IntArray {
         val shape = Settings.folderShape()
-        if (shape.isEmpty()) return intArrayOf(blockWidth(name), dp(46f))
-        return FolderStyle.footprint(shape, dp(Settings.folderSizeDp().toFloat()).toFloat(), textW(name))
-    }
-
-    /** 文本量宽（不含按钮内边距） */
-    private fun textW(name: String): Int {
-        val tp = android.graphics.Paint()
-        tp.typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
-        tp.textSize = 15f * resources.displayMetrics.scaledDensity
-        return tp.measureText(name).toInt()
+        val base = dp(Settings.folderSizeDp().toFloat()).toFloat()
+        if (shape.isEmpty()) return FolderStyle.barFootprint(base, name)
+        return FolderStyle.footprint(
+            shape, base,
+            FolderStyle.measureText(name, FolderStyle.fontPx(base, shape, name))
+        )
     }
 
     private fun makeFolderBlock(name: String, count: Int): LinearLayout {
@@ -378,23 +374,33 @@ class MainActivity : AppCompatActivity() {
             isFocusable = true
         }
         if (shape.isEmpty()) {
-            // 素笺长条（现状）：名字 + 计数
+            // 长条（吃颜色与大小；默认 = 原来的素笺观感）
+            val S = Settings.folderSizeDp()
+            val basePx = dp(S.toFloat()).toFloat()
+            val fill = Settings.folderColor()
             block.orientation = LinearLayout.HORIZONTAL
             block.gravity = Gravity.CENTER_VERTICAL
-            block.background = ContextCompat.getDrawable(this, R.drawable.bg_block)
-            block.setPadding(dp(12f), 0, dp(12f), 0)
+            block.background = FolderShapeDrawable("bar", fill, dp(1f).toFloat())
+            block.setPadding(dp(S * 0.42f), 0, dp(S * 0.30f), 0)
+            val nameColor = FolderStyle.textColor(fill)
+            val countColor =
+                if (fill == 0) ContextCompat.getColor(this@MainActivity, R.color.sub)
+                else (nameColor and 0x00FFFFFF) or (0xC8 shl 24)
             val nameView = TextView(this).apply {
                 text = name
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-                textSize = 15f
+                setTextColor(nameColor)
+                setTextSize(
+                    android.util.TypedValue.COMPLEX_UNIT_PX,
+                    FolderStyle.fontPx(basePx, "bar", name)
+                )
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             }
             val countView = TextView(this).apply {
                 text = String.format("%02d", count)
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
-                textSize = 10.5f
+                setTextColor(countColor)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, basePx * 0.19f)
                 letterSpacing = 0.1f
             }
             block.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))

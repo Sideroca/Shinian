@@ -18,7 +18,7 @@ class ButtonStyleActivity : AppCompatActivity() {
     private fun dp(v: Float) = (v * d).toInt()
 
     private val shapes = arrayOf(
-        "" to "素笺长条",
+        "" to "长条",
         "circle" to "圆形", "roundrect" to "圆角方", "cut" to "切角",
         "triangle" to "三角", "rect" to "竖长方", "pill" to "胶囊",
         "diamond" to "菱形", "hexagon" to "六边形", "trapezoid" to "梯形",
@@ -76,14 +76,10 @@ class ButtonStyleActivity : AppCompatActivity() {
             val ilp = LinearLayout.LayoutParams(iconSize, iconSize)
             ilp.gravity = Gravity.CENTER_HORIZONTAL
             icon.layoutParams = ilp
-            if (value.isEmpty()) {
-                icon.background = GradientDrawable().apply {
-                    cornerRadius = dp(8f).toFloat()
-                    setColor(0xFFFFFDF7.toInt())
-                    setStroke(dp(1f), 0xFFE6DDC6.toInt())
-                }
+            icon.background = if (value.isEmpty()) {
+                FolderShapeDrawable("bar", color, dp(1f).toFloat())
             } else {
-                icon.background = FolderShapeDrawable(value, color, dp(1f).toFloat())
+                FolderShapeDrawable(value, color, dp(1f).toFloat())
             }
             val tv = TextView(this).apply {
                 text = label
@@ -188,27 +184,33 @@ class ButtonStyleActivity : AppCompatActivity() {
 
         val v = LinearLayout(this)
         if (shape.isEmpty()) {
-            // 素笺长条（与主界面现状一致）
+            // 长条（吃颜色与大小；默认 = 素笺观感）
+            val basePx = dp(S.toFloat()).toFloat()
             v.orientation = LinearLayout.HORIZONTAL
             v.gravity = Gravity.CENTER_VERTICAL
-            v.background = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.bg_block)
-            v.setPadding(dp(12f), 0, dp(12f), 0)
+            v.background = FolderShapeDrawable("bar", color, dp(1f).toFloat())
+            v.setPadding(dp(S * 0.42f), 0, dp(S * 0.30f), 0)
+            val nameColor = FolderStyle.textColor(color)
+            val countColor =
+                if (color == 0) 0xFF8D8370.toInt()
+                else (nameColor and 0x00FFFFFF) or (0xC8 shl 24)
             val nm = TextView(this).apply {
                 text = name
-                textSize = 15f
-                setTextColor(0xFF23201A.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, FolderStyle.fontPx(basePx, "bar", name))
+                setTextColor(nameColor)
                 maxLines = 1
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             }
             val ct = TextView(this).apply {
                 text = "05"
-                textSize = 10.5f
-                setTextColor(0xFF8D8370.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, basePx * 0.19f)
+                setTextColor(countColor)
                 letterSpacing = 0.1f
             }
             v.addView(nm, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             v.addView(ct)
-            val lp = FrameLayout.LayoutParams(dp(132f), dp(46f))
+            val fp = FolderStyle.barFootprint(basePx, name)
+            val lp = FrameLayout.LayoutParams(fp[0], fp[1])
             lp.gravity = Gravity.CENTER
             previewBox.addView(v, lp)
             return

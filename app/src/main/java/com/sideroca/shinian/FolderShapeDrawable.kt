@@ -80,6 +80,10 @@ class FolderShapeDrawable(
         val cy = b.centerY()
         val m = minOf(w, h)
         when (shape) {
+            "bar" -> {
+                val r = m * 0.28f
+                p.addRoundRect(b, r, r, Path.Direction.CW)
+            }
             "circle" -> p.addOval(b, Path.Direction.CW)
             "roundrect" -> {
                 val r = m * 0.25f
@@ -234,9 +238,10 @@ object FolderStyle {
         }
     }
 
-    /** 名字字号（px）：闪译口径 0.34×尺寸起，按形状微调；名字越长越缩 */
+    /** 名字字号（px）：按形状取比例 · 与字数无关（恒定；放不下的由省略号兜底） */
     fun fontPx(basePx: Float, shape: String, name: String): Float {
         val ratio = when (shape) {
+            "bar" -> 0.29f
             "triangle" -> 0.30f
             "diamond" -> 0.26f
             "arch" -> 0.26f
@@ -252,9 +257,22 @@ object FolderStyle {
             "bubble" -> 0.31f
             else -> 0.32f
         }
-        var f = basePx * ratio
-        if (name.length > 2) f *= (2f / name.length).coerceAtLeast(0.55f)
-        return f
+        return basePx * ratio
+    }
+
+    /** 文本量宽（px） */
+    fun measureText(text: String, px: Float): Int {
+        val tp = android.graphics.Paint()
+        tp.typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
+        tp.textSize = px
+        return tp.measureText(text).toInt()
+    }
+
+    /** 长条占位（宽随文字） */
+    fun barFootprint(basePx: Float, name: String): IntArray {
+        val h = (basePx * 0.88f).toInt()
+        val w = measureText(name, fontPx(basePx, "bar", name)) + (basePx * 0.62f).toInt()
+        return intArrayOf(maxOf(w, (basePx * 1.2f).toInt()), h)
     }
 
     /** 自动文字色：浅底 → 墨色；深底 → 纸白。（fill == 0：素笺，用墨色） */
