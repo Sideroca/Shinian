@@ -37,6 +37,20 @@ class FolderActivity : AppCompatActivity() {
     private var step = 0f
     private var folder = "剧情"
 
+    // ===== 长按拾起 / 拖动落位 =====
+    private var pickCard: FrameLayout? = null
+    private var pickMoved = false
+    private var pickStartRawX = 0f
+    private var pickStartRawY = 0f
+    private var pickStartSx = 0f
+    private var pickStartSy = 0f
+    private var pickStartTx = 0f
+    private var pickStartTy = 0f
+    private val pickHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pickRunnable: Runnable? = null
+    private val holdMs = 330L
+    private var spreadHost: SpreadHost? = null
+
     private val wallKey get() = "stack:" + folder
     private var firstBuild = true
     private var topOffset = 0
@@ -107,6 +121,11 @@ class FolderActivity : AppCompatActivity() {
         colL.layoutParams = FrameLayout.LayoutParams(0, 0)
         colR.layoutParams = FrameLayout.LayoutParams(0, 0)
         val spread = SpreadHost(this)
+        spreadHost = spread
+        colL.clipChildren = false
+        colR.clipChildren = false
+        colBox.clipChildren = false
+        spread.clipChildren = false
         spread.addView(colL)
         spread.addView(colR)
         colBox.addView(spread, FrameLayout.LayoutParams(
@@ -168,7 +187,8 @@ class FolderActivity : AppCompatActivity() {
         }
         notes.forEachIndexed { i, n ->
             val c = makeCard(n)
-            if (i % 2 == 0) {
+            val toLeft = if (n.col == 0) true else if (n.col == 1) false else i % 2 == 0
+            if (toLeft) {
                 leftCards.add(c)
                 colL.addView(c)
             } else {
@@ -296,11 +316,71 @@ class FolderActivity : AppCompatActivity() {
         if (n.pinned) card.addView(badge("钉", R.color.accent))
 
         card.translationZ = dp(1.2f).toFloat()
-        Touch.pressLift(card, 0.975f, 1.2f)
         card.setOnClickListener { if (selecting) toggle(card) else openEditor(n) }
-        card.setOnLongClickListener {
-            if (!selecting) enterSelection(card)
-            true
+        // 长按拾起（330ms ≈ 系统 500ms 的 2/3）：跟手拖动；松手按左右半屏落位；原位松手 = 多选
+        card.setOnTouchListener { v, e ->
+            val c = v as FrameLayout
+            if (selecting) {
+                false
+            } else {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        pickStartRawX = e.rawX
+                        pickStartRawY = e.rawY
+                        pickMoved = false
+                        c.animate().scaleX(0.975f).scaleY(0.975f).setDuration(90).start()
+                        pickRunnable?.let { pickHandler.removeCallbacks(it) }
+                        val r = Runnable { pickUp(c) }
+                        pickRunnable = r
+                        pickHandler.postDelayed(r, holdMs)
+                        false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (pickCard === c) {
+                            val dx = e.rawX - pickStartRawX
+                            val dy = e.rawY - pickStartRawY
+                            if (!pickMoved && abs(dx) + abs(dy) > dp(6f)) pickMoved = true
+                            if (pickMoved) {
+                                val sw = resources.displayMetrics.widthPixels.toFloat()
+                                val sh = resources.displayMetrics.heightPixels.toFloat()
+                                val sx = pickStartSx + dx
+                                val sy = pickStartSy + dy
+                                val cx = sx.coerceIn(-c.width * 0.6f, sw - c.width * 0.4f)
+                                val cy = sy.coerceIn(-c.height * 0.6f, sh - c.height * 0.4f)
+                                c.translationX = pickStartTx + (cx - pickStartSx)
+                                c.translationY = pickStartTy + (cy - pickStartSy)
+                            }
+                            true
+                        } else {
+                            if (abs(e.rawX - pickStartRawX) + abs(e.rawY - pickStartRawY) > dp(24f)) {
+                                pickRunnable?.let { pickHandler.removeCallbacks(it) }
+                            }
+                            false
+                        }
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        pickRunnable?.let { pickHandler.removeCallbacks(it) }
+                        val wasPick = pickCard === c
+                        if (wasPick) {
+                            finishPick(e.rawX, e.rawY, false)
+                        } else {
+                            c.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                        }
+                        wasPick
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        pickRunnable?.let { pickHandler.removeCallbacks(it) }
+                        val wasPick = pickCard === c
+                        if (wasPick) {
+                            finishPick(0f, 0f, true)
+                        } else {
+                            c.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                        }
+                        wasPick
+                    }
+                    else -> false
+                }
+            }
         }
         revealMap[card] = 0.88f + ((h / 7) % 3) * 0.12f
         heightMap[card] = cardH
@@ -348,6 +428,45 @@ class FolderActivity : AppCompatActivity() {
         lp.bottomMargin = dp(6f)
         b.layoutParams = lp
         return b
+    }
+
+    // ===== 长按拾起 / 拖动落位 =====
+    private fun pickUp(card: FrameLayout) {
+        if (selecting || pickCard != null) return
+        pickCard = card
+        pickMoved = false
+        val loc = IntArray(2)
+        card.getLocationOnScreen(loc)
+        pickStartSx = loc[0].toFloat()
+        pickStartSy = loc[1].toFloat()
+        pickStartTx = card.translationX
+        pickStartTy = card.translationY
+        card.translationZ = dp(30f).toFloat()
+        card.animate().scaleX(1.05f).scaleY(1.05f).setDuration(110).start()
+        card.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        spreadHost?.holdOff = true
+    }
+
+    private fun finishPick(rawX: Float, rawY: Float, cancel: Boolean) {
+        val card = pickCard ?: return
+        pickCard = null
+        spreadHost?.holdOff = false
+        card.translationZ = dp(1.2f).toFloat()
+        card.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+        if (cancel) {
+            card.animate().translationX(pickStartTx).translationY(pickStartTy).setDuration(150)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            return
+        }
+        if (!pickMoved) {
+            enterSelection(card)
+            return
+        }
+        val note = card.tag as? Note ?: return
+        val sw = resources.displayMetrics.widthPixels
+        val col = if (rawX < sw / 2f) 0 else 1
+        Repo.setNoteCol(note.id, col)
+        reloadKeepStep()
     }
 
     private fun enterSelection(card: FrameLayout) {
@@ -469,6 +588,7 @@ class FolderActivity : AppCompatActivity() {
 
     inner class SpreadHost(context: Context) : FrameLayout(context) {
 
+        var holdOff = false
         private var downY = 0f
         private var startStep = 0f
         private var dragging = false
@@ -502,6 +622,7 @@ class FolderActivity : AppCompatActivity() {
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (holdOff) return false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downY = ev.y

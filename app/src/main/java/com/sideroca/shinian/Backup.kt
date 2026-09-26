@@ -28,6 +28,7 @@ object Backup {
                 o.put("wall", n.wall)
                 o.put("updatedAt", n.updatedAt)
                 o.put("deletedAt", n.deletedAt)
+                o.put("col", n.col)
                 notesArr.put(o)
             }
             val foldersArr = org.json.JSONArray()
@@ -143,7 +144,8 @@ object Backup {
                                 isPrivate = o.optBoolean("isPrivate"),
                                 wall = o.optString("wall"),
                                 updatedAt = o.optLong("updatedAt", 0L),
-                                deletedAt = o.optLong("deletedAt", 0L)
+                                deletedAt = o.optLong("deletedAt", 0L),
+                                col = o.optInt("col", -1)
                             )
                         )
                         count++

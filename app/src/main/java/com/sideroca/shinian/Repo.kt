@@ -42,12 +42,18 @@ object Repo {
         }
     }
 
+    private val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE notes ADD COLUMN col INTEGER NOT NULL DEFAULT -1")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
         if (db == null) {
             db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .allowMainThreadQueries()
                 .build()
             seedIfNeeded()
@@ -121,6 +127,8 @@ object Repo {
     fun importNote(n: Note) {
         d().noteDao().insertNoteReplace(n)
     }
+
+    fun setNoteCol(id: Long, col: Int) = d().noteDao().setCol(id, col)
 
     private fun seedIfNeeded() {
         if (d().noteDao().folderCount() == 0) {

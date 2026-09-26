@@ -19,7 +19,8 @@ data class Note(
     var isPrivate: Boolean = false,
     var wall: String = "",
     var updatedAt: Long = 0L,
-    var deletedAt: Long = 0L
+    var deletedAt: Long = 0L,
+    var col: Int = -1
 )
 
 data class FolderCount(val folder: String, val cnt: Int)
@@ -95,6 +96,9 @@ interface NoteDao {
     @Query("UPDATE notes SET deletedAt = 0 WHERE id IN (:ids)")
     fun restore(ids: List<Long>)
 
+    @Query("UPDATE notes SET col = :col WHERE id = :id")
+    fun setCol(id: Long, col: Int)
+
     @Query("DELETE FROM notes WHERE deletedAt > 0")
     fun emptyTrash()
 
@@ -114,7 +118,7 @@ interface NoteDao {
     fun insertNoteReplace(n: Note): Long
 }
 
-@Database(entities = [Note::class, FolderEntity::class], version = 6, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class], version = 7, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 }
