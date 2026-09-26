@@ -419,10 +419,10 @@ class FolderActivity : AppCompatActivity() {
     private fun actDel() {
         val ids = selectedNotes().map { it.id }
         AlertDialog.Builder(this)
-            .setTitle("删除 " + ids.size + " 项？")
-            .setPositiveButton("删除") { _, _ ->
-                Repo.deleteByIds(ids)
-                toast("已删除 " + ids.size + " 项")
+            .setTitle("把 " + ids.size + " 项移入回收站？")
+            .setPositiveButton("移入") { _, _ ->
+                Repo.softDelete(ids)
+                toast("已移入回收站（可在回收站还原）")
                 reloadKeepStep()
             }
             .setNegativeButton("取消", null)

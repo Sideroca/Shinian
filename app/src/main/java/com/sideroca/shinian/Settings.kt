@@ -149,6 +149,13 @@ object Settings {
         sp.edit().putInt("folder_color", v).apply()
     }
 
+    // ===== 正文字体：serif（默认）/ sans / mono =====
+    fun editorFont(): String = sp.getString("editor_font", "serif") ?: "serif"
+
+    fun setEditorFont(v: String) {
+        sp.edit().putString("editor_font", v).apply()
+    }
+
     private fun baseColor(target: String): Int =
         if (target == "note") 0xFFFBF8F0.toInt() else 0xFFF6F2E8.toInt()
 

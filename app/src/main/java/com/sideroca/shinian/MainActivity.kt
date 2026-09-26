@@ -41,6 +41,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val pickZip = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            Toast.makeText(this, "导入中…", Toast.LENGTH_SHORT).show()
+            Thread {
+                try {
+                    val n = Backup.importAll(this, uri)
+                    runOnUiThread {
+                        Toast.makeText(this, "已导入 " + n + " 条笔记", Toast.LENGTH_LONG).show()
+                        fillRows()
+                    }
+                } catch (t: Throwable) {
+                    runOnUiThread {
+                        Toast.makeText(this, "导入失败：" + t.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        }
+    }
+
     // ===== 拖拽状态（自由摆放：幽灵层 + 落点即定）=====
     private val blockViews = LinkedHashMap<String, View>()
     private var dragGhost: View? = null
@@ -91,6 +110,21 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, ButtonStyleActivity::class.java))
         }
         Touch.press(findViewById(R.id.btnShapeStyle), 0.95f)
+
+        // 搜索 / 正文字体 / 备份与恢复 / 回收站
+        findViewById<TextView>(R.id.btnSearch).setOnClickListener {
+            startActivity(Intent(this, SearchActivity::class.java))
+        }
+        Touch.press(findViewById(R.id.btnSearch), 0.95f)
+        findViewById<TextView>(R.id.btnFont).setOnClickListener { fontDialog() }
+        Touch.press(findViewById(R.id.btnFont), 0.95f)
+        findViewById<TextView>(R.id.btnBackup).setOnClickListener { backupDialog() }
+        Touch.press(findViewById(R.id.btnBackup), 0.95f)
+        findViewById<TextView>(R.id.btnTrash).setOnClickListener {
+            startActivity(Intent(this, TrashActivity::class.java))
+        }
+        Touch.press(findViewById(R.id.btnTrash), 0.95f)
+        updateFontLabel()
         // 整理：一键归位（清除自定义坐标，动画回网格）
         findViewById<TextView>(R.id.btnTidy).setOnClickListener { tidyUp() }
         Touch.press(findViewById(R.id.btnTidy), 0.95f)
@@ -632,6 +666,62 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ===== 其它 =====
+    private fun fontDialog() {
+        val options = arrayOf("衬线（默认）", "黑体", "等宽")
+        val cur = when (Settings.editorFont()) {
+            "sans" -> 1
+            "mono" -> 2
+            else -> 0
+        }
+        AlertDialog.Builder(this)
+            .setTitle("正文字体（编辑器标题与正文）")
+            .setSingleChoiceItems(options, cur) { dlg, which ->
+                Settings.setEditorFont(
+                    when (which) {
+                        1 -> "sans"
+                        2 -> "mono"
+                        else -> "serif"
+                    }
+                )
+                updateFontLabel()
+                dlg.dismiss()
+                Toast.makeText(this, "已切换：" + options[which], Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun updateFontLabel() {
+        val label = when (Settings.editorFont()) {
+            "sans" -> "黑体"
+            "mono" -> "等宽"
+            else -> "衬线"
+        }
+        findViewById<TextView>(R.id.btnFont).text = "正文字体 · " + label
+    }
+
+    private fun backupDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("备份与恢复")
+            .setItems(arrayOf("导出全部（zip 存到「下载」）", "导入备份（选择一个 zip）")) { _, which ->
+                if (which == 0) {
+                    Toast.makeText(this, "正在打包…", Toast.LENGTH_SHORT).show()
+                    Thread {
+                        try {
+                            val where = Backup.exportAll(this)
+                            runOnUiThread { Toast.makeText(this, "已导出：" + where, Toast.LENGTH_LONG).show() }
+                        } catch (t: Throwable) {
+                            runOnUiThread { Toast.makeText(this, "导出失败：" + t.message, Toast.LENGTH_LONG).show() }
+                        }
+                    }.start()
+                } else {
+                    pickZip.launch("*/*")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun openLab() {
         startActivity(Intent(this, ExperimentActivity::class.java))
     }
@@ -668,7 +758,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun confirmDeleteFolder(name: String) {
         val n = Repo.inFolder(name).size
-        val msg = if (n > 0) "其中的 " + n + " 条笔记会一起删除。" else "这个文件夹是空的。"
+        val msg = if (n > 0) "其中的 " + n + " 条笔记会移入回收站。" else "这个文件夹是空的。"
         AlertDialog.Builder(this)
             .setTitle("删除文件夹「" + name + "」？")
             .setMessage(msg)

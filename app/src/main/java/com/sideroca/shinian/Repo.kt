@@ -36,12 +36,18 @@ object Repo {
         }
     }
 
+    private val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE notes ADD COLUMN deletedAt INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
         if (db == null) {
             db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .allowMainThreadQueries()
                 .build()
             seedIfNeeded()
@@ -69,7 +75,7 @@ object Repo {
 
     fun deleteFolder(name: String) {
         val ids = inFolder(name).map { it.id }
-        if (ids.isNotEmpty()) deleteByIds(ids)
+        if (ids.isNotEmpty()) softDelete(ids)
         d().noteDao().deleteFolder(name)
     }
 
@@ -91,6 +97,30 @@ object Repo {
     fun privatize(ids: List<Long>) = d().noteDao().privatize(ids)
     fun moveTo(ids: List<Long>, folder: String) = d().noteDao().moveTo(ids, folder)
     fun deleteByIds(ids: List<Long>) = d().noteDao().deleteByIds(ids)
+
+    fun softDelete(ids: List<Long>) = d().noteDao().softDelete(ids, System.currentTimeMillis())
+
+    fun trashList(): List<Note> = d().noteDao().trashList()
+
+    fun restoreFromTrash(ids: List<Long>) = d().noteDao().restore(ids)
+
+    fun purge(ids: List<Long>) = d().noteDao().deleteByIds(ids)
+
+    fun emptyTrash() = d().noteDao().emptyTrash()
+
+    fun purgeOlder(cutoff: Long) = d().noteDao().purgeOlder(cutoff)
+
+    fun search(q: String): List<Note> = d().noteDao().search(q)
+
+    fun allNotes(): List<Note> = d().noteDao().allNotes()
+
+    fun importFolder(f: FolderEntity) {
+        d().noteDao().insertFolderIgnore(f)
+    }
+
+    fun importNote(n: Note) {
+        d().noteDao().insertNoteReplace(n)
+    }
 
     private fun seedIfNeeded() {
         if (d().noteDao().folderCount() == 0) {

@@ -109,6 +109,16 @@ class EditActivity : AppCompatActivity() {
         installTouch(etTitle)
         installTouch(etContent)
 
+        // 正文字体（全局设置：衬线 / 黑体 / 等宽）
+        val tfName = when (Settings.editorFont()) {
+            "sans" -> "sans-serif"
+            "mono" -> "monospace"
+            else -> "serif"
+        }
+        val tfBody = android.graphics.Typeface.create(tfName, android.graphics.Typeface.NORMAL)
+        etTitle.typeface = tfBody
+        etContent.typeface = tfBody
+
         findViewById<TextView>(R.id.tvBack3).setOnClickListener { if (showingLook) toggleLook() else finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {
             if (showingLook) {
@@ -120,6 +130,7 @@ class EditActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.tvLook).setOnClickListener { toggleLook() }
+        findViewById<TextView>(R.id.tvShare).setOnClickListener { shareDialog() }
 
         lookInner = findViewById(R.id.lookInner)
         fmtScroll = findViewById(R.id.fmtScroll)
@@ -408,6 +419,103 @@ class EditActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun shareDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("分享这篇笔记")
+            .setItems(arrayOf("分享为文本", "生成长图并分享")) { _, w ->
+                if (w == 0) shareText() else shareImage()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun shareText() {
+        try {
+            val body = StringBuilder()
+            val title = etTitle.text.toString().trim()
+            if (title.isNotEmpty()) body.append(title).append("\n\n")
+            body.append(etContent.text.toString())
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, body.toString())
+            }
+            startActivity(Intent.createChooser(i, "分享"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "分享失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareImage() {
+        try {
+            val W = 1080
+            val pad = dp(56f)
+            val innerW = W - pad * 2
+            val tfName = when (Settings.editorFont()) {
+                "sans" -> "sans-serif"
+                "mono" -> "monospace"
+                else -> "serif"
+            }
+            val titleTv = TextView(this).apply {
+                text = etTitle.text.toString().ifBlank { "无标题" }
+                setTextColor(0xFF23201A.toInt())
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(30f).toFloat())
+                setTypeface(android.graphics.Typeface.create(tfName, android.graphics.Typeface.BOLD))
+                maxLines = 3
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            val bodyTv = TextView(this).apply {
+                setText(android.text.SpannableStringBuilder(etContent.text), TextView.BufferType.SPANNABLE)
+                setTextColor(0xFF3A352B.toInt())
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(17f).toFloat())
+                setTypeface(android.graphics.Typeface.create(tfName, android.graphics.Typeface.NORMAL))
+                setLineSpacing(dp(5f).toFloat(), 1.02f)
+            }
+            val specW = View.MeasureSpec.makeMeasureSpec(innerW, View.MeasureSpec.EXACTLY)
+            val specH = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            titleTv.measure(specW, specH)
+            bodyTv.measure(specW, specH)
+            val headH = titleTv.measuredHeight
+            val bodyH = bodyTv.measuredHeight
+            val footH = dp(46f)
+            var H = pad + headH + dp(20f) + bodyH + dp(18f) + footH + pad
+            if (H > 16000) H = 16000
+            val bmp = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            c.drawColor(Settings.paperColor("note"))
+            c.save()
+            c.translate(pad.toFloat(), pad.toFloat())
+            titleTv.layout(0, 0, innerW, headH)
+            titleTv.draw(c)
+            c.translate(0f, (headH + dp(20f)).toFloat())
+            bodyTv.layout(0, 0, innerW, bodyH)
+            bodyTv.draw(c)
+            c.restore()
+            val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF8D8370.toInt()
+                textSize = dp(13f).toFloat()
+                typeface = android.graphics.Typeface.create(tfName, android.graphics.Typeface.NORMAL)
+            }
+            val df = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
+            c.drawText(
+                "拾念 · " + df.format(java.util.Date()),
+                pad.toFloat(),
+                (H - pad - footH + dp(30f)).toFloat(),
+                fp
+            )
+            val f = File(cacheDir, "share_note_" + noteId + ".png")
+            java.io.FileOutputStream(f).use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "com.sideroca.shinian.files", f)
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(i, "分享长图"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "长图生成失败：" + e.message, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun snapshot(): Snap =

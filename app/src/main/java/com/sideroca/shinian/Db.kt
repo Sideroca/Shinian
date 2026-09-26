@@ -18,7 +18,8 @@ data class Note(
     var pinned: Boolean = false,
     var isPrivate: Boolean = false,
     var wall: String = "",
-    var updatedAt: Long = 0L
+    var updatedAt: Long = 0L,
+    var deletedAt: Long = 0L
 )
 
 data class FolderCount(val folder: String, val cnt: Int)
@@ -34,13 +35,13 @@ data class FolderEntity(
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes WHERE folder = :folder ORDER BY pinned DESC, updatedAt DESC, id ASC")
+    @Query("SELECT * FROM notes WHERE folder = :folder AND deletedAt = 0 ORDER BY pinned DESC, updatedAt DESC, id ASC")
     fun inFolder(folder: String): List<Note>
 
     @Query("SELECT * FROM notes WHERE id = :id")
     fun byId(id: Long): Note?
 
-    @Query("SELECT folder, COUNT(*) AS cnt FROM notes GROUP BY folder")
+    @Query("SELECT folder, COUNT(*) AS cnt FROM notes WHERE deletedAt = 0 GROUP BY folder")
     fun counts(): List<FolderCount>
 
     @Query("SELECT COUNT(*) FROM notes")
@@ -84,9 +85,36 @@ interface NoteDao {
 
     @Query("DELETE FROM notes WHERE id IN (:ids)")
     fun deleteByIds(ids: List<Long>)
+
+    @Query("UPDATE notes SET deletedAt = :now WHERE id IN (:ids)")
+    fun softDelete(ids: List<Long>, now: Long)
+
+    @Query("SELECT * FROM notes WHERE deletedAt > 0 ORDER BY deletedAt DESC")
+    fun trashList(): List<Note>
+
+    @Query("UPDATE notes SET deletedAt = 0 WHERE id IN (:ids)")
+    fun restore(ids: List<Long>)
+
+    @Query("DELETE FROM notes WHERE deletedAt > 0")
+    fun emptyTrash()
+
+    @Query("DELETE FROM notes WHERE deletedAt > 0 AND deletedAt < :cutoff")
+    fun purgeOlder(cutoff: Long)
+
+    @Query("SELECT * FROM notes WHERE deletedAt = 0 AND (title LIKE '%' || :q || '%' OR content LIKE '%' || :q || '%') ORDER BY updatedAt DESC LIMIT 80")
+    fun search(q: String): List<Note>
+
+    @Query("SELECT * FROM notes")
+    fun allNotes(): List<Note>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    fun insertFolderIgnore(f: FolderEntity): Long
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    fun insertNoteReplace(n: Note): Long
 }
 
-@Database(entities = [Note::class, FolderEntity::class], version = 5, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class], version = 6, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 }
