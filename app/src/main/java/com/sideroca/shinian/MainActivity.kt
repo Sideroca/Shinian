@@ -120,7 +120,10 @@ class MainActivity : AppCompatActivity() {
         // 底部搜索条（留在本页：搜索模式）/ 正文字体 / 备份与恢复 / 回收站
         findViewById<TextView>(R.id.btnSearchBar).setOnClickListener { enterSearch() }
         Touch.press(findViewById(R.id.btnSearchBar), 0.97f)
-        findViewById<TextView>(R.id.tvSearchCancel).setOnClickListener { exitSearch() }
+        // 退出搜索：点空白处（不再有「取消」按钮，搜索框长度固定）；返回键同样有效
+        findViewById<View>(R.id.searchLayer).setOnClickListener { exitSearch() }
+        findViewById<View>(R.id.searchScroll).setOnClickListener { exitSearch() }
+        findViewById<View>(R.id.searchResults).setOnClickListener { exitSearch() }
         findViewById<TextView>(R.id.fabAdd2).setOnClickListener { askNewFolder() }
         Touch.press(findViewById(R.id.fabAdd2), 0.92f)
         findViewById<EditText>(R.id.etSearchBox).addTextChangedListener(object : android.text.TextWatcher {
@@ -742,7 +745,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.bottomBar).visibility = View.GONE
         val et = findViewById<EditText>(R.id.etSearchBox)
         et.setText("")
-        renderSearchHint("输入关键词，搜标题和正文")
+        findViewById<LinearLayout>(R.id.searchResults).removeAllViews()
         et.requestFocus()
         et.post {
             val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
@@ -776,7 +779,7 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
         lp.gravity = Gravity.CENTER_HORIZONTAL
-        lp.topMargin = dp(26f)
+        lp.topMargin = dp(120f)
         box.addView(tv, lp)
     }
 
@@ -784,7 +787,7 @@ class MainActivity : AppCompatActivity() {
         if (!searchMode) return
         val box = findViewById<LinearLayout>(R.id.searchResults)
         if (q.isEmpty()) {
-            renderSearchHint("输入关键词，搜标题和正文")
+            box.removeAllViews()
             return
         }
         val results = Repo.search(q)

@@ -119,9 +119,16 @@ class EditActivity : AppCompatActivity() {
         etTitle.typeface = tfBody
         etContent.typeface = tfBody
 
-        // 燃烧的粒子：删除文字 → 余烬飘散；输入 → 少量火星
+        // 燃烧的粒子：删除文字 → 余烬/灰烬/烟雾 + 轻微噼啪声；输入 → 少量火星
         fxOverlay = findViewById(R.id.fxOverlay)
         etContent.addTextChangedListener(fxWatcher)
+        // 火柴/火把光标（API 29+）
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            try {
+                etContent.setTextCursorDrawable(ContextCompat.getDrawable(this, R.drawable.cursor_torch))
+            } catch (e: Exception) {
+            }
+        }
 
         findViewById<TextView>(R.id.tvBack3).setOnClickListener { if (showingLook) toggleLook() else finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {
@@ -663,6 +670,7 @@ class EditActivity : AppCompatActivity() {
             fxBefore = count
             fxAfter = after
             if (count > after && count in 1..60) {
+                BurnSound.play(this@EditActivity)
                 try {
                     val lay = etContent.layout ?: return
                     if (lay.text.isEmpty()) return
