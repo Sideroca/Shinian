@@ -100,40 +100,13 @@ class EditActivity : AppCompatActivity() {
         etContent.setSelection(etContent.text.length)
         updateMeta()
         etContent.requestFocus()
-        etContent.post {
-            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-            imm.showSoftInput(etContent, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
+        // 键盘不自动弹：双击正文/标题才唤出（防误触，单击可自由滚动浏览）
+        etTitle.showSoftInputOnFocus = false
+        etContent.showSoftInputOnFocus = false
         etContent.onImageTap = { span -> showImageSizeDialog(span) }
-        // 外观栏打开时：点内容区=收起外观栏（不弹键盘）
-        etContent.setOnTouchListener { _, e ->
-            if (showingLook && e.actionMasked == MotionEvent.ACTION_DOWN) {
-                toggleLook()
-                true
-            } else false
-        }
-        etTitle.setOnTouchListener { _, e ->
-            if (showingLook && e.actionMasked == MotionEvent.ACTION_DOWN) {
-                toggleLook()
-                true
-            } else false
-        }
-        etContent.setOnTouchListener { _, e ->
-            if (showingLook) {
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) toggleLook()
-                true
-            } else {
-                false
-            }
-        }
-        etTitle.setOnTouchListener { _, e ->
-            if (showingLook) {
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) toggleLook()
-                true
-            } else {
-                false
-            }
-        }
+        // 触摸策略：单击 = 浏览/放光标（不弹键盘）；双击 = 唤出键盘；外观栏打开时点一下 = 收起
+        installTouch(etTitle)
+        installTouch(etContent)
 
         findViewById<TextView>(R.id.tvBack3).setOnClickListener { if (showingLook) toggleLook() else finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {
@@ -169,6 +142,27 @@ class EditActivity : AppCompatActivity() {
         fmtButton("❝") { toggleQuote() }
         fmtButton("—") { insertDivider() }
         fmtButton("插图") { imageResult.launch("image/*") }
+    }
+
+    /** 单击不弹键盘（可自由滚动/浏览），双击才唤出键盘 */
+    private fun installTouch(et: EditText) {
+        val gd = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                et.requestFocus()
+                val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(et, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                return true
+            }
+        })
+        et.setOnTouchListener { _, e ->
+            if (showingLook) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) toggleLook()
+                true
+            } else {
+                gd.onTouchEvent(e)
+                false
+            }
+        }
     }
 
     private fun fmtButton(label: String, action: () -> Unit) {
