@@ -72,6 +72,7 @@ h1{font-size:17px;margin:0;letter-spacing:.5px;font-family:"Noto Serif CJK SC","
     <div id="btns">
       <button class="btn" id="bReset">全部归位</button>
       <button class="btn" id="bShuffle">打乱试试</button>
+      <button class="btn" id="bDefaults">参数复位</button>
     </div>
   </div>
   <div class="hint">拖动卡片 = 自由摆放，松手即定（就停在松手处）<br>「全部归位」一键复原 · 想玩"甩出去"拉高「甩出」</div>
@@ -426,6 +427,17 @@ document.getElementById('bShuffle').addEventListener('click', function(){
     Body.setVelocity(c.body, { x: Math.cos(a) * sp, y: Math.sin(a) * sp });
   }
   buzz(5);
+});
+document.getElementById('bDefaults').addEventListener('click', function(){
+  // 5 个滑杆一键回默认：跟手 45 / 连动 0 / 回位 0 / 阻尼 35 / 甩出 0
+  const defaults = { sFollow: 45, sChain: 0, sHome: 0, sDamp: 35, sThrow: 0 };
+  Object.keys(defaults).forEach(function(id){
+    const el = document.getElementById(id);
+    if (el) {
+      el.value = defaults[id];
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
 });
 
 /* ---------------- 启动 ---------------- */
