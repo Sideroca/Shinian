@@ -28,14 +28,10 @@ object Settings {
     val presetNames = listOf("无", "米白", "暖黄", "雾蓝", "暮金", "天水碧", "竹青", "汝窑", "龙泉")
 
     /* 精选壁纸来源与授权（CC 系要求署名——按需求此声明只保留在代码中，界面不展示）：
-     *  · 雾岭 — "21-224-5054 NNP Synevyr RB 18" — CC BY-SA 4.0 — 维基共享资源
-     *  · 沙丘 — "DESERT MINIMALISM" — CC BY-SA 4.0 — 维基共享资源
-     *  · 水彩 — Rhododendron watercolour — Wellcome Collection — CC BY 4.0
-     *  · 雾原 — D. Rabich, "Dülmen, Kirchspiel, Börnste" — CC BY-SA 4.0 — 维基共享资源
      *  · 蓝湖 — "Lac de Cap-de-Long" — Tournasol7 — CC BY 4.0 — 维基共享资源
      *  · 书布 — "Book cover fabric" — Delany Dean — CC BY 2.0 — 维基共享资源
      */
-    val openNames = listOf("雾岭", "沙丘", "水彩", "雾原", "蓝湖", "书布")
+    val openNames = listOf("蓝湖", "书布")
 
     private val assetCache = HashMap<String, Bitmap>()
 

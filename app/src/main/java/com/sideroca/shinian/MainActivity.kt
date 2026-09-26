@@ -75,6 +75,11 @@ class MainActivity : AppCompatActivity() {
     private var canvasTy = 0f
     private lateinit var scaleDetector: android.view.ScaleGestureDetector
 
+    // ===== 首页内搜索模式 =====
+    private var searchMode = false
+    private val sHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var sPending: Runnable? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Settings.init(this)
@@ -111,11 +116,22 @@ class MainActivity : AppCompatActivity() {
         }
         Touch.press(findViewById(R.id.btnShapeStyle), 0.95f)
 
-        // 底部搜索条 / 正文字体 / 备份与恢复 / 回收站
-        findViewById<TextView>(R.id.btnSearchBar).setOnClickListener {
-            startActivity(Intent(this, SearchActivity::class.java))
-        }
+        // 底部搜索条（留在本页：搜索模式）/ 正文字体 / 备份与恢复 / 回收站
+        findViewById<TextView>(R.id.btnSearchBar).setOnClickListener { enterSearch() }
         Touch.press(findViewById(R.id.btnSearchBar), 0.97f)
+        findViewById<TextView>(R.id.tvSearchCancel).setOnClickListener { exitSearch() }
+        findViewById<TextView>(R.id.fabAdd2).setOnClickListener { askNewFolder() }
+        Touch.press(findViewById(R.id.fabAdd2), 0.92f)
+        findViewById<EditText>(R.id.etSearchBox).addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                sPending?.let { sHandler.removeCallbacks(it) }
+                val r = Runnable { runSearchNow(findViewById<EditText>(R.id.etSearchBox).text.toString().trim()) }
+                sPending = r
+                sHandler.postDelayed(r, 220)
+            }
+        })
         findViewById<TextView>(R.id.btnFont).setOnClickListener { fontDialog() }
         Touch.press(findViewById(R.id.btnFont), 0.95f)
         findViewById<TextView>(R.id.btnBackup).setOnClickListener { backupDialog() }
@@ -197,6 +213,14 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         applyLook()
         fillRows()
+    }
+
+    override fun onBackPressed() {
+        if (searchMode) {
+            exitSearch()
+            return
+        }
+        super.onBackPressed()
     }
 
     override fun onPause() {
@@ -665,6 +689,132 @@ class MainActivity : AppCompatActivity() {
         orig.y = ny
         orig.visibility = View.VISIBLE
         Repo.setFolderXY(folder.name, nx, ny)
+    }
+
+    // ===== 首页内搜索（不切页）=====
+    private fun enterSearch() {
+        searchMode = true
+        findViewById<View>(R.id.searchLayer).visibility = View.VISIBLE
+        val et = findViewById<EditText>(R.id.etSearchBox)
+        et.setText("")
+        renderSearchHint("输入关键词，搜标题和正文")
+        et.requestFocus()
+        et.post {
+            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(et, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun exitSearch() {
+        searchMode = false
+        val et = findViewById<EditText>(R.id.etSearchBox)
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.hideSoftInputFromWindow(et.windowToken, 0)
+        findViewById<View>(R.id.searchLayer).visibility = View.GONE
+        sPending?.let { sHandler.removeCallbacks(it) }
+    }
+
+    private fun renderSearchHint(t: String) {
+        val box = findViewById<LinearLayout>(R.id.searchResults)
+        box.removeAllViews()
+        val tv = TextView(this).apply {
+            text = t
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(20f), dp(40f), dp(20f), dp(20f))
+        }
+        box.addView(tv)
+    }
+
+    private fun runSearchNow(q: String) {
+        if (!searchMode) return
+        val box = findViewById<LinearLayout>(R.id.searchResults)
+        if (q.isEmpty()) {
+            renderSearchHint("输入关键词，搜标题和正文")
+            return
+        }
+        val results = Repo.search(q)
+        box.removeAllViews()
+        if (results.isEmpty()) {
+            renderSearchHint("没找到「" + q + "」相关的笔记")
+            return
+        }
+        val head = TextView(this).apply {
+            text = "找到 " + results.size + " 条"
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            textSize = 11f
+            setPadding(0, dp(6f), 0, dp(8f))
+        }
+        box.addView(head)
+        for (n in results) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
+                setPadding(dp(14f), dp(11f), dp(14f), dp(11f))
+                isClickable = true
+                setOnClickListener {
+                    startActivity(Intent(this@MainActivity, EditActivity::class.java).putExtra("id", n.id))
+                }
+            }
+            val title = TextView(this).apply {
+                text = n.title.ifBlank { "无标题" }
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+                textSize = 14f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
+            }
+            val snip = TextView(this).apply {
+                setText(buildSearchSnippet(n, q), TextView.BufferType.SPANNABLE)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                textSize = 11.5f
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setLineSpacing(dp(1.5f).toFloat(), 1f)
+            }
+            val meta = TextView(this).apply {
+                text = n.folder
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                textSize = 9f
+                letterSpacing = 0.08f
+            }
+            card.addView(title)
+            val lp1 = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp1.topMargin = dp(3f)
+            card.addView(snip, lp1)
+            val lp2 = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp2.topMargin = dp(6f)
+            card.addView(meta, lp2)
+            val lpc = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lpc.bottomMargin = dp(8f)
+            box.addView(card, lpc)
+            Touch.pressLift(card, 0.975f, 1.2f)
+        }
+    }
+
+    private fun buildSearchSnippet(n: Note, q: String): CharSequence {
+        val plain = RichText.plain(n.content)
+        val idx = plain.indexOf(q, ignoreCase = true)
+        if (idx < 0) {
+            return if (plain.length > 64) plain.substring(0, 64) + "…" else plain
+        }
+        val start = (idx - 14).coerceAtLeast(0)
+        val end = (idx + q.length + 40).coerceAtMost(plain.length)
+        val seg = plain.substring(start, end)
+        val sp = android.text.SpannableString(seg)
+        val rel = idx - start
+        sp.setSpan(
+            android.text.style.BackgroundColorSpan(0x33B08D4F),
+            rel, rel + q.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        sp.setSpan(
+            android.text.style.ForegroundColorSpan(0xFF8A6A2F.toInt()),
+            rel, rel + q.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        val prefix = if (start > 0) "…" else ""
+        val suffix = if (end < plain.length) "…" else ""
+        return android.text.TextUtils.concat(prefix, sp, suffix)
     }
 
     // ===== 其它 =====
