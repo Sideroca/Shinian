@@ -677,7 +677,7 @@ class EditActivity : AppCompatActivity() {
                         val line = lay.getLineForOffset(off)
                         val x = lay.getPrimaryHorizontal(off) + etContent.paddingLeft - etContent.scrollX
                         val y = lay.getLineTop(line) + etContent.paddingTop - etContent.scrollY +
-                            lay.getLineHeight(line) * 0.7f
+                            (lay.getLineBottom(line) - lay.getLineTop(line)) * 0.7f
                         fxOverlay.burn(
                             (loc[0] - loc2[0] + x).toFloat(),
                             (loc[1] - loc2[1] + y).toFloat()
@@ -700,7 +700,7 @@ class EditActivity : AppCompatActivity() {
                     val line = lay.getLineForOffset(off)
                     val x = lay.getPrimaryHorizontal(off) + etContent.paddingLeft - etContent.scrollX
                     val y = lay.getLineTop(line) + etContent.paddingTop - etContent.scrollY +
-                        lay.getLineHeight(line) * 0.7f
+                        (lay.getLineBottom(line) - lay.getLineTop(line)) * 0.7f
                     val loc = IntArray(2)
                     etContent.getLocationInWindow(loc)
                     val loc2 = IntArray(2)
