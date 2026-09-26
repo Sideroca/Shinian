@@ -401,19 +401,120 @@ class EditActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
             override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
         })
-        AlertDialog.Builder(this)
+        val foot = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(14f), dp(2f), dp(14f), 0)
+        }
+        val delBtn = TextView(this).apply {
+            text = "删除图片"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.red))
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            isClickable = true
+        }
+        val viewBtn = TextView(this).apply {
+            text = "查看全图"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.accent))
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            isClickable = true
+        }
+        foot.addView(delBtn)
+        foot.addView(viewBtn)
+        wrap.addView(foot)
+        val dlg = AlertDialog.Builder(this)
             .setTitle("图片大小")
             .setView(wrap)
             .setPositiveButton("完成") { _, _ -> commit() }
-            .setNeutralButton("删除图片") { _, _ ->
-                commit()
-                val t = etContent.text
-                val st = t.getSpanStart(span)
-                val en = t.getSpanEnd(span)
-                if (st >= 0 && en > st) t.delete(st, en)
-            }
             .setNegativeButton("取消", null)
             .show()
+        delBtn.setOnClickListener {
+            commit()
+            val t = etContent.text
+            val st = t.getSpanStart(span)
+            val en = t.getSpanEnd(span)
+            if (st >= 0 && en > st) t.delete(st, en)
+            dlg.dismiss()
+        }
+        viewBtn.setOnClickListener { showImageViewer(span.bmp) }
+    }
+
+    /** 全屏看大图：双指缩放 + 拖动；轻点关闭 */
+    private fun showImageViewer(bmp: android.graphics.Bitmap) {
+        val dlg = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val vw = resources.displayMetrics.widthPixels
+        val vh = resources.displayMetrics.heightPixels
+        val img = android.widget.ImageView(this).apply {
+            setImageBitmap(bmp)
+            scaleType = android.widget.ImageView.ScaleType.MATRIX
+        }
+        val mat = android.graphics.Matrix()
+        val fit = minOf(vw.toFloat() / bmp.width, vh.toFloat() / bmp.height)
+        mat.postScale(fit, fit)
+        mat.postTranslate((vw - bmp.width * fit) / 2f, (vh - bmp.height * fit) / 2f)
+        img.imageMatrix = mat
+        val scaleDet = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+                val vals = FloatArray(9)
+                mat.getValues(vals)
+                val cur = vals[android.graphics.Matrix.MSCALE_X]
+                if (cur <= 0f) return true
+                val target = (cur * d.scaleFactor).coerceIn(fit * 0.6f, fit * 10f)
+                val real = target / cur
+                mat.postScale(real, real, d.focusX, d.focusY)
+                img.imageMatrix = mat
+                return true
+            }
+        })
+        var lx = 0f
+        var ly = 0f
+        var moved = false
+        img.setOnTouchListener { _, e ->
+            scaleDet.onTouchEvent(e)
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    lx = e.x
+                    ly = e.y
+                    moved = false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (!scaleDet.isInProgress) {
+                        val dx = e.x - lx
+                        val dy = e.y - ly
+                        if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(6f)) moved = true
+                        mat.postTranslate(dx, dy)
+                        img.imageMatrix = mat
+                    }
+                    lx = e.x
+                    ly = e.y
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (!moved && !scaleDet.isInProgress) dlg.dismiss()
+                }
+            }
+            true
+        }
+        val hint = TextView(this).apply {
+            text = "双指缩放 · 轻点关闭"
+            setTextColor(0xCCFFFFFF.toInt())
+            textSize = 12f
+            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+        }
+        val root = FrameLayout(this)
+        root.setBackgroundColor(0xF2000000.toInt())
+        root.addView(
+            img,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        val clp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+        )
+        clp.bottomMargin = dp(30f)
+        root.addView(hint, clp)
+        dlg.setContentView(root)
+        dlg.show()
     }
 
     private fun shareDialog() {

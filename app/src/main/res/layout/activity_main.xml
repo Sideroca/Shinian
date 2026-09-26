@@ -70,20 +70,6 @@
                 android:src="@drawable/ic_mark" />
 
             <TextView
-                android:id="@+id/btnSearch"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_btn_line"
-                android:paddingStart="14dp"
-                android:paddingTop="7dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="7dp"
-                android:text="搜索"
-                android:textColor="@color/ink"
-                android:textSize="13sp" />
-
-            <TextView
                 android:id="@+id/btnTidy"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -128,14 +114,14 @@
             android:layout_marginStart="10dp"
             android:layout_marginTop="6dp"
             android:layout_marginEnd="10dp"
-            android:layout_marginBottom="12dp" />
+            android:layout_marginBottom="74dp" />
     </LinearLayout>
     <TextView
         android:id="@+id/trashChip"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="40dp"
+        android:layout_marginBottom="34dp"
         android:background="@drawable/bg_btn_line"
         android:paddingStart="14dp"
         android:paddingTop="8dp"
@@ -146,21 +132,46 @@
         android:textSize="12sp"
         android:visibility="gone" />
 
-    <TextView
-        android:id="@+id/fabAdd"
-        android:layout_width="45dp"
-        android:layout_height="45dp"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="20dp"
-        android:layout_marginBottom="40dp"
-        android:background="@drawable/bg_fab"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:paddingBottom="4dp"
-        android:text="＋"
-        android:textColor="@color/ink"
-        android:textSize="22sp" />
+    <LinearLayout
+        android:id="@+id/bottomBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="26dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnSearchBar"
+            android:layout_width="0dp"
+            android:layout_height="45dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_search_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:text="搜索笔记"
+            android:textColor="@color/sub"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/fabAdd"
+            android:layout_width="45dp"
+            android:layout_height="45dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_fab"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingBottom="4dp"
+            android:text="＋"
+            android:textColor="@color/ink"
+            android:textSize="22sp" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/lookPanel"

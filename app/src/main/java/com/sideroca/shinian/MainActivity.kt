@@ -111,11 +111,11 @@ class MainActivity : AppCompatActivity() {
         }
         Touch.press(findViewById(R.id.btnShapeStyle), 0.95f)
 
-        // 搜索 / 正文字体 / 备份与恢复 / 回收站
-        findViewById<TextView>(R.id.btnSearch).setOnClickListener {
+        // 底部搜索条 / 正文字体 / 备份与恢复 / 回收站
+        findViewById<TextView>(R.id.btnSearchBar).setOnClickListener {
             startActivity(Intent(this, SearchActivity::class.java))
         }
-        Touch.press(findViewById(R.id.btnSearch), 0.95f)
+        Touch.press(findViewById(R.id.btnSearchBar), 0.97f)
         findViewById<TextView>(R.id.btnFont).setOnClickListener { fontDialog() }
         Touch.press(findViewById(R.id.btnFont), 0.95f)
         findViewById<TextView>(R.id.btnBackup).setOnClickListener { backupDialog() }
@@ -589,6 +589,7 @@ class MainActivity : AppCompatActivity() {
 
         view.visibility = View.INVISIBLE
         findViewById<TextView>(R.id.trashChip).visibility = View.VISIBLE
+        findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
@@ -626,6 +627,7 @@ class MainActivity : AppCompatActivity() {
         }
         dragGhost = null
         chip.visibility = View.GONE
+        findViewById<View>(R.id.btnSearchBar).visibility = View.VISIBLE
         dragOriginal = null
         dragFolder = null
 
@@ -774,7 +776,7 @@ class MainActivity : AppCompatActivity() {
         val p = findViewById<LinearLayout>(R.id.lookPanel)
         val show = p.visibility != View.VISIBLE
         p.visibility = if (show) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.fabAdd).visibility = if (show) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.bottomBar).visibility = if (show) View.GONE else View.VISIBLE
     }
 
     private fun startCropFor(uri: Uri) {
