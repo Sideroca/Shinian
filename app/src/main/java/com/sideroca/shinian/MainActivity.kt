@@ -667,22 +667,13 @@ class MainActivity : AppCompatActivity() {
 
     // ===== 其它 =====
     private fun fontDialog() {
-        val options = arrayOf("衬线（默认）", "黑体", "等宽")
-        val cur = when (Settings.editorFont()) {
-            "sans" -> 1
-            "mono" -> 2
-            else -> 0
-        }
+        val values = arrayOf("serif", "sans", "wenkai", "xingshu", "xiaowei", "mono")
+        val options = values.map { Fonts.label(it) }.toTypedArray()
+        val cur = values.indexOf(Settings.editorFont()).coerceAtLeast(0)
         AlertDialog.Builder(this)
             .setTitle("正文字体（编辑器标题与正文）")
             .setSingleChoiceItems(options, cur) { dlg, which ->
-                Settings.setEditorFont(
-                    when (which) {
-                        1 -> "sans"
-                        2 -> "mono"
-                        else -> "serif"
-                    }
-                )
+                Settings.setEditorFont(values[which])
                 updateFontLabel()
                 dlg.dismiss()
                 Toast.makeText(this, "已切换：" + options[which], Toast.LENGTH_SHORT).show()
@@ -692,12 +683,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateFontLabel() {
-        val label = when (Settings.editorFont()) {
-            "sans" -> "黑体"
-            "mono" -> "等宽"
-            else -> "衬线"
-        }
-        findViewById<TextView>(R.id.btnFont).text = "正文字体 · " + label
+        findViewById<TextView>(R.id.btnFont).text = "正文字体 · " + Fonts.label(Settings.editorFont())
     }
 
     private fun backupDialog() {

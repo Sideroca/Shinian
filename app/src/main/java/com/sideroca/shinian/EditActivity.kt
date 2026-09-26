@@ -109,13 +109,8 @@ class EditActivity : AppCompatActivity() {
         installTouch(etTitle)
         installTouch(etContent)
 
-        // 正文字体（全局设置：衬线 / 黑体 / 等宽）
-        val tfName = when (Settings.editorFont()) {
-            "sans" -> "sans-serif"
-            "mono" -> "monospace"
-            else -> "serif"
-        }
-        val tfBody = android.graphics.Typeface.create(tfName, android.graphics.Typeface.NORMAL)
+        // 正文字体（全局设置：宋体 / 黑体 / 文楷 / 行书 / 小薇宋 / 等宽）
+        val tfBody = Fonts.typeface(this, Settings.editorFont())
         etTitle.typeface = tfBody
         etContent.typeface = tfBody
 
@@ -452,16 +447,13 @@ class EditActivity : AppCompatActivity() {
             val W = 1080
             val pad = dp(56f)
             val innerW = W - pad * 2
-            val tfName = when (Settings.editorFont()) {
-                "sans" -> "sans-serif"
-                "mono" -> "monospace"
-                else -> "serif"
-            }
+            val tfBody = Fonts.typeface(this, Settings.editorFont())
+            val tfTitle = android.graphics.Typeface.create(tfBody, android.graphics.Typeface.BOLD)
             val titleTv = TextView(this).apply {
                 text = etTitle.text.toString().ifBlank { "无标题" }
                 setTextColor(0xFF23201A.toInt())
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(30f).toFloat())
-                setTypeface(android.graphics.Typeface.create(tfName, android.graphics.Typeface.BOLD))
+                setTypeface(tfTitle)
                 maxLines = 3
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
@@ -469,7 +461,7 @@ class EditActivity : AppCompatActivity() {
                 setText(android.text.SpannableStringBuilder(etContent.text), TextView.BufferType.SPANNABLE)
                 setTextColor(0xFF3A352B.toInt())
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(17f).toFloat())
-                setTypeface(android.graphics.Typeface.create(tfName, android.graphics.Typeface.NORMAL))
+                setTypeface(tfBody)
                 setLineSpacing(dp(5f).toFloat(), 1.02f)
             }
             val specW = View.MeasureSpec.makeMeasureSpec(innerW, View.MeasureSpec.EXACTLY)
@@ -495,7 +487,7 @@ class EditActivity : AppCompatActivity() {
             val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFF8D8370.toInt()
                 textSize = dp(13f).toFloat()
-                typeface = android.graphics.Typeface.create(tfName, android.graphics.Typeface.NORMAL)
+                typeface = tfBody
             }
             val df = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
             c.drawText(
