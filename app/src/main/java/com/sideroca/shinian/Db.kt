@@ -27,7 +27,9 @@ data class FolderCount(val folder: String, val cnt: Int)
 data class FolderEntity(
     @PrimaryKey var name: String,
     var createdAt: Long = 0L,
-    var pos: Long = 0L
+    var pos: Long = 0L,
+    var fx: Float = -1f,
+    var fy: Float = -1f
 )
 
 @Dao
@@ -59,6 +61,12 @@ interface NoteDao {
     @Query("UPDATE folders SET pos = :pos WHERE name = :name")
     fun setFolderPos(name: String, pos: Long)
 
+    @Query("UPDATE folders SET fx = :x, fy = :y WHERE name = :name")
+    fun setFolderXY(name: String, x: Float, y: Float)
+
+    @Query("UPDATE folders SET fx = -1, fy = -1")
+    fun resetFolderXYs()
+
     @Insert
     fun insert(n: Note): Long
 
@@ -78,7 +86,7 @@ interface NoteDao {
     fun deleteByIds(ids: List<Long>)
 }
 
-@Database(entities = [Note::class, FolderEntity::class], version = 4, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class], version = 5, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 }

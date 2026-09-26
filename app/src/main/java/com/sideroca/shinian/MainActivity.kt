@@ -28,7 +28,6 @@ class MainActivity : AppCompatActivity() {
     private fun dp(v: Float) = (v * d).toInt()
 
     private var firstRows = true
-    private var animIndex = 0
 
     private lateinit var lookBar: LookBar
     private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -42,18 +41,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ===== 拖拽排序状态（全程不改视图树：只做位移 + 幽灵层）=====
+    // ===== 拖拽状态（自由摆放：幽灵层 + 落点即定）=====
     private val blockViews = LinkedHashMap<String, View>()
-    private val snap = HashMap<String, FloatArray>()
     private var dragGhost: View? = null
     private var dragOriginal: View? = null
     private var dragFolder: FolderEntity? = null
-    private var dragOrder: List<FolderEntity> = emptyList()
-    private var targetIndex = -1
     private val hostLoc = IntArray(2)
     private var grabDX = 0f
     private var grabDY = 0f
-    private var ghostW = 0
 
     // ===== 画布（缩放/拖动）=====
     private var canvasScale = 1f
@@ -91,11 +86,11 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "试验田已打开", Toast.LENGTH_SHORT).show()
             true
         }
+        // 整理：一键归位（清除自定义坐标，动画回网格）
+        findViewById<TextView>(R.id.btnTidy).setOnClickListener { tidyUp() }
+        Touch.press(findViewById(R.id.btnTidy), 0.95f)
 
-        val box = findViewById<LinearLayout>(R.id.rowsBox)
-        val lpBox = box.layoutParams as LinearLayout.LayoutParams
-        lpBox.topMargin = (resources.displayMetrics.heightPixels * 0.16f).toInt() + dp(28f)
-        box.layoutParams = lpBox
+        val box = findViewById<FrameLayout>(R.id.rowsBox)
 
         // 画布：恢复上次的缩放/位移
         val cp = getSharedPreferences("canvas", MODE_PRIVATE)
@@ -196,7 +191,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyCanvas() {
-        val box = findViewById<LinearLayout>(R.id.rowsBox)
+        val box = findViewById<FrameLayout>(R.id.rowsBox)
         box.pivotX = 0f
         box.pivotY = 0f
         box.scaleX = canvasScale
@@ -205,82 +200,68 @@ class MainActivity : AppCompatActivity() {
         box.translationY = canvasTy
     }
 
-    // ===== 文件夹网格（宽度自适应，每行最多 4 个）=====
+    // ===== 文件夹摆放（网格位 + 自定义坐标）=====
     private fun fillRows() {
         renderFolders(Repo.folders())
     }
 
-    private fun renderFolders(list: List<FolderEntity>, placeholderAt: Int = -1, phWidth: Int = 0) {
+    private fun renderFolders(list: List<FolderEntity> = Repo.folders()) {
         val counts = HashMap<String, Int>()
         Repo.counts().forEach { counts[it.folder] = it.cnt }
         val total = counts.values.sum()
         findViewById<TextView>(R.id.tvInfo).text =
             "v" + BuildConfig.VERSION_NAME + " · 共 " + total + " 条 · 本机存储"
 
-        val box = findViewById<LinearLayout>(R.id.rowsBox)
+        val box = findViewById<FrameLayout>(R.id.rowsBox)
         box.removeAllViews()
         blockViews.clear()
-        animIndex = 0
 
-        val avail = resources.displayMetrics.widthPixels - dp(24f)
-        var row: LinearLayout? = null
-        var inRow = 0
-        var rowUse = 0f
-
-        fun startRow() {
-            val r = LinearLayout(this)
-            r.orientation = LinearLayout.HORIZONTAL
-            r.gravity = Gravity.CENTER
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            lp.topMargin = if (box.childCount == 0) 0 else dp(12f)
-            r.layoutParams = lp
-            box.addView(r)
-            row = r
-            inRow = 0
-            rowUse = 0f
+        if (box.width == 0) {
+            box.post { if (box.width > 0) renderFolders(list) }
+            return
         }
+        layoutBlocks(box, list, counts)
+    }
 
-        fun place(v: View, w: Int) {
-            val lp = LinearLayout.LayoutParams(w, dp(46f))
-            lp.marginStart = dp(4.5f)
-            lp.marginEnd = dp(4.5f)
-            v.layoutParams = lp
-            row?.addView(v)
-            inRow++
-            rowUse += w + dp(9f)
-        }
-
-        fun phantom(): View {
-            val ph = View(this)
-            ph.background = ContextCompat.getDrawable(this, R.drawable.bg_block)
-            ph.alpha = 0.22f
-            return ph
-        }
+    /** 自由摆放渲染：没拖过的用网格位；拖动过的固定在自定义坐标 */
+    private fun layoutBlocks(box: FrameLayout, list: List<FolderEntity>, counts: Map<String, Int>) {
+        val blockH = dp(46f)
+        val grid = computeGrid(list, box.width, box.height)
 
         for ((i, f) in list.withIndex()) {
             val w = blockWidth(f.name)
-            if (row == null || inRow >= 4 || rowUse + w + dp(9f) > avail) {
-                startRow()
-            }
-            if (i == placeholderAt) {
-                place(phantom(), phWidth.coerceAtLeast(dp(56f)))
-            }
             val b = makeFolderBlock(f.name, counts[f.name] ?: 0)
             blockViews[f.name] = b
             attachBlockTouch(b, f)
-            place(b, w)
-        }
-        if (placeholderAt == list.size) {
-            if (row == null || inRow >= 4 || rowUse + phWidth + dp(9f) > avail) {
-                startRow()
-            }
-            place(phantom(), phWidth.coerceAtLeast(dp(56f)))
-        }
+            box.addView(b, FrameLayout.LayoutParams(w, blockH))
 
+            val g = grid[f.name]
+            val custom = f.fx >= 0f && f.fy >= 0f
+            val tx = if (custom) f.fx else (if (g != null) g[0].toFloat() else dp(6f).toFloat())
+            val ty = if (custom) f.fy else (if (g != null) g[1].toFloat() else dp(6f).toFloat())
+            val nx = tx.coerceIn(0f, (box.width - w).toFloat().coerceAtLeast(0f))
+            val ny = ty.coerceIn(0f, (box.height - blockH).toFloat().coerceAtLeast(0f))
+
+            b.translationZ = dp(6f).toFloat()
+            if (firstRows) {
+                b.alpha = 0f
+                b.x = nx
+                b.y = ny + dp(14f)
+                b.animate()
+                    .alpha(1f)
+                    .y(ny)
+                    .setDuration(280)
+                    .setStartDelay((i * 46).toLong())
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+            } else {
+                b.alpha = 1f
+                b.x = nx
+                b.y = ny
+            }
+        }
         if (firstRows) {
+            firstRows = false
             val fab = findViewById<TextView>(R.id.fabAdd)
             fab.alpha = 0f
             fab.scaleX = 0.9f
@@ -290,11 +271,70 @@ class MainActivity : AppCompatActivity() {
                 .scaleX(1f)
                 .scaleY(1f)
                 .setDuration(280)
-                .setStartDelay((animIndex * 46 + 120).toLong())
+                .setStartDelay((list.size * 46 + 120).toLong())
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
                 .start()
-            firstRows = false
         }
+    }
+
+    /** 网格排布（每行最多 4 个、宽度自适应、行内居中）：没拖过的和「整理」都用它 */
+    private fun computeGrid(list: List<FolderEntity>, deskW: Int, deskH: Int): HashMap<String, IntArray> {
+        val res = HashMap<String, IntArray>()
+        if (deskW <= 0 || deskH <= 0) return res
+        val gap = dp(9f)
+        val rowGap = dp(12f)
+        val blockH = dp(46f)
+        val startY = (deskH * 0.20f).toInt().coerceAtLeast(dp(24f))
+        val rows = ArrayList<ArrayList<Pair<String, Int>>>()
+        var cur = ArrayList<Pair<String, Int>>()
+        var use = 0
+        for (f in list) {
+            val w = blockWidth(f.name)
+            if (cur.size >= 4 || (cur.isNotEmpty() && use + w + gap > deskW)) {
+                rows.add(cur)
+                cur = ArrayList()
+                use = 0
+            }
+            cur.add(f.name to w)
+            use += w + gap
+        }
+        if (cur.isNotEmpty()) rows.add(cur)
+        var ry = startY
+        for (row in rows) {
+            var total = 0
+            for (it in row) total += it.second
+            total += gap * (row.size - 1)
+            var rx = ((deskW - total) / 2).coerceAtLeast(dp(4f))
+            for ((nm, w) in row) {
+                res[nm] = intArrayOf(rx, ry)
+                rx += w + gap
+            }
+            ry += blockH + rowGap
+        }
+        return res
+    }
+
+    /** 整理：清除全部自定义坐标，动画回到网格 */
+    private fun tidyUp() {
+        Repo.resetFolderXYs()
+        val box = findViewById<FrameLayout>(R.id.rowsBox)
+        if (box.width == 0) return
+        val list = Repo.folders()
+        val grid = computeGrid(list, box.width, box.height)
+        var i = 0
+        for (f in list) {
+            val v = blockViews[f.name] ?: continue
+            val g = grid[f.name] ?: continue
+            v.animate()
+                .x(g[0].toFloat())
+                .y(g[1].toFloat())
+                .setDuration(240)
+                .setStartDelay((i * 20).toLong())
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+            i++
+        }
+        Toast.makeText(this, "已整理", Toast.LENGTH_SHORT).show()
     }
 
     private fun updateBlockAlpha() {
@@ -342,19 +382,6 @@ class MainActivity : AppCompatActivity() {
             it.mutate()
             it.alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
         }
-        block.translationZ = dp(1f).toFloat()
-        if (firstRows) {
-            block.alpha = 0f
-            block.translationY = dp(14f).toFloat()
-            block.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(280)
-                .setStartDelay((animIndex * 46).toLong())
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .start()
-        }
-        animIndex++
         return block
     }
 
@@ -455,22 +482,8 @@ class MainActivity : AppCompatActivity() {
         view.getLocationOnScreen(loc)
         grabDX = rawX - loc[0]
         grabDY = rawY - loc[1]
-        ghostW = view.width
         dragOriginal = view
         dragFolder = folder
-        dragOrder = Repo.folders()
-        targetIndex = -1
-
-        snap.clear()
-        for ((nm, v) in blockViews) {
-            if (nm == folder.name) continue
-            if (v.width == 0) continue
-            v.getLocationOnScreen(loc)
-            snap[nm] = floatArrayOf(
-                loc[0].toFloat(), loc[1].toFloat(),
-                loc[0] + v.width / 2f, loc[1] + v.height / 2f
-            )
-        }
 
         val ghost = buildGhost(folder.name, Repo.inFolder(folder.name).size)
         val lp = FrameLayout.LayoutParams(view.width, view.height)
@@ -485,8 +498,6 @@ class MainActivity : AppCompatActivity() {
         view.visibility = View.INVISIBLE
         findViewById<TextView>(R.id.trashChip).visibility = View.VISIBLE
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-
-        updateDragTarget(rawX, rawY, true)
     }
 
     private fun loc2(v: View, hostLoc: IntArray, idx: Int): Int {
@@ -499,97 +510,11 @@ class MainActivity : AppCompatActivity() {
         val g = dragGhost ?: return
         g.x = rawX - hostLoc[0] - grabDX
         g.y = rawY - hostLoc[1] - grabDY
-        updateDragTarget(rawX, rawY, false)
-    }
-
-    private fun updateDragTarget(rawX: Float, rawY: Float, force: Boolean) {
-        val folder = dragFolder ?: return
-        val others = dragOrder.filter { it.name != folder.name }
-        var bestI = -1
-        var bestD = Float.MAX_VALUE
-        var bestCx = 0f
-        var bestCy = 0f
-        for (i in others.indices) {
-            val sp = snap[others[i].name] ?: continue
-            val dx = rawX - sp[2]
-            val dy = rawY - sp[3]
-            val dist = dx * dx + dy * dy
-            if (dist < bestD) {
-                bestD = dist
-                bestI = i
-                bestCx = sp[2]
-                bestCy = sp[3]
-            }
-        }
-        val target: Int
-        if (bestI == -1) {
-            target = others.size
-        } else {
-            val before = if (abs(rawY - bestCy) < dp(26f)) rawX < bestCx else rawY < bestCy
-            target = if (before) bestI else bestI + 1
-        }
-        if (force || target != targetIndex) {
-            targetIndex = target
-            applyArrangement(others, target)
-        }
-    }
-
-    /** 按"插入空位后"的最终排布算出每个文件夹的目标位置，用平移让位（零视图树手术） */
-    private fun applyArrangement(others: List<FolderEntity>, target: Int) {
-        val box = findViewById<LinearLayout>(R.id.rowsBox)
-        val boxLoc = IntArray(2)
-        box.getLocationOnScreen(boxLoc)
-        val screenW = resources.displayMetrics.widthPixels
-        val avail = screenW - dp(24f)
-
-        val list = ArrayList<Pair<String, Int>>()
-        for ((i, f) in others.withIndex()) {
-            if (i == target) list.add("__gap__" to ghostW)
-            list.add(f.name to blockWidth(f.name))
-        }
-        if (target == others.size) list.add("__gap__" to ghostW)
-
-        val targets = HashMap<String, FloatArray>()
-        var rowIndex = 0
-        var inRow = 0
-        var rowUse = 0f
-        var rowItems = ArrayList<Pair<String, Int>>()
-        fun flushRow() {
-            var total = 0
-            for (it in rowItems) total += it.second
-            total += dp(9f) * rowItems.size
-            var x = (screenW - total) / 2f + dp(4.5f)
-            val y = boxLoc[1].toFloat() + rowIndex * (dp(46f) + dp(12f))
-            for ((nm, w) in rowItems) {
-                if (nm != "__gap__") targets[nm] = floatArrayOf(x, y)
-                x += (w + dp(9f)).toFloat()
-            }
-            rowItems = ArrayList()
-        }
-        for ((nm, w) in list) {
-            if (inRow >= 4 || rowUse + w + dp(9f) > avail) {
-                flushRow()
-                rowIndex++
-                inRow = 0
-                rowUse = 0f
-            }
-            rowItems.add(nm to w)
-            inRow++
-            rowUse += w + dp(9f)
-        }
-        flushRow()
-
-        for ((nm, v) in blockViews) {
-            val sp = snap[nm] ?: continue
-            val tt = targets[nm] ?: continue
-            val dx = tt[0] - sp[0]
-            val dy = tt[1] - sp[1]
-            v.animate().translationX(dx).translationY(dy).setDuration(110).start()
-        }
     }
 
     private fun endDrag(rawX: Float, rawY: Float, cancel: Boolean) {
         val folder = dragFolder
+        val orig = dragOriginal
         var droppedOnTrash = false
         val chip = findViewById<TextView>(R.id.trashChip)
         if (!cancel && chip.visibility == View.VISIBLE) {
@@ -609,31 +534,43 @@ class MainActivity : AppCompatActivity() {
         }
         dragGhost = null
         chip.visibility = View.GONE
+        dragOriginal = null
+        dragFolder = null
+
+        if (orig == null || folder == null) return
+        orig.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
 
         if (cancel) {
-            dragOriginal?.visibility = View.VISIBLE
-            for ((nm, v) in blockViews) {
-                if (nm == folder?.name) continue
-                v.animate().translationX(0f).translationY(0f).setDuration(120).start()
-            }
-            dragOriginal = null
-            dragFolder = null
-            targetIndex = -1
+            orig.visibility = View.VISIBLE
+            return
+        }
+        if (droppedOnTrash) {
+            orig.visibility = View.VISIBLE
+            confirmDeleteFolder(folder.name)
             return
         }
 
-        if (!droppedOnTrash && folder != null) {
-            val others = dragOrder.filter { it.name != folder.name }.toMutableList()
-            val at = targetIndex.coerceIn(0, others.size)
-            others.add(at, folder)
-            Repo.reorderFolders(others.map { it.name })
+        // 松手即定：落点换算到画布坐标并写库
+        val box = findViewById<FrameLayout>(R.id.rowsBox)
+        val parent = box.parent as? View ?: run {
+            orig.visibility = View.VISIBLE
+            return
         }
-        val deleteName = if (droppedOnTrash) folder?.name else null
-        dragOriginal = null
-        dragFolder = null
-        targetIndex = -1
-        fillRows()
-        if (deleteName != null) confirmDeleteFolder(deleteName)
+        val pl = IntArray(2)
+        parent.getLocationOnScreen(pl)
+        val sx = rawX - grabDX
+        val sy = rawY - grabDY
+        val deskX = (sx - pl[0] - box.left - canvasTx) / canvasScale
+        val deskY = (sy - pl[1] - box.top - canvasTy) / canvasScale
+        val w = orig.width
+        val h = orig.height
+        val nx = deskX.coerceIn(0f, (box.width - w).toFloat().coerceAtLeast(0f))
+        val ny = deskY.coerceIn(0f, (box.height - h).toFloat().coerceAtLeast(0f))
+        orig.bringToFront()
+        orig.x = nx
+        orig.y = ny
+        orig.visibility = View.VISIBLE
+        Repo.setFolderXY(folder.name, nx, ny)
     }
 
     // ===== 其它 =====

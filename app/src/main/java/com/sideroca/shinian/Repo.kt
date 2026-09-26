@@ -29,12 +29,19 @@ object Repo {
         }
     }
 
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE folders ADD COLUMN fx REAL NOT NULL DEFAULT -1")
+            db.execSQL("ALTER TABLE folders ADD COLUMN fy REAL NOT NULL DEFAULT -1")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
         if (db == null) {
             db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .allowMainThreadQueries()
                 .build()
             seedIfNeeded()
@@ -55,6 +62,10 @@ object Repo {
     fun reorderFolders(names: List<String>) {
         names.forEachIndexed { i, n -> d().noteDao().setFolderPos(n, i.toLong()) }
     }
+
+    fun setFolderXY(name: String, x: Float, y: Float) = d().noteDao().setFolderXY(name, x, y)
+
+    fun resetFolderXYs() = d().noteDao().resetFolderXYs()
 
     fun deleteFolder(name: String) {
         val ids = inFolder(name).map { it.id }

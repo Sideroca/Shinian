@@ -70,6 +70,20 @@
                 android:src="@drawable/ic_mark" />
 
             <TextView
+                android:id="@+id/btnTidy"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_btn_line"
+                android:paddingStart="14dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="7dp"
+                android:text="整理"
+                android:textColor="@color/ink"
+                android:textSize="13sp" />
+
+            <TextView
                 android:id="@+id/btnAppear"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -92,18 +106,22 @@
             android:layout_marginEnd="20dp"
             android:background="@drawable/bg_hair" />
 
-        <LinearLayout
+        <FrameLayout
             android:id="@+id/rowsBox"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginEnd="10dp"
+            android:layout_marginBottom="12dp" />
     </LinearLayout>
     <TextView
         android:id="@+id/trashChip"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="16dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="40dp"
         android:background="@drawable/bg_btn_line"
         android:paddingStart="14dp"
         android:paddingTop="8dp"
