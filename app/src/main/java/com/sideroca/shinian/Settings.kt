@@ -130,6 +130,25 @@ object Settings {
 
     fun prefHas(key: String): Boolean = sp.contains(key)
 
+    // ===== 文件夹按钮外观（形状 / 大小 / 颜色）=====
+    fun folderShape(): String = sp.getString("folder_shape", "") ?: ""
+
+    fun setFolderShape(v: String) {
+        sp.edit().putString("folder_shape", v).apply()
+    }
+
+    fun folderSizeDp(): Int = sp.getInt("folder_size", 52)
+
+    fun setFolderSizeDp(v: Int) {
+        sp.edit().putInt("folder_size", v).apply()
+    }
+
+    fun folderColor(): Int = sp.getInt("folder_color", 0)
+
+    fun setFolderColor(v: Int) {
+        sp.edit().putInt("folder_color", v).apply()
+    }
+
     private fun baseColor(target: String): Int =
         if (target == "note") 0xFFFBF8F0.toInt() else 0xFFF6F2E8.toInt()
 

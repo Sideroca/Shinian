@@ -1,0 +1,269 @@
+package com.sideroca.shinian
+
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
+
+/**
+ * 文件夹按钮 · 形状底（16 种形状）。
+ * 几何规格：参考闪译悬浮球（圆 / 圆角方形 / 切角八边形 / 三角形 / 竖长方形）+ 扩展形状
+ * （胶囊 / 菱形 / 六边形 / 梯形 / 平行四边形 / 拱形 / 书签 / 折角 / 气泡 / 双卡叠 / 邮票）。
+ * fillColor == 0 表示「素笺」：纸白底 + 细描边。
+ */
+class FolderShapeDrawable(
+    private val shape: String,
+    private val fillColor: Int,
+    private val strokePx: Float
+) : Drawable() {
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFE6DDC6.toInt()
+        strokeWidth = if (strokePx > 0f) strokePx else 1f
+    }
+    private var alphaMul = 255
+
+    override fun draw(canvas: Canvas) {
+        val b = RectF(bounds)
+        if (b.isEmpty) return
+        val paper = fillColor == 0
+        if (shape == "stack") {
+            val r = b.width() * 0.20f
+            val back = Path().apply {
+                addRoundRect(
+                    RectF(b.left + b.width() * 0.14f, b.top, b.right, b.top + b.height() * 0.86f),
+                    r, r, Path.Direction.CW
+                )
+            }
+            val front = Path().apply {
+                addRoundRect(
+                    RectF(b.left, b.top + b.height() * 0.14f, b.left + b.width() * 0.86f, b.bottom),
+                    r, r, Path.Direction.CW
+                )
+            }
+            val c = if (paper) 0xFFFFFDF7.toInt() else fillColor
+            fill.color = c
+            fill.alpha = (alphaMul * 0.40f).toInt()
+            canvas.drawPath(back, fill)
+            fill.alpha = alphaMul
+            canvas.drawPath(front, fill)
+            if (paper) {
+                stroke.alpha = alphaMul
+                canvas.drawPath(back, stroke)
+                canvas.drawPath(front, stroke)
+            }
+            return
+        }
+        // 素笺模式：路径内缩半个描边宽，避免描边被裁掉
+        val inset = if (paper) stroke.strokeWidth / 2f else 0f
+        val pb = RectF(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
+        val p = pathFor(pb)
+        fill.color = if (paper) 0xFFFFFDF7.toInt() else fillColor
+        fill.alpha = alphaMul
+        canvas.drawPath(p, fill)
+        if (paper) {
+            stroke.alpha = alphaMul
+            canvas.drawPath(p, stroke)
+        }
+    }
+
+    private fun pathFor(b: RectF): Path {
+        val p = Path()
+        val w = b.width()
+        val h = b.height()
+        val cx = b.centerX()
+        val cy = b.centerY()
+        val m = minOf(w, h)
+        when (shape) {
+            "circle" -> p.addOval(b, Path.Direction.CW)
+            "roundrect" -> {
+                val r = m * 0.25f
+                p.addRoundRect(b, r, r, Path.Direction.CW)
+            }
+            "cut" -> {
+                val c = m * 0.154f
+                p.moveTo(b.left + c, b.top)
+                p.lineTo(b.right - c, b.top)
+                p.lineTo(b.right, b.top + c)
+                p.lineTo(b.right, b.bottom - c)
+                p.lineTo(b.right - c, b.bottom)
+                p.lineTo(b.left + c, b.bottom)
+                p.lineTo(b.left, b.bottom - c)
+                p.lineTo(b.left, b.top + c)
+                p.close()
+            }
+            "triangle" -> {
+                p.moveTo(cx, b.top)
+                p.lineTo(b.right, b.top + h * 0.92f)
+                p.lineTo(b.left, b.top + h * 0.92f)
+                p.close()
+            }
+            "rect" -> p.addRect(b, Path.Direction.CW)
+            "pill" -> {
+                val r = h / 2f
+                p.addRoundRect(b, r, r, Path.Direction.CW)
+            }
+            "diamond" -> {
+                p.moveTo(cx, b.top)
+                p.lineTo(b.right, cy)
+                p.lineTo(cx, b.bottom)
+                p.lineTo(b.left, cy)
+                p.close()
+            }
+            "hexagon" -> {
+                p.moveTo(b.left + w * 0.24f, b.top)
+                p.lineTo(b.left + w * 0.76f, b.top)
+                p.lineTo(b.right, cy)
+                p.lineTo(b.left + w * 0.76f, b.bottom)
+                p.lineTo(b.left + w * 0.24f, b.bottom)
+                p.lineTo(b.left, cy)
+                p.close()
+            }
+            "trapezoid" -> {
+                p.moveTo(b.left + w * 0.14f, b.top)
+                p.lineTo(b.left + w * 0.86f, b.top)
+                p.lineTo(b.right, b.bottom)
+                p.lineTo(b.left, b.bottom)
+                p.close()
+            }
+            "parallelogram" -> {
+                p.moveTo(b.left + w * 0.16f, b.top)
+                p.lineTo(b.right, b.top)
+                p.lineTo(b.left + w * 0.84f, b.bottom)
+                p.lineTo(b.left, b.bottom)
+                p.close()
+            }
+            "arch" -> {
+                val r = w / 2f
+                val rb = m * 0.06f
+                p.addRoundRect(b, floatArrayOf(r, r, r, r, rb, rb, rb, rb), Path.Direction.CW)
+            }
+            "bookmark" -> {
+                p.moveTo(b.left, b.top)
+                p.lineTo(b.right, b.top)
+                p.lineTo(b.right, b.bottom)
+                p.lineTo(cx, b.top + h * 0.80f)
+                p.lineTo(b.left, b.bottom)
+                p.close()
+            }
+            "dogear" -> {
+                p.moveTo(b.left, b.top)
+                p.lineTo(b.left + w * 0.76f, b.top)
+                p.lineTo(b.right, b.top + h * 0.24f)
+                p.lineTo(b.right, b.bottom)
+                p.lineTo(b.left, b.bottom)
+                p.close()
+            }
+            "bubble" -> {
+                val rr = h * 0.26f
+                p.addRoundRect(RectF(b.left, b.top, b.right, b.top + h * 0.86f), rr, rr, Path.Direction.CW)
+                p.moveTo(b.left + w * 0.16f, b.top + h * 0.70f)
+                p.lineTo(b.left + w * 0.32f, b.top + h * 0.70f)
+                p.lineTo(b.left + w * 0.16f, b.bottom)
+                p.close()
+            }
+            "stamp" -> {
+                val outer = Path()
+                val r = m * 0.06f
+                outer.addRoundRect(b, r, r, Path.Direction.CW)
+                val notches = Path()
+                val nr = m * 0.034f
+                val step = m * 0.118f
+                var x = b.left + step * 0.7f
+                while (x < b.right - step * 0.5f) {
+                    notches.addOval(x - nr, b.top - nr, x + nr, b.top + nr, Path.Direction.CW)
+                    notches.addOval(x - nr, b.bottom - nr, x + nr, b.bottom + nr, Path.Direction.CW)
+                    x += step
+                }
+                var y = b.top + step * 0.7f
+                while (y < b.bottom - step * 0.5f) {
+                    notches.addOval(b.left - nr, y - nr, b.left + nr, y + nr, Path.Direction.CW)
+                    notches.addOval(b.right - nr, y - nr, b.right + nr, y + nr, Path.Direction.CW)
+                    y += step
+                }
+                val out = Path()
+                if (out.op(outer, notches, Path.Op.DIFFERENCE)) return out
+                return outer
+            }
+            else -> {
+                val r = m * 0.25f
+                p.addRoundRect(b, r, r, Path.Direction.CW)
+            }
+        }
+        return p
+    }
+
+    override fun setAlpha(alpha: Int) {
+        alphaMul = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/** 文件夹按钮 · 尺寸与字号的公共口径（主界面与设置页共用） */
+object FolderStyle {
+
+    /** 形状占位尺寸（px）：basePx = 尺寸档换算成 px；textPx = 文字量宽（宽随文字的两种形状用） */
+    fun footprint(shape: String, basePx: Float, textPx: Int): IntArray {
+        return when (shape) {
+            "rect" -> intArrayOf((basePx * 0.62f).toInt(), basePx.toInt())
+            "pill" -> intArrayOf(
+                maxOf(textPx + (basePx * 0.34f).toInt(), basePx.toInt()),
+                (basePx * 0.60f).toInt()
+            )
+            "parallelogram" -> intArrayOf(
+                maxOf((basePx * 1.30f).toInt(), textPx + (basePx * 0.40f).toInt()),
+                (basePx * 0.72f).toInt()
+            )
+            "arch" -> intArrayOf((basePx * 0.86f).toInt(), (basePx * 1.04f).toInt())
+            "bookmark" -> intArrayOf((basePx * 0.72f).toInt(), (basePx * 1.10f).toInt())
+            "bubble" -> intArrayOf(
+                maxOf((basePx * 1.08f).toInt(), textPx + (basePx * 0.24f).toInt()),
+                (basePx * 0.92f).toInt()
+            )
+            "stamp" -> intArrayOf((basePx * 1.12f).toInt(), (basePx * 0.88f).toInt())
+            else -> intArrayOf(basePx.toInt(), basePx.toInt())
+        }
+    }
+
+    /** 名字字号（px）：闪译口径 0.34×尺寸起，按形状微调；名字越长越缩 */
+    fun fontPx(basePx: Float, shape: String, name: String): Float {
+        val ratio = when (shape) {
+            "triangle" -> 0.30f
+            "diamond" -> 0.26f
+            "arch" -> 0.26f
+            "stack" -> 0.27f
+            "stamp" -> 0.27f
+            "rect" -> 0.28f
+            "parallelogram" -> 0.27f
+            "pill" -> 0.30f
+            "bookmark" -> 0.30f
+            "hexagon" -> 0.30f
+            "trapezoid" -> 0.30f
+            "dogear" -> 0.31f
+            "bubble" -> 0.31f
+            else -> 0.32f
+        }
+        var f = basePx * ratio
+        if (name.length > 2) f *= (2f / name.length).coerceAtLeast(0.55f)
+        return f
+    }
+
+    /** 自动文字色：浅底 → 墨色；深底 → 纸白。（fill == 0：素笺，用墨色） */
+    fun textColor(fill: Int): Int {
+        if (fill == 0) return 0xFF23201A.toInt()
+        val r = (fill shr 16) and 0xFF
+        val g = (fill shr 8) and 0xFF
+        val b = fill and 0xFF
+        val lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+        return if (lum > 0.62) 0xFF23201A.toInt() else 0xFFFFFDF7.toInt()
+    }
+}

@@ -86,6 +86,11 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "试验田已打开", Toast.LENGTH_SHORT).show()
             true
         }
+        // 文件夹按钮外观设置页
+        findViewById<TextView>(R.id.btnShapeStyle).setOnClickListener {
+            startActivity(Intent(this, ButtonStyleActivity::class.java))
+        }
+        Touch.press(findViewById(R.id.btnShapeStyle), 0.95f)
         // 整理：一键归位（清除自定义坐标，动画回网格）
         findViewById<TextView>(R.id.btnTidy).setOnClickListener { tidyUp() }
         Touch.press(findViewById(R.id.btnTidy), 0.95f)
@@ -225,22 +230,23 @@ class MainActivity : AppCompatActivity() {
 
     /** 自由摆放渲染：没拖过的用网格位；拖动过的固定在自定义坐标 */
     private fun layoutBlocks(box: FrameLayout, list: List<FolderEntity>, counts: Map<String, Int>) {
-        val blockH = dp(46f)
         val grid = computeGrid(list, box.width, box.height)
 
         for ((i, f) in list.withIndex()) {
-            val w = blockWidth(f.name)
+            val sz = blockSizeOf(f.name)
+            val w = sz[0]
+            val h = sz[1]
             val b = makeFolderBlock(f.name, counts[f.name] ?: 0)
             blockViews[f.name] = b
             attachBlockTouch(b, f)
-            box.addView(b, FrameLayout.LayoutParams(w, blockH))
+            box.addView(b, FrameLayout.LayoutParams(w, h))
 
             val g = grid[f.name]
             val custom = f.fx >= 0f && f.fy >= 0f
             val tx = if (custom) f.fx else (if (g != null) g[0].toFloat() else dp(6f).toFloat())
             val ty = if (custom) f.fy else (if (g != null) g[1].toFloat() else dp(6f).toFloat())
             val nx = tx.coerceIn(0f, (box.width - w).toFloat().coerceAtLeast(0f))
-            val ny = ty.coerceIn(0f, (box.height - blockH).toFloat().coerceAtLeast(0f))
+            val ny = ty.coerceIn(0f, (box.height - h).toFloat().coerceAtLeast(0f))
 
             b.translationZ = dp(6f).toFloat()
             if (firstRows) {
@@ -283,13 +289,13 @@ class MainActivity : AppCompatActivity() {
         if (deskW <= 0 || deskH <= 0) return res
         val gap = dp(9f)
         val rowGap = dp(12f)
-        val blockH = dp(46f)
+        val blockH = if (Settings.folderShape().isEmpty()) dp(46f) else dp(62f)
         val startY = (deskH * 0.20f).toInt().coerceAtLeast(dp(24f))
         val rows = ArrayList<ArrayList<Pair<String, Int>>>()
         var cur = ArrayList<Pair<String, Int>>()
         var use = 0
         for (f in list) {
-            val w = blockWidth(f.name)
+            val w = blockSizeOf(f.name)[0]
             if (cur.size >= 4 || (cur.isNotEmpty() && use + w + gap > deskW)) {
                 rows.add(cur)
                 cur = ArrayList()
@@ -350,31 +356,70 @@ class MainActivity : AppCompatActivity() {
         return w.toInt().coerceIn(dp(64f), dp(132f))
     }
 
+    /** 当前风格下每个块的占位（宽,高），单位 px */
+    private fun blockSizeOf(name: String): IntArray {
+        val shape = Settings.folderShape()
+        if (shape.isEmpty()) return intArrayOf(blockWidth(name), dp(46f))
+        return FolderStyle.footprint(shape, dp(Settings.folderSizeDp().toFloat()).toFloat(), textW(name))
+    }
+
+    /** 文本量宽（不含按钮内边距） */
+    private fun textW(name: String): Int {
+        val tp = android.graphics.Paint()
+        tp.typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
+        tp.textSize = 15f * resources.displayMetrics.scaledDensity
+        return tp.measureText(name).toInt()
+    }
+
     private fun makeFolderBlock(name: String, count: Int): LinearLayout {
+        val shape = Settings.folderShape()
         val block = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_block)
-            setPadding(dp(12f), 0, dp(12f), 0)
             isClickable = true
             isFocusable = true
         }
-        val nameView = TextView(this).apply {
-            text = name
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-            textSize = 15f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
+        if (shape.isEmpty()) {
+            // 素笺长条（现状）：名字 + 计数
+            block.orientation = LinearLayout.HORIZONTAL
+            block.gravity = Gravity.CENTER_VERTICAL
+            block.background = ContextCompat.getDrawable(this, R.drawable.bg_block)
+            block.setPadding(dp(12f), 0, dp(12f), 0)
+            val nameView = TextView(this).apply {
+                text = name
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+                textSize = 15f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
+            }
+            val countView = TextView(this).apply {
+                text = String.format("%02d", count)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                textSize = 10.5f
+                letterSpacing = 0.1f
+            }
+            block.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            block.addView(countView)
+        } else {
+            // 自定义形状：名字居中（计数不显示，与预览一致）
+            block.orientation = LinearLayout.VERTICAL
+            block.gravity = Gravity.CENTER
+            val S = Settings.folderSizeDp()
+            block.background = FolderShapeDrawable(shape, Settings.folderColor(), dp(1f).toFloat())
+            if (shape == "triangle") block.setPadding(0, dp(S * 0.30f), 0, 0)
+            val nameView = TextView(this).apply {
+                text = name
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
+                setTextColor(FolderStyle.textColor(Settings.folderColor()))
+                setTextSize(
+                    android.util.TypedValue.COMPLEX_UNIT_PX,
+                    FolderStyle.fontPx(dp(S.toFloat()).toFloat(), shape, name)
+                )
+            }
+            block.addView(nameView)
         }
-        val countView = TextView(this).apply {
-            text = String.format("%02d", count)
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
-            textSize = 10.5f
-            letterSpacing = 0.1f
-        }
-        block.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        block.addView(countView)
         block.setOnClickListener {
             startActivity(Intent(this, FolderActivity::class.java).putExtra("name", name))
         }
