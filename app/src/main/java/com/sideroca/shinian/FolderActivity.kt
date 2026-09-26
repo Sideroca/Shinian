@@ -189,8 +189,8 @@ class FolderActivity : AppCompatActivity() {
             }
         }
         firstBuild = false
-        maxCardH = heightMap.values.maxOrNull() ?: dp(92f)
-        step = dp(68f).toFloat()
+        maxCardH = heightMap.values.maxOrNull() ?: dp(150f)
+        step = dp(92f).toFloat()
         colBox.post { if (colBox.height > 0) setSpread(Math.min(step, maxStep())) else setSpread(step) }
         updateSelectionUi()
     }
@@ -225,7 +225,7 @@ class FolderActivity : AppCompatActivity() {
     private fun makeCard(n: Note): FrameLayout {
         val titleText = n.title.ifBlank { "无标题" }
         val h = hashOf(titleText)
-        val cardH = dp(80f + (h % 4) * 13f)
+        val cardH = dp(138f + (h % 4) * 11f)
         val card = FrameLayout(this)
         card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, cardH)
         val bg = cardBackground(n) ?: ContextCompat.getDrawable(this, R.drawable.bg_card)
@@ -261,7 +261,7 @@ class FolderActivity : AppCompatActivity() {
             text = RichText.plain(n.content)
             setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
             textSize = 11.5f
-            maxLines = 2
+            maxLines = 4
             ellipsize = android.text.TextUtils.TruncateAt.END
             setLineSpacing(dp(2f).toFloat(), 1f)
         }
