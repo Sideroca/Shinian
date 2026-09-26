@@ -68,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     private val hostLoc = IntArray(2)
     private var grabDX = 0f
     private var grabDY = 0f
+    private var trashHot = false
 
     // ===== 画布（缩放/拖动）=====
     private var canvasScale = 1f
@@ -612,8 +613,16 @@ class MainActivity : AppCompatActivity() {
         dragGhost = ghost
 
         view.visibility = View.INVISIBLE
-        findViewById<TextView>(R.id.trashChip).visibility = View.VISIBLE
+        val chipV = findViewById<View>(R.id.trashChip)
+        chipV.visibility = View.VISIBLE
+        chipV.alpha = 0f
+        chipV.scaleX = 0.86f
+        chipV.scaleY = 0.86f
+        chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
+        trashHot = false
+        applyTrashColors()
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
@@ -627,21 +636,54 @@ class MainActivity : AppCompatActivity() {
         val g = dragGhost ?: return
         g.x = rawX - hostLoc[0] - grabDX
         g.y = rawY - hostLoc[1] - grabDY
+        updateTrashHot(rawX, rawY)
+    }
+
+    /** 靠近垃圾桶 → 「热」：放大 + 变红 + 轻震动（行业做法：磁性吸附、接近即高亮） */
+    private fun updateTrashHot(rawX: Float, rawY: Float) {
+        val disc = findViewById<View>(R.id.trashDisc)
+        val loc = IntArray(2)
+        disc.getLocationOnScreen(loc)
+        val cx = loc[0] + disc.width / 2f
+        val cy = loc[1] + disc.height / 2f
+        val dx = (rawX - cx).toDouble()
+        val dy = (rawY - cy).toDouble()
+        val r = dp(150f).toDouble()
+        val hot = (dx * dx + dy * dy) < r * r
+        if (hot != trashHot) {
+            trashHot = hot
+            applyTrashScale()
+            applyTrashColors()
+            if (hot) findViewById<View>(R.id.trashChip).performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+    }
+
+    private fun applyTrashScale() {
+        val chip = findViewById<View>(R.id.trashChip)
+        val s = if (trashHot) 1.12f else 1f
+        chip.animate().scaleX(s).scaleY(s).setDuration(150)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    private fun applyTrashColors() {
+        val x = findViewById<TextView>(R.id.trashX)
+        x.animate().alpha(if (trashHot) 1f else 0.55f).setDuration(140).start()
+        val can = findViewById<android.widget.ImageView>(R.id.trashCan)
+        can.imageTintList = android.content.res.ColorStateList.valueOf(
+            if (trashHot) 0xFFE0523F.toInt() else 0xFF23201A.toInt()
+        )
+        findViewById<View>(R.id.trashDisc).setBackgroundResource(
+            if (trashHot) R.drawable.bg_trash_disc_hot else R.drawable.bg_trash_disc
+        )
     }
 
     private fun endDrag(rawX: Float, rawY: Float, cancel: Boolean) {
         val folder = dragFolder
         val orig = dragOriginal
         var droppedOnTrash = false
-        val chip = findViewById<TextView>(R.id.trashChip)
-        if (!cancel && chip.visibility == View.VISIBLE) {
-            val loc = IntArray(2)
-            chip.getLocationOnScreen(loc)
-            if (rawX >= loc[0] && rawX <= loc[0] + chip.width &&
-                rawY >= loc[1] && rawY <= loc[1] + chip.height
-            ) {
-                droppedOnTrash = true
-            }
+        val chip = findViewById<View>(R.id.trashChip)
+        if (!cancel && chip.visibility == View.VISIBLE && trashHot) {
+            droppedOnTrash = true
         }
         dragGhost?.let {
             try {
@@ -652,6 +694,8 @@ class MainActivity : AppCompatActivity() {
         dragGhost = null
         chip.visibility = View.GONE
         findViewById<View>(R.id.btnSearchBar).visibility = View.VISIBLE
+        trashHot = false
+        applyTrashColors()
         dragOriginal = null
         dragFolder = null
 
