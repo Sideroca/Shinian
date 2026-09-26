@@ -69,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     private var grabDX = 0f
     private var grabDY = 0f
     private var trashHot = false
+    private var dragNote: Note? = null
+    private val noteViews = mutableListOf<View>()
 
     // ===== 画布（缩放/拖动）=====
     private var canvasScale = 1f
@@ -282,11 +284,13 @@ class MainActivity : AppCompatActivity() {
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         box.removeAllViews()
         blockViews.clear()
+        noteViews.clear()
 
         if (box.width == 0) {
             box.post { if (box.width > 0) renderFolders(list) }
             return
         }
+        layoutNotes(box, Repo.homeNotes())
         layoutBlocks(box, list, counts)
     }
 
@@ -346,6 +350,189 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 网格排布（每行最多 4 个、宽度自适应、行内居中）：没拖过的和「整理」都用它 */
+    // ===== 首页笔记块：渲染 / 触摸 / 拖拽 =====
+    private fun viewLabel(n: Note) = n.title.ifBlank { "无标题" }
+
+    private fun layoutNotes(box: FrameLayout, list: List<Note>) {
+        for ((i, n) in list.withIndex()) {
+            val title = viewLabel(n)
+            val w = blockWidth(title)
+            val h = dp(46f)
+            val b = makeNoteBlock(n)
+            noteViews.add(b)
+            attachNoteTouch(b, n)
+            box.addView(b, FrameLayout.LayoutParams(w, h))
+            val nx = n.hx.coerceIn(0f, (box.width - w).toFloat().coerceAtLeast(0f))
+            val ny = n.hy.coerceIn(0f, (box.height - h).toFloat().coerceAtLeast(0f))
+            b.translationZ = dp(6f).toFloat()
+            if (firstRows) {
+                b.alpha = 0f
+                b.x = nx
+                b.y = ny + dp(14f)
+                b.animate()
+                    .alpha(1f)
+                    .y(ny)
+                    .setDuration(280)
+                    .setStartDelay((i * 46).toLong())
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+            } else {
+                b.alpha = 1f
+                b.x = nx
+                b.y = ny
+            }
+        }
+    }
+
+    private fun makeNoteBlock(n: Note): LinearLayout {
+        val block = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_note_block)
+            setPadding(dp(13f), 0, dp(12f), 0)
+            isClickable = true
+            isFocusable = true
+        }
+        val nameView = TextView(this).apply {
+            text = viewLabel(n)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+            textSize = 15f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
+        }
+        block.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        block.setOnClickListener {
+            startActivity(Intent(this, EditActivity::class.java).putExtra("id", n.id))
+        }
+        block.background?.let {
+            it.mutate()
+            it.alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
+        }
+        return block
+    }
+
+    private fun attachNoteTouch(block: View, note: Note) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var downX = 0f
+        var downY = 0f
+        var lastX = 0f
+        var lastY = 0f
+        val startDrag = Runnable {
+            if (dragGhost == null) {
+                beginDragNote(block, note, lastX, lastY)
+            }
+        }
+        block.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX
+                    downY = e.rawY
+                    lastX = downX
+                    lastY = downY
+                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
+                    handler.postDelayed(startDrag, 380)
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    lastX = e.rawX
+                    lastY = e.rawY
+                    if (dragGhost != null) {
+                        moveDrag(e.rawX, e.rawY)
+                        true
+                    } else {
+                        if (abs(e.rawX - downX) > slop || abs(e.rawY - downY) > slop) {
+                            handler.removeCallbacks(startDrag)
+                        }
+                        false
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(startDrag)
+                    if (dragGhost != null) {
+                        endDrag(e.rawX, e.rawY, false)
+                        true
+                    } else {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        false
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(startDrag)
+                    if (dragGhost != null) {
+                        endDrag(lastX, lastY, true)
+                    } else {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                    }
+                    false
+                }
+            }
+            false
+        }
+    }
+
+    private fun beginDragNote(view: View, note: Note, rawX: Float, rawY: Float) {
+        val host = findViewById<ViewGroup>(android.R.id.content) ?: return
+        host.getLocationOnScreen(hostLoc)
+        val desk = findViewById<FrameLayout>(R.id.rowsBox)
+        val parent = desk.parent as? View ?: return
+        val pl = IntArray(2)
+        parent.getLocationOnScreen(pl)
+        val deskScreenX = pl[0] + desk.left + canvasTx
+        val deskScreenY = pl[1] + desk.top + canvasTy
+        val viewScreenX = deskScreenX + canvasScale * view.x
+        val viewScreenY = deskScreenY + canvasScale * view.y
+        grabDX = rawX - viewScreenX
+        grabDY = rawY - viewScreenY
+        dragOriginal = view
+        dragNote = note
+
+        val ghost = TextView(this).apply {
+            text = viewLabel(note)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+            textSize = 15f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
+            gravity = Gravity.CENTER_VERTICAL
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_note_block)
+            setPadding(dp(13f), 0, dp(12f), 0)
+        }
+        host.addView(ghost, FrameLayout.LayoutParams(view.width, view.height))
+        ghost.x = viewScreenX - hostLoc[0]
+        ghost.y = viewScreenY - hostLoc[1]
+        ghost.scaleX = 1.06f
+        ghost.scaleY = 1.06f
+        ghost.translationZ = dp(12f).toFloat()
+        dragGhost = ghost
+
+        view.visibility = View.INVISIBLE
+        val chipV = findViewById<View>(R.id.trashChip)
+        chipV.visibility = View.VISIBLE
+        chipV.alpha = 0f
+        chipV.scaleX = 0.86f
+        chipV.scaleY = 0.86f
+        chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
+        trashHot = false
+        applyTrashColors()
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
+
+    private fun confirmDeleteNote(n: Note) {
+        AlertDialog.Builder(this)
+            .setTitle("删除「" + viewLabel(n) + "」？")
+            .setMessage("会移入回收站（可从「外观 → 回收站」找回）。")
+            .setPositiveButton("删除") { _, _ ->
+                Repo.softDelete(listOf(n.id))
+                renderFolders()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun computeGrid(list: List<FolderEntity>, deskW: Int, deskH: Int): HashMap<String, IntArray> {
         val res = HashMap<String, IntArray>()
         if (deskW <= 0 || deskH <= 0) return res
@@ -408,6 +595,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateBlockAlpha() {
         val a = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
         for (v in blockViews.values) v.background?.alpha = a
+        for (v in noteViews) v.background?.alpha = a
     }
 
     private fun blockWidth(name: String): Int {
@@ -415,7 +603,7 @@ class MainActivity : AppCompatActivity() {
         tp.typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
         tp.textSize = 15f * resources.displayMetrics.scaledDensity
         val w = tp.measureText(name) + dp(48f)
-        return w.toInt().coerceIn(dp(64f), dp(132f))
+        return w.toInt().coerceIn(dp(64f), dp(168f))
     }
 
     /** 当前风格下每个块的占位（宽,高），单位 px */
@@ -682,6 +870,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun endDrag(rawX: Float, rawY: Float, cancel: Boolean) {
         val folder = dragFolder
+        val note = dragNote
         val orig = dragOriginal
         var droppedOnTrash = false
         val chip = findViewById<View>(R.id.trashChip)
@@ -701,8 +890,9 @@ class MainActivity : AppCompatActivity() {
         applyTrashColors()
         dragOriginal = null
         dragFolder = null
+        dragNote = null
 
-        if (orig == null || folder == null) return
+        if (orig == null || (folder == null && note == null)) return
         orig.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
 
         if (cancel) {
@@ -711,7 +901,11 @@ class MainActivity : AppCompatActivity() {
         }
         if (droppedOnTrash) {
             orig.visibility = View.VISIBLE
-            confirmDeleteFolder(folder.name)
+            if (note != null) {
+                confirmDeleteNote(note)
+            } else if (folder != null) {
+                confirmDeleteFolder(folder.name)
+            }
             return
         }
 
@@ -735,7 +929,11 @@ class MainActivity : AppCompatActivity() {
         orig.x = nx
         orig.y = ny
         orig.visibility = View.VISIBLE
-        Repo.setFolderXY(folder.name, nx, ny)
+        if (note != null) {
+            Repo.setNoteXY(note.id, nx, ny)
+        } else if (folder != null) {
+            Repo.setFolderXY(folder.name, nx, ny)
+        }
     }
 
     // ===== 首页内搜索（不切页）=====
@@ -921,8 +1119,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun askNewFolder() {
+        var mode = 0 // 0 = 新建文件夹；1 = 新建笔记
         val input = EditText(this).apply {
-            hint = "文件夹名（最多 6 个字）"
             isSingleLine = true
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
             setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
@@ -936,18 +1134,81 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
-        AlertDialog.Builder(this)
-            .setTitle("新建文件夹")
+
+        // 标题行：标题 + 很精致的小灰三角（点击可切换：文件夹 / 笔记）
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(this).apply {
+            textSize = 18f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+            setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD))
+        }
+        val caret = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_caret_down)
+            setPadding(dp(5f), dp(6f), dp(5f), dp(6f))
+        }
+        titleRow.addView(titleTv)
+        val clp = LinearLayout.LayoutParams(dp(20f), dp(20f))
+        clp.marginStart = dp(3f)
+        clp.topMargin = dp(3f)
+        titleRow.addView(caret, clp)
+
+        fun applyMode() {
+            if (mode == 0) {
+                titleTv.text = "新建文件夹"
+                input.hint = "文件夹名（最多 16 个字）"
+                input.filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(16))
+            } else {
+                titleTv.text = "新建笔记"
+                input.hint = "笔记标题（可留空）"
+                input.filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(40))
+            }
+        }
+        applyMode()
+
+        val dlg = AlertDialog.Builder(this)
+            .setCustomTitle(titleRow)
             .setView(wrap)
-            .setPositiveButton("创建") { _, _ ->
+            .setPositiveButton("创建", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.show()
+
+        val showMenu = {
+            val pm = androidx.appcompat.widget.PopupMenu(this, titleRow)
+            pm.menu.add(0, 1, 0, "新建文件夹")
+            pm.menu.add(0, 2, 1, "新建笔记")
+            pm.setOnMenuItemClickListener { item ->
+                mode = if (item.itemId == 2) 1 else 0
+                applyMode()
+                true
+            }
+            pm.show()
+        }
+        caret.setOnClickListener { showMenu() }
+        titleRow.setOnClickListener { showMenu() }
+
+        dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            if (mode == 0) {
                 if (Repo.addFolder(input.text.toString())) {
+                    dlg.dismiss()
                     fillRows()
                 } else {
-                    Toast.makeText(this, "名字不行（空 / 重复 / 超过 6 字）", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "名字不行（空 / 重复 / 超过 16 字）", Toast.LENGTH_SHORT).show()
                 }
+            } else {
+                val folder = Repo.folders().firstOrNull()?.name ?: "剧情"
+                val box = findViewById<FrameLayout>(R.id.rowsBox)
+                val x = if (box.width > 0) box.width * 0.22f else dp(40f).toFloat()
+                val y = if (box.height > 0) box.height * 0.30f else dp(60f).toFloat()
+                val id = Repo.createHomeNote(folder, input.text.toString().trim(), x, y)
+                dlg.dismiss()
+                fillRows()
+                startActivity(Intent(this, EditActivity::class.java).putExtra("id", id))
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
     }
 
     private fun confirmDeleteFolder(name: String) {

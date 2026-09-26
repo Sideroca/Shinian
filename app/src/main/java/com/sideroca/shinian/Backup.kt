@@ -29,6 +29,8 @@ object Backup {
                 o.put("updatedAt", n.updatedAt)
                 o.put("deletedAt", n.deletedAt)
                 o.put("col", n.col)
+                o.put("hx", n.hx.toDouble())
+                o.put("hy", n.hy.toDouble())
                 notesArr.put(o)
             }
             val foldersArr = org.json.JSONArray()
@@ -145,7 +147,9 @@ object Backup {
                                 wall = o.optString("wall"),
                                 updatedAt = o.optLong("updatedAt", 0L),
                                 deletedAt = o.optLong("deletedAt", 0L),
-                                col = o.optInt("col", -1)
+                                col = o.optInt("col", -1),
+                                hx = o.optDouble("hx", -1.0).toFloat(),
+                                hy = o.optDouble("hy", -1.0).toFloat()
                             )
                         )
                         count++

@@ -48,12 +48,19 @@ object Repo {
         }
     }
 
+    private val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE notes ADD COLUMN hx REAL NOT NULL DEFAULT -1")
+            db.execSQL("ALTER TABLE notes ADD COLUMN hy REAL NOT NULL DEFAULT -1")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
         if (db == null) {
             db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .allowMainThreadQueries()
                 .build()
             seedIfNeeded()
@@ -87,7 +94,7 @@ object Repo {
 
     fun addFolder(name: String): Boolean {
         val n = name.trim()
-        if (n.isEmpty() || n.length > 6) return false
+        if (n.isEmpty() || n.length > 16) return false
         if (folders().any { it.name == n }) return false
         val nextPos = (folders().maxOfOrNull { it.pos } ?: -1L) + 1L
         d().noteDao().insertFolder(FolderEntity(name = n, createdAt = System.currentTimeMillis(), pos = nextPos))
@@ -129,6 +136,22 @@ object Repo {
     }
 
     fun setNoteCol(id: Long, col: Int) = d().noteDao().setCol(id, col)
+
+    fun homeNotes(): List<Note> = d().noteDao().homeNotes()
+
+    fun setNoteXY(id: Long, x: Float, y: Float) = d().noteDao().setNoteXY(id, x, y)
+
+    fun createHomeNote(folder: String, title: String, x: Float, y: Float): Long {
+        val n = Note(
+            title = title,
+            content = "",
+            folder = folder,
+            updatedAt = System.currentTimeMillis(),
+            hx = x,
+            hy = y
+        )
+        return d().noteDao().insert(n)
+    }
 
     private fun seedIfNeeded() {
         if (d().noteDao().folderCount() == 0) {

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 很精致的小灰三角：两角在上、一角在下 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="10dp"
+    android:height="10dp"
+    android:viewportWidth="12"
+    android:viewportHeight="12">
+    <path
+        android:pathData="M2.6,4.2 L9.4,4.2 L6,8.2 Z"
+        android:fillColor="#8D8370" />
+</vector>

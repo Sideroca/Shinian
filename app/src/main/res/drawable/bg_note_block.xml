@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首页「笔记块」：纸白底 + 右上折角（和文件夹块区分开） -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFDF7" />
+            <corners android:radius="13dp" />
+            <stroke
+                android:width="1dp"
+                android:color="#E6DDC6" />
+        </shape>
+    </item>
+    <item
+        android:width="15dp"
+        android:height="15dp"
+        android:drawable="@drawable/ic_fold_triangle"
+        android:gravity="top|end" />
+</layer-list>
