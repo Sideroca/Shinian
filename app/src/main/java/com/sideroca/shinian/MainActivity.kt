@@ -739,6 +739,7 @@ class MainActivity : AppCompatActivity() {
     private fun enterSearch() {
         searchMode = true
         findViewById<View>(R.id.searchLayer).visibility = View.VISIBLE
+        findViewById<View>(R.id.bottomBar).visibility = View.GONE
         val et = findViewById<EditText>(R.id.etSearchBox)
         et.setText("")
         renderSearchHint("输入关键词，搜标题和正文")
@@ -755,6 +756,7 @@ class MainActivity : AppCompatActivity() {
         val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
         imm.hideSoftInputFromWindow(et.windowToken, 0)
         findViewById<View>(R.id.searchLayer).visibility = View.GONE
+        findViewById<View>(R.id.bottomBar).visibility = View.VISIBLE
         sPending?.let { sHandler.removeCallbacks(it) }
     }
 
@@ -764,11 +766,18 @@ class MainActivity : AppCompatActivity() {
         val tv = TextView(this).apply {
             text = t
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
-            textSize = 13f
+            textSize = 12.5f
             gravity = Gravity.CENTER
-            setPadding(dp(20f), dp(40f), dp(20f), dp(20f))
+            setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_search_pill)
         }
-        box.addView(tv)
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.gravity = Gravity.CENTER_HORIZONTAL
+        lp.topMargin = dp(26f)
+        box.addView(tv, lp)
     }
 
     private fun runSearchNow(q: String) {

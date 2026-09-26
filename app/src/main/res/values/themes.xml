@@ -6,5 +6,14 @@
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:windowLightStatusBar" tools:targetApi="23">true</item>
+        <item name="android:windowAnimationStyle">@style/AnimZ</item>
+    </style>
+
+    <!-- 页面切换：垂直屏幕的「内外渐影渐出」（Z 轴），替代系统左右推送 -->
+    <style name="AnimZ">
+        <item name="android:activityOpenEnterAnimation">@anim/zz_open_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/zz_open_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/zz_close_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/zz_close_out</item>
     </style>
 </resources>
