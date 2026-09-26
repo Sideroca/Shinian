@@ -144,8 +144,11 @@ class EditActivity : AppCompatActivity() {
         fmtButton("插图") { imageResult.launch("image/*") }
     }
 
-    /** 单击只浏览/放光标（不弹键盘）；700ms 内两次轻点 = 唤出键盘 */
+    /** 键盘唤出：连续两次「轻点」就出（不限速度、不限位置）；单击只放光标/浏览 */
+    private var tapCount = 0
     private var lastTapAt = 0L
+    private var tapDownX = 0f
+    private var tapDownY = 0f
 
     private fun installTouch(et: EditText) {
         et.showSoftInputOnFocus = false
@@ -154,19 +157,33 @@ class EditActivity : AppCompatActivity() {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) toggleLook()
                 true
             } else {
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) noteTap(et)
-                false
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        tapDownX = e.rawX
+                        tapDownY = e.rawY
+                        false
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = e.rawX - tapDownX
+                        val dy = e.rawY - tapDownY
+                        val slop = dp(10f)
+                        if (dx * dx + dy * dy < (slop * slop).toFloat()) countTap(et)
+                        false
+                    }
+                    else -> false
+                }
             }
         }
     }
 
-    private fun noteTap(et: EditText) {
+    private fun countTap(et: EditText) {
         val now = android.os.SystemClock.uptimeMillis()
-        if (lastTapAt > 0 && now - lastTapAt <= 700) {
-            lastTapAt = 0
+        if (now - lastTapAt > 4000) tapCount = 0   // 距上次点太久，重新数
+        lastTapAt = now
+        tapCount++
+        if (tapCount >= 2) {
+            tapCount = 0
             showKeyboard(et)
-        } else {
-            lastTapAt = now
         }
     }
 
@@ -174,7 +191,8 @@ class EditActivity : AppCompatActivity() {
         et.requestFocus()
         et.post {
             val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-            if (!imm.showSoftInput(et, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)) {
+            val shown = imm.showSoftInput(et, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            if (!shown) {
                 imm.toggleSoftInput(android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT, 0)
             }
         }
