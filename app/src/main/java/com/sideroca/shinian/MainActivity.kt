@@ -118,6 +118,10 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, ButtonStyleActivity::class.java))
         }
         Touch.press(findViewById(R.id.btnShapeStyle), 0.95f)
+        findViewById<TextView>(R.id.btnCustomStyle).setOnClickListener {
+            startActivity(Intent(this, CustomStyleActivity::class.java))
+        }
+        Touch.press(findViewById(R.id.btnCustomStyle), 0.95f)
 
         // 底部搜索条（留在本页：搜索模式）/ 正文字体 / 备份与恢复 / 回收站
         findViewById<TextView>(R.id.btnSearchBar).setOnClickListener { enterSearch() }
