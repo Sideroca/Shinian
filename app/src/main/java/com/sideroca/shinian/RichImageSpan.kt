@@ -2,6 +2,7 @@ package com.sideroca.shinian
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -13,7 +14,7 @@ class RichImageSpan(
     val bmp: Bitmap,
     val path: String,
     var widthPx: Int
-) : ImageSpan(BitmapDrawable(context.resources, bmp), ALIGN_TOP) {
+) : ImageSpan(BitmapDrawable(context.resources, bmp), ALIGN_BOTTOM) {
 
     private fun targetHeight(): Int =
         (widthPx.toFloat() * bmp.height / bmp.width).toInt().coerceAtLeast(1)
@@ -34,6 +35,16 @@ class RichImageSpan(
             fm.bottom = fm.descent
         }
         return widthPx
+    }
+
+    override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        // 图片画在行顶（自绘，不用 align 常量）：右侧文字与图片上沿平行起笔
+        val d = super.getDrawable()
+        d.setBounds(0, 0, widthPx, targetHeight())
+        canvas.save()
+        canvas.translate(x, top.toFloat())
+        d.draw(canvas)
+        canvas.restore()
     }
 
     override fun getDrawable(): Drawable {
