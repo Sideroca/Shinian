@@ -117,13 +117,8 @@ class EditActivity : AppCompatActivity() {
 
         // 燃烧特效（闪译同款，编辑框内自绘）＋ 轻微噼啪声
         etContent.onBurn = { BurnSound.play(this) }
-        // 火柴/火把光标（API 29+）
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            try {
-                etContent.setTextCursorDrawable(ContextCompat.getDrawable(this, R.drawable.cursor_torch))
-            } catch (e: Exception) {
-            }
-        }
+        // 光标样式（系统默认 / 火把 / 自定义导入）——「外观 → 自定义外观」里可换
+        Cursors.apply(this, etContent)
 
         findViewById<TextView>(R.id.tvBack3).setOnClickListener { if (showingLook) toggleLook() else finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {

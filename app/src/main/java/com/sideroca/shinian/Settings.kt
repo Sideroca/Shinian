@@ -152,6 +152,19 @@ object Settings {
         sp.edit().putString("editor_font", v).apply()
     }
 
+    // ===== 自定义外观：光标 / 删除音效 =====
+    fun cursorStyle(): String = sp.getString("cursor_style", "torch") ?: "torch"
+
+    fun setCursorStyle(v: String) {
+        sp.edit().putString("cursor_style", v).apply()
+    }
+
+    fun burnSound(): String = sp.getString("burn_sound", "default") ?: "default"
+
+    fun setBurnSound(v: String) {
+        sp.edit().putString("burn_sound", v).apply()
+    }
+
     private fun baseColor(target: String): Int =
         if (target == "note") 0xFFFBF8F0.toInt() else 0xFFF6F2E8.toInt()
 
