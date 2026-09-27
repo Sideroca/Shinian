@@ -355,9 +355,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun layoutNotes(box: FrameLayout, list: List<Note>) {
         for ((i, n) in list.withIndex()) {
-            val title = viewLabel(n)
-            val w = blockWidth(title)
-            val h = dp(46f)
+            val w = dp(150f)
+            val h = dp(138f)
             val b = makeNoteBlock(n)
             noteViews.add(b)
             attachNoteTouch(b, n)
@@ -384,24 +383,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeNoteBlock(n: Note): LinearLayout {
-        val block = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_note_block)
-            setPadding(dp(13f), 0, dp(12f), 0)
+    private fun makeNoteBlock(n: Note): FrameLayout {
+        val block = FrameLayout(this).apply {
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
             isClickable = true
             isFocusable = true
         }
         val nameView = TextView(this).apply {
             text = viewLabel(n)
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-            textSize = 15f
+            textSize = 17f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
         }
-        block.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val lp1 = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START
+        )
+        lp1.leftMargin = dp(16f)
+        lp1.topMargin = dp(14f)
+        lp1.rightMargin = dp(14f)
+        block.addView(nameView, lp1)
+        val date = TextView(this).apply {
+            val df = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
+            text = df.format(java.util.Date(n.updatedAt))
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            textSize = 11f
+            letterSpacing = 0.08f
+        }
+        val lp2 = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START
+        )
+        lp2.leftMargin = dp(16f)
+        lp2.bottomMargin = dp(12f)
+        block.addView(date, lp2)
         block.setOnClickListener {
             startActivity(Intent(this, EditActivity::class.java).putExtra("id", n.id))
         }
@@ -488,17 +507,26 @@ class MainActivity : AppCompatActivity() {
         dragOriginal = view
         dragNote = note
 
-        val ghost = TextView(this).apply {
+        val ghost = FrameLayout(this).apply {
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
+        }
+        val gTitle = TextView(this).apply {
             text = viewLabel(note)
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-            textSize = 15f
+            textSize = 17f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
-            gravity = Gravity.CENTER_VERTICAL
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_note_block)
-            setPadding(dp(13f), 0, dp(12f), 0)
         }
+        val glp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START
+        )
+        glp.leftMargin = dp(16f)
+        glp.topMargin = dp(14f)
+        glp.rightMargin = dp(14f)
+        ghost.addView(gTitle, glp)
         host.addView(ghost, FrameLayout.LayoutParams(view.width, view.height))
         ghost.x = viewScreenX - hostLoc[0]
         ghost.y = viewScreenY - hostLoc[1]
