@@ -507,8 +507,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     false
                 }
+                else -> false
             }
-            false
         }
     }
 
@@ -772,8 +772,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     false
                 }
+                else -> false
             }
-            false
         }
     }
 

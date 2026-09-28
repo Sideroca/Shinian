@@ -188,15 +188,14 @@ class FolderActivity : AppCompatActivity() {
         notes.forEachIndexed { i, n ->
             val c = makeCard(n)
             val toLeft = if (n.col == 0) true else if (n.col == 1) false else i % 2 == 0
-            if (toLeft) {
-                leftCards.add(c)
-                colL.addView(c)
-            } else {
-                rightCards.add(c)
-                colR.addView(c)
-            }
+            if (toLeft) leftCards.add(c) else rightCards.add(c)
             cards.add(c)
-            if (firstBuild) {
+        }
+        // 反序入列：越新编辑的越晚加入 → 画在最外层（最下面那张完全可见）
+        for (c in leftCards.asReversed()) colL.addView(c)
+        for (c in rightCards.asReversed()) colR.addView(c)
+        if (firstBuild) {
+            cards.forEachIndexed { i, c ->
                 c.alpha = 0f
                 c.translationY = dp(16f).toFloat()
                 c.animate()
@@ -222,8 +221,10 @@ class FolderActivity : AppCompatActivity() {
     }
 
     private fun layoutColumn(list: List<FrameLayout>, ns: Float) {
+        // 反序摆放：列表第一个（最新编辑）在最下面、最外层；越旧越靠上
         var top = topOffset.toFloat()
-        for (c in list) {
+        for (i in list.indices.reversed()) {
+            val c = list[i]
             setTop(c, top)
             top += ns * (revealMap[c] ?: 1f)
         }

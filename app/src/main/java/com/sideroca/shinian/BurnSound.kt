@@ -24,7 +24,7 @@ object BurnSound {
                 .setMaxStreams(3)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
@@ -53,12 +53,12 @@ object BurnSound {
                         cusPath = f.absolutePath
                     }
                     if (cusSnd != 0) {
-                        sp.play(cusSnd, 0.28f, 0.28f, 1, 0, 1f)
+                        sp.play(cusSnd, 0.36f, 0.36f, 1, 0, 1f)
                         return
                     }
                 }
             }
-            sp.play(defSnd, 0.24f, 0.24f, 1, 0, 1f)
+            sp.play(defSnd, 0.34f, 0.34f, 1, 0, 1f)
         } catch (e: Exception) {
         }
     }
