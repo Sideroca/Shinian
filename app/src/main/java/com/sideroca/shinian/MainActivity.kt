@@ -781,8 +781,8 @@ class MainActivity : AppCompatActivity() {
         val tp = android.graphics.Paint()
         tp.typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
         tp.textSize = 15f * resources.displayMetrics.scaledDensity
-        val w = tp.measureText(name) + dp(48f)
-        return w.toInt().coerceIn(dp(64f), dp(168f))
+        val w = tp.measureText(name) + dp(40f)
+        return w.toInt().coerceIn(dp(64f), dp(300f))
     }
 
     /** 当前风格下每个块的占位（宽,高），单位 px */

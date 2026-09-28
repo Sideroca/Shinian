@@ -383,6 +383,94 @@ class EditActivity : AppCompatActivity() {
         }
     }
 
+    // ===== 图旁排文：图片在左、文字成列（回车继续在列内，空行结束分栏） =====
+    private var floatPosted = false
+
+    private fun scheduleFloatRefresh() {
+        if (floatPosted) return
+        floatPosted = true
+        etContent.post {
+            floatPosted = false
+            ensureFloatImages()
+            applyFloatPads()
+        }
+    }
+
+    private fun ensureFloatImages() {
+        val t = etContent.text ?: return
+        if (t.isEmpty()) return
+        val imgs = t.getSpans(0, t.length, RichImageSpan::class.java)
+        if (imgs.isEmpty()) return
+        val want = HashMap<RichImageSpan, Int>()
+        for (s in imgs) {
+            val p = t.getSpanStart(s)
+            if (p < 0 || t.getSpanEnd(s) <= p) continue
+            var end = t.length
+            val idx = t.indexOf("\n\n", p + 1)
+            if (idx >= 0) end = idx
+            val seg = t.subSequence(p + 1, end).trim()
+            want[s] = if (seg.isNotEmpty()) end else -1
+        }
+        // 清理不再需要的旁排
+        for (f in t.getSpans(0, t.length, FloatImageSpan::class.java)) {
+            val ok = imgs.any { s -> t.getSpanStart(s) == f.anchor && (want[s] ?: -1) >= 0 }
+            if (!ok) t.removeSpan(f)
+        }
+        // 更新 / 添加
+        for (s in imgs) {
+            val p = t.getSpanStart(s)
+            if (p < 0 || p >= t.length) continue
+            val q = want[s] ?: -1
+            val old = t.getSpans(p, p + 1, FloatImageSpan::class.java).firstOrNull()
+            if (q <= p) {
+                s.collapsed = false
+                if (old != null) t.removeSpan(old)
+            } else {
+                s.collapsed = true
+                if (old == null) {
+                    val f = FloatImageSpan(p, s.bmp, s.path, s.widthPx, dp(10f))
+                    t.setSpan(f, p, q, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else {
+                    old.anchor = p
+                    old.widthPx = s.widthPx
+                    if (t.getSpanStart(old) != p || t.getSpanEnd(old) != q) {
+                        t.setSpan(old, p, q, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 按需给旁排区域补足高度（迭代收敛，步长阈值 6px） */
+    private fun applyFloatPads() {
+        val t = etContent.text ?: return
+        val lay = etContent.layout ?: return
+        for (f in t.getSpans(0, t.length, FloatImageSpan::class.java)) {
+            val p = t.getSpanStart(f)
+            val q = t.getSpanEnd(f)
+            if (p < 0 || q <= p) continue
+            val firstLine = lay.getLineForOffset(p)
+            val lastLine = lay.getLineForOffset((q - 1).coerceAtLeast(0))
+            val regionH = lay.getLineBottom(lastLine) - lay.getLineTop(firstLine)
+            val imgH = f.targetHeight()
+            val need = imgH - regionH
+            val padFrom = (q - 1).coerceIn(0, t.length - 1)
+            val pad = t.getSpans(padFrom, q, FloatPadSpan::class.java).firstOrNull()
+            val cur = pad?.extra ?: 0
+            val target = (cur + need).coerceAtLeast(0)
+            if (target > 6) {
+                if (pad == null) {
+                    t.setSpan(FloatPadSpan(target), padFrom, q, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else if (Math.abs(target - cur) > 6) {
+                    pad.extra = target
+                    t.setSpan(pad, padFrom, q, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            } else if (pad != null) {
+                t.removeSpan(pad)
+            }
+        }
+    }
+
     private fun showImageSizeDialog(span: RichImageSpan) {
         val maxW = (etContent.width - dp(44f)).coerceAtLeast(dp(120f))
         val minW = (maxW * 0.25f).toInt()
@@ -402,6 +490,7 @@ class EditActivity : AppCompatActivity() {
                     t.setSpan(span, st, st + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
                 etContent.invalidate()
+                scheduleFloatRefresh()
             }
 
             override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
@@ -657,6 +746,7 @@ class EditActivity : AppCompatActivity() {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         override fun afterTextChanged(s: Editable?) {
+            scheduleFloatRefresh()
             if (suppress) return
             autoSave()
             val now = System.currentTimeMillis()

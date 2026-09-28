@@ -16,10 +16,22 @@ class RichImageSpan(
     var widthPx: Int
 ) : ImageSpan(BitmapDrawable(context.resources, bmp), ALIGN_BOTTOM) {
 
+    /** 旁排中：收起为 0 尺寸（图片改由 FloatImageSpan 画在左边距） */
+    var collapsed = false
+
     private fun targetHeight(): Int =
         (widthPx.toFloat() * bmp.height / bmp.width).toInt().coerceAtLeast(1)
 
     override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        if (collapsed) {
+            if (fm != null) {
+                fm.ascent = 0
+                fm.descent = 0
+                fm.top = 0
+                fm.bottom = 0
+            }
+            return 0
+        }
         val d = super.getDrawable()
         d.setBounds(0, 0, widthPx, targetHeight())
         if (fm != null) {
@@ -38,6 +50,7 @@ class RichImageSpan(
     }
 
     override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        if (collapsed) return
         // 图片画在行顶（自绘，不用 align 常量）：右侧文字与图片上沿平行起笔
         val d = super.getDrawable()
         d.setBounds(0, 0, widthPx, targetHeight())
