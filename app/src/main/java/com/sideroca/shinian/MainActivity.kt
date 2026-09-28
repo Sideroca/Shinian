@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private fun dp(v: Float) = (v * d).toInt()
 
     private var firstRows = true
+    private var curPage = 1L
 
     private lateinit var lookBar: LookBar
     private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -122,6 +123,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, CustomStyleActivity::class.java))
         }
         Touch.press(findViewById(R.id.btnCustomStyle), 0.95f)
+        curPage = Settings.currentPage()
 
         // 底部搜索条（留在本页：搜索模式）/ 正文字体 / 备份与恢复 / 回收站
         findViewById<TextView>(R.id.btnSearchBar).setOnClickListener { enterSearch() }
@@ -275,7 +277,153 @@ class MainActivity : AppCompatActivity() {
 
     // ===== 文件夹摆放（网格位 + 自定义坐标）=====
     private fun fillRows() {
-        renderFolders(Repo.folders())
+        val pages = Repo.pages()
+        if (pages.isNotEmpty() && pages.none { it.id == curPage }) {
+            curPage = pages.first().id
+            Settings.setCurrentPage(curPage)
+        }
+        buildPageBar()
+        renderFolders(Repo.folders().filter { it.pageId == curPage })
+    }
+
+    // ===== 首页分页标签栏（照小米笔记：可横滑白色胶囊，选中浅灰） =====
+    private fun buildPageBar() {
+        val row = findViewById<LinearLayout>(R.id.pageRow)
+        row.removeAllViews()
+        val pages = Repo.pages()
+        for (p in pages) {
+            val active = p.id == curPage
+            val chip = TextView(this).apply {
+                text = p.name
+                textSize = 13.5f
+                setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
+                isClickable = true
+                setTextColor(ContextCompat.getColor(this@MainActivity, if (active) R.color.ink else R.color.sub))
+                background = ContextCompat.getDrawable(
+                    this@MainActivity,
+                    if (active) R.drawable.bg_page_chip_on else R.drawable.bg_page_chip
+                )
+                elevation = dp(1.5f).toFloat()
+                if (active) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.marginEnd = dp(8f)
+            chip.setOnClickListener {
+                if (p.id != curPage) {
+                    curPage = p.id
+                    Settings.setCurrentPage(curPage)
+                    val box = findViewById<FrameLayout>(R.id.rowsBox)
+                    box.animate().alpha(0f).setDuration(90).withEndAction {
+                        renderFolders(Repo.folders().filter { it.pageId == curPage })
+                        buildPageBar()
+                        box.animate().alpha(1f).setDuration(170).start()
+                    }.start()
+                }
+            }
+            chip.setOnLongClickListener {
+                pageMenu(p)
+                true
+            }
+            row.addView(chip, lp)
+        }
+        val add = TextView(this).apply {
+            text = "＋"
+            textSize = 15f
+            setPadding(dp(13f), dp(8f), dp(13f), dp(8f))
+            isClickable = true
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+        }
+        val alp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        alp.marginEnd = dp(8f)
+        add.setOnClickListener { askNewPage() }
+        row.addView(add, alp)
+        row.post {
+            val idx = pages.indexOfFirst { it.id == curPage }
+            if (idx >= 0 && idx < row.childCount) {
+                val c = row.getChildAt(idx)
+                findViewById<android.widget.HorizontalScrollView>(R.id.pageBar)
+                    .smoothScrollTo((c.left - dp(40f)).coerceAtLeast(0), 0)
+            }
+        }
+    }
+
+    private fun askNewPage() {
+        val input = EditText(this).apply {
+            hint = "页面名（最多 8 个字）"
+            isSingleLine = true
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+        }
+        val wrap = LinearLayout(this)
+        wrap.setPadding(dp(20f), dp(10f), dp(20f), 0)
+        wrap.addView(
+            input,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        AlertDialog.Builder(this)
+            .setTitle("新建页面")
+            .setView(wrap)
+            .setPositiveButton("创建") { _, _ ->
+                val id = Repo.addPage(input.text.toString())
+                if (id != null && id > 0) {
+                    curPage = id
+                    Settings.setCurrentPage(id)
+                    fillRows()
+                } else {
+                    Toast.makeText(this, "名字不行（空 / 重复 / 超过 8 字）", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun pageMenu(p: PageEntity) {
+        AlertDialog.Builder(this)
+            .setTitle("页面「" + p.name + "」")
+            .setItems(arrayOf("重命名", "删除")) { _, which ->
+                if (which == 0) {
+                    val et = EditText(this).apply {
+                        setText(p.name)
+                        isSingleLine = true
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("重命名页面")
+                        .setView(et)
+                        .setPositiveButton("确定") { _, _ ->
+                            if (!Repo.renamePage(p.id, et.text.toString())) {
+                                Toast.makeText(this, "名字不行（空 / 重复 / 超过 8 字）", Toast.LENGTH_SHORT).show()
+                            }
+                            buildPageBar()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle("删除页面「" + p.name + "」？")
+                        .setMessage("页面里的标签和笔记会移动到其他页面。")
+                        .setPositiveButton("删除") { _, _ ->
+                            Repo.deletePage(p.id)
+                            if (Repo.pages().none { it.id == curPage }) {
+                                curPage = Repo.pages().firstOrNull()?.id ?: 1L
+                                Settings.setCurrentPage(curPage)
+                            }
+                            fillRows()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                }
+            }
+            .show()
     }
 
     private fun renderFolders(list: List<FolderEntity> = Repo.folders()) {
@@ -294,7 +442,7 @@ class MainActivity : AppCompatActivity() {
             box.post { if (box.width > 0) renderFolders(list) }
             return
         }
-        layoutNotes(box, Repo.homeNotes())
+        layoutNotes(box, Repo.homeNotes().filter { it.pageId == curPage })
         layoutBlocks(box, list, counts)
     }
 
@@ -546,6 +694,7 @@ class MainActivity : AppCompatActivity() {
         chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
+        findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
         applyTrashColors()
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -557,7 +706,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("会移入回收站（可从「外观 → 回收站」找回）。")
             .setPositiveButton("删除") { _, _ ->
                 Repo.softDelete(listOf(n.id))
-                renderFolders()
+                renderFolders(Repo.folders().filter { it.pageId == curPage })
             }
             .setNegativeButton("取消", null)
             .show()
@@ -601,10 +750,10 @@ class MainActivity : AppCompatActivity() {
 
     /** 整理：清除全部自定义坐标，动画回到网格 */
     private fun tidyUp() {
-        Repo.resetFolderXYs()
+        Repo.resetFolderXYsInPage(curPage)
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         if (box.width == 0) return
-        val list = Repo.folders()
+        val list = Repo.folders().filter { it.pageId == curPage }
         val grid = computeGrid(list, box.width, box.height)
         var i = 0
         for (f in list) {
@@ -842,6 +991,7 @@ class MainActivity : AppCompatActivity() {
         chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
+        findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
         applyTrashColors()
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -916,6 +1066,7 @@ class MainActivity : AppCompatActivity() {
         dragGhost = null
         chip.visibility = View.GONE
         findViewById<View>(R.id.btnSearchBar).visibility = View.VISIBLE
+        findViewById<View>(R.id.pageBar).visibility = View.VISIBLE
         trashHot = false
         applyTrashColors()
         dragOriginal = null
@@ -971,6 +1122,7 @@ class MainActivity : AppCompatActivity() {
         searchMode = true
         findViewById<View>(R.id.searchLayer).visibility = View.VISIBLE
         findViewById<View>(R.id.bottomBar).visibility = View.GONE
+        findViewById<View>(R.id.pageBar).visibility = View.GONE
         val et = findViewById<EditText>(R.id.etSearchBox)
         et.setText("")
         findViewById<LinearLayout>(R.id.searchResults).removeAllViews()
@@ -988,6 +1140,7 @@ class MainActivity : AppCompatActivity() {
         imm.hideSoftInputFromWindow(et.windowToken, 0)
         findViewById<View>(R.id.searchLayer).visibility = View.GONE
         findViewById<View>(R.id.bottomBar).visibility = View.VISIBLE
+        findViewById<View>(R.id.pageBar).visibility = View.VISIBLE
         sPending?.let { sHandler.removeCallbacks(it) }
     }
 
@@ -1222,7 +1375,7 @@ class MainActivity : AppCompatActivity() {
 
         dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
             if (mode == 0) {
-                if (Repo.addFolder(input.text.toString())) {
+                if (Repo.addFolder(input.text.toString(), curPage)) {
                     dlg.dismiss()
                     fillRows()
                 } else {
@@ -1233,7 +1386,7 @@ class MainActivity : AppCompatActivity() {
                 val box = findViewById<FrameLayout>(R.id.rowsBox)
                 val x = if (box.width > 0) box.width * 0.22f else dp(40f).toFloat()
                 val y = if (box.height > 0) box.height * 0.30f else dp(60f).toFloat()
-                val id = Repo.createHomeNote(folder, input.text.toString().trim(), x, y)
+                val id = Repo.createHomeNote(folder, input.text.toString().trim(), x, y, curPage)
                 dlg.dismiss()
                 fillRows()
                 startActivity(Intent(this, EditActivity::class.java).putExtra("id", id))

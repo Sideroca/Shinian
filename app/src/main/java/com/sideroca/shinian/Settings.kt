@@ -27,11 +27,16 @@ object Settings {
 
     val presetNames = listOf("无", "米白", "暖黄", "雾蓝", "暮金", "天水碧", "竹青", "汝窑", "龙泉")
 
-    /* 精选壁纸来源与授权（CC 系要求署名——按需求此声明只保留在代码中，界面不展示）：
-     *  · 蓝湖 — "Lac de Cap-de-Long" — Tournasol7 — CC BY 4.0 — 维基共享资源
+    /* 壁纸来源：
      *  · 书布 — "Book cover fabric" — Delany Dean — CC BY 2.0 — 维基共享资源
+     *  · 星空夜/墨金/花瓣笺/横线笺/米纸云/青叶/薄荷糖/黑革 — 拾念原创生成（可自由分发）
+     *  · 多肉 / 雪山夜 — Flickr（CC0 / 公共领域，经 Openverse 检索）
+     *  · 雪山星河 — 用户 AI 生成图（豆包），已去水印与增强，仅自用
+     *  · 蓝山星河 — 同上（豆包 AI 生成，去水印与增强，仅自用）
      */
-    val openNames = listOf("蓝湖", "书布")
+    val openNames = listOf(
+        "书布", "星空夜", "墨金", "花瓣笺", "横线笺", "米纸云", "青叶", "薄荷糖", "黑革", "多肉", "雪山夜", "雪山星河", "蓝山星河"
+    )
 
     private val assetCache = HashMap<String, Bitmap>()
 
@@ -102,6 +107,19 @@ object Settings {
         if (!::sp.isInitialized) {
             sp = c.applicationContext.getSharedPreferences("shinian", Context.MODE_PRIVATE)
         }
+        // 一次性迁移：删除「蓝湖」壁纸 —— 用过蓝湖的目标改为 open:gone（自动回退默认纸色）；
+        // 「书布」顺位到第 0 格（open:1 → open:0）
+        if (!sp.getBoolean("wall_retire_lanhu", false)) {
+            val ed = sp.edit()
+            val all = sp.all.toMap()
+            for ((k, v) in all) {
+                when (v) {
+                    "open:0" -> ed.putString(k, "open:gone")
+                    "open:1" -> ed.putString(k, "open:0")
+                }
+            }
+            ed.putBoolean("wall_retire_lanhu", true).apply()
+        }
     }
 
     fun wall(target: String): String = sp.getString("wall_" + target, "none") ?: "none"
@@ -163,6 +181,13 @@ object Settings {
 
     fun setBurnSound(v: String) {
         sp.edit().putString("burn_sound", v).apply()
+    }
+
+    // ===== 首页分页 =====
+    fun currentPage(): Long = sp.getLong("cur_page", 1L)
+
+    fun setCurrentPage(v: Long) {
+        sp.edit().putLong("cur_page", v).apply()
     }
 
     private fun baseColor(target: String): Int =

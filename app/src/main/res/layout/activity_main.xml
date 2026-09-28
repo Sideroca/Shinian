@@ -150,6 +150,25 @@
         </FrameLayout>
     </LinearLayout>
 
+    <!-- 首页分页标签栏（照小米笔记：可横滑白色胶囊，选中浅灰） -->
+    <HorizontalScrollView
+        android:id="@+id/pageBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginBottom="84dp"
+        android:clipToPadding="false"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/pageRow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <LinearLayout
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"

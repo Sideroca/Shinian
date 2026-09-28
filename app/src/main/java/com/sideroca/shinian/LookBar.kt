@@ -40,13 +40,14 @@ class LookBar(
         fun dp(v: Float) = (v * d).toInt()
 
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        // 「相册」（自定义）放整排最左
+        row.addView(buildCustomTile(d))
         Settings.presetNames.forEachIndexed { i, nm ->
             row.addView(buildTile(i, nm, d))
         }
         Settings.openNames.forEachIndexed { i, nm ->
             row.addView(buildOpenTile(i, nm, d))
         }
-        row.addView(buildCustomTile(d))
         val hsv = HorizontalScrollView(activity)
         hsv.isHorizontalScrollBarEnabled = false
         hsv.addView(row)

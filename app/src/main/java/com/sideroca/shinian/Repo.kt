@@ -55,12 +55,29 @@ object Repo {
         }
     }
 
+    private val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE folders ADD COLUMN pageId INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE notes ADD COLUMN pageId INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `pages` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `pos` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO pages (name, pos, createdAt) VALUES ('主页', 0, " + System.currentTimeMillis() + ")")
+        }
+    }
+
+    private val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // 删除「蓝湖」壁纸：用过蓝湖(open:0)的笔记回退默认；「书布」顺位(open:1 → open:0)
+            db.execSQL("UPDATE notes SET wall = 'open:gone' WHERE wall = 'open:0'")
+            db.execSQL("UPDATE notes SET wall = 'open:0' WHERE wall = 'open:1'")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
         if (db == null) {
             db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .allowMainThreadQueries()
                 .build()
             seedIfNeeded()
@@ -92,12 +109,12 @@ object Repo {
         d().noteDao().deleteFolder(name)
     }
 
-    fun addFolder(name: String): Boolean {
+    fun addFolder(name: String, pageId: Long = 1L): Boolean {
         val n = name.trim()
         if (n.isEmpty() || n.length > 16) return false
         if (folders().any { it.name == n }) return false
         val nextPos = (folders().maxOfOrNull { it.pos } ?: -1L) + 1L
-        d().noteDao().insertFolder(FolderEntity(name = n, createdAt = System.currentTimeMillis(), pos = nextPos))
+        d().noteDao().insertFolder(FolderEntity(name = n, createdAt = System.currentTimeMillis(), pos = nextPos, pageId = pageId))
         return true
     }
 
@@ -141,17 +158,48 @@ object Repo {
 
     fun setNoteXY(id: Long, x: Float, y: Float) = d().noteDao().setNoteXY(id, x, y)
 
-    fun createHomeNote(folder: String, title: String, x: Float, y: Float): Long {
+    fun createHomeNote(folder: String, title: String, x: Float, y: Float, pageId: Long = 1L): Long {
         val n = Note(
             title = title,
             content = "",
             folder = folder,
             updatedAt = System.currentTimeMillis(),
             hx = x,
-            hy = y
+            hy = y,
+            pageId = pageId
         )
         return d().noteDao().insert(n)
     }
+
+    // ===== 首页分页 =====
+    fun pages(): List<PageEntity> = d().pageDao().pages()
+
+    fun addPage(name: String): Long? {
+        val n = name.trim()
+        if (n.isEmpty() || n.length > 8) return null
+        if (pages().any { it.name == n }) return null
+        val nextPos = (pages().maxOfOrNull { it.pos } ?: -1L) + 1L
+        return d().pageDao().insertPage(PageEntity(name = n, pos = nextPos, createdAt = System.currentTimeMillis()))
+    }
+
+    fun renamePage(id: Long, name: String): Boolean {
+        val n = name.trim()
+        if (n.isEmpty() || n.length > 8) return false
+        if (pages().any { it.name == n && it.id != id }) return false
+        d().pageDao().renamePage(id, n)
+        return true
+    }
+
+    fun deletePage(id: Long) {
+        val all = pages()
+        if (all.size <= 1) return
+        val target = all.first { it.id != id }.id
+        d().pageDao().moveFoldersTo(id, target)
+        d().pageDao().moveNotesTo(id, target)
+        d().pageDao().deletePage(id)
+    }
+
+    fun resetFolderXYsInPage(pid: Long) = d().pageDao().resetFolderXYsInPage(pid)
 
     private fun seedIfNeeded() {
         if (d().noteDao().folderCount() == 0) {

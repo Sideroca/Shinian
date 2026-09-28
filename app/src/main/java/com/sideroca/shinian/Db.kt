@@ -22,7 +22,8 @@ data class Note(
     var deletedAt: Long = 0L,
     var col: Int = -1,
     var hx: Float = -1f,
-    var hy: Float = -1f
+    var hy: Float = -1f,
+    var pageId: Long = 1
 )
 
 data class FolderCount(val folder: String, val cnt: Int)
@@ -33,8 +34,42 @@ data class FolderEntity(
     var createdAt: Long = 0L,
     var pos: Long = 0L,
     var fx: Float = -1f,
-    var fy: Float = -1f
+    var fy: Float = -1f,
+    var pageId: Long = 1
 )
+
+/** 首页分页：每个页面 = 一块独立屏幕（照小米笔记的胶囊切换做法） */
+@Entity(tableName = "pages")
+data class PageEntity(
+    @PrimaryKey(autoGenerate = true) var id: Long = 0,
+    var name: String = "",
+    var pos: Long = 0,
+    var createdAt: Long = 0L
+)
+
+@Dao
+interface PageDao {
+    @Query("SELECT * FROM pages ORDER BY pos ASC, id ASC")
+    fun pages(): List<PageEntity>
+
+    @Insert
+    fun insertPage(p: PageEntity): Long
+
+    @Query("UPDATE pages SET name = :name WHERE id = :id")
+    fun renamePage(id: Long, name: String)
+
+    @Query("DELETE FROM pages WHERE id = :id")
+    fun deletePage(id: Long)
+
+    @Query("UPDATE folders SET pageId = :pid WHERE pageId = :oldPid")
+    fun moveFoldersTo(oldPid: Long, pid: Long)
+
+    @Query("UPDATE notes SET pageId = :pid WHERE pageId = :oldPid")
+    fun moveNotesTo(oldPid: Long, pid: Long)
+
+    @Query("UPDATE folders SET fx = -1, fy = -1 WHERE pageId = :pid")
+    fun resetFolderXYsInPage(pid: Long)
+}
 
 @Dao
 interface NoteDao {
@@ -126,7 +161,8 @@ interface NoteDao {
     fun insertNoteReplace(n: Note): Long
 }
 
-@Database(entities = [Note::class, FolderEntity::class], version = 8, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class, PageEntity::class], version = 10, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
+    abstract fun pageDao(): PageDao
 }
