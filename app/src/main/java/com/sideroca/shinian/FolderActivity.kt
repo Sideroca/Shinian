@@ -400,15 +400,15 @@ class FolderActivity : AppCompatActivity() {
         return when {
             w == "custom" && custom.exists() -> {
                 val bmp = Settings.decode(custom.absolutePath, 720) ?: return null
-                CardWallDrawable(bmp, dp(14f).toFloat(), 0x59FBF8F0.toInt(), 0xFFE6DDC6.toInt(), dp(1f).toFloat())
+                CardWallDrawable(bmp, dp(9f).toFloat(), 0x59FBF8F0.toInt(), 0xFFE6DDC6.toInt(), dp(1f).toFloat())
             }
             oi >= 0 -> {
                 val bmp = Settings.assetBitmap(this, oi, 720) ?: return null
-                CardWallDrawable(bmp, dp(14f).toFloat(), 0x59FBF8F0.toInt(), 0xFFE6DDC6.toInt(), dp(1f).toFloat())
+                CardWallDrawable(bmp, dp(9f).toFloat(), 0x59FBF8F0.toInt(), 0xFFE6DDC6.toInt(), dp(1f).toFloat())
             }
             else -> {
                 val d = Settings.presetDrawable(w.toIntOrNull() ?: 0, "page")
-                d.cornerRadius = dp(14f).toFloat()
+                d.cornerRadius = dp(9f).toFloat()
                 d.setStroke(dp(1f), 0xFFE6DDC6.toInt())
                 d
             }

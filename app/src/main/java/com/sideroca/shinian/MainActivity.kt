@@ -393,23 +393,40 @@ class MainActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
         }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(12f), dp(12f), 0)
+        }
         val nameView = TextView(this).apply {
             text = viewLabel(n)
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-            textSize = 17f
+            textSize = 16f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
         }
-        val lp1 = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.START
+        content.addView(nameView)
+        val plain = RichText.plain(n.content).trim()
+        if (plain.isNotEmpty()) {
+            val excerpt = TextView(this).apply {
+                text = plain
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                textSize = 11f
+                maxLines = 4
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setLineSpacing(dp(1.5f).toFloat(), 1f)
+            }
+            val lpEx = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lpEx.topMargin = dp(4f)
+            content.addView(excerpt, lpEx)
+        }
+        block.addView(
+            content,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
         )
-        lp1.leftMargin = dp(16f)
-        lp1.topMargin = dp(14f)
-        lp1.rightMargin = dp(14f)
-        block.addView(nameView, lp1)
         val date = TextView(this).apply {
             val df = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
             text = df.format(java.util.Date(n.updatedAt))
@@ -422,8 +439,8 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.START
         )
-        lp2.leftMargin = dp(16f)
-        lp2.bottomMargin = dp(12f)
+        lp2.leftMargin = dp(14f)
+        lp2.bottomMargin = dp(10f)
         block.addView(date, lp2)
         block.setOnClickListener {
             startActivity(Intent(this, EditActivity::class.java).putExtra("id", n.id))
@@ -511,26 +528,7 @@ class MainActivity : AppCompatActivity() {
         dragOriginal = view
         dragNote = note
 
-        val ghost = FrameLayout(this).apply {
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
-        }
-        val gTitle = TextView(this).apply {
-            text = viewLabel(note)
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-            textSize = 17f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
-        }
-        val glp = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.START
-        )
-        glp.leftMargin = dp(16f)
-        glp.topMargin = dp(14f)
-        glp.rightMargin = dp(14f)
-        ghost.addView(gTitle, glp)
+        val ghost = makeNoteBlock(note)
         host.addView(ghost, FrameLayout.LayoutParams(view.width, view.height))
         ghost.x = viewScreenX - hostLoc[0]
         ghost.y = viewScreenY - hostLoc[1]
