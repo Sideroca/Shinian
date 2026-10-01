@@ -999,7 +999,8 @@ class EditActivity : AppCompatActivity() {
         h.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
         h.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         h.cGlow = Settings.bhColor(Palette.Slot.GLOW)
-        h.setRadius(dp(44f).toFloat())
+        h.setRadius(dp(34f).toFloat())
+        h.radiusMax = dp(86f).toFloat()          // 「吃得越多越大」的上限（约 86dp）
         val minY = dp(56f).toFloat()
         val maxY = (etContent.height - dp(56f)).coerceAtLeast(dp(56f)).toFloat()
         h.moveTo(

@@ -94,7 +94,7 @@ class BurnFx(private val host: TextView) {
             add(
                 P(
                     x, y - ts * 0.25f, (rnd() - 0.5f) * ts * 0.08f, -(ts * (0.55f + rnd() * 0.35f)),
-                    cc.toString(), ts * 0.95f, 0.55f + rnd() * 0.25f, KIND_CHAR, delay
+                    cc.toString(), ts * 1.045f, 0.55f + rnd() * 0.25f, KIND_CHAR, delay
                 )
             )
         }

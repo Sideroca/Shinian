@@ -7,7 +7,9 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.text.Layout
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -49,9 +51,24 @@ class HoleFx(private val density: Float) {
     var cy = 0f
         private set
 
-    /** 视界半径（px） */
+    /** 视界半径（px）—— **会随"吃得多少"长大** */
     var radius = 0f
         private set
+
+    /** 初始半径（调用方设定）。[radius] 在它与 [radiusMax] 之间插值 */
+    private var radiusMin = 40f
+
+    /** 「吃得越多越大」的上限（px） */
+    var radiusMax = 210f
+
+    /** 累计吞掉多少个字 —— 生长曲线的输入（会话内累计） */
+    private var eatenTotal = 0
+
+    /** 漂移。**只在有东西吃的时候动** —— 书写时保持安静，不打扰 */
+    var drift = true
+    private var driftT = 0f
+    private var driftX = 0f
+    private var driftY = 0f
 
     /** 5 个语义槽的颜色（由调用方从 Palette/Settings 灌进来） */
     var cVoid = 0xFF0A0A0C.toInt()
@@ -99,6 +116,10 @@ class HoleFx(private val density: Float) {
     private val solid = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val oval = RectF()
+
+    /** 吸积盘：用**径向渐变**填一个压扁的圆盘（比纯色描边亮得多，也真得多） */
+    private val diskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private var diskShaderR = -1f
     private val bmpCache = HashMap<String, Bitmap>()
 
     /**
@@ -122,7 +143,17 @@ class HoleFx(private val density: Float) {
     }
 
     fun setRadius(r: Float) {
-        radius = r
+        radiusMin = r
+        radius = grownRadius()
+    }
+
+    /**
+     * 生长曲线：**指数饱和** —— 一开始长得快，后来慢慢停。
+     * （和原视频那种"工作时间越久它越大"是同一个手感；也避免它无限膨胀把屏幕吃光。）
+     */
+    private fun grownRadius(): Float {
+        val k = (1.0 - kotlin.math.exp(-eatenTotal / 320.0)).toFloat()
+        return radiusMin + (radiusMax - radiusMin) * k
     }
 
     // ───────────────────────── 开吞 ─────────────────────────
@@ -146,6 +177,7 @@ class HoleFx(private val density: Float) {
     ) {
         val n = to - from
         if (n <= 0) return
+        val wasActive = glyphs.isNotEmpty()
         stagger = (0.62f / n).coerceAtMost(0.045f)          // 总错峰约 0.6 秒
         var i = 0
         while (i < n && glyphs.size < MAX_GLYPHS) {
@@ -171,6 +203,15 @@ class HoleFx(private val density: Float) {
             glyphs.add(g)
             i++
         }
+        // ★ 吃得越多越大
+        eatenTotal += i
+        radius = grownRadius()
+        // 新的一口：漂移从 0 起（否则第一个字会"跳"到漂移之后的位置）
+        if (!wasActive) {
+            driftT = 0f
+            driftX = 0f
+            driftY = 0f
+        }
     }
 
     private fun obtain(): G {
@@ -186,6 +227,15 @@ class HoleFx(private val density: Float) {
     fun draw(canvas: Canvas): Boolean {
         if (glyphs.isEmpty()) return false
         val dt = FRAME
+
+        // 漂移：**尺寸越大，飘得越快越远**（原视频里那颗就是"越大越躁"）
+        if (drift) {
+            val k = (radius / radiusMin).coerceIn(1f, 6f)
+            driftT += dt * (0.7f + (k - 1f) * 0.55f)
+            val amp = radius * 0.30f
+            driftX = sin(driftT * 1.7f) * amp
+            driftY = cos(driftT * 1.1f) * amp * 0.6f
+        }
 
         // ① 先画字（洞后画 → 视界天然遮挡）
         val it = glyphs.iterator()
@@ -213,8 +263,8 @@ class HoleFx(private val density: Float) {
         val r = g.r0 * (1f - p).pow(0.88f) + radius * 0.15f
         // 角度：smoothstep → 中段转得最快，首尾慢（内快外慢 + 末尾时间膨胀）
         val ang = g.a0 + g.turns * TWO_PI * smooth(p)
-        val x = cx + r * cos(ang)
-        val y = cy + r * sin(ang)
+        val x = cx + driftX + r * cos(ang)
+        val y = cy + driftY + r * sin(ang)
 
         // ★「先慢后快变小」：由半径的幂次推出来，和螺旋天然协调
         val base = (r / g.r0).coerceIn(0.02f, 1f)
@@ -238,8 +288,8 @@ class HoleFx(private val density: Float) {
         // 爱因斯坦环形的一个"廉价副像"：环外低透明的镜像副本
         if (p > 0.25f && p < 0.9f) {
             val r2 = g.r0 * (1f - p).pow(0.6f) * 1.55f + radius * 0.2f
-            val x2 = cx + r2 * cos(ang + 0.06f)
-            val y2 = cy + r2 * sin(ang + 0.06f)
+            val x2 = cx + driftX + r2 * cos(ang + 0.06f)
+            val y2 = cy + driftY + r2 * sin(ang + 0.06f)
             drawPaint.alpha = (drawPaint.alpha * 0.22f).toInt()
             matrix.reset()
             matrix.postTranslate(-bmp.width / 2f, -bmp.height / 2f)
@@ -249,62 +299,101 @@ class HoleFx(private val density: Float) {
         }
     }
 
-    // ───────────────────────── 洞本体 ─────────────────────────
-
+    /**
+     * 洞本体。**「亮堂」的秘密在这里**：
+     *  · 纯黑的视界（真的黑）+ 很亮的环 → **高对比 = 亮**
+     *  · 辉光用多层半透明圆叠出来（不用模糊）
+     *  · 吸积盘用径向渐变填，中间那一圈最亮
+     */
     private fun drawHole(canvas: Canvas) {
         val r = radius
+        val hx = cx + driftX
+        val hy = cy + driftY
+        val ro = r * diskOuter
 
-        // ① 外围辉光：**多层半透明圆**（硬件加速友好；BlurMaskFilter 在硬件加速下会被忽略）
+        // ① 外围柔光：6 层，越外越淡
         solid.style = Paint.Style.FILL
-        var i = 4
-        while (i >= 1) {
-            val f = i / 4f
+        for (i in 6 downTo 1) {
+            val f = i / 6f
             solid.color = cGlow
-            solid.alpha = (16 * (1f - f * 0.55f)).toInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, r * (1.35f + f * 1.5f), solid)
-            i--
+            solid.alpha = (30 * (1f - f * 0.55f)).toInt().coerceIn(0, 70)
+            canvas.drawCircle(hx, hy, r * (1.08f + f * 2.8f), solid)
         }
 
-        // ② 吸积盘：两条椭圆弧
-        val dy = r * inclination
-        val rout = r * diskOuter
-        val rin = r * 1.55f
+        // ② 吸积盘：压扁的径向渐变圆盘
+        //    （视界最后才画 → 天然把中间挖空成一个环，不用算 annulus）
+        ensureDiskShader(ro)
+        canvas.save()
+        canvas.translate(hx, hy)
+        canvas.scale(1f, inclination)
+        canvas.drawCircle(0f, 0f, ro, diskPaint)
+        canvas.restore()
 
-        ring.strokeWidth = (r * 0.42f).coerceAtLeast(2f)
-        ring.color = cOut
-        ring.alpha = 235
-        oval.set(cx - rout, cy - dy, cx + rout, cy + dy)
-        canvas.drawOval(oval, ring)                                  // 主盘
-
-        ring.strokeWidth = (r * 0.20f).coerceAtLeast(1.5f)
+        // ③ 盘内亮纹：两圈，让盘"有丝"
         ring.color = cIn
-        ring.alpha = 245
-        oval.set(cx - rin, cy - rin * inclination * 0.75f, cx + rin, cy + rin * inclination * 0.75f)
-        canvas.drawOval(oval, ring)                                  // 内盘
-
-        // ★「翘起来的那半个」—— Interstellar 那个画面的标志
-        ring.strokeWidth = (r * 0.16f).coerceAtLeast(1.5f)
-        ring.color = cRing
+        ring.alpha = 215
+        ring.strokeWidth = (r * 0.10f).coerceAtLeast(1f)
+        oval.set(hx - r * 1.90f, hy - r * 1.90f * inclination, hx + r * 1.90f, hy + r * 1.90f * inclination)
+        canvas.drawOval(oval, ring)
         ring.alpha = 150
-        oval.set(cx - rin * 0.96f, cy - rin * (1f + inclination) * 0.95f, cx + rin * 0.96f, cy - rin * 0.15f)
+        ring.strokeWidth = (r * 0.07f).coerceAtLeast(1f)
+        oval.set(hx - r * 2.45f, hy - r * 2.45f * inclination, hx + r * 2.45f, hy + r * 2.45f * inclination)
         canvas.drawOval(oval, ring)
 
-        // ③ 光子环：细亮
-        ring.strokeWidth = (r * 0.055f).coerceAtLeast(1f)
+        // ④ ★「翘起来的那半个」—— Interstellar 那个画面的标志
+        ring.color = cRing
+        ring.alpha = 175
+        ring.strokeWidth = (r * 0.15f).coerceAtLeast(1.5f)
+        oval.set(hx - r * 1.55f, hy - r * (1f + inclination) * 1.25f, hx + r * 1.55f, hy - r * 0.10f)
+        canvas.drawOval(oval, ring)
+
+        // ⑤ 光子环：双道（外层暖光 + 内层白亮），再叠一段更亮的多普勒弧
+        ring.color = cGlow
+        ring.alpha = 205
+        ring.strokeWidth = (r * 0.17f).coerceAtLeast(2f)
+        canvas.drawCircle(hx, hy, r * 1.07f, ring)
+
         ring.color = cRing
         ring.alpha = 255
-        canvas.drawCircle(cx, cy, r * 1.03f, ring)
-        // 一侧更亮（多普勒：转向你的那一侧被增亮）
-        ring.strokeWidth = (r * 0.075f).coerceAtLeast(1f)
-        ring.alpha = 190
-        oval.set(cx - r * 1.03f, cy - r * 1.03f, cx + r * 1.03f, cy + r * 1.03f)
-        canvas.drawArc(oval, -58f, 116f, false, ring)
+        ring.strokeWidth = (r * 0.065f).coerceAtLeast(1.2f)
+        canvas.drawCircle(hx, hy, r * 1.045f, ring)
 
-        // ④ 视界：**最后画** → 天然遮挡一切飞进去的东西
+        ring.strokeWidth = (r * 0.115f).coerceAtLeast(1.5f)
+        ring.alpha = 245
+        oval.set(hx - r * 1.045f, hy - r * 1.045f, hx + r * 1.045f, hy + r * 1.045f)
+        canvas.drawArc(oval, -62f, 124f, false, ring)
+
+        // ⑥ 视界：**真黑**。最后画 → 天然遮挡一切飞进去的东西
         solid.color = cVoid
         solid.alpha = 255
-        canvas.drawCircle(cx, cy, r, solid)
+        canvas.drawCircle(hx, hy, r, solid)
     }
+
+    /** 吸积盘的径向渐变：只在半径变了才重建（否则每帧 new 一个 Shader 就是给 GC 上供） */
+    private fun ensureDiskShader(ro: Float) {
+        if (kotlin.math.abs(diskShaderR - ro) < 1f && diskPaint.shader != null) return
+        diskShaderR = ro
+        diskPaint.shader = try {
+            RadialGradient(
+                0f, 0f, ro,
+                intArrayOf(
+                    0,
+                    withA(cIn, 200),
+                    withA(cIn, 245),
+                    withA(cOut, 225),
+                    withA(cOut, 95),
+                    0
+                ),
+                floatArrayOf(0f, 0.32f, 0.46f, 0.68f, 0.88f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } catch (t: Throwable) {
+            Logs.e("HoleFx", t, "吸积盘渐变创建失败")
+            null
+        }
+    }
+
+    private fun withA(color: Int, a: Int): Int = (color and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
     // ───────────────────────── 字的位图缓存 ─────────────────────────
 
