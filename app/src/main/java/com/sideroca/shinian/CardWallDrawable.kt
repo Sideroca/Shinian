@@ -58,4 +58,49 @@ class CardWallDrawable(
     }
 
     override fun getOpacity(): Int = PixelFormat.OPAQUE
+
+    companion object {
+        private val darkCache = HashMap<String, Boolean>()
+
+        /**
+         * 壁纸 + 蒙层**合成之后**的底色算不算深？
+         *
+         * 用来决定卡片上的字该用**墨色**还是**纸白** —— 这就是夕汀规范里的「**自动明度适配**」。
+         * 没有它，就会出"深色壁纸上的灰字看不清"（用户说的"像被迷雾包裹"其实一半是这个问题）。
+         *
+         * 抽样 12×12 个点，够准而且几乎不花时间；结果按 key 缓存。
+         */
+        fun blendedIsDark(key: String, bmp: Bitmap, scrim: Int): Boolean {
+            darkCache[key]?.let { return it }
+            val dark = try {
+                val sx = (bmp.width / 12).coerceAtLeast(1)
+                val sy = (bmp.height / 12).coerceAtLeast(1)
+                var sum = 0.0
+                var n = 0
+                var y = 0
+                while (y < bmp.height) {
+                    var x = 0
+                    while (x < bmp.width) {
+                        sum += lum(bmp.getPixel(x, y))
+                        n++
+                        x += sx
+                    }
+                    y += sy
+                }
+                val base = if (n == 0) 0.85 else sum / n
+                val sa = Color.alpha(scrim) / 255.0
+                (base * (1 - sa) + lum(scrim) * sa) < 0.52
+            } catch (t: Throwable) {
+                false        // 取不到像素（比如硬件位图）就当浅色处理，绝不让它崩
+            }
+            if (darkCache.size > 64) darkCache.clear()
+            darkCache[key] = dark
+            return dark
+        }
+
+        private fun lum(c: Int): Double =
+            0.299 * Color.red(c) / 255.0 +
+                0.587 * Color.green(c) / 255.0 +
+                0.114 * Color.blue(c) / 255.0
+    }
 }

@@ -183,6 +183,15 @@ object Settings {
         sp.edit().putString("burn_sound", v).apply()
     }
 
+    // ===== 卡片蒙层 =====
+    // 「有壁纸的便签卡」上，壁纸与文字之间那一层。默认 35% —— 与 v0.35 的写死值一致，
+    // 所以老用户看上去没有任何变化，但现在可以调了。
+    fun cardScrim(target: String): Int = sp.getInt("cardscrim_" + target, 35)
+
+    fun setCardScrim(target: String, v: Int) {
+        sp.edit().putInt("cardscrim_" + target, v).apply()
+    }
+
     // ===== 黑洞配色（5 个语义槽，定义见 Palette）=====
     fun bhColor(key: String): Int = sp.getInt(key, Palette.defaultOf(key))
 

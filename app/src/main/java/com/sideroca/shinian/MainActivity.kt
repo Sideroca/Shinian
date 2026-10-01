@@ -99,6 +99,7 @@ class MainActivity : AppCompatActivity() {
             { Settings.customFile(this, "page") },
             { applyLook(); updateBlockAlpha() },
             { pickWall.launch("image/*") },
+            "page",
             "page"
         )
         lookBar.attach(findViewById(R.id.lookInner))

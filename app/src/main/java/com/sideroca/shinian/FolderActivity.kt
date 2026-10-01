@@ -111,6 +111,7 @@ class FolderActivity : AppCompatActivity() {
             { Settings.customFile(this, wallKey) },
             { applyLook(); updateCardAlpha() },
             { pickWall.launch("image/*") },
+            wallKey,
             wallKey
         )
         lookBar.attach(findViewById(R.id.lookInnerF))
@@ -249,7 +250,11 @@ class FolderActivity : AppCompatActivity() {
         val cardH = dp(138f + (h % 4) * 11f)
         val card = FrameLayout(this)
         card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, cardH)
-        val bg = cardBackground(n) ?: ContextCompat.getDrawable(this, R.drawable.bg_card)
+        val look = cardLook(n)
+        // 文字色随「壁纸 + 蒙层」的明度自动选：深底 → 纸白；浅底 → 墨
+        val inkC = if (look.dark) 0xFFFFFDF7.toInt() else 0xFF23201A.toInt()
+        val subC = if (look.dark) 0xCCFFFDF7.toInt() else 0xFF8D8370.toInt()
+        val bg = look.bg ?: ContextCompat.getDrawable(this, R.drawable.bg_card)
         if (bg != null) {
             bg.mutate()
             bg.alpha = (Settings.cardOpacity(wallKey) * 255 / 100).coerceIn(26, 255)
@@ -264,7 +269,7 @@ class FolderActivity : AppCompatActivity() {
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val title = TextView(this).apply {
             text = titleText
-            setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.ink))
+            setTextColor(inkC)
             textSize = 14f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -274,13 +279,13 @@ class FolderActivity : AppCompatActivity() {
         val date = TextView(this).apply {
             val df = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
             text = df.format(java.util.Date(n.updatedAt))
-            setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
+            setTextColor(subC)
             textSize = 9f
             letterSpacing = 0.08f
         }
         val excerpt = TextView(this).apply {
             text = RichText.plain(n.content)
-            setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
+            setTextColor(subC)
             textSize = 11.5f
             maxLines = 4
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -393,27 +398,44 @@ class FolderActivity : AppCompatActivity() {
         cards.forEach { c2 -> c2.background?.alpha = a }
     }
 
-    private fun cardBackground(n: Note): android.graphics.drawable.Drawable? {
+    private class CardLook(val bg: android.graphics.drawable.Drawable?, val dark: Boolean)
+
+    /**
+     * 卡片的「外观」+「该用什么颜色的字」。
+     *
+     * 有壁纸的卡片：**先算「壁纸 + 蒙层」合成之后的明度**，再决定用墨色还是纸白 ——
+     * 这就是夕汀规范里的「**自动明度适配**」，顺手解决"深色壁纸上的字看不清"。
+     * 没有壁纸（纸底）→ 墨色。
+     */
+    private fun cardLook(n: Note): CardLook {
         val w = n.wall
-        if (w.isEmpty()) return null
+        if (w.isEmpty()) return CardLook(null, false)
+
+        // 蒙层浓度可调（默认 35%，与 v0.35 的写死值一致 → 观感没变）
+        val a = (Settings.cardScrim(wallKey) * 255 / 100).coerceIn(0, 255)
+        val scrim = (a shl 24) or 0xFBF8F0
         val oi = Settings.openIndex(w)
         val custom = File(filesDir, "wallnote_" + n.id + ".jpg")
-        return when {
-            w == "custom" && custom.exists() -> {
-                val bmp = Settings.decode(custom.absolutePath, 720) ?: return null
-                CardWallDrawable(bmp, dp(9f).toFloat(), 0x59FBF8F0.toInt(), 0xFFE6DDC6.toInt(), dp(1f).toFloat())
-            }
-            oi >= 0 -> {
-                val bmp = Settings.assetBitmap(this, oi, 720) ?: return null
-                CardWallDrawable(bmp, dp(9f).toFloat(), 0x59FBF8F0.toInt(), 0xFFE6DDC6.toInt(), dp(1f).toFloat())
-            }
-            else -> {
-                val d = Settings.presetDrawable(w.toIntOrNull() ?: 0, "page")
-                d.cornerRadius = dp(9f).toFloat()
-                d.setStroke(dp(1f), 0xFFE6DDC6.toInt())
-                d
-            }
+
+        val bmp: android.graphics.Bitmap? = when {
+            w == "custom" && custom.exists() -> Settings.decode(custom.absolutePath, 720)
+            oi >= 0 -> Settings.assetBitmap(this, oi, 720)
+            else -> null
         }
+
+        if (bmp == null) {
+            // 预设纸色之类：浅底 → 墨字
+            val d = Settings.presetDrawable(w.toIntOrNull() ?: 0, "page")
+            d.cornerRadius = dp(9f).toFloat()
+            d.setStroke(dp(1f), 0xFFE6DDC6.toInt())
+            return CardLook(d, false)
+        }
+
+        val dark = CardWallDrawable.blendedIsDark(w + "@" + n.id, bmp, scrim)
+        return CardLook(
+            CardWallDrawable(bmp, dp(9f).toFloat(), scrim, 0xFFE6DDC6.toInt(), dp(1f).toFloat()),
+            dark
+        )
     }
 
     private fun badge(text: String, colorRes: Int): TextView {

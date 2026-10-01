@@ -56,13 +56,13 @@ class NoteEditText @JvmOverloads constructor(
                     val off = getOffsetForPosition(event.x, event.y)
                     if (off >= 0) {
                         val sp = t.getSpans(off, off, RichImageSpan::class.java)
-                        if (sp.isNotEmpty()) {
+                        if (sp.isNotEmpty() && inside(event.x, off, sp[0].widthPx.toFloat())) {
                             pending = sp[0]
                             return true
                         }
                         // 折叠标记：点它 = 展开
                         val fd = t.getSpans(off, off, FoldSpan::class.java)
-                        if (fd.isNotEmpty()) {
+                        if (fd.isNotEmpty() && inside(event.x, off, chipWidth(fd[0], off))) {
                             pendingFold = fd[0]
                             return true
                         }
@@ -89,5 +89,24 @@ class NoteEditText @JvmOverloads constructor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    /** 折叠胶囊在屏幕上的宽度 */
+    private fun chipWidth(s: FoldSpan, off: Int): Float =
+        s.getSize(paint, text, off, off + 1, null).toFloat()
+
+    /**
+     * 手指**真的落在**这个内联元素上了吗？
+     *
+     * ⚠️ 必须做这一步：`getOffsetForPosition` 取的是"离手指最近的字符"，
+     * 所以一族内联元素（图片 / 折叠胶囊）**右边的空白也会被判给它** ——
+     * 结果就是"点图片右边的空地，弹出了图片大小对话框"。
+     */
+    private fun inside(x: Float, off: Int, width: Float): Boolean {
+        val lay = layout ?: return false
+        if (off < 0) return false
+        val left = lay.getPrimaryHorizontal(off)
+        val slop = 10f * resources.displayMetrics.density   // 手指粗，给一点宽容
+        return x >= left - slop && x <= left + width + slop
     }
 }

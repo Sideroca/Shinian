@@ -23,7 +23,9 @@ class LookBar(
     private val customProvider: () -> File,
     private val onChange: () -> Unit,
     private val onPick: () -> Unit,
-    private val cardOpTarget: String? = null
+    private val cardOpTarget: String? = null,
+    /** 卡片蒙层（有壁纸的卡片上，壁纸与文字之间那一层）—— 不传就不显示这个滑杆 */
+    private val cardScrimTarget: String? = null
 ) {
 
     private var root: LinearLayout? = null
@@ -129,6 +131,47 @@ class LookBar(
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
             c.addView(cr)
+        }
+
+        if (cardScrimTarget != null) {
+            val mr = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6f), 0, 0)
+            }
+            val mt = TextView(activity).apply {
+                text = "蒙层"
+                textSize = 12f
+                minWidth = dp(40f)
+                setTextColor(ContextCompat.getColor(activity, R.color.sub))
+            }
+            mr.addView(mt)
+            val mb = SeekBar(activity)
+            mb.max = 100
+            mb.progress = Settings.cardScrim(cardScrimTarget)
+            val mlp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            mlp.marginStart = dp(8f)
+            mr.addView(mb, mlp)
+            val mtv = TextView(activity).apply {
+                text = Settings.cardScrim(cardScrimTarget).toString() + "%"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(activity, R.color.ink))
+                minWidth = dp(42f)
+                gravity = Gravity.CENTER
+            }
+            mr.addView(mtv)
+            mb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    mtv.text = p.toString() + "%"
+                    Settings.setCardScrim(cardScrimTarget, p)
+                    onChange()
+                }
+
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+            c.addView(mr)
         }
 
     }
