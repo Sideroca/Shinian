@@ -4,6 +4,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.widget.TextView
 import kotlin.math.min
 import kotlin.math.sin
@@ -46,16 +48,35 @@ class BurnFx(private val host: TextView) {
         if (snippet.isEmpty() || n <= 0) return
         val layout = host.layout ?: return
         val textLen = layout.text.length
-        val ts = host.textSize
-        if (ts <= 0f) return
+        val base = host.textSize
+        if (base <= 0f) return
         val count = min(snippet.length, MAX_CHARS)
         for (i in 0 until count) {
             val off = (delStart + i).coerceIn(0, textLen)
             val line = layout.getLineForOffset(off)
             val cy = (layout.getLineTop(line) + layout.getLineBottom(line)) / 2f
             val cx = layout.getPrimaryHorizontal(off)
-            spawnOne(snippet[i], cx, cy, ts, i * 0.035f)
+            // ★ 用「**那个字真正的字号**」，而不是编辑框的基准字号 ——
+            //   否则大字号段落里被删的字，烧出来还是小号的（用户实测发现）。
+            //   注意 ts 同时驱动粒子的**尺寸和初速**，所以修好之后大字的火也更大更猛，是等比放大。
+            spawnOne(snippet[i], cx, cy, sizeAt(off, base), i * 0.035f)
         }
+    }
+
+    /**
+     * 那个字**真正**的字号 = 基准 × 它身上所有 [RelativeSizeSpan] 的倍数。
+     *
+     * 编辑器的 A+ / A- 就是靠 RelativeSizeSpan 实现的；Android 对嵌套的 RelativeSizeSpan
+     * 是**相乘**的，所以这里也照做（乘起来）。
+     */
+    private fun sizeAt(off: Int, base: Float): Float {
+        val t = host.text as? Spanned ?: return base
+        if (off < 0 || off >= t.length) return base
+        val spans = t.getSpans(off, off + 1, RelativeSizeSpan::class.java)
+        if (spans.isEmpty()) return base
+        var k = 1f
+        for (s in spans) k *= s.sizeChange
+        return (base * k).coerceIn(4f, 400f)
     }
 
     private fun add(p: P) {

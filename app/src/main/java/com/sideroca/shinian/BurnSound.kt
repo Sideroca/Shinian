@@ -11,6 +11,11 @@ import java.io.FileOutputStream
  *  进程级单例；140ms 节流，避免连删时机关枪。 */
 object BurnSound {
 
+    // 音量：用户要求「适度放大」→ 在原值基础上 +30%（0.34→0.442、0.36→0.468，取整）。
+    // 仍然刻意压着 —— 它是"背景质感"，不是"提示音"。想再调就改这两个数。
+    private const val VOL_DEFAULT = 0.44f
+    private const val VOL_CUSTOM = 0.47f
+
     private var pool: SoundPool? = null
     private var defSnd = 0
     private var cusSnd = 0
@@ -53,12 +58,12 @@ object BurnSound {
                         cusPath = f.absolutePath
                     }
                     if (cusSnd != 0) {
-                        sp.play(cusSnd, 0.36f, 0.36f, 1, 0, 1f)
+                        sp.play(cusSnd, VOL_CUSTOM, VOL_CUSTOM, 1, 0, 1f)
                         return
                     }
                 }
             }
-            sp.play(defSnd, 0.34f, 0.34f, 1, 0, 1f)
+            sp.play(defSnd, VOL_DEFAULT, VOL_DEFAULT, 1, 0, 1f)
         } catch (e: Exception) {
         }
     }
