@@ -77,6 +77,15 @@ class MainActivity : AppCompatActivity() {
     private var canvasScale = 1f
     private var canvasTx = 0f
     private var canvasTy = 0f
+
+    /**
+     * 「纸」有多大（局部坐标允许的范围 = 这个倍数 × 一屏）。
+     *
+     * ⚠️ **不要改回 1** —— 那正是用户实测到的"松手时位移"的来源：
+     *   纸只有一屏大时，把块往屏幕边缘拖会被 `coerceIn` **硬夹回来**；
+     *   缩放之后更明显（scale=2 时屏幕右半边的局部坐标必然超界 → 拖到右半屏必被夹）。
+     */
+    private val paperSpan = 2f
     private lateinit var scaleDetector: android.view.ScaleGestureDetector
 
     // ===== 首页内搜索模式 =====
@@ -470,8 +479,8 @@ class MainActivity : AppCompatActivity() {
             val custom = f.fx >= 0f && f.fy >= 0f
             val tx = if (custom) f.fx else (if (g != null) g[0].toFloat() else dp(6f).toFloat())
             val ty = if (custom) f.fy else (if (g != null) g[1].toFloat() else dp(6f).toFloat())
-            val nx = tx.coerceIn(0f, (box.width - w).toFloat().coerceAtLeast(0f))
-            val ny = ty.coerceIn(0f, (box.height - h).toFloat().coerceAtLeast(0f))
+            val nx = tx.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
+            val ny = ty.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
 
             b.translationZ = dp(6f).toFloat()
             if (firstRows) {
@@ -520,8 +529,8 @@ class MainActivity : AppCompatActivity() {
             noteViews.add(b)
             attachNoteTouch(b, n)
             box.addView(b, FrameLayout.LayoutParams(w, h))
-            val nx = n.hx.coerceIn(0f, (box.width - w).toFloat().coerceAtLeast(0f))
-            val ny = n.hy.coerceIn(0f, (box.height - h).toFloat().coerceAtLeast(0f))
+            val nx = n.hx.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
+            val ny = n.hy.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
             b.translationZ = dp(6f).toFloat()
             if (firstRows) {
                 b.alpha = 0f
@@ -775,7 +784,58 @@ class MainActivity : AppCompatActivity() {
                 .start()
             i++
         }
-        Toast.makeText(this, "已整理", Toast.LENGTH_SHORT).show()
+        // ★ 顺手把**视角**也收回来 —— 否则"整理"之后东西还是可能在你视野外。
+        //   （用户原话："有时候这种位移会导致他们全部跑到屏幕外面去，我找都找不到"）
+        box.postDelayed({ fitCanvas(box) }, 420)
+        Toast.makeText(this, "已整理 · 视角已归位", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * 视角「适应内容」：把所有块都收进视野里。
+     * 这是"找不到东西"的**救命键** —— 缩放/平移走远了，一键回来。
+     */
+    private fun fitCanvas(box: FrameLayout) {
+        if (box.width <= 0 || box.height <= 0) return
+        val vs = ArrayList<View>()
+        vs.addAll(blockViews.values)
+        vs.addAll(noteViews)
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for (v in vs) {
+            if (v === dragGhost) continue
+            minX = minOf(minX, v.x)
+            minY = minOf(minY, v.y)
+            maxX = maxOf(maxX, v.x + v.width)
+            maxY = maxOf(maxY, v.y + v.height)
+        }
+        if (minX > maxX || minY > maxY) {
+            setCanvas(1f, 0f, 0f)
+            return
+        }
+        val pad = dp(18f).toFloat()
+        minX -= pad
+        minY -= pad
+        maxX += pad
+        maxY += pad
+        val cw = (maxX - minX).coerceAtLeast(1f)
+        val ch = (maxY - minY).coerceAtLeast(1f)
+        // 只缩小不放大（放大会让人失去空间感）；下限与捏合缩放一致，免得下次一捏就跳
+        val s = minOf(box.width / cw, box.height / ch).coerceIn(0.5f, 1f)
+        val tx = (box.width - cw * s) / 2f - minX * s
+        val ty = (box.height - ch * s) / 2f - minY * s
+        setCanvas(s, tx, ty)
+    }
+
+    /** 设置视角并落盘 */
+    private fun setCanvas(s: Float, tx: Float, ty: Float) {
+        canvasScale = s
+        canvasTx = tx
+        canvasTy = ty
+        applyCanvas()
+        getSharedPreferences("canvas", MODE_PRIVATE).edit()
+            .putFloat("s", s).putFloat("x", tx).putFloat("y", ty).apply()
     }
 
     private fun updateBlockAlpha() {
@@ -1111,8 +1171,8 @@ class MainActivity : AppCompatActivity() {
         val deskY = (rawY - grabDY - deskScreenY) / canvasScale
         val w = orig.width
         val h = orig.height
-        val nx = deskX.coerceIn(0f, (box.width - w).toFloat().coerceAtLeast(0f))
-        val ny = deskY.coerceIn(0f, (box.height - h).toFloat().coerceAtLeast(0f))
+        val nx = deskX.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
+        val ny = deskY.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
         orig.bringToFront()
         orig.x = nx
         orig.y = ny

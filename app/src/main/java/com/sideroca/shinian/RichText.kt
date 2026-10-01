@@ -35,7 +35,7 @@ object RichText {
             val e = spans.optJSONArray(i) ?: continue
             if (e.optString(0) != "FOLD") continue
             val st = e.optInt(1, -1)
-            if (st in t.indices && t[st] == FOLD_MARK) list.add(st to e.optString(3, ""))
+            if (st in t.indices && t[st] == FOLD_MARK) list.add(st to foldTextOf(e))
         }
         // 从后往前换：否则前面的替换会让后面的偏移失效
         list.sortedByDescending { it.first }.forEach { pair ->
@@ -76,7 +76,7 @@ object RichText {
                     is RelativeSizeSpan -> arr.put(entry("SZ", st, en, s.sizeChange))
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
                     is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
-                    is FoldSpan -> arr.put(foldEntry(st, en, s.hidden))
+                    is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density)))
                 }
             }
         }
@@ -104,18 +104,35 @@ object RichText {
     }
 
     /**
-     * 折叠条目：[ "FOLD", start, end, 被折起来的原文 ]
+     * 折叠条目：[ "FOLD", start, end, **被折内容的富文本 JSON** ]
      *
-     * ★ 原文就存在 span 自己的条目里 —— 所以它跟着文字走，不会错位。
-     *   旧版本读到未知类型会直接忽略（`when` 没有 else 分支），所以**兼容无碍**。
+     * ★ 第 4 项存的是**嵌套的富文本 JSON**（`{"t":…,"s":[…]}`），不是纯文本 ——
+     *   因为折起来的内容里可能有图片。只存文字的话，展开后图片会变成 U+FFFC 占位符。
+     *   旧数据（纯文本）仍能读：解析时看它是不是以 `{` 开头。
+     *
+     * 另外，原文也仍然**挂在 span 上**（FoldSpan.hidden），所以它跟着文字走、不会错位。
      */
-    private fun foldEntry(start: Int, end: Int, hidden: String): JSONArray {
+    private fun foldEntry(start: Int, end: Int, innerJson: String): JSONArray {
         val a = JSONArray()
         a.put("FOLD")
         a.put(start)
         a.put(end)
-        a.put(hidden)
+        a.put(innerJson)
         return a
+    }
+
+    /**
+     * 折叠条目里存的可能是「富文本 JSON」（新）也可能是「纯文本」（旧）。
+     * 这个函数**只要文字** —— 摘要 / 搜索片段 / 版式预览用。
+     */
+    private fun foldTextOf(entry: JSONArray): String {
+        val v = entry.optString(3, "")
+        if (!v.trimStart().startsWith("{")) return v
+        return try {
+            JSONObject(v).optString("t", "")
+        } catch (e: Exception) {
+            v
+        }
     }
 
     private fun entry(type: String, start: Int, end: Int, arg: Float): JSONArray {        val a = JSONArray()
@@ -169,12 +186,20 @@ object RichText {
                         }
                     }
                     "FOLD" -> {
-                        val hidden = e.optString(3, "")
-                        if (hidden.isNotEmpty()) {
-                            sb.setSpan(
-                                FoldSpan(hidden, density),
-                                st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                            )
+                        val raw = e.optString(3, "")
+                        if (raw.isNotEmpty()) {
+                            // 新格式是富文本 JSON（可能含图片）；旧格式是纯文本 —— 两种都要能读
+                            val hid: CharSequence = if (raw.trimStart().startsWith("{")) {
+                                fromJson(c, raw, density)
+                            } else {
+                                SpannableStringBuilder(raw)
+                            }
+                            if (hid.isNotEmpty()) {
+                                sb.setSpan(
+                                    FoldSpan(hid, density),
+                                    st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                                )
+                            }
                         }
                     }
                 }

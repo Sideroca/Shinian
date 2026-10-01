@@ -973,27 +973,42 @@ class EditActivity : AppCompatActivity() {
     private fun foldSelection() {
         val t = etContent.text
         val range = selRange()
-        val a = range.first
+        val a0 = range.first
         val b = range.second
-        if (b - a < 2) {
+        if (b - a0 < 2) {
             Toast.makeText(this, "先选中要折叠的内容（或把光标放进某一段）", Toast.LENGTH_SHORT).show()
             return
         }
-        val hidden = t.subSequence(a, b).toString()
+
+        // ★ 保留第一行：折叠从「第一行的行尾」开始 —— 露一行，其余收起来。
+        //   （所以 hidden 常常以 \n 打头，那是第一行的行尾符，FoldSpan.lines() 会把它的剥掉再数）
+        var nl = a0
+        while (nl < b && t[nl] != '\n') nl++
+        val a = nl
+        if (b - a < 2) {
+            Toast.makeText(this, "这段只有一行，没什么可折的", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // ★ 连 span 一起藏（里面可能有图片 / 加粗 / 引用）。
+        //   只存文字的话，展开后图片会退化成 U+FFFC —— 也就是那个写着「OBJ」的框。
+        val hidden = SpannableStringBuilder(t.subSequence(a, b))
         if (hidden.isBlank()) return
-        if (hidden.indexOf(RichText.FOLD_MARK) >= 0) {
+        if (hidden.toString().indexOf(RichText.FOLD_MARK) >= 0) {
             Toast.makeText(this, "选中的内容里已经有折叠标记了", Toast.LENGTH_SHORT).show()
             return
         }
+
         commit()
         t.delete(a, b)
         t.insert(a, RichText.FOLD_MARK.toString())
-        t.setSpan(FoldSpan(hidden, d), a, a + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val span = FoldSpan(hidden, d)
+        t.setSpan(span, a, a + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         etContent.setSelection((a + 1).coerceAtMost(t.length))
         autoSave()
         Toast.makeText(
             this,
-            "已折叠 " + (hidden.count { it == '\n' } + 1) + " 行 · 点它展开",
+            "已折叠 " + span.lines() + " 行（首行保留）· 点它展开",
             Toast.LENGTH_SHORT
         ).show()
     }
