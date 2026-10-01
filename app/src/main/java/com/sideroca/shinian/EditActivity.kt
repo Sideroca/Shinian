@@ -203,6 +203,8 @@ class EditActivity : AppCompatActivity() {
             }
         }
         fmtButton("折叠") { foldSelection() }
+        fmtButton("黑洞·预览") { holeSuck(true) }      // 只演，不删
+        fmtButton("黑洞·吞噬") { holeSuck(false) }     // 真的删（undo 可救）
     }
 
     /** 键盘唤出：连续两次「轻点」就出（不限速度、不限位置）；单击只放光标/浏览 */
@@ -958,6 +960,78 @@ class EditActivity : AppCompatActivity() {
         lastChangeAt = System.currentTimeMillis()
         autoSave()
         updateButtons()
+    }
+
+    // ───────────────────────── 黑洞吞噬 ─────────────────────────
+
+    /**
+     * 黑洞吞噬。
+     *
+     * @param preview `true` = **只演效果、不动正文**；`false` = 真的删（走 `commit()`，undo 可救）
+     *
+     * ⚠️ 两个必须做对的地方：
+     *  1. **位置必须在删除之前采样** —— 删掉之后 Layout 里就没有那段字了（和燃烧同一个套路）
+     *  2. **程序化的 `delete()` 会被 TextWatcher 看见** → `guardFolds` 可能回填、undo 会抖
+     *     → 必须用 `suppress` 包住（这就是第 6 批那个"重复回填"的坑，子代理提前提醒了）
+     */
+    private fun holeSuck(preview: Boolean) {
+        val t = etContent.text
+        val range = selRange()
+        val a = range.first
+        val b = range.second
+        if (b <= a) {
+            Toast.makeText(this, "先选中要吞的内容（或把光标放进某一段）", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val lay = etContent.layout ?: return
+
+        val l1 = lay.getLineForOffset(a)
+        val l2 = lay.getLineForOffset((b - 1).coerceIn(0, t.length - 1))
+        val top = lay.getLineTop(l1).toFloat()
+        val bot = lay.getLineBottom(l2).toFloat()
+        val padX = etContent.totalPaddingLeft.toFloat()
+        val padY = etContent.totalPaddingTop.toFloat()
+
+        // 洞：放在这段文字的右侧、垂直居中 —— 字往右飞进去
+        val h = etContent.hole
+        h.cVoid = Settings.bhColor(Palette.Slot.VOID)
+        h.cRing = Settings.bhColor(Palette.Slot.RING)
+        h.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
+        h.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
+        h.cGlow = Settings.bhColor(Palette.Slot.GLOW)
+        h.setRadius(dp(44f).toFloat())
+        val minY = dp(56f).toFloat()
+        val maxY = (etContent.height - dp(56f)).coerceAtLeast(dp(56f)).toFloat()
+        h.moveTo(
+            (etContent.width * 0.80f).coerceAtLeast(dp(64f).toFloat()),
+            ((top + bot) / 2f + padY).coerceIn(minY, maxY)
+        )
+
+        // ★ 先采样位置，再删
+        h.suck(
+            t.subSequence(a, b).toString(), lay, a, b,
+            etContent.textSize, etContent.typeface, padX, padY
+        )
+
+        if (preview) {
+            etContent.invalidate()
+            Toast.makeText(this, "预览：正文不会被删", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        commit()
+        suppress = true
+        try {
+            t.delete(a, b)
+        } catch (e: Exception) {
+            Logs.e("EditActivity", e, "黑洞删除失败")
+        } finally {
+            suppress = false
+        }
+        rebuildFolds()
+        autoSave()
+        etContent.invalidate()
+        Toast.makeText(this, "已吞噬（撤销可救）", Toast.LENGTH_SHORT).show()
     }
 
     // ───────────────────────── 折叠 ─────────────────────────

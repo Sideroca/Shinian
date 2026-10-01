@@ -31,6 +31,9 @@ class NoteEditText @JvmOverloads constructor(
     private val burnFx = BurnFx(this)
     private var prevText: String? = null
 
+    /** 黑洞吞噬特效（和燃烧并存，互不干扰） */
+    val hole = HoleFx(resources.displayMetrics.density)
+
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
         val p = prevText
@@ -45,7 +48,9 @@ class NoteEditText @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        // 燃烧与黑洞各自驱自己的帧：谁还有东西在动，谁就让宿主续一帧
         if (burnFx.draw(canvas)) postInvalidateOnAnimation()
+        if (hole.draw(canvas)) postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
