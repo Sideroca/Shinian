@@ -74,6 +74,10 @@ class MainActivity : AppCompatActivity() {
     private val noteViews = mutableListOf<View>()
 
     // ===== 画布（缩放/拖动）=====
+    /** 画布缩放的上下限。「无限变小」是用户明确要的 —— 0.1 已经足够把整张纸收进视野 */
+    private val minZoom = 0.1f
+    private val maxZoom = 4f
+
     private var canvasScale = 1f
     private var canvasTx = 0f
     private var canvasTy = 0f
@@ -185,7 +189,7 @@ class MainActivity : AppCompatActivity() {
         scaleDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
                 val old = canvasScale
-                val ns = (old * d.scaleFactor).coerceIn(0.5f, 4f)
+                val ns = (old * d.scaleFactor).coerceIn(minZoom, maxZoom)
                 if (abs(ns - old) < 0.001f) return true
                 val px = d.focusX - box.left
                 val py = d.focusY - box.top
@@ -822,7 +826,7 @@ class MainActivity : AppCompatActivity() {
         val cw = (maxX - minX).coerceAtLeast(1f)
         val ch = (maxY - minY).coerceAtLeast(1f)
         // 只缩小不放大（放大会让人失去空间感）；下限与捏合缩放一致，免得下次一捏就跳
-        val s = minOf(box.width / cw, box.height / ch).coerceIn(0.5f, 1f)
+        val s = minOf(box.width / cw, box.height / ch).coerceIn(minZoom, 1f)
         val tx = (box.width - cw * s) / 2f - minX * s
         val ty = (box.height - ch * s) / 2f - minY * s
         setCanvas(s, tx, ty)

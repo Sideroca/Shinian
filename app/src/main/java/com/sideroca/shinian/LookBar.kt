@@ -1,6 +1,7 @@
 package com.sideroca.shinian
 
 import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -30,6 +31,83 @@ class LookBar(
 
     private var root: LinearLayout? = null
 
+    /** 壁纸条的横向位置。**每次 rebuild 都会重建整条 → 不记住的话，用户挑完一张就弹回最左边** */
+    private var wallScrollX = 0
+
+    /** 预览块的控件：滑杆要实时更新它们（否则整屏面板里看不到遮罩/透明的效果） */
+    private var pvScrim: View? = null
+    private val pvCards = ArrayList<View>()
+
+    /**
+     * 面板顶部的**实时预览**：壁纸 + 遮罩 + 卡片透明度。
+     *
+     * 为什么需要它：外观面板从"贴底半屏"改成"整屏"之后，画布被完全挡住了 ——
+     * 那「遮罩」「透明」两个滑杆就成了瞎调。所以把预览搬进面板里。
+     */
+    private fun buildPreview(d: Float): LinearLayout {
+        fun dp(v: Float) = (v * d).toInt()
+        val box = FrameLayout(activity).apply {
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) {
+                    o.setRoundRect(0, 0, v.width, v.height, 14 * d)
+                }
+            }
+        }
+        val mp = FrameLayout.LayoutParams.MATCH_PARENT
+
+        val bg = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageDrawable(
+                Settings.drawableFor(activity, wallGet(), customProvider(), scrimTarget)
+            )
+        }
+        box.addView(bg, FrameLayout.LayoutParams(mp, mp))
+
+        val sc = View(activity).apply {
+            setBackgroundColor(Settings.paperColor(scrimTarget))
+            alpha = Settings.scrim(scrimTarget) / 100f
+        }
+        box.addView(sc, FrameLayout.LayoutParams(mp, mp))
+        pvScrim = sc
+
+        // 两张"卡片" + 一行"文字"：用来判断「透明」到底调了什么
+        pvCards.clear()
+        val op = (Settings.cardOpacity(cardOpTarget ?: scrimTarget) * 255 / 100).coerceIn(26, 255)
+        for (i in 0..1) {
+            val card = View(activity).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = 9 * d
+                    setColor(0xFFFBF8F0.toInt())
+                }
+                alpha = op / 255f
+            }
+            val lp = FrameLayout.LayoutParams(dp(104f), dp(36f))
+            lp.leftMargin = dp(18f)
+            lp.topMargin = dp(20f + i * 46f)
+            box.addView(card, lp)
+            pvCards.add(card)
+        }
+        val lab = TextView(activity).apply {
+            text = "预览"
+            textSize = 10f
+            setTextColor(0xFFFFFDF7.toInt())
+            alpha = 0.85f
+            setShadowLayer(3f, 0f, 1f, 0x88000000.toInt())
+        }
+        val llp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+        llp.leftMargin = dp(18f)
+        llp.topMargin = dp(18f)
+        box.addView(lab, llp)
+
+        val wrap = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(124f)))
+        return wrap
+    }
+
     fun attach(container: LinearLayout) {
         root = container
         rebuild()
@@ -37,11 +115,21 @@ class LookBar(
 
     fun rebuild() {
         val c = root ?: return
+        // ★ 先记住当前位置，重建完再滚回去
+        (c.getChildAt(0) as? HorizontalScrollView)?.let { wallScrollX = it.scrollX }
         c.removeAllViews()
         val d = activity.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
 
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        // ① 预览（整屏面板看不到画布，所以预览必须在这里）
+        c.addView(
+            buildPreview(d),
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(16f) }
+        )
         // 「相册」（自定义）放整排最左
         row.addView(buildCustomTile(d))
         Settings.presetNames.forEachIndexed { i, nm ->
@@ -54,6 +142,8 @@ class LookBar(
         hsv.isHorizontalScrollBarEnabled = false
         hsv.addView(row)
         c.addView(hsv)
+        // 等量好之后再滚（scrollTo 需要内容已经布局过）
+        if (wallScrollX != 0) hsv.post { hsv.scrollTo(wallScrollX, 0) }
 
         val sr = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -85,6 +175,7 @@ class LookBar(
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                 tv.text = p.toString() + "%"
                 Settings.setScrim(scrimTarget, p)
+                pvScrim?.alpha = p / 100f
                 onChange()
             }
 
@@ -124,6 +215,8 @@ class LookBar(
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                     ctv.text = p.toString() + "%"
                     Settings.setCardOpacity(cardOpTarget, p)
+                    val a = (p * 255 / 100).coerceIn(26, 255) / 255f
+                    pvCards.forEach { v -> v.alpha = a }
                     onChange()
                 }
 
@@ -190,7 +283,7 @@ class LookBar(
             }
         }
         val box = View(activity)
-        box.layoutParams = LinearLayout.LayoutParams(dp(82f), dp(146f))
+        box.layoutParams = LinearLayout.LayoutParams(dp(92f), dp(164f))
         box.background = Settings.boxDrawable(i, sel, d)
         val lab = TextView(activity).apply {
             text = name
@@ -238,7 +331,7 @@ class LookBar(
             }
         }
         val holder = FrameLayout(activity)
-        holder.layoutParams = LinearLayout.LayoutParams(dp(82f), dp(146f))
+        holder.layoutParams = LinearLayout.LayoutParams(dp(92f), dp(164f))
         holder.clipToOutline = true
         holder.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) {
@@ -292,7 +385,7 @@ class LookBar(
             setOnClickListener { onPick() }
         }
         val holder = FrameLayout(activity)
-        holder.layoutParams = LinearLayout.LayoutParams(dp(82f), dp(146f))
+        holder.layoutParams = LinearLayout.LayoutParams(dp(92f), dp(164f))
         val f = customProvider()
         if (f.exists()) {
             holder.clipToOutline = true
