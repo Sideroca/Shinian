@@ -181,11 +181,11 @@ class EditActivity : AppCompatActivity() {
         etContent.addTextChangedListener(watcher)
         updateButtons()
 
-        fmtButton("B") { toggleBold() }
-        fmtButton("I") { toggleStyle(Typeface.ITALIC) }
-        fmtButton("U") { toggleSimple(UnderlineSpan::class.java) { UnderlineSpan() } }
-        fmtButton("S") { toggleSimple(StrikethroughSpan::class.java) { StrikethroughSpan() } }
-        fmtButton("阴影") { toggleSimple(ShadowSpan::class.java) { ShadowSpan() } }
+        fmtButton("B", Fmt.BOLD) { toggleBold() }
+        fmtButton("I", Fmt.ITALIC) { toggleStyle(Typeface.ITALIC) }
+        fmtButton("U", Fmt.UNDER) { toggleSimple(UnderlineSpan::class.java) { UnderlineSpan() } }
+        fmtButton("S", Fmt.STRIKE) { toggleSimple(StrikethroughSpan::class.java) { StrikethroughSpan() } }
+        fmtButton("阴影", Fmt.SHADOW) { toggleSimple(ShadowSpan::class.java) { ShadowSpan() } }
         fmtButton("A-") { changeSize(false) }
         fmtButton("A+") { changeSize(true) }
         fmtButton("❝") { toggleQuote() }
@@ -264,19 +264,43 @@ class EditActivity : AppCompatActivity() {
         }
     }
 
-    private fun fmtButton(label: String, action: () -> Unit) {
+    /**
+     * 格式按钮的「**符号自带含义**」（照小米笔记的做法）：
+     * B 是**粗**的、I 是**斜**的、U 带**下划线**、S 带**删除线**、阴影**真的有阴影**。
+     * —— 这样不用记，看一眼就知道它是干什么的。
+     */
+    private enum class Fmt { PLAIN, BOLD, ITALIC, UNDER, STRIKE, SHADOW }
+
+    private fun fmtButton(label: String, fmt: Fmt = Fmt.PLAIN, action: () -> Unit) {
         val row = findViewById<LinearLayout>(R.id.fmtRow)
+        val single = label.length == 1
         val b = TextView(this).apply {
             text = label
-            textSize = 13f
+            textSize = if (single) 17f else 13f
             maxLines = 1
+            gravity = android.view.Gravity.CENTER
             setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
-            setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+            // 无衬线：这些是"图标"不是"正文"，衬线会显得像文字
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            if (single) setPadding(0, 0, 0, dp(2f))      // 给下划线/删除线留一点下方空间
+            else setPadding(dp(14f), 0, dp(14f), 0)
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
             setOnClickListener { action(); autoSave() }
         }
-        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        when (fmt) {
+            Fmt.BOLD -> b.setTypeface(b.typeface, android.graphics.Typeface.BOLD)
+            Fmt.ITALIC -> b.setTypeface(b.typeface, android.graphics.Typeface.ITALIC)
+            Fmt.UNDER -> b.paintFlags = b.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            Fmt.STRIKE -> b.paintFlags = b.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+            Fmt.SHADOW -> b.setShadowLayer(dp(2.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0x77000000)
+            Fmt.PLAIN -> {}
+        }
+        // 高度统一 + 单字符做正方形：一排看过去才齐（小米那种）
+        val h = dp(38f)
+        val lp = LinearLayout.LayoutParams(
+            if (single) h else LinearLayout.LayoutParams.WRAP_CONTENT, h
+        )
         lp.marginEnd = dp(8f)
         row.addView(b, lp)
         Touch.press(b, 0.95f)
