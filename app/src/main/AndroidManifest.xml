@@ -64,6 +64,12 @@
             android:name=".LogActivity"
             android:exported="false" />
 
+        <!-- 外观（独立整页） -->
+        <activity
+            android:name=".LookActivity"
+            android:exported="false" />
+
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.sideroca.shinian.files"

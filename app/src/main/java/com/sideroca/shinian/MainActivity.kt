@@ -30,36 +30,7 @@ class MainActivity : AppCompatActivity() {
     private var firstRows = true
     private var curPage = 1L
 
-    private lateinit var lookBar: LookBar
-    private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) startCropFor(uri)
-    }
-    private val cropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        if (res.resultCode == RESULT_OK) {
-            Settings.setWall("page", "custom")
-            lookBar.rebuild()
-            applyLook()
-        }
-    }
-
-    private val pickZip = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) {
-            Toast.makeText(this, "导入中…", Toast.LENGTH_SHORT).show()
-            Thread {
-                try {
-                    val n = Backup.importAll(this, uri)
-                    runOnUiThread {
-                        Toast.makeText(this, "已导入 " + n + " 条笔记", Toast.LENGTH_LONG).show()
-                        fillRows()
-                    }
-                } catch (t: Throwable) {
-                    runOnUiThread {
-                        Toast.makeText(this, "导入失败：" + t.message, Toast.LENGTH_LONG).show()
-                    }
-                }
-            }.start()
-        }
-    }
+    // 外观已搬去独立的 LookActivity（原来贴在底部的半屏面板作废）
 
     // ===== 拖拽状态（自由摆放：幽灵层 + 落点即定）=====
     private val blockViews = LinkedHashMap<String, View>()
@@ -104,40 +75,21 @@ class MainActivity : AppCompatActivity() {
         Logs.i("App", "拾念启动 v" + BuildConfig.VERSION_NAME + " · 笔记 " + Repo.allNotes().size + " 条")
         setContentView(R.layout.activity_main)
 
-        lookBar = LookBar(
-            this,
-            { Settings.wall("page") },
-            { Settings.setWall("page", it) },
-            "page",
-            { Settings.customFile(this, "page") },
-            { applyLook(); updateBlockAlpha() },
-            { pickWall.launch("image/*") },
-            "page",
-            "page"
-        )
-        lookBar.attach(findViewById(R.id.lookInner))
-        findViewById<TextView>(R.id.btnAppear).setOnClickListener { toggleLook() }
+        // 「外观」现在是一个**独立整页**（原来贴在底部的半屏面板已作废）
+        findViewById<TextView>(R.id.btnAppear).setOnClickListener {
+            startActivity(Intent(this, LookActivity::class.java))
+        }
         Touch.press(findViewById(R.id.btnAppear), 0.95f)
-        findViewById<TextView>(R.id.lookClose).setOnClickListener { toggleLook() }
+
         val fab = findViewById<TextView>(R.id.fabAdd)
         fab.setOnClickListener { askNewFolder() }
         Touch.press(fab, 0.92f)
-        // 试验田入口 A：外观面板底部按钮；入口 B（备用）：长按左上角版本号
-        findViewById<TextView>(R.id.btnLab).setOnClickListener { openLab() }
+        // 试验田备用入口：长按左上角版本号（主入口在外观页里）
         findViewById<TextView>(R.id.tvInfo).setOnLongClickListener {
             openLab()
             Toast.makeText(this, "试验田已打开", Toast.LENGTH_SHORT).show()
             true
         }
-        // 文件夹按钮外观设置页
-        findViewById<TextView>(R.id.btnShapeStyle).setOnClickListener {
-            startActivity(Intent(this, ButtonStyleActivity::class.java))
-        }
-        Touch.press(findViewById(R.id.btnShapeStyle), 0.95f)
-        findViewById<TextView>(R.id.btnCustomStyle).setOnClickListener {
-            startActivity(Intent(this, CustomStyleActivity::class.java))
-        }
-        Touch.press(findViewById(R.id.btnCustomStyle), 0.95f)
         curPage = Settings.currentPage()
 
         // 底部搜索条（留在本页：搜索模式）/ 正文字体 / 备份与恢复 / 回收站
@@ -159,15 +111,7 @@ class MainActivity : AppCompatActivity() {
                 sHandler.postDelayed(r, 220)
             }
         })
-        findViewById<TextView>(R.id.btnFont).setOnClickListener { fontDialog() }
-        Touch.press(findViewById(R.id.btnFont), 0.95f)
-        findViewById<TextView>(R.id.btnBackup).setOnClickListener { backupDialog() }
-        Touch.press(findViewById(R.id.btnBackup), 0.95f)
-        findViewById<TextView>(R.id.btnTrash).setOnClickListener {
-            startActivity(Intent(this, TrashActivity::class.java))
-        }
-        Touch.press(findViewById(R.id.btnTrash), 0.95f)
-        updateFontLabel()
+        // 正文字体 / 备份与恢复 / 回收站 已搬去外观页（它们本来就是"设置"）
         // 整理：一键归位（清除自定义坐标，动画回网格）
         findViewById<TextView>(R.id.btnTidy).setOnClickListener { tidyUp() }
         // 长按「整理」→ 版式预览（架构阶段 3 的验证入口：只读，不写任何数据）
@@ -1326,50 +1270,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ===== 其它 =====
-    private fun fontDialog() {
-        val values = arrayOf("serif", "sans", "wenkai", "xingshu", "xiaowei", "mono")
-        val options = values.map { Fonts.label(it) }.toTypedArray()
-        val cur = values.indexOf(Settings.editorFont()).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("正文字体（编辑器标题与正文）")
-            .setSingleChoiceItems(options, cur) { dlg, which ->
-                Settings.setEditorFont(values[which])
-                updateFontLabel()
-                dlg.dismiss()
-                Toast.makeText(this, "已切换：" + options[which], Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun updateFontLabel() {
-        findViewById<TextView>(R.id.btnFont).text = "正文字体 · " + Fonts.label(Settings.editorFont())
-    }
-
-    private fun backupDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("备份与恢复")
-            .setItems(arrayOf("导出全部（zip 存到「下载」）", "导入备份（选择一个 zip）", "查看运行日志")) { _, which ->
-                if (which == 0) {
-                    Toast.makeText(this, "正在打包…", Toast.LENGTH_SHORT).show()
-                    Thread {
-                        try {
-                            val where = Backup.exportAll(this)
-                            runOnUiThread { Toast.makeText(this, "已导出：" + where, Toast.LENGTH_LONG).show() }
-                        } catch (t: Throwable) {
-                            runOnUiThread { Toast.makeText(this, "导出失败：" + t.message, Toast.LENGTH_LONG).show() }
-                        }
-                    }.start()
-                } else if (which == 2) {
-                    startActivity(Intent(this, LogActivity::class.java))
-                } else {
-                    pickZip.launch("*/*")
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
     private fun openLab() {
         startActivity(Intent(this, ExperimentActivity::class.java))
     }
@@ -1493,29 +1393,6 @@ class MainActivity : AppCompatActivity() {
         val deco = w == "none" || w == "0"
         findViewById<View>(R.id.markView).visibility = if (deco) View.VISIBLE else View.GONE
         findViewById<View>(R.id.hairLine).visibility = if (deco) View.VISIBLE else View.GONE
-    }
-
-    private fun toggleLook() {
-        val p = findViewById<LinearLayout>(R.id.lookPanel)
-        val show = p.visibility != View.VISIBLE
-        p.visibility = if (show) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.bottomBar).visibility = if (show) View.GONE else View.VISIBLE
-    }
-
-    private fun startCropFor(uri: Uri) {
-        try {
-            val src = File(cacheDir, "crop_src_page.jpg")
-            contentResolver.openInputStream(uri)?.use { input ->
-                src.outputStream().use { out -> input.copyTo(out) }
-            }
-            cropResult.launch(
-                Intent(this, CropActivity::class.java)
-                    .putExtra("src", src.absolutePath)
-                    .putExtra("target", "page")
-            )
-        } catch (e: Exception) {
-            Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun showCrashDialog(trace: String) {

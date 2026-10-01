@@ -1,0 +1,244 @@
+package com.sideroca.shinian
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import java.io.File
+
+/**
+ * **外观页**（独立整页）。
+ *
+ * 原来它是首页上"贴底的半屏面板" —— 又挤、又像被裁了一半。
+ * 现在是一个真正的页面：点「外观」整页切过去，**返回键自然回到画布**。
+ *
+ * 面板里原来那 6 个入口（文件夹按钮 / 自定义外观 / 正文字体 / 备份与恢复 / 回收站 / 试验田）
+ * 跟着一起搬到这里 —— 它们本来就属于"设置"，不该挂在首页的浮层上。
+ */
+class LookActivity : AppCompatActivity() {
+
+    private lateinit var lookBar: LookBar
+
+    private val d by lazy { resources.displayMetrics.density }
+    private fun dp(v: Float) = (v * d).toInt()
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+
+    private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) startCropFor(uri)
+    }
+
+    private val cropResult =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            if (res.resultCode == RESULT_OK) {
+                Settings.setWall("page", "custom")
+                lookBar.rebuild()
+            }
+        }
+
+    private val pickZip = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            toast("导入中…")
+            Thread {
+                try {
+                    val n = Backup.importAll(this, uri)
+                    runOnUiThread { toast("已导入 " + n + " 条笔记") }
+                } catch (t: Throwable) {
+                    Logs.e("LookActivity", t, "导入备份失败")
+                    runOnUiThread { toast("导入失败：" + t.message) }
+                }
+            }.start()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Settings.init(this)
+        Repo.init(this)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Settings.paperColor("page"))
+        }
+
+        // ── 标题栏 ──
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22f), dp(24f), dp(14f), dp(14f))
+        }
+        bar.addView(
+            TextView(this).apply {
+                text = "外观"
+                textSize = 20f
+                typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(this@LookActivity, R.color.ink))
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        bar.addView(
+            TextView(this).apply {
+                text = "完成"
+                textSize = 15f
+                setTextColor(ContextCompat.getColor(this@LookActivity, R.color.accent))
+                setPadding(dp(16f), dp(8f), dp(8f), dp(8f))
+                isClickable = true
+                setOnClickListener { finish() }
+            }
+        )
+        root.addView(bar)
+        root.addView(divider())
+
+        // ── 内容（可滚）──
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22f), dp(18f), dp(22f), dp(40f))
+        }
+
+        // 壁纸条 + 遮罩 / 透明 / 蒙层（LookBar 自己会建，含顶部实时预览）
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(inner)
+        lookBar = LookBar(
+            this,
+            { Settings.wall("page") },
+            { Settings.setWall("page", it) },
+            "page",
+            { Settings.customFile(this, "page") },
+            { /* 预览由 LookBar 内部实时更新；画布会在返回时 onResume 刷新 */ },
+            { pickWall.launch("image/*") },
+            "page",
+            "page"
+        )
+        lookBar.attach(inner)
+
+        body.addView(entry("文件夹按钮 · 形状 / 大小 / 颜色", R.color.ink) {
+            startActivity(Intent(this, ButtonStyleActivity::class.java))
+        })
+        body.addView(entry("自定义外观 · 光标 / 音效 / 黑洞配色", R.color.ink) {
+            startActivity(Intent(this, CustomStyleActivity::class.java))
+        })
+        body.addView(fontEntry())
+        body.addView(entry("备份与恢复", R.color.ink) { backupDialog() })
+        body.addView(entry("回收站", R.color.ink) {
+            startActivity(Intent(this, TrashActivity::class.java))
+        })
+        body.addView(entry("🧪 试验田 · 物理实验", R.color.accent) {
+            startActivity(Intent(this, ExperimentActivity::class.java))
+        })
+
+        root.addView(
+            ScrollView(this).apply { addView(body) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+        setContentView(root)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateFontLabel()          // 从字体对话框回来时刷新标签
+    }
+
+    // ───────────────────────── 小工具 ─────────────────────────
+
+    private fun divider() = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f))
+        setBackgroundColor(0xFFE6DDC6.toInt())
+    }
+
+    private fun entry(label: String, colorRes: Int, action: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@LookActivity, colorRes))
+            setPadding(0, dp(14f), 0, dp(14f))
+            isClickable = true
+            setOnClickListener { action() }
+        }
+
+    // ───────────────────────── 壁纸裁切 ─────────────────────────
+
+    private fun startCropFor(uri: Uri) {
+        try {
+            val src = File(cacheDir, "crop_src_page.jpg")
+            contentResolver.openInputStream(uri)?.use { input ->
+                src.outputStream().use { out -> input.copyTo(out) }
+            }
+            cropResult.launch(
+                Intent(this, CropActivity::class.java)
+                    .putExtra("src", src.absolutePath)
+                    .putExtra("target", "page")
+            )
+        } catch (e: Exception) {
+            Logs.e("LookActivity", e, "壁纸图片读取失败")
+            toast("图片读取失败")
+        }
+    }
+
+    // ───────────────────────── 正文字体 ─────────────────────────
+
+    private fun fontEntry(): TextView {
+        val tv = entry("", R.color.ink) { fontDialog() }
+        fontLabel = tv
+        updateFontLabel()
+        return tv
+    }
+
+    private var fontLabel: TextView? = null
+
+    private fun fontDialog() {
+        val values = arrayOf("serif", "sans", "wenkai", "xingshu", "xiaowei", "mono")
+        val options = values.map { Fonts.label(it) }.toTypedArray()
+        val cur = values.indexOf(Settings.editorFont()).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("正文字体（编辑器标题与正文）")
+            .setSingleChoiceItems(options, cur) { dlg, which ->
+                Settings.setEditorFont(values[which])
+                updateFontLabel()
+                dlg.dismiss()
+                toast("已切换：" + options[which])
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun updateFontLabel() {
+        fontLabel?.text = "正文字体 · " + Fonts.label(Settings.editorFont())
+    }
+
+    // ───────────────────────── 备份与恢复 ─────────────────────────
+
+    private fun backupDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("备份与恢复")
+            .setItems(
+                arrayOf("导出全部（zip 存到「下载」）", "导入备份（选择一个 zip）", "查看运行日志")
+            ) { _, which ->
+                when (which) {
+                    0 -> {
+                        toast("正在打包…")
+                        Thread {
+                            try {
+                                val where = Backup.exportAll(this)
+                                runOnUiThread { toast("已导出：" + where) }
+                            } catch (t: Throwable) {
+                                Logs.e("LookActivity", t, "导出备份失败")
+                                runOnUiThread { toast("导出失败：" + t.message) }
+                            }
+                        }.start()
+                    }
+                    2 -> startActivity(Intent(this, LogActivity::class.java))
+                    else -> pickZip.launch("*/*")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+}
