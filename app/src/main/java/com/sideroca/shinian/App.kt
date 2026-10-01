@@ -4,7 +4,10 @@ import android.app.Application
 import java.io.PrintWriter
 import java.io.StringWriter
 
-/** 黑匣子：任何崩溃都把堆栈存下来，下次打开 App 时展示（方便截图反馈） */
+/**
+ * 黑匣子：任何崩溃都把堆栈存下来，下次打开 App 时展示（方便截图反馈）
+ * 同时写进 [Logs] 的运行日志 —— 崩溃前那几十条日志往往比堆栈更能说明发生了什么。
+ */
 class App : Application() {
 
     override fun onCreate() {
@@ -12,6 +15,9 @@ class App : Application() {
         val old = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
+                Logs.e("CRASH", e, "线程 " + t.name)
+                Logs.saveCrash(this, "—— 上次崩溃 ——")
+
                 val sw = StringWriter()
                 e.printStackTrace(PrintWriter(sw))
                 val stamp = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA)

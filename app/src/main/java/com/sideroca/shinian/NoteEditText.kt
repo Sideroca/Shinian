@@ -21,6 +21,10 @@ class NoteEditText @JvmOverloads constructor(
     var onImageTap: ((RichImageSpan) -> Unit)? = null
     private var pending: RichImageSpan? = null
 
+    /** 点中折叠标记时回调（用来展开它） */
+    var onFoldTap: ((FoldSpan) -> Unit)? = null
+    private var pendingFold: FoldSpan? = null
+
     /** 删除引燃时回调（用于音效等） */
     var onBurn: (() -> Unit)? = null
 
@@ -56,6 +60,12 @@ class NoteEditText @JvmOverloads constructor(
                             pending = sp[0]
                             return true
                         }
+                        // 折叠标记：点它 = 展开
+                        val fd = t.getSpans(off, off, FoldSpan::class.java)
+                        if (fd.isNotEmpty()) {
+                            pendingFold = fd[0]
+                            return true
+                        }
                     }
                 }
             }
@@ -66,8 +76,17 @@ class NoteEditText @JvmOverloads constructor(
                     onImageTap?.invoke(sp)
                     return true
                 }
+                val fd = pendingFold
+                pendingFold = null
+                if (fd != null) {
+                    onFoldTap?.invoke(fd)
+                    return true
+                }
             }
-            MotionEvent.ACTION_CANCEL -> pending = null
+            MotionEvent.ACTION_CANCEL -> {
+                pending = null
+                pendingFold = null
+            }
         }
         return super.onTouchEvent(event)
     }

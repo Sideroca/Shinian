@@ -13,7 +13,11 @@ class RichImageSpan(
     context: Context,
     val bmp: Bitmap,
     val path: String,
-    var widthPx: Int
+    var widthPx: Int,
+    /** 排布方式（元数据）：随文 / 左浮 / 右浮 / 居中。由版式层消费。 */
+    var mode: String = Doc.FloatMode.INLINE,
+    /** 高度，单位「行」；0 = 未知（按 4:3 估）。总纲 四·保险① */
+    var lines: Float = 0f
 ) : ImageSpan(BitmapDrawable(context.resources, bmp), ALIGN_BOTTOM) {
 
     /** 旁排中：收起为 0 尺寸（图片改由 FloatImageSpan 画在左边距） */
@@ -35,14 +39,13 @@ class RichImageSpan(
         val d = super.getDrawable()
         d.setBounds(0, 0, widthPx, targetHeight())
         if (fm != null) {
-            // 顶部对齐：基线保持在正常文字位置（行顶），行高由图片高度撑开 ——
-            // 图片右侧的文字从图片最上沿开始写，而不是从右下角开始
-            val fa = paint.fontMetricsInt.ascent
-            fm.ascent = fa
-            fm.descent = maxOf(
-                paint.fontMetricsInt.descent,
-                fa + targetHeight() + (targetHeight() * 0.02f).toInt()
-            )
+            // 垂直居中：让基线落在图片的**中线**上。
+            // 句子里嵌一张高图时，两侧文字会"穿图而过"，而不是全挤在图的顶部。
+            // half 用 (H+1)/2 而不是 H/2：H 为奇数时行高会少 1px、图下沿溢出 1px
+            val half = (targetHeight() + 1) / 2
+            val pf = paint.fontMetricsInt
+            fm.ascent = minOf(pf.ascent, -half)
+            fm.descent = maxOf(pf.descent, targetHeight() - half)
             fm.top = fm.ascent
             fm.bottom = fm.descent
         }
@@ -51,11 +54,12 @@ class RichImageSpan(
 
     override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
         if (collapsed) return
-        // 图片画在行顶（自绘，不用 align 常量）：右侧文字与图片上沿平行起笔
+        // ★ 必须与 getSize 保持一致：图片上沿 = 基线 − 半高。
+        //   所以这里用 y 算，**不要**用 top（top 是行顶，行顶随字号/行距在变）。
         val d = super.getDrawable()
         d.setBounds(0, 0, widthPx, targetHeight())
         canvas.save()
-        canvas.translate(x, top.toFloat())
+        canvas.translate(x, (y - (targetHeight() + 1) / 2).toFloat())
         d.draw(canvas)
         canvas.restore()
     }

@@ -107,14 +107,14 @@ object Settings {
         if (!::sp.isInitialized) {
             sp = c.applicationContext.getSharedPreferences("shinian", Context.MODE_PRIVATE)
         }
-        // 一次性迁移：删除「蓝湖」壁纸 —— 用过蓝湖的目标改为 open:gone（自动回退默认纸色）；
+        // 一次性迁移：删除「蓝湖」壁纸 —— 用过蓝湖的目标改为 'none'（无壁纸 / 默认纸色）；
         // 「书布」顺位到第 0 格（open:1 → open:0）
         if (!sp.getBoolean("wall_retire_lanhu", false)) {
             val ed = sp.edit()
             val all = sp.all.toMap()
             for ((k, v) in all) {
                 when (v) {
-                    "open:0" -> ed.putString(k, "open:gone")
+                    "open:0" -> ed.putString(k, "none")
                     "open:1" -> ed.putString(k, "open:0")
                 }
             }
@@ -181,6 +181,21 @@ object Settings {
 
     fun setBurnSound(v: String) {
         sp.edit().putString("burn_sound", v).apply()
+    }
+
+    // ===== 黑洞配色（5 个语义槽，定义见 Palette）=====
+    fun bhColor(key: String): Int = sp.getInt(key, Palette.defaultOf(key))
+
+    fun setBhColor(key: String, color: Int) {
+        sp.edit().putInt(key, color).apply()
+    }
+
+    fun applyBhPreset(p: Palette.Preset) {
+        val ed = sp.edit()
+        Palette.SLOTS.forEach { d ->
+            p.colors[d.key]?.let { ed.putInt(d.key, it) }
+        }
+        ed.apply()
     }
 
     // ===== 首页分页 =====

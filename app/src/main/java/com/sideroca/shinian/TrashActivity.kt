@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import android.widget.Toast
 
 /** 回收站：最近删除的笔记，可还原 / 彻底删除；超过 30 天自动清理。 */
 class TrashActivity : AppCompatActivity() {
@@ -24,6 +25,7 @@ class TrashActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvBackTrash).setOnClickListener { finish() }
         findViewById<TextView>(R.id.tvEmptyTrash).setOnClickListener { confirmEmpty() }
         Repo.purgeOlder(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
+        Sweep.images(this)
         render()
     }
 
@@ -88,11 +90,18 @@ class TrashActivity : AppCompatActivity() {
             .show()
     }
 
+    /** 只在「彻底删除」之后清理无主插图（软删除不清理，笔记还要能还原） */
+    private fun sweepAndToast() {
+        val n = Sweep.images(this)
+        if (n > 0) Toast.makeText(this, "已清理 " + n + " 张无主图片", Toast.LENGTH_SHORT).show()
+    }
+
     private fun confirmPurge(ids: List<Long>) {
         AlertDialog.Builder(this)
             .setTitle("彻底删除 " + ids.size + " 项？不可恢复。")
             .setPositiveButton("删除") { _, _ ->
                 Repo.purge(ids)
+                sweepAndToast()
                 render()
             }
             .setNegativeButton("取消", null)
@@ -105,6 +114,7 @@ class TrashActivity : AppCompatActivity() {
             .setTitle("清空回收站？不可恢复。")
             .setPositiveButton("清空") { _, _ ->
                 Repo.emptyTrash()
+                sweepAndToast()
                 render()
             }
             .setNegativeButton("取消", null)

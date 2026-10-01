@@ -63,28 +63,58 @@ object BurnSound {
         }
     }
 
-    /** 导入音频保存为自定义音效；返回是否成功 */
-    fun saveImported(c: Context, uri: Uri): Boolean {
+    /** 按文件头判真实音频格式（比 MIME 可靠：很多选择器给不出 MIME，或只给 application/octet-stream） */
+    private fun sniffExt(f: File): String? {
         return try {
-            val mime = c.contentResolver.getType(uri) ?: ""
-            val ext = when (mime) {
-                "audio/mpeg" -> "mp3"
-                "audio/ogg" -> "ogg"
-                "audio/wav", "audio/x-wav" -> "wav"
-                "audio/mp4", "audio/x-m4a", "audio/aac" -> "m4a"
-                else -> "dat"
+            val h = ByteArray(12)
+            java.io.FileInputStream(f).use { ins -> if (ins.read(h) < 12) return null }
+            val tag = String(h, 0, 4, Charsets.US_ASCII)
+            val b0 = h[0].toInt() and 0xFF
+            val b1 = h[1].toInt() and 0xFF
+            when {
+                tag == "RIFF" && String(h, 8, 4, Charsets.US_ASCII) == "WAVE" -> "wav"
+                tag == "OggS" -> "ogg"
+                tag.startsWith("ID3") -> "mp3"
+                b0 == 0xFF && (b1 and 0xE0) == 0xE0 -> "mp3"           // MPEG 帧同步
+                String(h, 4, 4, Charsets.US_ASCII) == "ftyp" -> "m4a"  // AAC in MP4/M4A
+                else -> null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 导入音频保存为自定义音效；返回是否成功。
+     *  不认识的格式**直接拒绝**——旧版会存成 `burn_custom.dat`，SoundPool 加载失败且悄无声息，
+     *  界面上却显示"已应用自定义音效"，属于最坏的那种 bug。 */
+    fun saveImported(c: Context, uri: Uri): Boolean {
+        val tmp = File(c.cacheDir, "burn_import.tmp")
+        return try {
+            c.contentResolver.openInputStream(uri)?.use { ins ->
+                FileOutputStream(tmp).use { outs -> ins.copyTo(outs) }
+            } ?: return false
+            if (tmp.length() < 200) {
+                tmp.delete()
+                return false
+            }
+            val ext = sniffExt(tmp)
+            if (ext == null) {
+                tmp.delete()
+                return false
             }
             c.filesDir.listFiles()?.forEach { f -> if (f.name.startsWith("burn_custom.")) f.delete() }
             val out = File(c.filesDir, "burn_custom.$ext")
-            c.contentResolver.openInputStream(uri)?.use { ins ->
-                FileOutputStream(out).use { outs -> ins.copyTo(outs) }
-            } ?: return false
-            if (out.length() < 200) return false
+            tmp.copyTo(out, overwrite = true)
+            tmp.delete()
             Settings.setBurnSound("custom")
             cusPath = ""
             cusSnd = 0
             true
         } catch (e: Exception) {
+            try {
+                tmp.delete()
+            } catch (ignored: Exception) {
+            }
             false
         }
     }

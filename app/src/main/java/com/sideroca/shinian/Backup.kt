@@ -31,6 +31,7 @@ object Backup {
                 o.put("col", n.col)
                 o.put("hx", n.hx.toDouble())
                 o.put("hy", n.hy.toDouble())
+                o.put("pageId", n.pageId)
                 notesArr.put(o)
             }
             val foldersArr = org.json.JSONArray()
@@ -41,11 +42,22 @@ object Backup {
                 o.put("pos", f.pos)
                 o.put("fx", f.fx.toDouble())
                 o.put("fy", f.fy.toDouble())
+                o.put("pageId", f.pageId)
                 foldersArr.put(o)
+            }
+            val pagesArr = org.json.JSONArray()
+            Repo.pages().forEach { p ->
+                val o = org.json.JSONObject()
+                o.put("id", p.id)
+                o.put("name", p.name)
+                o.put("pos", p.pos)
+                o.put("createdAt", p.createdAt)
+                pagesArr.put(o)
             }
             root.put("notes", notesArr)
             root.put("folders", foldersArr)
-            root.put("version", 1)
+            root.put("pages", pagesArr)
+            root.put("version", 2)
             zos.putNextEntry(java.util.zip.ZipEntry("shinian.json"))
             zos.write(root.toString().toByteArray(Charsets.UTF_8))
             zos.closeEntry()
@@ -117,6 +129,21 @@ object Backup {
                 }
                 val js = json ?: return 0
                 val root = org.json.JSONObject(js)
+                // 页面（v2 起）；老备份没有这一段 → 下面兜底建一个 id=1 的「主页」
+                val pagesArr = root.optJSONArray("pages")
+                if (pagesArr != null) {
+                    for (i in 0 until pagesArr.length()) {
+                        val o = pagesArr.getJSONObject(i)
+                        Repo.importPage(
+                            PageEntity(
+                                id = o.getLong("id"),
+                                name = o.optString("name", "主页"),
+                                pos = o.optLong("pos", 0L),
+                                createdAt = o.optLong("createdAt", 0L)
+                            )
+                        )
+                    }
+                }
                 val foldersArr = root.optJSONArray("folders")
                 if (foldersArr != null) {
                     for (i in 0 until foldersArr.length()) {
@@ -127,7 +154,8 @@ object Backup {
                                 createdAt = o.optLong("createdAt", 0L),
                                 pos = o.optLong("pos", 0L),
                                 fx = o.optDouble("fx", -1.0).toFloat(),
-                                fy = o.optDouble("fy", -1.0).toFloat()
+                                fy = o.optDouble("fy", -1.0).toFloat(),
+                                pageId = o.optLong("pageId", 1L)
                             )
                         )
                     }
@@ -149,12 +177,15 @@ object Backup {
                                 deletedAt = o.optLong("deletedAt", 0L),
                                 col = o.optInt("col", -1),
                                 hx = o.optDouble("hx", -1.0).toFloat(),
-                                hy = o.optDouble("hy", -1.0).toFloat()
+                                hy = o.optDouble("hy", -1.0).toFloat(),
+                                pageId = o.optLong("pageId", 1L)
                             )
                         )
                         count++
                     }
                 }
+                // 老备份（v1）没有分页信息 → 兜底建一个「主页」，避免恢复后笔记无处可去
+                if (Repo.pages().isEmpty()) Repo.ensurePage(1L)
             }
         }
         return count

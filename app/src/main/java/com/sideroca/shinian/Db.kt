@@ -55,6 +55,10 @@ interface PageDao {
     @Insert
     fun insertPage(p: PageEntity): Long
 
+    /** 恢复备份用：带 id 覆盖写入 */
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    fun insertPageReplace(p: PageEntity): Long
+
     @Query("UPDATE pages SET name = :name WHERE id = :id")
     fun renamePage(id: Long, name: String)
 

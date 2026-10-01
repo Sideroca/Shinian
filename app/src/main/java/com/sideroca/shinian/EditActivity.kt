@@ -43,6 +43,8 @@ class EditActivity : AppCompatActivity() {
 
     private var noteId = -1L
     private var noteWall = ""
+    /** 透传用：原文里「本类读不懂的键」，保存时原样带回去 */
+    private var extraJson: org.json.JSONObject? = null
     private lateinit var etTitle: EditText
     private lateinit var etContent: NoteEditText
     private lateinit var tvMeta: TextView
@@ -63,8 +65,12 @@ class EditActivity : AppCompatActivity() {
     private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) startCropFor(uri)
     }
+    /** 长按「插图」时置位：下一次插图按「行内」插（图 = 一个超大的字，嵌在句子中间） */
+    private var pendingInline = false
+
     private val imageResult = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) insertImage(uri)
+        if (uri != null) insertImage(uri, pendingInline)
+        pendingInline = false
     }
     private val cropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK) {
@@ -78,6 +84,22 @@ class EditActivity : AppCompatActivity() {
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
 
+    private companion object {
+        /** 【想再小一点就改这里】笔记内图片可缩到的最小宽度（dp）—— 绝对值下限 */
+        const val IMG_MIN_W_DP = 28f
+        /** Slider 下限 = 最大宽度 × 此比例，与上面的绝对值取较大者（窄屏时保护可点性） */
+        const val IMG_MIN_RATIO = 0.08f
+        /** 行内图的默认宽度 = 正文宽度 × 此比例（要留出两侧文字的位置） */
+        const val INLINE_W_RATIO = 0.38f
+    }
+
+    /** 图片可用最大宽度（正文宽度减去左右留白） */
+    private fun imgMaxW(): Int = (etContent.width - dp(44f)).coerceAtLeast(dp(120f))
+
+    /** 图片可用最小宽度 */
+    private fun imgMinW(maxW: Int): Int =
+        maxOf((maxW * IMG_MIN_RATIO).toInt(), dp(IMG_MIN_W_DP)).coerceAtMost(maxW - 1)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_edit)
@@ -90,6 +112,8 @@ class EditActivity : AppCompatActivity() {
             return
         }
         noteWall = note.wall
+        // 透传：先把正文里「本类读不懂的键」取出来（只解析一次，不拖慢自动保存）
+        extraJson = RichText.extractExtra(note.content)
 
         etTitle = findViewById(R.id.etTitle)
         etContent = findViewById(R.id.etContent)
@@ -99,6 +123,9 @@ class EditActivity : AppCompatActivity() {
         etTitle.setText(note.title)
         etContent.setText(RichText.fromJson(this, note.content, d))
         etContent.setSelection(etContent.text.length)
+        // ★ 打开笔记就**立刻登记**折叠标记：否则"打开后第一下就删掉标记"时，
+        //   guardFolds 手里还是空的，发现不了 —— 原文就永久丢了（正是要防的那件事）
+        rebuildFolds()
         updateMeta()
         // 键盘不自动弹：不主动聚焦；双击正文/标题才唤出键盘
         etTitle.showSoftInputOnFocus = false
@@ -106,6 +133,7 @@ class EditActivity : AppCompatActivity() {
         etTitle.clearFocus()
         etContent.clearFocus()
         etContent.onImageTap = { span -> showImageSizeDialog(span) }
+        etContent.onFoldTap = { span -> expandFold(span) }
         // 触摸策略：单击 = 浏览/放光标（不弹键盘）；双击 = 唤出键盘；外观栏打开时点一下 = 收起
         installTouch(etTitle)
         installTouch(etContent)
@@ -131,6 +159,14 @@ class EditActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.tvLook).setOnClickListener { toggleLook() }
+        // 长按「外观」→ 这篇笔记的版式预览（带 id；在预览页里可把曲面/曲率存回来）
+        findViewById<TextView>(R.id.tvLook).setOnLongClickListener {
+            startActivity(
+                Intent(this, LayoutPreviewActivity::class.java).putExtra("id", noteId)
+            )
+            Toast.makeText(this, "版式预览", Toast.LENGTH_SHORT).show()
+            true
+        }
         findViewById<TextView>(R.id.tvShare).setOnClickListener { shareDialog() }
 
         lookInner = findViewById(R.id.lookInner)
@@ -155,6 +191,18 @@ class EditActivity : AppCompatActivity() {
         fmtButton("❝") { toggleQuote() }
         fmtButton("—") { insertDivider() }
         fmtButton("插图") { imageResult.launch("image/*") }
+        // 长按「插图」= 行内插图：图会嵌在句子中间，而不是独占一行
+        findViewById<LinearLayout>(R.id.fmtRow).let { row ->
+            if (row.childCount > 0) {
+                row.getChildAt(row.childCount - 1).setOnLongClickListener {
+                    pendingInline = true
+                    Toast.makeText(this, "行内插图：图会嵌在句子中间", Toast.LENGTH_SHORT).show()
+                    imageResult.launch("image/*")
+                    true
+                }
+            }
+        }
+        fmtButton("折叠") { foldSelection() }
     }
 
     /** 键盘唤出：连续两次「轻点」就出（不限速度、不限位置）；单击只放光标/浏览 */
@@ -355,7 +403,7 @@ class EditActivity : AppCompatActivity() {
         etContent.setSelection((pos + seg.length).coerceAtMost(t.length))
     }
 
-    private fun insertImage(uri: Uri) {
+    private fun insertImage(uri: Uri, inline: Boolean = false) {
         try {
             val bmp = contentResolver.openInputStream(uri)?.use { input ->
                 val tmp = File(cacheDir, "note_img_src.jpg")
@@ -370,17 +418,48 @@ class EditActivity : AppCompatActivity() {
             file.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 88, out) }
             commit()
             val pos = etContent.selectionStart.coerceIn(0, etContent.text.length)
-            val seg = "\n\uFFFC\n"
+            // 行内：不加换行 → 图就留在句子中间（"这是一股 [图] 暗潮汹涌的局势。"）
+            val seg = if (inline) Doc.PH.toString() else "\n" + Doc.PH + "\n"
             etContent.text.insert(pos, seg)
-            val imgPos = pos + 1
-            val maxW = (etContent.width - dp(44f)).coerceAtLeast(dp(120f))
-            val w = maxW.coerceAtMost(bmp.width).coerceAtLeast(dp(96f))
-            etContent.text.setSpan(RichImageSpan(this, bmp, file.absolutePath, w), imgPos, imgPos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            etContent.setSelection(imgPos + 2)
+            val imgPos = pos + if (inline) 0 else 1
+            val maxW = imgMaxW()
+            // 行内图：默认只占约 38% —— 否则一句话里塞不下它，"这是一股[图]暗潮…"会变成
+            // "这是一股" 单独一行、图再单独一行，行内的意思就没了
+            val w = if (inline) {
+                (maxW * INLINE_W_RATIO).toInt()
+                    .coerceAtMost(bmp.width)
+                    .coerceAtLeast(imgMinW(maxW))
+            } else {
+                maxW.coerceAtMost(bmp.width).coerceAtLeast(imgMinW(maxW))
+            }
+            // 高度按「行」记下来（总纲 四·保险①）：字号一变，图跟着行高缩放，版面不崩
+            val lh = etContent.textSize * 1.85f
+            val hPx = w.toFloat() * bmp.height / bmp.width
+            val lines = if (lh > 0f) hPx / lh else 0f
+            val span = RichImageSpan(this, bmp, file.absolutePath, w, Doc.FloatMode.INLINE, lines)
+            etContent.text.setSpan(span, imgPos, imgPos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val afterImg = imgPos + 1 + (if (inline) 0 else 1)
+            etContent.setSelection(afterImg)
             etContent.invalidate()
         } catch (e: Exception) {
+            Logs.e("EditActivity", e, "插图失败")
             Toast.makeText(this, "图片插入失败", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /**
+     * 图是否「独占一行」（前后都是换行或首尾）。
+     *
+     * ⚠️ 这个判定**必须**同时被两处使用：
+     *   ① 旁排层（`ensureFloatImages`：独占一行的图才交给"图旁排文"）
+     *   ② 图片对话框里的「行内 / 独立一行」开关
+     * 一旦两处各写一套，就会出现"点了没反应"——因为旁排层的结论没变。
+     */
+    private fun imageAloneOnLine(t: CharSequence, p: Int): Boolean {
+        if (p < 0 || p >= t.length) return false
+        val before = p == 0 || t[p - 1] == '\n'
+        val after = p + 1 >= t.length || t[p + 1] == '\n'
+        return before && after
     }
 
     // ===== 图旁排文：图片在左、文字成列（回车继续在列内，空行结束分栏） =====
@@ -405,6 +484,19 @@ class EditActivity : AppCompatActivity() {
         for (s in imgs) {
             val p = t.getSpanStart(s)
             if (p < 0 || t.getSpanEnd(s) <= p) continue
+
+            // 行内图（"这是一股 [图] 暗潮汹涌的局势。"）：图后面紧跟正文，不是换行
+            // → 它就是"一个超大的字"，**不参与旁排**。
+            // 没有这一条，行内图会被收起来变成左侧浮动图（图从句子里消失）。
+            val onOwnLine = imageAloneOnLine(t, p)
+            // 编辑器只会「左浮」：显式要求右浮/居中的交给版式层，这里不插手
+            val editorCanFloat =
+                s.mode != Doc.FloatMode.RIGHT && s.mode != Doc.FloatMode.CENTER
+            if (!onOwnLine || !editorCanFloat) {
+                want[s] = -1
+                continue
+            }
+
             var end = t.length
             val idx = t.indexOf("\n\n", p + 1)
             if (idx >= 0) end = idx
@@ -471,9 +563,39 @@ class EditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 把一张图在「行内」和「独立一行」之间切换。
+     *
+     * 只改**文本形状**（前后各加/删一个换行），图片本身、宽度、排布方式都不动。
+     * 因为改的是普通文本，span 的偏移会由 Spannable 自动跟着走，不需要手工搬。
+     * 用完 [ensureFloatImages] 会重新判定它该不该旁排 —— 判定用的是同一个 [imageAloneOnLine]。
+     *
+     * ⚠️ 已知边界：这个切换**不是严格可逆**的。
+     *   `图\n\n正文`（图后面本来就有空行）→ 切行内会吃掉一个换行 → 切回独立不会补回来，
+     *   净效果是「少一个空行」。要让它可逆就得把原始空行数存进元数据里，
+     *   为这点观感差异增加一个字段不划算 —— **所以选择明确记下来，而不是假装没有**。
+     */
+    private fun setImageInline(span: RichImageSpan, inline: Boolean) {
+        val t = etContent.text
+        var p = t.getSpanStart(span)
+        if (p < 0) return
+        if (inline) {
+            if (p > 0 && t[p - 1] == '\n') t.delete(p - 1, p)
+            p = t.getSpanStart(span)
+            if (p >= 0 && p + 1 < t.length && t[p + 1] == '\n') t.delete(p + 1, p + 2)
+        } else {
+            if (p == 0 || t[p - 1] != '\n') t.insert(p, "\n")
+            p = t.getSpanStart(span)
+            if (p >= 0 && (p + 1 >= t.length || t[p + 1] != '\n')) t.insert(p + 1, "\n")
+        }
+        p = t.getSpanStart(span)
+        etContent.setSelection((if (p < 0) t.length else p + 1).coerceIn(0, t.length))
+        etContent.invalidate()
+    }
+
     private fun showImageSizeDialog(span: RichImageSpan) {
-        val maxW = (etContent.width - dp(44f)).coerceAtLeast(dp(120f))
-        val minW = (maxW * 0.25f).toInt()
+        val maxW = imgMaxW()
+        val minW = imgMinW(maxW)
         val range = (maxW - minW).coerceAtLeast(1)
         val slider = android.widget.SeekBar(this)
         slider.max = 100
@@ -494,8 +616,76 @@ class EditActivity : AppCompatActivity() {
             }
 
             override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
+                // 拖完才落库（拖动中每一像素都写库太浪费）。
+                // 顺带修掉一个旧 bug：以前改完图片宽度不保存，退出笔记尺寸就回退。
+                autoSave()
+            }
         })
+
+        // ── 排布方式 ──
+        // 这几个值是「意图」，写在 span 上随笔记一起存下来。
+        // 「随文」= 现有行为；左浮 / 右浮 / 居中由版式层消费（现在的编辑器不认识，不会冲突）。
+        val modes = arrayOf(
+            Doc.FloatMode.INLINE to "随文",
+            Doc.FloatMode.LEFT to "左浮",
+            Doc.FloatMode.RIGHT to "右浮",
+            Doc.FloatMode.CENTER to "居中"
+        )
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16f), dp(6f), dp(16f), 0)
+        }
+        val chips = ArrayList<TextView>()
+        for ((value, label) in modes) {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+                background = ContextCompat.getDrawable(
+                    this@EditActivity,
+                    if (span.mode == value) R.drawable.bg_chip_on else R.drawable.bg_btn_line
+                )
+                isClickable = true
+            }
+            val mlp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            mlp.marginEnd = dp(8f)
+            modeRow.addView(tv, mlp)
+            chips.add(tv)
+        }
+        wrap.addView(modeRow)
+
+        // ── 行内 / 独立一行（改的是**文本形状**，不是元数据）──
+        val t0 = etContent.text
+        val p0 = t0.getSpanStart(span)
+        val isInlineNow = !imageAloneOnLine(t0, p0)
+        val shapeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16f), dp(6f), dp(16f), 0)
+        }
+        val shapeChip = TextView(this).apply {
+            text = if (isInlineNow) "改成「独立一行」" else "改成「行内」"
+            textSize = 13f
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            isClickable = true
+        }
+        shapeRow.addView(
+            shapeChip,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        wrap.addView(shapeRow)
+
         val foot = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(14f), dp(2f), dp(14f), 0)
@@ -523,6 +713,30 @@ class EditActivity : AppCompatActivity() {
             .setPositiveButton("完成") { _, _ -> commit() }
             .setNegativeButton("取消", null)
             .show()
+
+        // 排布方式的点击（放在 dlg 创建之后，避免前向引用）
+        chips.forEachIndexed { i, tv ->
+            tv.setOnClickListener {
+                span.mode = modes[i].first
+                commit()
+                autoSave()          // ★ 必须落库：改 span 不会触发 TextWatcher
+                etContent.invalidate()
+                Toast.makeText(
+                    this,
+                    "排布：" + modes[i].second + "（版式层里生效）",
+                    Toast.LENGTH_SHORT
+                ).show()
+                dlg.dismiss()
+            }
+        }
+
+        shapeChip.setOnClickListener {
+            commit()
+            setImageInline(span, !isInlineNow)
+            autoSave()
+            dlg.dismiss()
+        }
+
         delBtn.setOnClickListener {
             commit()
             val t = etContent.text
@@ -627,7 +841,8 @@ class EditActivity : AppCompatActivity() {
             val body = StringBuilder()
             val title = etTitle.text.toString().trim()
             if (title.isNotEmpty()) body.append(title).append("\n\n")
-            body.append(etContent.text.toString())
+            // \uFFFC 是图片占位符：纯文本分享时要换成人能看懂的字，否则导出成一串方块
+            body.append(etContent.text.toString().replace("\uFFFC", "［图片］"))
             val i = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, body.toString())
@@ -668,7 +883,8 @@ class EditActivity : AppCompatActivity() {
             val bodyH = bodyTv.measuredHeight
             val footH = dp(46f)
             var H = pad + headH + dp(20f) + bodyH + dp(18f) + footH + pad
-            if (H > 16000) H = 16000
+            val truncated = H > 16000
+            if (truncated) H = 16000
             val bmp = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
             val c = android.graphics.Canvas(bmp)
             c.drawColor(Settings.paperColor("note"))
@@ -701,6 +917,7 @@ class EditActivity : AppCompatActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(i, "分享长图"))
+            if (truncated) Toast.makeText(this, "内容较长，长图已截断（可分段分享）", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(this, "长图生成失败：" + e.message, Toast.LENGTH_SHORT).show()
         }
@@ -736,16 +953,125 @@ class EditActivity : AppCompatActivity() {
         etContent.setText(s.content)
         etContent.setSelection(etContent.text.length)
         suppress = false
+        rebuildFolds()          // undo/redo 会整体换文本，登记表要跟着重建
         prevSnap = snapshot()
         lastChangeAt = System.currentTimeMillis()
         autoSave()
         updateButtons()
     }
 
+    // ───────────────────────── 折叠 ─────────────────────────
+
+    /** 上次见过的折叠标记（span → 当时的位置），用来做「标记被删掉」的对账 */
+    private val lastFolds = HashMap<FoldSpan, Int>()
+    private var foldFixing = false
+
+    /**
+     * 把选中的那段文字折成一行（没选中就折光标所在的整段）。
+     * 做法：把原文从正文里**取出来**（挂在 [FoldSpan] 上），原地留一个占位字符。
+     */
+    private fun foldSelection() {
+        val t = etContent.text
+        val range = selRange()
+        val a = range.first
+        val b = range.second
+        if (b - a < 2) {
+            Toast.makeText(this, "先选中要折叠的内容（或把光标放进某一段）", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val hidden = t.subSequence(a, b).toString()
+        if (hidden.isBlank()) return
+        if (hidden.indexOf(RichText.FOLD_MARK) >= 0) {
+            Toast.makeText(this, "选中的内容里已经有折叠标记了", Toast.LENGTH_SHORT).show()
+            return
+        }
+        commit()
+        t.delete(a, b)
+        t.insert(a, RichText.FOLD_MARK.toString())
+        t.setSpan(FoldSpan(hidden, d), a, a + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        etContent.setSelection((a + 1).coerceAtMost(t.length))
+        autoSave()
+        Toast.makeText(
+            this,
+            "已折叠 " + (hidden.count { it == '\n' } + 1) + " 行 · 点它展开",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    /** 展开：把藏起来的原文放回去，并删掉占位字符 */
+    private fun expandFold(span: FoldSpan) {
+        val t = etContent.text
+        val st = t.getSpanStart(span)
+        if (st < 0) return
+        commit()
+        val hidden = span.hidden
+        // ★ 先"销账"：否则下面 replace 触发的 afterTextChanged 会以为"标记被删了"，又把原文插一遍
+        //   —— 结果就是原文重复两遍。这是子代理抓到的坑。
+        lastFolds.remove(span)
+        foldFixing = true
+        try {
+            t.removeSpan(span)
+            t.replace(st, (st + 1).coerceAtMost(t.length), hidden)
+            etContent.setSelection((st + hidden.length).coerceAtMost(t.length))
+        } catch (e: Exception) {
+            Logs.e("EditActivity", e, "展开折叠失败")
+        } finally {
+            foldFixing = false
+        }
+        autoSave()
+    }
+
+    /** 重新登记所有折叠标记（打开笔记后、undo/redo 之后都要调用） */
+    private fun rebuildFolds() {
+        try {
+            val t = etContent.text
+            lastFolds.clear()
+            t.getSpans(0, t.length, FoldSpan::class.java).forEach { lastFolds[it] = t.getSpanStart(it) }
+        } catch (e: Exception) {
+            Logs.e("EditActivity", e, "登记折叠标记失败")
+        }
+    }
+
+    /**
+     * 对账：如果某个折叠标记**消失了**（用户把它删了），就把藏起来的原文放回去。
+     *
+     * 为什么必须这样：删掉一个占位字符只按一下退格，却会连累 5、6 行文字一起消失 ——
+     * 那是「**一下退格毁掉一段话**」，绝对不能接受。
+     * 所以规矩是：**删掉折叠标记 = 展开它，而不是丢掉内容。**
+     */
+    private fun guardFolds() {
+        if (foldFixing || suppress) return
+        val t = etContent.text
+        if (lastFolds.isEmpty()) {
+            // 兜底：正常路径下 onCreate / applySnap 已经登记过了
+            rebuildFolds()
+            return
+        }
+        val gone = ArrayList<Pair<FoldSpan, Int>>()
+        for ((sp, at) in lastFolds) if (t.getSpanStart(sp) < 0) gone.add(sp to at)
+        if (gone.isNotEmpty()) {
+            foldFixing = true
+            try {
+                // 从后往前插，避免前面的插入让后面的位置失效
+                gone.sortedByDescending { it.second }.forEach { pair ->
+                    t.insert(pair.second.coerceIn(0, t.length), pair.first.hidden)
+                }
+                Logs.w("EditActivity", "折叠标记被删 → 已自动展开并放回 " + gone.size + " 处原文")
+            } catch (e: Exception) {
+                Logs.e("EditActivity", e, "折叠回填失败")
+            } finally {
+                foldFixing = false
+            }
+        }
+        lastFolds.clear()
+        rebuildFolds()
+    }
+
     private val watcher = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         override fun afterTextChanged(s: Editable?) {
+            guardFolds()
             scheduleFloatRefresh()
             if (suppress) return
             autoSave()
@@ -766,7 +1092,7 @@ class EditActivity : AppCompatActivity() {
         Repo.update(
             n.copy(
                 title = etTitle.text.toString(),
-                content = RichText.toJson(etContent.text, d),
+                content = RichText.toJsonKeeping(etContent.text, d, extraJson),
                 wall = noteWall,
                 updatedAt = System.currentTimeMillis()
             )

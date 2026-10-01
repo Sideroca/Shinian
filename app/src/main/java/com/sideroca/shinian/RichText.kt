@@ -15,10 +15,41 @@ import org.json.JSONObject
 /** 富文本序列化：文字 + 格式（加粗/斜体/下划线/删除线/阴影/字号/引用）<-> JSON */
 object RichText {
 
+    /** 折叠占位字符（Unicode 私有区，正常文字里不会出现）。渲染由 [FoldSpan] 接管。 */
+    const val FOLD_MARK: Char = '\uE000'
+
     fun fromPlain(text: String): String = toJson(SpannableStringBuilder(text), 1f)
 
+    /**
+     * 把折叠的内容**展开**（折叠只是"视图"）。
+     *
+     * ⚠️ **一处定义、四处使用**：`plain()`（摘要/搜索片段/分享）、`Doc.decode()`（版式预览）、
+     * 以后的导出、以及任何"要全文"的地方都走这里。
+     * 不这样做的话，版式预览会把占位字符画成一个**豆腐块**。
+     */
+    fun expanded(rawText: String, spans: JSONArray?): String {
+        if (spans == null || rawText.indexOf(FOLD_MARK) < 0) return rawText
+        var t = rawText
+        val list = ArrayList<Pair<Int, String>>()
+        for (i in 0 until spans.length()) {
+            val e = spans.optJSONArray(i) ?: continue
+            if (e.optString(0) != "FOLD") continue
+            val st = e.optInt(1, -1)
+            if (st in t.indices && t[st] == FOLD_MARK) list.add(st to e.optString(3, ""))
+        }
+        // 从后往前换：否则前面的替换会让后面的偏移失效
+        list.sortedByDescending { it.first }.forEach { pair ->
+            t = t.substring(0, pair.first) + pair.second + t.substring(pair.first + 1)
+        }
+        return t
+    }
+
+    /**
+     * 纯文本（摘要 / 搜索片段 / 分享用）。**折叠的内容会被展开** —— 折叠只是"视图"，导出要完整。
+     */
     fun plain(json: String): String = try {
-        JSONObject(json).optString("t", "").replace("\uFFFC", "［图片］")
+        val j = JSONObject(json)
+        expanded(j.optString("t", ""), j.optJSONArray("s")).replace("\uFFFC", "［图片］")
     } catch (e: Exception) {
         ""
     }
@@ -44,7 +75,8 @@ object RichText {
                     is ShadowSpan -> arr.put(entry("SH", st, en, 0f))
                     is RelativeSizeSpan -> arr.put(entry("SZ", st, en, s.sizeChange))
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
-                    is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path))
+                    is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
+                    is FoldSpan -> arr.put(foldEntry(st, en, s.hidden))
                 }
             }
         }
@@ -52,18 +84,41 @@ object RichText {
         return j.toString()
     }
 
-    private fun imgEntry(start: Int, end: Int, w: Int, path: String): JSONArray {
+    /**
+     * 图片条目：[ "IMG", start, end, 宽度px, 路径, 排布方式, 高度(行) ]
+     *
+     * ★ 后两项是**后加的**，且**就挂在 span 上**——所以它天然跟着文字走，
+     *   用户插入/删除/移动图片都不会让元数据错位（如果另存一个 blocks 数组，就会失步）。
+     * 旧数据只有前 5 项 → 读取时按默认值兜底，**完全无感兼容**。
+     */
+    private fun imgEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float): JSONArray {
         val a = JSONArray()
         a.put("IMG")
         a.put(start)
         a.put(end)
         a.put(w)
         a.put(path)
+        a.put(mode)
+        a.put(lines.toDouble())
         return a
     }
 
-    private fun entry(type: String, start: Int, end: Int, arg: Float): JSONArray {
+    /**
+     * 折叠条目：[ "FOLD", start, end, 被折起来的原文 ]
+     *
+     * ★ 原文就存在 span 自己的条目里 —— 所以它跟着文字走，不会错位。
+     *   旧版本读到未知类型会直接忽略（`when` 没有 else 分支），所以**兼容无碍**。
+     */
+    private fun foldEntry(start: Int, end: Int, hidden: String): JSONArray {
         val a = JSONArray()
+        a.put("FOLD")
+        a.put(start)
+        a.put(end)
+        a.put(hidden)
+        return a
+    }
+
+    private fun entry(type: String, start: Int, end: Int, arg: Float): JSONArray {        val a = JSONArray()
         a.put(type)
         a.put(start)
         a.put(end)
@@ -101,11 +156,25 @@ object RichText {
                     "IMG" -> {
                         val w = e.optInt(3, 0)
                         val path = e.optString(4)
+                        val mode = e.optString(5, Doc.FloatMode.INLINE)
+                        val lines = e.optDouble(6, 0.0).toFloat()
                         if (w > 0 && path.isNotEmpty()) {
                             val bmp = Settings.decode(path, 1400)
                             if (bmp != null) {
-                                sb.setSpan(RichImageSpan(c, bmp, path, w), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                sb.setSpan(
+                                    RichImageSpan(c, bmp, path, w, mode, lines),
+                                    st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                                )
                             }
+                        }
+                    }
+                    "FOLD" -> {
+                        val hidden = e.optString(3, "")
+                        if (hidden.isNotEmpty()) {
+                            sb.setSpan(
+                                FoldSpan(hidden, density),
+                                st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
                         }
                     }
                 }
@@ -114,5 +183,49 @@ object RichText {
         } catch (e: Exception) {
             SpannableStringBuilder("")
         }
+    }
+
+    // ───────────────────────── 透传（★ 写新格式的前置条件）─────────────────────────
+
+    /**
+     * 取出原文里「本类读不懂的键」。
+     *
+     * 为什么需要：`toJson` 只会写 `t` 和 `s`。如果正文里还有别的字段（比如未来的 `layout`），
+     * 用户打开笔记再退出就会被**静默抹掉**。所以保存时必须把它们原样带回去。
+     *
+     * 在笔记加载时调用**一次**，缓存起来，避免每次自动保存都解析一遍。
+     */
+    fun extractExtra(oldJson: String?): JSONObject? {
+        if (oldJson.isNullOrEmpty()) return null
+        return try {
+            val old = JSONObject(oldJson)
+            val out = JSONObject()
+            val ks = old.keys()
+            var any = false
+            while (ks.hasNext()) {
+                val k = ks.next()
+                if (k == "t" || k == "s") continue
+                out.put(k, old.get(k))
+                any = true
+            }
+            if (any) out else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 保存用：写出新的 t/s，同时把「读不懂的键」原样带上（透传）。 */
+    fun toJsonKeeping(text: CharSequence, density: Float, extra: JSONObject?): String {
+        val fresh = JSONObject(toJson(text, density))
+        if (extra == null) return fresh.toString()
+        val out = JSONObject()
+        val ks = extra.keys()
+        while (ks.hasNext()) {
+            val k = ks.next()
+            out.put(k, extra.get(k))
+        }
+        out.put("t", fresh.optString("t", ""))
+        out.put("s", fresh.optJSONArray("s") ?: JSONArray())
+        return out.toString()
     }
 }

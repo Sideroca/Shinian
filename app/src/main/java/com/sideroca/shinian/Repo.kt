@@ -66,8 +66,9 @@ object Repo {
 
     private val MIGRATION_9_10 = object : Migration(9, 10) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            // 删除「蓝湖」壁纸：用过蓝湖(open:0)的笔记回退默认；「书布」顺位(open:1 → open:0)
-            db.execSQL("UPDATE notes SET wall = 'open:gone' WHERE wall = 'open:0'")
+            // 删除「蓝湖」壁纸：用过蓝湖(open:0)的笔记回退默认（'none' = 无壁纸 / 纸色）；
+            // 「书布」顺位(open:1 → open:0)
+            db.execSQL("UPDATE notes SET wall = 'none' WHERE wall = 'open:0'")
             db.execSQL("UPDATE notes SET wall = 'open:0' WHERE wall = 'open:1'")
         }
     }
@@ -173,6 +174,16 @@ object Repo {
 
     // ===== 首页分页 =====
     fun pages(): List<PageEntity> = d().pageDao().pages()
+
+    fun importPage(p: PageEntity) {
+        d().pageDao().insertPageReplace(p)
+    }
+
+    /** 备份导入兜底：确保存在一个 id 指定的页面（老备份无分页信息时用） */
+    fun ensurePage(id: Long = 1L, name: String = "主页") {
+        if (pages().any { it.id == id }) return
+        d().pageDao().insertPageReplace(PageEntity(id = id, name = name, pos = 0L, createdAt = System.currentTimeMillis()))
+    }
 
     fun addPage(name: String): Long? {
         val n = name.trim()

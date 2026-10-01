@@ -88,6 +88,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Settings.init(this)
         Repo.init(this)
+        Logs.i("App", "拾念启动 v" + BuildConfig.VERSION_NAME + " · 笔记 " + Repo.allNotes().size + " 条")
         setContentView(R.layout.activity_main)
 
         lookBar = LookBar(
@@ -155,6 +156,11 @@ class MainActivity : AppCompatActivity() {
         updateFontLabel()
         // 整理：一键归位（清除自定义坐标，动画回网格）
         findViewById<TextView>(R.id.btnTidy).setOnClickListener { tidyUp() }
+        // 长按「整理」→ 版式预览（架构阶段 3 的验证入口：只读，不写任何数据）
+        findViewById<TextView>(R.id.btnTidy).setOnLongClickListener {
+            startActivity(Intent(this, LayoutPreviewActivity::class.java))
+            true
+        }
         Touch.press(findViewById(R.id.btnTidy), 0.95f)
 
         val box = findViewById<FrameLayout>(R.id.rowsBox)
@@ -1278,7 +1284,7 @@ class MainActivity : AppCompatActivity() {
     private fun backupDialog() {
         AlertDialog.Builder(this)
             .setTitle("备份与恢复")
-            .setItems(arrayOf("导出全部（zip 存到「下载」）", "导入备份（选择一个 zip）")) { _, which ->
+            .setItems(arrayOf("导出全部（zip 存到「下载」）", "导入备份（选择一个 zip）", "查看运行日志")) { _, which ->
                 if (which == 0) {
                     Toast.makeText(this, "正在打包…", Toast.LENGTH_SHORT).show()
                     Thread {
@@ -1289,6 +1295,8 @@ class MainActivity : AppCompatActivity() {
                             runOnUiThread { Toast.makeText(this, "导出失败：" + t.message, Toast.LENGTH_LONG).show() }
                         }
                     }.start()
+                } else if (which == 2) {
+                    startActivity(Intent(this, LogActivity::class.java))
                 } else {
                     pickZip.launch("*/*")
                 }
@@ -1462,6 +1470,9 @@ class MainActivity : AppCompatActivity() {
                 val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
                 Toast.makeText(this, "已复制，粘贴发我即可", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("看全部日志") { _, _ ->
+                startActivity(Intent(this, LogActivity::class.java))
             }
             .setNegativeButton("清除") { _, _ ->
                 getSharedPreferences("crash", MODE_PRIVATE).edit().remove("last").apply()

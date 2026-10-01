@@ -53,6 +53,17 @@
             android:name=".TrashActivity"
             android:exported="false" />
 
+        <!-- 版式预览（只读 · 架构阶段 3 的验证入口） -->
+        <activity
+            android:name=".LayoutPreviewActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 运行日志（看得到、复制得走） -->
+        <activity
+            android:name=".LogActivity"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.sideroca.shinian.files"
