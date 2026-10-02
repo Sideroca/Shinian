@@ -32,7 +32,10 @@ class NoteEditText @JvmOverloads constructor(
     private var prevText: String? = null
 
     /** 黑洞吞噬特效（和燃烧并存，互不干扰） */
-    val hole = HoleFx(resources.displayMetrics.density)
+    val hole = HoleFx(resources.displayMetrics.density).apply {
+        setSkin(loadHoleSkin(context))
+        diskOuter = 3.6f          // 皮肤的跨度 = 3.6 × 核半径（clampInto / 抓取范围都用它）
+    }
 
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)

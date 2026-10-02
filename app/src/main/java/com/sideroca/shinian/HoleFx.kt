@@ -11,11 +11,23 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.text.Layout
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+/**
+ * 载入黑洞皮肤位图（`assets/bh/skin.png`）。
+ * 它**就是从她定案的那张蓝图裁下来的** —— 所以外形 100% 是原图，我们不用重画。
+ */
+fun loadHoleSkin(ctx: android.content.Context): Bitmap? = try {
+    ctx.assets.open("bh/skin.png").use { android.graphics.BitmapFactory.decodeStream(it) }
+} catch (t: Throwable) {
+    Logs.e("HoleFx", t, "黑洞皮肤载入失败（assets/bh/skin.png）")
+    null
+}
 
 /**
  * 黑洞吞噬特效。
@@ -157,10 +169,16 @@ class HoleFx(private val density: Float) {
         glyphs.clear()
     }
 
-    /** 洞挪位置（拖拽/摆放用）。**挪完记得调 [clampInto]**，否则会贴边被切掉。 */
+    /**
+     * **瞬移**：位置与目标一起落定（召唤、程序摆放、拖拽落点用）。
+     * ★ 一起落定很重要 —— 否则"跟手"会把她从旧位置一路追过来，召唤时就会看到一颗飞行的洞。
+     * **挪完记得调 [clampInto]**，否则会贴边被切掉。
+     */
     fun moveTo(x: Float, y: Float) {
         cx = x
         cy = y
+        tx = x
+        ty = y
     }
 
     /**
@@ -259,6 +277,7 @@ class HoleFx(private val density: Float) {
 
     /** 推进并绘制。返回 true = **还有东西在动**（宿主请再刷一帧）。 */
     fun draw(canvas: Canvas): Boolean {
+        val following = followStep()
         val hasGlyphs = glyphs.isNotEmpty()
         val paintHole = hasGlyphs || alwaysVisible
 
@@ -303,7 +322,7 @@ class HoleFx(private val density: Float) {
         // ② 再画洞
         drawHole(canvas)
 
-        return glyphs.isNotEmpty()
+        return glyphs.isNotEmpty() || following
     }
 
     private fun drawGlyph(canvas: Canvas, g: G) {
@@ -359,110 +378,71 @@ class HoleFx(private val density: Float) {
      *  · 吸积盘用径向渐变填，中间那一圈最亮
      */
 
-    // ───────────────────── A 皮肤：结构求真 + 材质求纸 ─────────────────────
+    // ───────────────── 皮肤：她定案的那张蓝图裁下来的位图 ─────────────────
     //
-    // 用户拍板：「哪一种更真实就用哪一个」→ 选 A：**光子环紧贴视界**才是真的
-    // （那是光绕黑洞好几圈才逃出来的一圈），发亮的盘在更外面。
+    // 路线 B（子窗给的）：**不重画**。把她那张图里的洞裁成一张皮肤位图，按核半径缩放贴到纸上
+    //   → **外形 100% 是原图**（4 层柔光全在、天然是正圆）。
     //
-    // ★ 两个场都用 **RadialGradient 编码 α 斜坡** —— 这就是"连续场"在 Canvas 上的写法，
-    //   不叠层、不谈 per-layer α（那条路上我今天摔过两次）。
+    // ★ 一个被纠正过的判断：前几轮我对的是 **Ghostty 那张「侧看的倾斜盘」**（b/a≈0.55），
+    //   所以复刻成了**椭圆** ✗ —— 她问「为啥复刻成椭圆」。她定案的这张是**正对着看**：
+    //   实测宽/高 = 1.033 → **正圆** ✓ 椭圆那套只属于旧参照。
     //
-    // ★ 坐标系**就地解决**（这一招消掉了今天反复咬我们的"圆/椭圆"）：
-    //   · **暗带**在 `canvas.scale(1, incl)` 里画 → 局部半径 ρ **就是**椭圆半径 re ✓
-    //   · **长尾**不缩放          → 局部半径 ρ **就是**屏幕半径 rs ✓
-    //   → "盘用椭圆、晕用圆"这条规则，在代码里就是"一处在 scale 里、一处不在"。
-    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val tailPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var gradR = -1f
+    // ⚠️ radius 的含义已改：**现在指「核半径 Rc」**（不再是原来的「视界半径」）。
+    //   皮肤位图的半边跨度 = 3.6 × Rc（裁图时定死），外圈羽化到 3.0Rc。
+    private var skin: Bitmap? = null
+    private val skinSpan = 3.6f
+    private val skinPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
-    /** 倾角：短轴/长轴。子窗从**渲染**里量出 0.551 / 0.545 → 取 0.55 */
-    private val incl = 0.55f
-
-    private fun ensureGrads(r: Float) {
-        if (Math.abs(gradR - r) < 0.5f && bandPaint.shader != null) return
-        gradR = r
-        // ① 暗带（椭圆空间）：1.19R~1.72R；峰值"与纸差 ≈96" → α ≈ 96/177 ≈ 0.54
-        bandPaint.shader = try {
-            RadialGradient(
-                0f, 0f, r * 2.6f,
-                intArrayOf(
-                    0, withA(cOut, 0f),
-                    withA(cOut, 0.18f), withA(cOut, 0.54f),
-                    withA(cOut, 0.42f), withA(cOut, 0.12f), 0
-                ),
-                floatArrayOf(0f, 1.19f / 2.6f, 1.45f / 2.6f, 1.72f / 2.6f, 2.10f / 2.6f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        } catch (t: Throwable) {
-            Logs.e("HoleFx", t, "暗带渐变失败"); null
-        }
-        // ② 长尾（屏幕空间）：幂律 136/rs^2.14；**盘内硬置零**（否则灰会从洞里漏出来）
-        tailPaint.shader = try {
-            val n = 12
-            val cols = IntArray(n + 1)
-            val pos = FloatArray(n + 1)
-            for (i in 0..n) {
-                val rr = 1.0f + 5.0f * i / n
-                pos[i] = rr / 6.0f
-                val diff = if (rr < 1.25f) 0f else 136f / Math.pow(rr.toDouble(), 2.14).toFloat()
-                cols[i] = withA(cGlow, (diff / 206f).coerceIn(0f, 1f))
-            }
-            RadialGradient(0f, 0f, r * 6f, cols, pos, Shader.TileMode.CLAMP)
-        } catch (t: Throwable) {
-            Logs.e("HoleFx", t, "长尾渐变失败"); null
-        }
+    fun setSkin(b: Bitmap?) {
+        skin = b
     }
 
-    /**
-     * 洞本体（A 皮肤）。
-     * 顺序：长尾 → 暗带 → 印痕 → **亮线** → **视界**（最后画，压掉一切）。
-     */
+    // ───────────── 跟手：每帧只走「剩余距离的 20%」（用户：慢 20%）─────────────
+    //
+    // ★ 这一个机制同时解释用户的两句话：
+    //   「按住时她有移动速度限制，会慢一些（20%）」 ← 她永远落在指尖后面
+    //   「我松开手指，她会位移到我松开前的地方」     ← 松手时**目标不变**，她继续走完剩下的
+    //   **一个机制，两种表现。**
+    private var tx = Float.NaN
+    private var ty = Float.NaN
+
+    fun setTarget(x: Float, y: Float) {
+        tx = x
+        ty = y
+    }
+
+    /** 走一步跟手。返回 true = 还没到位（宿主请继续刷帧）。 */
+    private fun followStep(): Boolean {
+        if (tx.isNaN() || ty.isNaN()) return false
+        val dx = tx - cx
+        val dy = ty - cy
+        if (abs(dx) < 0.6f && abs(dy) < 0.6f) {
+            cx = tx
+            cy = ty
+            return false
+        }
+        cx += dx * FOLLOW
+        cy += dy * FOLLOW
+        return true
+    }
+
+    /** 洞本体：贴皮肤。休眠时略缩 + 变淡。 */
     private fun drawHole(canvas: Canvas) {
+        val b = skin ?: return
         val d = dormant.coerceIn(0f, 1f)
-        val r = radius * flare * (1f - 0.42f * d)        // 休眠：缩小 42%
-        if (r < 1f) return
-        ensureGrads(r)
-        val hx = cx + driftX
-        val hy = cy + driftY
-        val dim = 1f - 0.62f * d                          // 休眠：整体变淡（但不清零）
-        val dimA = (255 * dim).toInt().coerceIn(0, 255)
-
+        val rc = radius * flare * (1f - 0.26f * d)
+        if (rc < 0.5f) return
+        val half = rc * skinSpan
+        val dim = 1f - 0.66f * d
         canvas.save()
-        canvas.translate(hx, hy)
-
-        // ① 长尾（屏幕空间 = 圆）：几乎看不见的淡影，铺到 6R
-        tailPaint.alpha = dimA
-        canvas.drawCircle(0f, 0f, r * 6f, tailPaint)
-
-        canvas.save()
-        canvas.scale(1f, incl)                            // ★ 此后局部半径 = 椭圆半径 re
-
-        // ② 暗带（椭圆）：纸被压过的痕
-        bandPaint.alpha = dimA
-        canvas.drawCircle(0f, 0f, r * 2.6f, bandPaint)
-
-        // ③ 印痕：3 圈同心，很淡
-        ring.style = Paint.Style.STROKE
-        ring.color = cIn
-        ring.alpha = (26 * dim).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.10f).coerceAtLeast(density)
-        for (q in floatArrayOf(1.30f, 1.50f, 1.70f)) canvas.drawCircle(0f, 0f, r * q, ring)
-
-        // ④ ★ 亮线：**紧贴视界** —— 这是 A 的骨（真实黑洞的光子环就在这儿）
-        ring.color = cRing
-        ring.alpha = dimA
-        ring.strokeWidth = (r * 0.055f).coerceAtLeast(density * 1.1f)
-        canvas.drawCircle(0f, 0f, r * 1.09f, ring)
-
-        // ⑤ 视界：**纯黑**，最后画 → 压掉一切
-        solid.style = Paint.Style.FILL
-        solid.color = cVoid
-        solid.alpha = 255
-        canvas.drawCircle(0f, 0f, r, solid)
-
-        canvas.restore()
+        canvas.translate(cx + driftX - half, cy + driftY - half)
+        val k = half * 2f / b.width
+        canvas.scale(k, k)
+        skinPaint.alpha = (255 * dim).toInt().coerceIn(0, 255)
+        canvas.drawBitmap(b, 0f, 0f, skinPaint)
         canvas.restore()
     }
+
 
     private fun withA(color: Int, a: Float): Int =
         (color and 0x00FFFFFF) or ((a.coerceIn(0f, 1f) * 255f).toInt() shl 24)
@@ -520,6 +500,8 @@ class HoleFx(private val density: Float) {
     }
 
     private companion object {
+        /** 跟手系数：每帧只走剩余距离的 20%（用户：慢 20%） */
+        const val FOLLOW = 0.20f
         const val MAX_GLYPHS = 600
         const val FRAME = 0.016f
         const val TWO_PI = 6.2831855f

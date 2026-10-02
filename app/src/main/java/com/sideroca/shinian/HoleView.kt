@@ -29,7 +29,10 @@ class HoleView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    val hole = HoleFx(resources.displayMetrics.density)
+    val hole = HoleFx(resources.displayMetrics.density).apply {
+        setSkin(loadHoleSkin(context))
+        diskOuter = 3.6f          // 皮肤的跨度 = 3.6 × 核半径（clampInto / 抓取范围都用它）
+    }
 
     /** 拖拽中 = 活起来（漂移 + 连续刷帧）；平时静着 */
     var active = false
@@ -102,7 +105,10 @@ class HoleView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!holding) return false
-                hole.moveTo(e.x, e.y)
+                // ★ 不直接搬她 —— 只更新「目标」，由 followStep 每帧走 20%：
+                //   按住时她落在指尖后面（用户："慢一些，慢 20%"），
+                //   松手时目标不变，她自己走完剩下的（用户："位移到我松开前的地方"）。
+                hole.setTarget(e.x, e.y)
                 hole.clampInto(width, height, 4f * resources.displayMetrics.density)
                 invalidate()
                 return true

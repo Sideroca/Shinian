@@ -1031,12 +1031,20 @@ class EditActivity : AppCompatActivity() {
         //   ⚠️ 这里踩过一次 2 倍错：我把初始写成 0.030（= 直径 6%）——那已经是**声明区间的上限**，
         //     难怪用户一直说"一开始就太大"。**"按宿主高算"这句话对，但那个数一直是错的。**
         val hostH = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
-        h.setRadius((hostH * 0.015f).coerceAtLeast(dp(6f).toFloat()))
-        h.radiusMax = (hostH * 0.062f).coerceAtLeast(dp(18f).toFloat())
+        // ★ radius 的含义已改：现在指「**核半径 Rc**」（皮肤位图的跨度 = 3.6 × Rc）
+        //   用户定案：核直径 = 画面高 × 8% ⇒ Rc = 高 × 4%
+        h.setRadius((hostH * 0.040f).coerceAtLeast(dp(9f).toFloat()))
+        h.radiusMax = (hostH * 0.055f).coerceAtLeast(dp(14f).toFloat())
         h.diskOuter = 2.4f                       // 盘的外缘倍数（别太大，否则贴边就被切）
         val minY = dp(50f).toFloat()
         val maxY = (etContent.height - dp(50f)).coerceAtLeast(dp(50f)).toFloat()
-        h.moveTo(etContent.width * 0.72f, ((top + bot) / 2f + padY).coerceIn(minY, maxY))
+        // ★ 召唤在**光标位置**（用户要的新交互）
+        val cur = etContent.selectionStart.coerceIn(0, (t.length - 1).coerceAtLeast(0))
+        val curLine = lay.getLineForOffset(cur)
+        val cxx = lay.getPrimaryHorizontal(cur) + padX
+        val cyy = ((lay.getLineTop(curLine) + lay.getLineBottom(curLine)) / 2f + padY)
+            .coerceIn(minY, maxY)
+        h.moveTo(cxx, cyy)
         // ★ 保证整颗（含吸积盘）都在正文区里
         h.clampInto(etContent.width, etContent.height, dp(6f).toFloat())
 
