@@ -186,8 +186,8 @@ class EditActivity : AppCompatActivity() {
         fmtButton("U", Fmt.UNDER) { toggleSimple(UnderlineSpan::class.java) { UnderlineSpan() } }
         fmtButton("S", Fmt.STRIKE) { toggleSimple(StrikethroughSpan::class.java) { StrikethroughSpan() } }
         fmtButton("阴影", Fmt.SHADOW) { toggleSimple(ShadowSpan::class.java) { ShadowSpan() } }
-        fmtButton("A-") { changeSize(false) }
-        fmtButton("A+") { changeSize(true) }
+        fmtButton("A-", Fmt.PLAIN, 1.1f) { changeSize(false) }
+        fmtButton("A+", Fmt.PLAIN, 1.1f) { changeSize(true) }
         fmtButton("❝") { toggleQuote() }
         fmtButton("—") { insertDivider() }
         fmtButton("插图") { imageResult.launch("image/*") }
@@ -271,18 +271,20 @@ class EditActivity : AppCompatActivity() {
      */
     private enum class Fmt { PLAIN, BOLD, ITALIC, UNDER, STRIKE, SHADOW }
 
-    private fun fmtButton(label: String, fmt: Fmt = Fmt.PLAIN, action: () -> Unit) {
+    private fun fmtButton(label: String, fmt: Fmt = Fmt.PLAIN, scale: Float = 1f, action: () -> Unit) {
         val row = findViewById<LinearLayout>(R.id.fmtRow)
         val single = label.length == 1
-        val b = TextView(this).apply {
+        // 「S」用一个自绘的标签：系统那条删除线太细太短（下面有 StrikeLabel 的说明）
+        val b: TextView = if (fmt == Fmt.STRIKE) StrikeLabel(this) else TextView(this)
+        b.apply {
             text = label
-            textSize = if (single) 17f else 13f
+            textSize = (if (single) 17f else 13f) * scale
             maxLines = 1
             gravity = android.view.Gravity.CENTER
             setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
             // 无衬线：这些是"图标"不是"正文"，衬线会显得像文字
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-            if (single) setPadding(0, 0, 0, dp(2f))      // 给下划线/删除线留一点下方空间
+            if (single) setPadding(0, 0, 0, dp(2f))      // 给下划线留一点下方空间
             else setPadding(dp(14f), 0, dp(14f), 0)
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
@@ -292,9 +294,9 @@ class EditActivity : AppCompatActivity() {
             Fmt.BOLD -> b.setTypeface(b.typeface, android.graphics.Typeface.BOLD)
             Fmt.ITALIC -> b.setTypeface(b.typeface, android.graphics.Typeface.ITALIC)
             Fmt.UNDER -> b.paintFlags = b.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
-            Fmt.STRIKE -> b.paintFlags = b.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
             Fmt.SHADOW -> b.setShadowLayer(dp(2.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0x77000000)
-            Fmt.PLAIN -> {}
+            // STRIKE 不用系统标志：StrikeLabel 自己画（更粗、更长）
+            Fmt.STRIKE, Fmt.PLAIN -> {}
         }
         // 高度统一 + 单字符做正方形：一排看过去才齐（小米那种）
         val h = dp(38f)
@@ -1288,8 +1290,7 @@ class BoldSpan : CharacterStyle() {
     }
 }
 
-class QuoteBarSpan(private val widthPx: Int, private val color: Int) : LeadingMarginSpan {
-    override fun getLeadingMargin(first: Boolean): Int = widthPx * 3
+class QuoteBarSpan(private val widthPx: Int, private val color: Int) : LeadingMarginSpan {    override fun getLeadingMargin(first: Boolean): Int = widthPx * 3
     override fun drawLeadingMargin(
         c: Canvas?, p: Paint?, x: Int, dir: Int, top: Int, baseline: Int,
         bottom: Int, text: CharSequence?, start: Int, end: Int, first: Boolean, layout: Layout?
@@ -1303,5 +1304,38 @@ class QuoteBarSpan(private val widthPx: Int, private val color: Int) : LeadingMa
             p.style = oldStyle
             p.color = oldColor
         }
+    }
+}
+
+/**
+ * 格式按钮上的「S」：**自己画那条删除线**。
+ *
+ * 为什么不用 `Paint.STRIKE_THRU_TEXT_FLAG` —— 系统画的那条线**又细又短**
+ * （粗细由字体度量决定，长度只跟字形一样宽），在这一排方按钮里几乎看不出来。
+ * 自己画就能同时做到：**更粗**（0.09 字高，下限 1.6dp）+ **两边各伸出去 0.24 字宽**。
+ */
+class StrikeLabel @JvmOverloads constructor(
+    context: android.content.Context,
+    attrs: android.util.AttributeSet? = null
+) : androidx.appcompat.widget.AppCompatTextView(context, attrs) {
+
+    private val deco = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val s = text?.toString() ?: return
+        if (s.isEmpty()) return
+        val fs = textSize
+        deco.color = currentTextColor
+        deco.strokeWidth = (fs * 0.09f)
+            .coerceAtLeast(resources.displayMetrics.density * 1.6f)
+
+        // 按钮是方的、文字用 gravity=CENTER 居中 → 直接按视图中心算，不依赖 Layout 的对齐
+        val tw = paint.measureText(s)
+        val cx = width / 2f
+        val extra = fs * 0.24f                     // 两边各伸出去一点
+        val fm = paint.fontMetrics
+        val y = baseline + (fm.ascent + fm.descent) / 2f   // 字的视觉中线
+        canvas.drawLine(cx - tw / 2f - extra, y, cx + tw / 2f + extra, y, deco)
     }
 }
