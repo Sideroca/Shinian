@@ -1058,11 +1058,17 @@ class MainActivity : AppCompatActivity() {
         hole.setRadius(dp(20f).toFloat())
         hole.radiusMax = dp(42f).toFloat()
         hole.diskOuter = 2.4f
+        // ★ 默认位置：**画布区域**的底部居中，离画布底 20dp。
+        //   原来按整屏算（h - 64dp）→ 正好落在分页条 / 搜索条 / 加号上，和底部 UI 糊成一团（用户实测）。
+        //   按画布底算才能落在"能扔东西的地方"。
+        val box = findViewById<View>(R.id.rowsBox)
+        val need = hole.radius * hole.flare * hole.diskOuter
+        val defY = (box.top + box.height).toFloat() - need - dp(20f)
         val fx = Settings.bhPosX()
         val fy = Settings.bhPosY()
         hole.moveTo(
             if (fx >= 0f) w * fx else w / 2f,
-            if (fy >= 0f) h * fy else h - dp(64f).toFloat()
+            if (fy >= 0f) h * fy else defY
         )
         // ★ 保证整颗（含吸积盘）都在视野里 —— 否则贴边会被切掉（用户实测"黑洞不是完整的"）
         hole.clampInto(w, h, dp(4f).toFloat())
