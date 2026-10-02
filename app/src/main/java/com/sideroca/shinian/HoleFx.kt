@@ -94,6 +94,9 @@ class HoleFx(private val density: Float) {
     /** 上一帧有没有画过洞（用来"再刷一帧擦掉鬼影"） */
     private var lastPainted = false
 
+    /** ★ 真实时间基准（帧率无关）—— 120Hz 屏上别让速度翻倍 */
+    private var lastNanos = 0L
+
     /** 5 个语义槽的颜色（由调用方从 Palette/Settings 灌进来） */
     var cVoid = 0xFF0A0A0C.toInt()
     var cRing = 0xFFFFF6E4.toInt()
@@ -222,6 +225,16 @@ class HoleFx(private val density: Float) {
      *   ⚠️ **Layout 坐标 ≠ Canvas 坐标** —— 中间差着 padding。现在 etContent 没 padding
      *   （所以燃烧那边碰巧是对的），但谁以后加一个，不带偏移的写法就会整体歪掉。
      */
+    /**
+     * 把一段文字交给黑洞。
+     *
+     * ★★ **A 的做法（照那个视频）**：字**站在原处不动**。
+     *   子窗量了视频 10 帧：固定"倍数"上互相关 = **0.0°/s**（相关 0.75）——
+     *   **它几乎不转**；它做的是「**光晕推过去、逐字覆盖**」。
+     *   所以这里只**采一次位置**，之后一帧都不用再动它 —— 被半径扫到就不画。
+     *
+     * ⚠️ 必须在正文删除**之前**调用（位置要从 Layout 上现场采，和燃烧同一个套路）。
+     */
     fun suck(
         src: CharSequence, layout: Layout, from: Int, to: Int,
         fontPx: Float, tf: android.graphics.Typeface?,
@@ -229,8 +242,6 @@ class HoleFx(private val density: Float) {
     ) {
         val n = to - from
         if (n <= 0) return
-        val wasActive = glyphs.isNotEmpty()
-        stagger = (0.62f / n).coerceAtMost(0.045f)          // 总错峰约 0.6 秒
         var i = 0
         while (i < n && glyphs.size < MAX_GLYPHS) {
             val off = from + i
@@ -244,28 +255,13 @@ class HoleFx(private val density: Float) {
             g.oy = y
             g.size = fontPx
             g.tf = tf
-            val dx = x - cx
-            val dy = y - cy
-            g.r0 = sqrt(dx * dx + dy * dy).coerceAtLeast(radius * 1.15f)
-            g.a0 = kotlin.math.atan2(dy, dx)
-            g.turns = turns * (0.85f + ((i * 37) % 100) / 100f * 0.3f)
-            g.dur = (2.6f / speed) * (0.9f + ((i * 53) % 100) / 100f * 0.25f)
-            g.t = -i * stagger                                  // 负数 = 还没起飞
             g.used = true
             glyphs.add(g)
             i++
         }
-        // ★ 吃得越多越大
-        eatenTotal += i
-        radius = grownRadius()
-        // 新的一口：漂移从 0 起（否则第一个字会"跳"到漂移之后的位置）
-        if (!wasActive) {
-            driftT = 0f
-            driftX = 0f
-            driftY = 0f
-        }
     }
 
+    /** 从对象池取一个（每帧零分配） */
     private fun obtain(): G {
         for (g in pool) if (!g.used) return g
         val g = G()
@@ -273,17 +269,27 @@ class HoleFx(private val density: Float) {
         return g
     }
 
-    // ───────────────────────── 每帧 ─────────────────────────
+    /** 洞中心的**实际**位置（含漂移） */
+    private fun hx() = cx + driftX
+    private fun hy() = cy + driftY
 
     /** 推进并绘制。返回 true = **还有东西在动**（宿主请再刷一帧）。 */
     fun draw(canvas: Canvas): Boolean {
         val following = followStep()
+
+        // ★ 真实时间（帧率无关）—— 和首页那颗同一个教训：120Hz 屏上别让速度翻倍
+        val now = System.nanoTime()
+        val dt = if (lastNanos == 0L) FRAME
+        else ((now - lastNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
+        lastNanos = now
+
         val hasGlyphs = glyphs.isNotEmpty()
         val paintHole = hasGlyphs || alwaysVisible
 
         if (!paintHole) {
+            lastNanos = 0L
             // ★ 上一帧画过洞、这一帧不该画了 → **再刷一帧把那个洞擦掉**。
-            //   EditText 没有背景、框架不会自动清屏；少了这一步会在正文上留下一个黑洞"鬼影"。
+            //   EditText 没有背景、框架不会自动清屏；少了这一步会在正文上留下黑洞"鬼影"。
             if (lastPainted) {
                 lastPainted = false
                 return true
@@ -292,9 +298,12 @@ class HoleFx(private val density: Float) {
         }
         lastPainted = true
 
-        val dt = FRAME
-        spin = (spin + dt * 0.22f) % 1f
-        // 漂移：**尺寸越大，飘得越快越远**（原视频里那颗就是"越大越躁"）
+        // ★★ **长大：+8.0%/秒** —— 视频实测（首帧核占画幅高 12.5%，10 秒后 21.6%）。
+        //   只在"有东西可吃"的时候长；长到上限就停（上限受"外晕要装得下纸宽"限制）。
+        if (hasGlyphs) {
+            radius = (radius * (1f + GROW_PER_SEC * dt)).coerceAtMost(radiusMax)
+        }
+
         if (hasGlyphs || drift) {
             val k = (radius / radiusMin).coerceIn(1f, 6f)
             driftT += dt * (0.7f + (k - 1f) * 0.55f)
@@ -303,80 +312,40 @@ class HoleFx(private val density: Float) {
             driftY = cos(driftT * 1.1f) * amp * 0.6f
         }
 
-        // ① 先画字（洞后画 → 视界天然遮挡）
+        // ★★★ **A 的核心**：离洞**比半径近**的字 = 被光晕扫过 = **不画**。
+        //   —— 不是"飞进去"，是"被盖住"。所以它不需要重画、不需要弯曲、不需要局部接管。
         if (hasGlyphs) {
+            val hx0 = hx()
+            val hy0 = hy()
+            val r2 = radius * radius * SWEEP_BIAS
             val it = glyphs.iterator()
             while (it.hasNext()) {
                 val g = it.next()
-                g.t += dt
-                if (g.t >= g.dur) {
+                val dx = g.ox - hx0
+                val dy = g.oy - hy0
+                if (dx * dx + dy * dy <= r2) {
                     g.used = false
                     it.remove()
                     continue
                 }
-                if (g.t < 0f) continue                                // 还没起飞
                 drawGlyph(canvas, g)
             }
         }
 
-        // ② 再画洞
+        // 洞最后画（视界压掉一切）
         drawHole(canvas)
 
         return glyphs.isNotEmpty() || following
     }
 
+    /** 画一个字：**原位、原大小、不转**（视频里字形没有位移也没有弯曲） */
     private fun drawGlyph(canvas: Canvas, g: G) {
-        val p = (g.t / g.dur).coerceIn(0f, 1f)
-        // 半径：从原位置一路收到视界
-        val r = g.r0 * (1f - p).pow(0.88f) + radius * 0.15f
-        // 角度：smoothstep → 中段转得最快，首尾慢（内快外慢 + 末尾时间膨胀）
-        val ang = g.a0 + g.turns * TWO_PI * smooth(p)
-        val x = cx + driftX + r * cos(ang)
-        val y = cy + driftY + r * sin(ang)
-
-        // ★「先慢后快变小」：由半径的幂次推出来，和螺旋天然协调
-        val base = (r / g.r0).coerceIn(0.02f, 1f)
-        val scale = base.pow(0.6f)
-        // 朝向：潮汐对齐 —— 字头指向洞，绕行时跟着转
-        val rot = Math.toDegrees((ang + Math.PI).toDouble()).toFloat()
-
         val bmp = glyphBitmap(g.ch, g.size, g.tf) ?: return
-        // 红移：越靠内越偏暖、越暗
-        val warm = (1f - base).coerceIn(0f, 1f)
-        drawPaint.colorFilter = warmFilter(warm)
-        drawPaint.alpha = ((1f - smoothOut(p)) * 255f).toInt().coerceIn(0, 255)
-
-        matrix.reset()
-        matrix.postTranslate(-bmp.width / 2f, -bmp.height / 2f)
-        matrix.postRotate(rot)
-        // ★ 潮汐拉伸：越靠近洞，越沿**径向**被拉长。
-        //   旋转之后字的"上"方向正对着洞 → 所以**拉长局部 y 轴 = 沿径向拉长**。
-        //   这就是"被掰弯 / 被拉长"的廉价等效（真·引力透镜要接管文字渲染，那是后面的事）。
-        val stretch = 1f + 0.85f * (1f - base)
-        matrix.postScale(scale, scale * stretch)
-        matrix.postTranslate(x, y)
-        canvas.drawBitmap(bmp, matrix, drawPaint)
-
-        // 爱因斯坦环形的一个"廉价副像"：环外低透明的镜像副本
-        if (p > 0.25f && p < 0.9f) {
-            val r2 = g.r0 * (1f - p).pow(0.6f) * 1.55f + radius * 0.2f
-            val x2 = cx + driftX + r2 * cos(ang + 0.06f)
-            val y2 = cy + driftY + r2 * sin(ang + 0.06f)
-            drawPaint.alpha = (drawPaint.alpha * 0.22f).toInt()
-            matrix.reset()
-            matrix.postTranslate(-bmp.width / 2f, -bmp.height / 2f)
-            matrix.postScale(-scale * 0.92f, scale * 0.92f)     // 镜像
-            matrix.postTranslate(x2, y2)
-            canvas.drawBitmap(bmp, matrix, drawPaint)
-        }
+        drawPaint.colorFilter = null
+        drawPaint.alpha = 255
+        canvas.drawBitmap(bmp, g.ox - bmp.width / 2f, g.oy - bmp.height / 2f, drawPaint)
     }
 
-    /**
-     * 洞本体。**「亮堂」的秘密在这里**：
-     *  · 纯黑的视界（真的黑）+ 很亮的环 → **高对比 = 亮**
-     *  · 辉光用多层半透明圆叠出来（不用模糊）
-     *  · 吸积盘用径向渐变填，中间那一圈最亮
-     */
 
     // ───────────────── 皮肤：她定案的那张蓝图裁下来的位图 ─────────────────
     //
@@ -392,6 +361,14 @@ class HoleFx(private val density: Float) {
     private var skin: Bitmap? = null
     private val skinSpan = 3.6f
     private val skinPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    /** 收回：清掉所有被吞的字、半径回到初始 */
+    fun resetAll() {
+        clear()
+        radius = radiusMin
+        lastPainted = false
+        lastNanos = 0L
+    }
 
     fun setSkin(b: Bitmap?) {
         skin = b
@@ -505,6 +482,11 @@ class HoleFx(private val density: Float) {
         const val MAX_GLYPHS = 600
         const val FRAME = 0.016f
         const val TWO_PI = 6.2831855f
+        /** ★ 长大速率：+8.0%/秒 —— 视频实测（首帧核占画幅高 12.5%，10 秒后 21.6%） */
+        const val GROW_PER_SEC = 0.080f
+
+        /** "被扫到"的半径 = 核半径 × 此系数（1.0 = 黑核边缘一过，那个字就没了） */
+        const val SWEEP_BIAS = 1.0f
     }
 
     /** 0→1 的平滑过渡（中段最快 → 天然得到"中段转得最猛"） */

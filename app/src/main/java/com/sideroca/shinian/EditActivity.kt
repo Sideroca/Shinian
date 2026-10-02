@@ -46,6 +46,9 @@ class EditActivity : AppCompatActivity() {
     /** 透传用：原文里「本类读不懂的键」，保存时原样带回去 */
     private var extraJson: org.json.JSONObject? = null
     private lateinit var etTitle: EditText
+    /** ★ 黑洞是否被召唤着（「黑洞·预览」是个开关） */
+    private var holeSummoned = false
+
     private lateinit var etContent: NoteEditText
     private lateinit var tvMeta: TextView
 
@@ -362,28 +365,35 @@ class EditActivity : AppCompatActivity() {
         commit()
         val t = etContent.text
         val (a, b) = selRange()
-        val spans = t.getSpans(a, b, RelativeSizeSpan::class.java)
-        // 选区字号混排时：以「选区起点处」的字号为基准 —— 先统一，再整体加减一档
-        val base = spans.filter { t.getSpanStart(it) >= 0 }
-            .minByOrNull { t.getSpanStart(it) }?.sizeChange ?: curSize
-        var lo = a
-        var hi = b
-        for (s in spans) {
-            val st = t.getSpanStart(s)
-            val en = t.getSpanEnd(s)
-            if (st >= 0 && st < lo) lo = st
-            if (en > hi) hi = en
+        if (a >= b) return
+        // ★ 基准字号 = **选区起点那个字实际用的字号**（原实现取"最早开始的 span" ✗ 多段时会取错）
+        val atA = t.getSpans(a, (a + 1).coerceAtMost(t.length), RelativeSizeSpan::class.java)
+        val base = atA.minByOrNull { t.getSpanStart(it) }?.sizeChange ?: curSize
+
+        // ★★ **切开**，不**扩张**。
+        //   原实现会把 lo/hi 扩到覆盖已有 span —— 而段里往往有一条"覆盖整段"的旧标记，
+        //   于是"只选 2 行改字号"会把整段 5 行全改掉 ✗（用户实测的"重大 Bug"）。
+        //   正确做法：把与选区相交的旧标记切成 **左残段 + 选区 + 右残段**，只动中间那段。
+        val hit = t.getSpans(a, b, RelativeSizeSpan::class.java)
+        val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.sizeChange) }
+        hit.forEach { t.removeSpan(it) }
+        for ((s, e, k) in keep) {
+            if (s < a) putSize(t, s, a, k)
+            if (e > b) putSize(t, b, e, k)
         }
-        spans.forEach { t.removeSpan(it) }
-        var next = if (up) (base * 1.12f).coerceAtMost(2.4f) else (base * 0.89f).coerceAtLeast(0.6f)
-        if (next <= 0.99f || next >= 1.01f) {
-            // INCLUSIVE：继续输入的文字会"长进"这个范围 —— A+ 之后接着打字，字号得以延续
-            t.setSpan(RelativeSizeSpan(next), lo, hi, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-        } else {
-            next = 1f
-        }
-        curSize = next
+
+        val next = if (up) (base * 1.12f).coerceAtMost(2.4f) else (base * 0.89f).coerceAtLeast(0.6f)
+        putSize(t, a, b, next)
+        curSize = if (next <= 0.99f || next >= 1.01f) next else 1f
         autoSave()
+    }
+
+    /** 挂一档字号；等于 1.0（默认）就不挂 —— 免得 span 越积越多 */
+    private fun putSize(t: Editable, s: Int, e: Int, k: Float) {
+        if (e - s <= 0 || k <= 0f) return
+        if (k > 0.99f && k < 1.01f) return
+        // INCLUSIVE：接着输入的字会"长进"这段 —— A+ 之后继续打字，字号得以延续
+        t.setSpan(RelativeSizeSpan(k), s, e, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
     }
 
     private fun toggleQuote() {
@@ -1001,6 +1011,18 @@ class EditActivity : AppCompatActivity() {
      *     → 必须用 `suppress` 包住（这就是第 6 批那个"重复回填"的坑，子代理提前提醒了）
      */
     private fun holeSuck(preview: Boolean) {
+        val h0 = etContent.hole
+
+        // ★ 召唤 / 收回 —— 是个开关。**这一步在"选范围"之前**：收的时候不需要选区。
+        if (preview && holeSummoned) {
+            h0.resetAll()
+            h0.alwaysVisible = false
+            holeSummoned = false
+            etContent.invalidate()
+            Toast.makeText(this, "已收回黑洞", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val t = etContent.text
         val range = selRange()
         val a = range.first
@@ -1034,7 +1056,7 @@ class EditActivity : AppCompatActivity() {
         // ★ radius 的含义已改：现在指「**核半径 Rc**」（皮肤位图的跨度 = 3.6 × Rc）
         //   用户定案：核直径 = 画面高 × 8% ⇒ Rc = 高 × 4%
         h.setRadius((hostH * 0.040f).coerceAtLeast(dp(9f).toFloat()))
-        h.radiusMax = (hostH * 0.055f).coerceAtLeast(dp(14f).toFloat())
+        h.radiusMax = (hostH * 0.0625f).coerceAtLeast(dp(14f).toFloat())
         h.diskOuter = 2.4f                       // 盘的外缘倍数（别太大，否则贴边就被切）
         val minY = dp(50f).toFloat()
         val maxY = (etContent.height - dp(50f)).coerceAtLeast(dp(50f)).toFloat()
@@ -1049,14 +1071,19 @@ class EditActivity : AppCompatActivity() {
         h.clampInto(etContent.width, etContent.height, dp(6f).toFloat())
 
         // ★ 先采样位置，再删
+        h.alwaysVisible = true          // 让它留在屏幕上，把字一颗颗扫掉
+        holeSummoned = false
         h.suck(
             t.subSequence(a, b).toString(), lay, a, b,
             etContent.textSize, etContent.typeface, padX, padY
         )
 
         if (preview) {
+            // ★ 召唤：洞留在屏幕上，**字一个都不动** —— 你可以按住它拖到别处
+            h0.alwaysVisible = true
+            holeSummoned = true
             etContent.invalidate()
-            Toast.makeText(this, "预览：正文不会被删", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "黑洞已召唤 · 按住它拖动（再点一次收回）", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -1095,11 +1122,18 @@ class EditActivity : AppCompatActivity() {
             return
         }
 
-        // ★ 保留第一行：折叠从「第一行的行尾」开始 —— 露一行，其余收起来。
-        //   （所以 hidden 常常以 \n 打头，那是第一行的行尾符，FoldSpan.lines() 会把它的剥掉再数）
-        var nl = a0
-        while (nl < b && t[nl] != '\n') nl++
-        val a = nl
+        // ★ 保留第一行：折叠从「第一行的**显示行**行尾」开始。
+        //   ⚠️ 原来找的是 `\n`（**硬回车**）✗ —— 而笔记是**自动换行**的：
+        //   屏幕上看着 3 行，文字里一个回车都没有 → 一路找到选区末尾都没找到 →
+        //   判成"只有一行，没什么可折的" ✗（用户实测；且"不是 100% 触发"= 选中里恰好含回车时就好用）
+        //   **"行"是视觉概念，不是字符概念。**
+        val a: Int = etContent.layout?.let { lay ->
+            lay.getLineEnd(lay.getLineForOffset(a0)).coerceAtMost(b)
+        } ?: run {
+            var nl = a0
+            while (nl < b && t[nl] != '\n') nl++
+            nl
+        }
         if (b - a < 2) {
             Toast.makeText(this, "这段只有一行，没什么可折的", Toast.LENGTH_SHORT).show()
             return

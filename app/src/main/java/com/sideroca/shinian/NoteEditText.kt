@@ -21,6 +21,9 @@ class NoteEditText @JvmOverloads constructor(
     var onImageTap: ((RichImageSpan) -> Unit)? = null
     private var pending: RichImageSpan? = null
 
+    /** 正按着洞在拖（洞优先于图片/折叠标记） */
+    private var holdingHole = false
+
     /** 点中折叠标记时回调（用来展开它） */
     var onFoldTap: ((FoldSpan) -> Unit)? = null
     private var pendingFold: FoldSpan? = null
@@ -59,6 +62,17 @@ class NoteEditText @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // ★ **洞优先** —— 它是"召唤出来的"，用户此刻要操作的就是它。
+                //   按住它拖：每帧只更新「目标」，由 HoleFx.followStep 慢慢走（慢 20%）。
+                val h = hole
+                val hdx = event.x - h.cx
+                val hdy = event.y - h.cy
+                val grab = (h.radius * 2.4f).coerceAtLeast(22f * resources.displayMetrics.density)
+                if (hdx * hdx + hdy * hdy <= grab * grab) {
+                    holdingHole = true
+                    h.setTarget(event.x, event.y)
+                    return true
+                }
                 val t = text
                 if (t != null) {
                     val off = getOffsetForPosition(event.x, event.y)
@@ -77,7 +91,19 @@ class NoteEditText @JvmOverloads constructor(
                     }
                 }
             }
+            MotionEvent.ACTION_MOVE -> {
+                if (holdingHole) {
+                    hole.setTarget(event.x, event.y)     // 只改目标；她每帧走 20%
+                    invalidate()
+                    return true
+                }
+            }
             MotionEvent.ACTION_UP -> {
+                if (holdingHole) {
+                    holdingHole = false
+                    hole.setTarget(event.x, event.y)     // ★ 松手：目标**不变** —— 她按原速走完剩下的
+                    return true
+                }
                 val sp = pending
                 pending = null
                 if (sp != null) {
@@ -92,6 +118,7 @@ class NoteEditText @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
+                holdingHole = false
                 pending = null
                 pendingFold = null
             }
