@@ -157,10 +157,23 @@ class HoleFx(private val density: Float) {
         glyphs.clear()
     }
 
-    /** 洞挪位置（首页拖拽时用） */
+    /** 洞挪位置（拖拽/摆放用）。**挪完记得调 [clampInto]**，否则会贴边被切掉。 */
     fun moveTo(x: Float, y: Float) {
         cx = x
         cy = y
+    }
+
+    /**
+     * 把洞夹进视野里 —— **保证整颗（含吸积盘）都看得见**。
+     *
+     * 用户实测："黑洞不是完整的" —— 因为盘有半径的 [diskOuter] 倍，
+     * 贴在边上时右边／下边就被视图切掉了。所以摆好位置后一定要过一遍这个。
+     */
+    fun clampInto(w: Int, h: Int, padPx: Float = 0f) {
+        if (w <= 0 || h <= 0) return
+        val need = radius * flare * diskOuter + padPx
+        cx = cx.coerceIn(need, (w - need).coerceAtLeast(need))
+        cy = cy.coerceIn(need, (h - need).coerceAtLeast(need))
     }
 
     fun setRadius(r: Float) {
@@ -316,7 +329,11 @@ class HoleFx(private val density: Float) {
         matrix.reset()
         matrix.postTranslate(-bmp.width / 2f, -bmp.height / 2f)
         matrix.postRotate(rot)
-        matrix.postScale(scale, scale)
+        // ★ 潮汐拉伸：越靠近洞，越沿**径向**被拉长。
+        //   旋转之后字的"上"方向正对着洞 → 所以**拉长局部 y 轴 = 沿径向拉长**。
+        //   这就是"被掰弯 / 被拉长"的廉价等效（真·引力透镜要接管文字渲染，那是后面的事）。
+        val stretch = 1f + 0.85f * (1f - base)
+        matrix.postScale(scale, scale * stretch)
         matrix.postTranslate(x, y)
         canvas.drawBitmap(bmp, matrix, drawPaint)
 
@@ -341,7 +358,6 @@ class HoleFx(private val density: Float) {
      *  · 吸积盘用径向渐变填，中间那一圈最亮
      */
     private fun drawHole(canvas: Canvas) {
-        // 休眠：缩小、盘暗掉、辉光收敛、只剩一线光子环（但视界**永远是黑的**）
         val d = dormant.coerceIn(0f, 1f)
         val r = radius * flare * (1f - 0.48f * d)
         val diskA = 1f - d
@@ -349,22 +365,56 @@ class HoleFx(private val density: Float) {
         val ringA = 0.40f + 0.60f * (1f - d)
         val hx = cx + driftX
         val hy = cy + driftY
-        val ro = r * diskOuter
+        val minPx = (density).coerceAtLeast(1f)
 
-        // ① 外围柔光：6 层，越外越淡
+        // ① 外层暗晕
+        //   ⚠️ 参考图是**暗底终端**（#17191B），所以它靠"发亮"取胜；
+        //      我们的底是**米白纸**，同一个洞得反过来读 —— 用一圈**暗晕**表达"空间被扭曲"。
         solid.style = Paint.Style.FILL
-        for (i in 6 downTo 1) {
+        solid.color = 0xFF2A2620.toInt()
+        var i = 6
+        while (i >= 1) {
             val f = i / 6f
-            solid.color = cGlow
-            solid.alpha = (30 * (1f - f * 0.55f) * glowA).toInt().coerceIn(0, 70)
-            canvas.drawCircle(hx, hy, r * (1.08f + f * 2.8f), solid)
+            solid.alpha = (11 * (1f - f * 0.5f) * glowA).toInt().coerceIn(0, 26)
+            canvas.drawCircle(hx, hy, r * (1.2f + f * 1.7f), solid)
+            i--
         }
 
-        // ② 吸积盘：压扁的径向渐变圆盘
-        //    （视界最后才画 → 天然把中间挖空成一个环，不用算 annulus）
+        // ② 光子环：**极细**（参考图只有 0.03~0.08R）—— 一粗一糊就成甜甜圈了
+        ring.style = Paint.Style.STROKE
+        ring.color = cRing
+        ring.alpha = (255 * ringA).toInt().coerceIn(0, 255)
+        ring.strokeWidth = (r * 0.022f).coerceAtLeast(minPx)
+        canvas.drawCircle(hx, hy, r * 1.035f, ring)
+        // 外面再罩一层**很淡**的晕（不是粗环，只是让它别像贴上去的）
+        ring.alpha = (70 * ringA).toInt().coerceIn(0, 255)
+        ring.strokeWidth = (r * 0.10f).coerceAtLeast(minPx * 2f)
+        canvas.drawCircle(hx, hy, r * 1.10f, ring)
+
+        // 洞边缘的**暖光**（cGlow）—— 在浅色纸上，"发光"要靠暖色，不是靠更亮
+        ring.color = cGlow
+        ring.alpha = (130 * ringA).toInt().coerceIn(0, 255)
+        ring.strokeWidth = (r * 0.20f).coerceAtLeast(minPx * 2f)
+        canvas.drawCircle(hx, hy, r * 1.14f, ring)
+
+        // ③ 远侧盘：视界**上方**的一条细弧（"翘起来的那半个"，140°）
+        ring.color = cRing
+        ring.alpha = (215 * ringA).toInt().coerceIn(0, 255)
+        ring.strokeWidth = (r * 0.075f).coerceAtLeast(minPx * 1.2f)
+        oval.set(hx - r * 1.20f, hy - r * 1.20f, hx + r * 1.20f, hy + r * 1.20f)
+        canvas.drawArc(oval, 200f, 140f, false, ring)
+
+        // ④ 近侧盘：视界**下方**的厚亮月牙（"下厚"）
+        ring.color = cOut
+        ring.alpha = (235 * ringA).toInt().coerceIn(0, 255)
+        ring.strokeWidth = (r * 0.34f).coerceAtLeast(minPx * 3f)
+        oval.set(hx - r * 1.22f, hy - r * 1.22f, hx + r * 1.22f, hy + r * 1.22f)
+        canvas.drawArc(oval, 18f, 144f, false, ring)
+
+        // ⑤ 盘内暖光（薄薄一层，只为了有"温度"）
         if (diskA > 0.02f) {
-            ensureDiskShader(ro)
-            diskPaint.alpha = (255 * diskA).toInt().coerceIn(0, 255)
+            ensureDiskShader(r * diskOuter)
+            diskPaint.alpha = (150 * diskA).toInt().coerceIn(0, 255)
             canvas.save()
             canvas.translate(hx, hy)
             canvas.scale(1f, inclination)
@@ -372,44 +422,35 @@ class HoleFx(private val density: Float) {
             canvas.restore()
         }
 
-        // ③ 盘内亮纹：两圈，让盘"有丝"
-        ring.color = cIn
-        ring.alpha = (215 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.10f).coerceAtLeast(1f)
-        oval.set(hx - r * 1.90f, hy - r * 1.90f * inclination, hx + r * 1.90f, hy + r * 1.90f * inclination)
-        canvas.drawOval(oval, ring)
-        ring.alpha = (150 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.07f).coerceAtLeast(1f)
-        oval.set(hx - r * 2.45f, hy - r * 2.45f * inclination, hx + r * 2.45f, hy + r * 2.45f * inclination)
-        canvas.drawOval(oval, ring)
-
-        // ④ ★「翘起来的那半个」—— Interstellar 那个画面的标志
-        ring.color = cRing
-        ring.alpha = (175 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.15f).coerceAtLeast(1.5f)
-        oval.set(hx - r * 1.55f, hy - r * (1f + inclination) * 1.25f, hx + r * 1.55f, hy - r * 0.10f)
-        canvas.drawOval(oval, ring)
-
-        // ⑤ 光子环：双道（外层暖光 + 内层白亮），再叠一段更亮的多普勒弧
-        ring.color = cGlow
-        ring.alpha = (205 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.17f).coerceAtLeast(2f)
-        canvas.drawCircle(hx, hy, r * 1.07f, ring)
-
-        ring.color = cRing
-        ring.alpha = (255 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.065f).coerceAtLeast(1.2f)
-        canvas.drawCircle(hx, hy, r * 1.045f, ring)
-
-        ring.strokeWidth = (r * 0.115f).coerceAtLeast(1.5f)
-        ring.alpha = (245 * ringA).toInt().coerceIn(0, 255)
-        oval.set(hx - r * 1.045f, hy - r * 1.045f, hx + r * 1.045f, hy + r * 1.045f)
-        canvas.drawArc(oval, -62f, 124f, false, ring)
-
-        // ⑥ 视界：**真黑**。最后画 → 天然遮挡一切飞进去的东西
+        // ⑥ 视界：**真黑、边缘锐利、内部无灰雾**（参考图实测整圆 = #000000）
         solid.color = cVoid
         solid.alpha = 255
         canvas.drawCircle(hx, hy, r, solid)
+
+        // ⑦ ★★ **前盘细线：一条笔直亮线横穿黑圆** ★★
+        //    这一条是"这是黑洞"和"这是个发光圆环"的分水岭（子代理的原话）。
+        //    用分段画 + 两端淡出，避免每帧 new 一个 LinearGradient。
+        val span = r * 1.85f
+        val lw = (r * 0.045f).coerceAtLeast(minPx * 1.1f)
+        val segs = 10
+        solid.style = Paint.Style.FILL
+        var k = 0
+        while (k < segs) {
+            val t0 = k / segs.toFloat()
+            val t1 = (k + 1) / segs.toFloat()
+            val mid = (t0 + t1) / 2f
+            val a = (1f - kotlin.math.abs(mid - 0.5f) * 2f).coerceIn(0f, 1f)
+            val alpha = (255 * a * a * ringA).toInt().coerceIn(0, 255)
+            if (alpha >= 4) {
+                solid.color = cRing
+                solid.alpha = alpha
+                canvas.drawRect(
+                    hx - span + 2 * span * t0, hy - lw / 2f,
+                    hx - span + 2 * span * t1, hy + lw / 2f, solid
+                )
+            }
+            k++
+        }
     }
 
     /** 吸积盘的径向渐变：只在半径变了才重建（否则每帧 new 一个 Shader 就是给 GC 上供） */

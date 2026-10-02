@@ -1055,9 +1055,17 @@ class MainActivity : AppCompatActivity() {
         hole.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
         hole.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         hole.cGlow = Settings.bhColor(Palette.Slot.GLOW)
-        hole.setRadius(dp(30f).toFloat())
-        hole.radiusMax = dp(58f).toFloat()
-        hole.moveTo(w / 2f, h - dp(72f).toFloat())
+        hole.setRadius(dp(20f).toFloat())
+        hole.radiusMax = dp(42f).toFloat()
+        hole.diskOuter = 2.4f
+        val fx = Settings.bhPosX()
+        val fy = Settings.bhPosY()
+        hole.moveTo(
+            if (fx >= 0f) w * fx else w / 2f,
+            if (fy >= 0f) h * fy else h - dp(64f).toFloat()
+        )
+        // ★ 保证整颗（含吸积盘）都在视野里 —— 否则贴边会被切掉（用户实测"黑洞不是完整的"）
+        hole.clampInto(w, h, dp(4f).toFloat())
         holeView.invalidate()
     }
 

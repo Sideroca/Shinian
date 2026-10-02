@@ -1025,14 +1025,14 @@ class EditActivity : AppCompatActivity() {
         h.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
         h.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         h.cGlow = Settings.bhColor(Palette.Slot.GLOW)
-        h.setRadius(dp(34f).toFloat())
-        h.radiusMax = dp(86f).toFloat()          // 「吃得越多越大」的上限（约 86dp）
-        val minY = dp(56f).toFloat()
-        val maxY = (etContent.height - dp(56f)).coerceAtLeast(dp(56f)).toFloat()
-        h.moveTo(
-            (etContent.width * 0.80f).coerceAtLeast(dp(64f).toFloat()),
-            ((top + bot) / 2f + padY).coerceIn(minY, maxY)
-        )
+        h.setRadius(dp(20f).toFloat())
+        h.radiusMax = dp(48f).toFloat()          // 「吃得越多越大」的上限
+        h.diskOuter = 2.4f                       // 盘的外缘倍数（别太大，否则贴边就被切）
+        val minY = dp(50f).toFloat()
+        val maxY = (etContent.height - dp(50f)).coerceAtLeast(dp(50f)).toFloat()
+        h.moveTo(etContent.width * 0.72f, ((top + bot) / 2f + padY).coerceIn(minY, maxY))
+        // ★ 保证整颗（含吸积盘）都在正文区里
+        h.clampInto(etContent.width, etContent.height, dp(6f).toFloat())
 
         // ★ 先采样位置，再删
         h.suck(

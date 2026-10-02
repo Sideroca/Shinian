@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -63,12 +64,54 @@ class HoleView @JvmOverloads constructor(
     private val matrix = Matrix()
 
     init {
-        // ★ 不拦触摸：手指要能穿过它去操作下面的画布
-        isClickable = false
+        // ★ 必须 clickable=true 才收得到触摸；但 onTouchEvent 里**只有点在洞上才吃**，
+        //   点在别处返回 false → 事件会继续往下传给画布（俯视层照样能穿透）
+        isClickable = true
         isFocusable = false
         hole.alwaysVisible = true          // 首页这颗是常驻的
         hole.drift = false                 // 平时不动
         hole.dormant = 1f                  // ★ 平时是**休眠态**（黑点 + 极淡的环）
+    }
+
+    /** 正按着洞在拖 */
+    private var holding = false
+
+    /**
+     * **手指拖洞**。
+     *
+     * ★ 关键：**点在洞上才接**，点在别处一律返回 false ——
+     *   Android 的派发是"先给最上面的孩子、它不要就给下一个"，
+     *   所以点在别处时事件会自然落到下面的画布上 ✓
+     */
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val dx = e.x - hole.cx
+        val dy = e.y - hole.cy
+        val grab = hole.radius * hole.diskOuter * 0.95f
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (dx * dx + dy * dy > grab * grab) return false     // 不在洞上 → 放行给画布
+                holding = true
+                active = true                                          // 拖的时候它醒着
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!holding) return false
+                hole.moveTo(e.x, e.y)
+                hole.clampInto(width, height, 4f * resources.displayMetrics.density)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!holding) return false
+                holding = false
+                active = false
+                if (width > 0 && height > 0) {
+                    Settings.setBhPos(hole.cx / width, hole.cy / height)   // 拖过就记住
+                }
+                return true
+            }
+        }
+        return holding
     }
 
     /**

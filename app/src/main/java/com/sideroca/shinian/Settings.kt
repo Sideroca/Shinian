@@ -183,6 +183,16 @@ object Settings {
         sp.edit().putString("burn_sound", v).apply()
     }
 
+    /** 首页那颗黑洞的位置（视图宽高的比例）。用户可以把它拖到别处，拖过就记住。 */
+    fun bhPosX(): Float = sp.getFloat("bh_pos_x", 0.5f)
+
+    /** -1 = 还没拖过 → 用默认位置（底部居中） */
+    fun bhPosY(): Float = sp.getFloat("bh_pos_y", -1f)
+
+    fun setBhPos(x: Float, y: Float) {
+        sp.edit().putFloat("bh_pos_x", x).putFloat("bh_pos_y", y).apply()
+    }
+
     // ===== 卡片蒙层 =====
     // 「有壁纸的便签卡」上，壁纸与文字之间那一层。默认 35% —— 与 v0.35 的写死值一致，
     // 所以老用户看上去没有任何变化，但现在可以调了。
