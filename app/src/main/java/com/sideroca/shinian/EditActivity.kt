@@ -1025,8 +1025,11 @@ class EditActivity : AppCompatActivity() {
         h.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
         h.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         h.cGlow = Settings.bhColor(Palette.Slot.GLOW)
-        h.setRadius(dp(20f).toFloat())
-        h.radiusMax = dp(48f).toFloat()          // 「吃得越多越大」的上限
+        // ★ 视界大小按**宿主高**算（子代理实测：直径 = 宿主高 × 2.5%~12.3%）——
+        //   这样在任何屏幕上比例都一致，而不是写死 dp。
+        val hostH = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
+        h.setRadius((hostH * 0.030f).coerceAtLeast(dp(9f).toFloat()))
+        h.radiusMax = (hostH * 0.062f).coerceAtLeast(dp(18f).toFloat())
         h.diskOuter = 2.4f                       // 盘的外缘倍数（别太大，否则贴边就被切）
         val minY = dp(50f).toFloat()
         val maxY = (etContent.height - dp(50f)).coerceAtLeast(dp(50f)).toFloat()

@@ -76,6 +76,9 @@ class HoleFx(private val density: Float) {
      */
     var alwaysVisible = false
 
+    /** 盘面图案相位（0..1）—— "盘在流"的观感来自它 */
+    private var spin = 0f
+
     /** 上一帧有没有画过洞（用来"再刷一帧擦掉鬼影"） */
     private var lastPainted = false
 
@@ -274,6 +277,7 @@ class HoleFx(private val density: Float) {
         lastPainted = true
 
         val dt = FRAME
+        spin = (spin + dt * 0.22f) % 1f
         // 漂移：**尺寸越大，飘得越快越远**（原视频里那颗就是"越大越躁"）
         if (hasGlyphs || drift) {
             val k = (radius / radiusMin).coerceIn(1f, 6f)
@@ -368,23 +372,24 @@ class HoleFx(private val density: Float) {
         val minPx = (density).coerceAtLeast(1f)
 
         // ① 外层暗晕
-        //   ⚠️ 参考图是**暗底终端**（#17191B），所以它靠"发亮"取胜；
-        //      我们的底是**米白纸**，同一个洞得反过来读 —— 用一圈**暗晕**表达"空间被扭曲"。
+        //   参考项目是**暗底终端**（#17191B），靠"发亮"取胜；
+        //   我们的底是**米白纸**，同一个洞得反过来读 —— 用一圈**暗晕**表达"空间被扭曲"。
+        //   半径到 3.2R（子代理实测的"外晕"），**峰值 alpha ≈0.14**，只和背景差一点点。
         solid.style = Paint.Style.FILL
         solid.color = 0xFF2A2620.toInt()
         var i = 6
         while (i >= 1) {
             val f = i / 6f
-            solid.alpha = (11 * (1f - f * 0.5f) * glowA).toInt().coerceIn(0, 26)
-            canvas.drawCircle(hx, hy, r * (1.2f + f * 1.7f), solid)
+            solid.alpha = (36 * (1f - f * 0.62f) * glowA).toInt().coerceIn(0, 40)
+            canvas.drawCircle(hx, hy, r * (1.15f + f * 2.05f), solid)
             i--
         }
 
-        // ② 光子环：**极细**（参考图只有 0.03~0.08R）—— 一粗一糊就成甜甜圈了
+        // ② 光子环：**极细**（实测 0.06R，钳到 1.2~3dp）—— 一粗一糊就成甜甜圈了
         ring.style = Paint.Style.STROKE
         ring.color = cRing
         ring.alpha = (255 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.022f).coerceAtLeast(minPx)
+        ring.strokeWidth = (r * 0.06f).coerceIn(density * 1.2f, density * 3f)
         canvas.drawCircle(hx, hy, r * 1.035f, ring)
         // 外面再罩一层**很淡**的晕（不是粗环，只是让它别像贴上去的）
         ring.alpha = (70 * ringA).toInt().coerceIn(0, 255)
@@ -405,11 +410,14 @@ class HoleFx(private val density: Float) {
         canvas.drawArc(oval, 200f, 140f, false, ring)
 
         // ④ 近侧盘：视界**下方**的厚亮月牙（"下厚"）
+        //    起始角随 spin 轻轻摆动 —— 这就是"盘在流"的观感（子代理草稿里的做法，这里只做小幅摆动，
+        //    免得"下厚"的结构被转跑）
+        val wob = kotlin.math.sin(spin * TWO_PI) * 11f
         ring.color = cOut
         ring.alpha = (235 * ringA).toInt().coerceIn(0, 255)
         ring.strokeWidth = (r * 0.34f).coerceAtLeast(minPx * 3f)
         oval.set(hx - r * 1.22f, hy - r * 1.22f, hx + r * 1.22f, hy + r * 1.22f)
-        canvas.drawArc(oval, 18f, 144f, false, ring)
+        canvas.drawArc(oval, 18f + wob, 144f, false, ring)
 
         // ⑤ 盘内暖光（薄薄一层，只为了有"温度"）
         if (diskA > 0.02f) {
@@ -431,7 +439,7 @@ class HoleFx(private val density: Float) {
         //    这一条是"这是黑洞"和"这是个发光圆环"的分水岭（子代理的原话）。
         //    用分段画 + 两端淡出，避免每帧 new 一个 LinearGradient。
         val span = r * 1.85f
-        val lw = (r * 0.045f).coerceAtLeast(minPx * 1.1f)
+        val lw = (r * 0.05f).coerceIn(density * 1.2f, density * 2.5f)
         val segs = 10
         solid.style = Paint.Style.FILL
         var k = 0

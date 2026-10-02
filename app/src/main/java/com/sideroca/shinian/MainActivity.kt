@@ -1055,8 +1055,9 @@ class MainActivity : AppCompatActivity() {
         hole.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
         hole.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         hole.cGlow = Settings.bhColor(Palette.Slot.GLOW)
-        hole.setRadius(dp(20f).toFloat())
-        hole.radiusMax = dp(42f).toFloat()
+        // ★ 视界大小按**宿主高**算（实测规格：直径 = 宿主高 × 2.5%~12.3%）
+        hole.setRadius((h * 0.030f).coerceAtLeast(dp(9f).toFloat()))
+        hole.radiusMax = (h * 0.062f).coerceAtLeast(dp(18f).toFloat())
         hole.diskOuter = 2.4f
         // ★ 默认位置：**画布区域**的底部居中，离画布底 20dp。
         //   原来按整屏算（h - 64dp）→ 正好落在分页条 / 搜索条 / 加号上，和底部 UI 糊成一团（用户实测）。
