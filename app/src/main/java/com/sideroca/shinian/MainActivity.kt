@@ -1056,7 +1056,8 @@ class MainActivity : AppCompatActivity() {
         hole.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         hole.cGlow = Settings.bhColor(Palette.Slot.GLOW)
         // ★ 视界大小按**宿主高**算（实测规格：直径 = 宿主高 × 2.5%~12.3%）
-        hole.setRadius((h * 0.030f).coerceAtLeast(dp(9f).toFloat()))
+        //   ⚠️ 踩过一次 2 倍错：初始写成 0.030（= 直径 6%）已经是声明区间的上限了。
+        hole.setRadius((h * 0.015f).coerceAtLeast(dp(6f).toFloat()))
         hole.radiusMax = (h * 0.062f).coerceAtLeast(dp(18f).toFloat())
         hole.diskOuter = 2.4f
         // ★ 默认位置：**画布区域**的底部居中，离画布底 20dp。

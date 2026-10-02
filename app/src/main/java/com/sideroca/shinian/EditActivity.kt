@@ -1025,10 +1025,13 @@ class EditActivity : AppCompatActivity() {
         h.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
         h.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         h.cGlow = Settings.bhColor(Palette.Slot.GLOW)
-        // ★ 视界大小按**宿主高**算（子代理实测：直径 = 宿主高 × 2.5%~12.3%）——
-        //   这样在任何屏幕上比例都一致，而不是写死 dp。
+        // ★ 视界大小按**宿主高**算。实测规格：**直径** = 宿主高 × 2.5%~12.3%（参考图的 seed→full）。
+        //   → 半径 = 直径的一半 ⇒ 初始 **1.5%**（直径 3%）、上限 **3.1%**（直径 6.2%）… 但现在上限按 6.2% 留，
+        //     因为我们要"吃得越多越大"能长到参考图的 full 档。
+        //   ⚠️ 这里踩过一次 2 倍错：我把初始写成 0.030（= 直径 6%）——那已经是**声明区间的上限**，
+        //     难怪用户一直说"一开始就太大"。**"按宿主高算"这句话对，但那个数一直是错的。**
         val hostH = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
-        h.setRadius((hostH * 0.030f).coerceAtLeast(dp(9f).toFloat()))
+        h.setRadius((hostH * 0.015f).coerceAtLeast(dp(6f).toFloat()))
         h.radiusMax = (hostH * 0.062f).coerceAtLeast(dp(18f).toFloat())
         h.diskOuter = 2.4f                       // 盘的外缘倍数（别太大，否则贴边就被切）
         val minY = dp(50f).toFloat()
