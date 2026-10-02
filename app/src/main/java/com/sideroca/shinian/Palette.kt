@@ -59,14 +59,27 @@ object Palette {
      * 第二套直接用用户自己的九色 —— "你的黑洞，默认就是你的颜色"。
      */
     val PRESETS: List<Preset> = listOf(
-        // ★ 第一套是**默认**：A 皮肤「纸上的洞」——结构求真（亮线紧贴黑圆）、材质求纸（暖灰不发光）
+        // ★ 第一套是**默认**：A 皮肤「冰蓝」——结构求真（亮线紧贴黑圆）、材质求纸。
+        //   颜色**全部取自她的九色**（亮蓝 / 天蓝 / 雾蓝灰）。
+        //   ★ 为什么蓝的在米黄纸上"看着像发光"？因为它**比纸更暗、但饱和得多**：
+        //     亮蓝 #66CCFF 的 L≈187，比纸(245)暗 58 —— 观感是"亮"，测出来是"暗"。
+        //     **在纸上做"发光"，靠的是彩度差，不是亮度差。**
         Preset(
-            "纸上的洞", mapOf(
-                Slot.VOID to 0xFF0A0A0C.toInt(),      // 视界：近黑
-                Slot.RING to 0xFFFFF1D8.toInt(),      // 亮线：奶油（她画稿里实测的色）
-                Slot.DISK_IN to 0xFF6E6350.toInt(),   // 印痕：极淡的暖灰
-                Slot.DISK_OUT to 0xFF4A4238.toInt(),  // 暗带：暖灰
-                Slot.GLOW to 0xFF282622.toInt()       // 长尾：更暗的暖灰
+            "冰蓝（默认）", mapOf(
+                Slot.VOID to 0xFF0A0A12.toInt(),      // 视界：近黑（略带蓝）
+                Slot.RING to 0xFFE4F2FF.toInt(),      // 亮线：冰白蓝（紧贴视界那一圈）
+                Slot.DISK_IN to 0xFF96D2F0.toInt(),   // 印痕：天蓝
+                Slot.DISK_OUT to 0xFF66CCFF.toInt(),  // 晕带：亮蓝
+                Slot.GLOW to 0xFF8C9BAF.toInt()       // 长尾：雾蓝灰
+            )
+        ),
+        Preset(
+            "纸上的洞（墨）", mapOf(
+                Slot.VOID to 0xFF0A0A0C.toInt(),
+                Slot.RING to 0xFFFFF1D8.toInt(),
+                Slot.DISK_IN to 0xFF6E6350.toInt(),
+                Slot.DISK_OUT to 0xFF4A4238.toInt(),
+                Slot.GLOW to 0xFF282622.toInt()
             )
         ),
         Preset(
