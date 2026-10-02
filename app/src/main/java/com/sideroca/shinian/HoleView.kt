@@ -61,6 +61,12 @@ class HoleView @JvmOverloads constructor(
     private var eatenH = 1
     private var onEatenDone: (() -> Unit)? = null
 
+    /**
+     * ★ 用**真实时间**推进，不用"每帧 1/60 秒"。
+     *   后者在 120Hz 屏上会让速度**直接翻倍** —— 那多半也是用户觉得"太快"的一部分原因。
+     */
+    private var lastNanos = 0L
+
     private val matrix = Matrix()
 
     init {
@@ -139,6 +145,7 @@ class HoleView @JvmOverloads constructor(
         eatenA0 = atan2(dy, dx)
 
         v.visibility = View.INVISIBLE
+        lastNanos = 0L                 // 从 0 起算真实时间
         active = true
         invalidate()
     }
@@ -170,22 +177,49 @@ class HoleView @JvmOverloads constructor(
 
         val e = eaten
         if (e != null) {
-            eatenT += 1f / 60f
+            // ★ 真实时间推进（帧率无关）—— 120Hz 屏上不会翻倍
+            val now = System.nanoTime()
+            val dt = if (lastNanos == 0L) 1f / 60f
+            else ((now - lastNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
+            lastNanos = now
+            eatenT += dt
+
             val p = (eatenT / EATEN_DUR).coerceIn(0f, 1f)
-            // 半径一路收到视界；角度用 smoothstep → 中段转得最猛
-            val r = eatenR0 * (1f - p).pow(0.9f) + hole.radius * 0.10f
-            val ang = eatenA0 + TURNS * TWO_PI * (p * p * (3f - 2f * p))
+            val rIn = hole.radius * SPIN_R          // ★ 只在视界到 3R 这一圈里绕
+
+            // 半径：**先径向飞进来（几乎不转），到了 3R 才开始绕**
+            //   —— 原来是一路慢慢收，所以大部分圈数在很远的地方转（用户："在外围旋转，有点奇怪"）
+            val r: Float
+            val spinQ: Float
+            if (p < FLY) {
+                val q = p / FLY
+                r = eatenR0 + (rIn - eatenR0) * (q * q)     // 缓入：越飞越快地落下来
+                spinQ = 0f
+            } else {
+                val q = (p - FLY) / (1f - FLY)
+                r = rIn * (1f - q).pow(0.80f)
+                spinQ = q
+            }
+
+            // 角度：飞行段几乎不转，绕行段集中转 TURNS 圈（中段最快 = 开普勒的"内快外慢"）
+            val ang = eatenA0 + TURNS * TWO_PI * (spinQ * spinQ * (3f - 2f * spinQ))
             val x = hole.cx + r * cos(ang)
             val y = hole.cy + r * sin(ang)
-            // 先慢后快变小（和字一样的曲线），外加朝向跟着转
-            val sc = ((r / eatenR0).coerceIn(0.02f, 1f)).pow(0.6f)
+
+            // 大小：**飞进来时保持原大小**（还没碰到就不该变小），到 3R 之后才开始缩，且先慢后快
+            val sc = if (p < FLY) 1f else ((r / rIn).coerceIn(0.05f, 1f)).pow(0.55f)
+
+            // 透明度：只在最后 18% 淡出
+            val fade = if (p < 0.82f) 1f else (1f - (p - 0.82f) / 0.18f).coerceIn(0f, 1f)
 
             canvas.save()
             canvas.translate(x - eatenW / 2f, y - eatenH / 2f)
             matrix.setScale(sc, sc, eatenW / 2f, eatenH / 2f)
             canvas.concat(matrix)
+            e.alpha = fade
             e.draw(canvas)                       // ★ 直接把真块画进来
             canvas.restore()
+            e.alpha = 1f
 
             if (p >= 1f) {
                 eaten = null
@@ -202,8 +236,27 @@ class HoleView @JvmOverloads constructor(
     }
 
     private companion object {
-        const val EATEN_DUR = 0.95f
-        const val TURNS = 4.2f
+        /**
+         * 吞噬总时长。
+         * ★ 原来 0.95 秒 + 4.2 圈 = **每秒 4.4 圈**，用户实测："旋转速度实在太快了"。
+         *   现在 1.75 秒 + 3.2 圈 = 每秒 ~1.8 圈，而且**集中在靠近视界那一小段**转。
+         */
+        const val EATEN_DUR = 1.75f
+
+        /** 绕行圈数（只在 SPIN_R 到视界这一圈里转） */
+        const val TURNS = 3.2f
+
+        /**
+         * ★ 绕行的半径上限 = **3R**。
+         *   3 r_s 正是真实黑洞的 **ISCO（最内稳定圆轨道）** —— 物质在这个半径上才是"绕着转"的。
+         *   原来是"从原位置一路慢慢收到中心"，所以**大部分圈数在很远的地方转**，
+         *   那既不物理、看着也怪（用户原话："在外围旋转，这有点奇怪"）。
+         */
+        const val SPIN_R = 3.0f
+
+        /** 前 35% 的时间只做一件事：**径向飞进来**（几乎不转） */
+        const val FLY = 0.35f
+
         const val TWO_PI = 6.2831855f
     }
 }
