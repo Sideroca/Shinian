@@ -92,6 +92,15 @@ class HoleFx(private val density: Float) {
     /** 「被指到」时鼓一下（首页拖东西靠近洞口时用） */
     var flare = 1f
 
+    /**
+     * **休眠程度**：`0` = 完全苏醒（正在吃），`1` = 完全休眠。
+     *
+     * 真实黑洞就是这样：**没有东西吃的时候，吸积盘会冷掉、暗掉**，
+     * 只剩一个黑点加一圈极淡的环（人马座 A* 平时就这模样）。
+     * 首页那颗平时就处在休眠态 —— 它既给位置提示、又不吵。
+     */
+    var dormant = 0f
+
     /** 盘面倾角：0 = 正视，1 = 侧视（0.55 左右最像 Interstellar 那张） */
     var inclination = 0.55f
 
@@ -332,7 +341,12 @@ class HoleFx(private val density: Float) {
      *  · 吸积盘用径向渐变填，中间那一圈最亮
      */
     private fun drawHole(canvas: Canvas) {
-        val r = radius * flare
+        // 休眠：缩小、盘暗掉、辉光收敛、只剩一线光子环（但视界**永远是黑的**）
+        val d = dormant.coerceIn(0f, 1f)
+        val r = radius * flare * (1f - 0.48f * d)
+        val diskA = 1f - d
+        val glowA = 0.22f + 0.78f * (1f - d)
+        val ringA = 0.40f + 0.60f * (1f - d)
         val hx = cx + driftX
         val hy = cy + driftY
         val ro = r * diskOuter
@@ -342,50 +356,53 @@ class HoleFx(private val density: Float) {
         for (i in 6 downTo 1) {
             val f = i / 6f
             solid.color = cGlow
-            solid.alpha = (30 * (1f - f * 0.55f)).toInt().coerceIn(0, 70)
+            solid.alpha = (30 * (1f - f * 0.55f) * glowA).toInt().coerceIn(0, 70)
             canvas.drawCircle(hx, hy, r * (1.08f + f * 2.8f), solid)
         }
 
         // ② 吸积盘：压扁的径向渐变圆盘
         //    （视界最后才画 → 天然把中间挖空成一个环，不用算 annulus）
-        ensureDiskShader(ro)
-        canvas.save()
-        canvas.translate(hx, hy)
-        canvas.scale(1f, inclination)
-        canvas.drawCircle(0f, 0f, ro, diskPaint)
-        canvas.restore()
+        if (diskA > 0.02f) {
+            ensureDiskShader(ro)
+            diskPaint.alpha = (255 * diskA).toInt().coerceIn(0, 255)
+            canvas.save()
+            canvas.translate(hx, hy)
+            canvas.scale(1f, inclination)
+            canvas.drawCircle(0f, 0f, r * diskOuter, diskPaint)
+            canvas.restore()
+        }
 
         // ③ 盘内亮纹：两圈，让盘"有丝"
         ring.color = cIn
-        ring.alpha = 215
+        ring.alpha = (215 * ringA).toInt().coerceIn(0, 255)
         ring.strokeWidth = (r * 0.10f).coerceAtLeast(1f)
         oval.set(hx - r * 1.90f, hy - r * 1.90f * inclination, hx + r * 1.90f, hy + r * 1.90f * inclination)
         canvas.drawOval(oval, ring)
-        ring.alpha = 150
+        ring.alpha = (150 * ringA).toInt().coerceIn(0, 255)
         ring.strokeWidth = (r * 0.07f).coerceAtLeast(1f)
         oval.set(hx - r * 2.45f, hy - r * 2.45f * inclination, hx + r * 2.45f, hy + r * 2.45f * inclination)
         canvas.drawOval(oval, ring)
 
         // ④ ★「翘起来的那半个」—— Interstellar 那个画面的标志
         ring.color = cRing
-        ring.alpha = 175
+        ring.alpha = (175 * ringA).toInt().coerceIn(0, 255)
         ring.strokeWidth = (r * 0.15f).coerceAtLeast(1.5f)
         oval.set(hx - r * 1.55f, hy - r * (1f + inclination) * 1.25f, hx + r * 1.55f, hy - r * 0.10f)
         canvas.drawOval(oval, ring)
 
         // ⑤ 光子环：双道（外层暖光 + 内层白亮），再叠一段更亮的多普勒弧
         ring.color = cGlow
-        ring.alpha = 205
+        ring.alpha = (205 * ringA).toInt().coerceIn(0, 255)
         ring.strokeWidth = (r * 0.17f).coerceAtLeast(2f)
         canvas.drawCircle(hx, hy, r * 1.07f, ring)
 
         ring.color = cRing
-        ring.alpha = 255
+        ring.alpha = (255 * ringA).toInt().coerceIn(0, 255)
         ring.strokeWidth = (r * 0.065f).coerceAtLeast(1.2f)
         canvas.drawCircle(hx, hy, r * 1.045f, ring)
 
         ring.strokeWidth = (r * 0.115f).coerceAtLeast(1.5f)
-        ring.alpha = 245
+        ring.alpha = (245 * ringA).toInt().coerceIn(0, 255)
         oval.set(hx - r * 1.045f, hy - r * 1.045f, hx + r * 1.045f, hy + r * 1.045f)
         canvas.drawArc(oval, -62f, 124f, false, ring)
 

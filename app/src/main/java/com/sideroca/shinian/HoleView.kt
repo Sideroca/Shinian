@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.util.AttributeSet
 import android.view.View
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
@@ -67,6 +68,7 @@ class HoleView @JvmOverloads constructor(
         isFocusable = false
         hole.alwaysVisible = true          // 首页这颗是常驻的
         hole.drift = false                 // 平时不动
+        hole.dormant = 1f                  // ★ 平时是**休眠态**（黑点 + 极淡的环）
     }
 
     /**
@@ -109,6 +111,20 @@ class HoleView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
+        // ── 休眠 ⇄ 苏醒 的平滑过渡（约 0.45 秒）──
+        // 真实黑洞就是这样：**没有东西吃的时候，吸积盘会冷掉、暗掉**
+        // （人马座 A* 平时基本就是一个黑点加一圈极淡的环）。刚开始拖，它才醒过来。
+        val target = if (active) 0f else 1f
+        var transitioning = false
+        if (abs(hole.dormant - target) > 0.005f) {
+            val step = (1f / 0.45f) / 60f
+            hole.dormant = if (hole.dormant < target)
+                (hole.dormant + step).coerceAtMost(target)
+            else
+                (hole.dormant - step).coerceAtLeast(target)
+            transitioning = true
+        }
+
         val e = eaten
         if (e != null) {
             eatenT += 1f / 60f
@@ -139,7 +155,7 @@ class HoleView @JvmOverloads constructor(
         hole.draw(canvas)
 
         // 只有"在动"的时候才连续刷帧 —— 平时一帧就够（省电）
-        if (eaten != null || active) postInvalidateOnAnimation()
+        if (eaten != null || active || transitioning) postInvalidateOnAnimation()
     }
 
     private companion object {
