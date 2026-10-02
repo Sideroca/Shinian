@@ -92,6 +92,14 @@ class MainActivity : AppCompatActivity() {
         }
         curPage = Settings.currentPage()
 
+        // ── 垃圾桶 → 固定黑洞 ──
+        // 黑洞画在覆盖层上；垃圾桶原来的图标全部隐藏，只留 trashDisc 当"位置锚点"
+        holeView = findViewById(R.id.holeView)
+        findViewById<android.widget.ImageView>(R.id.trashCan).visibility = View.GONE
+        findViewById<TextView>(R.id.trashX).visibility = View.GONE
+        findViewById<FrameLayout>(R.id.trashDisc).background = null
+        holeView.post { placeHole() }
+
         // 底部搜索条（留在本页：搜索模式）/ 正文字体 / 备份与恢复 / 回收站
         findViewById<TextView>(R.id.btnSearchBar).setOnClickListener { enterSearch() }
         Touch.press(findViewById(R.id.btnSearchBar), 0.97f)
@@ -661,10 +669,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
         applyTrashColors()
+        holeView.active = true          // 黑洞活过来（漂移 + 连续刷帧）
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
-    private fun confirmDeleteNote(n: Note) {
+    /** @param restore 用户点了取消时，要把这个块**放回去**（黑洞已经把它藏起来了） */
+    private fun confirmDeleteNote(n: Note, restore: View? = null) {
         AlertDialog.Builder(this)
             .setTitle("删除「" + viewLabel(n) + "」？")
             .setMessage("会移入回收站（可从「外观 → 回收站」找回）。")
@@ -672,7 +682,8 @@ class MainActivity : AppCompatActivity() {
                 Repo.softDelete(listOf(n.id))
                 renderFolders(Repo.folders().filter { it.pageId == curPage })
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton("取消") { _, _ -> restore?.visibility = View.VISIBLE }
+            .setOnCancelListener { restore?.visibility = View.VISIBLE }
             .show()
     }
 
@@ -1009,6 +1020,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
         applyTrashColors()
+        holeView.active = true          // 黑洞活过来（漂移 + 连续刷帧）
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
@@ -1023,6 +1035,30 @@ class MainActivity : AppCompatActivity() {
         g.x = rawX - hostLoc[0] - grabDX
         g.y = rawY - hostLoc[1] - grabDY
         updateTrashHot(rawX, rawY)
+    }
+
+    // ===== 首页那颗「固定黑洞」（垃圾桶的替身）=====
+    private lateinit var holeView: HoleView
+
+    /**
+     * 把黑洞放到"原来垃圾桶"的位置：**底部居中、离底 72dp**。
+     * （= 16dp 外边距 + 112dp 圆盘的一半。垃圾桶不显示时它的坐标是失效的，所以直接算。）
+     * 颜色直接取黑洞的 5 个语义槽 —— 和编辑器里那颗是同一套。
+     */
+    private fun placeHole() {
+        val root = findViewById<View>(android.R.id.content)
+        val w = if (root.width > 0) root.width else resources.displayMetrics.widthPixels
+        val h = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
+        val hole = holeView.hole
+        hole.cVoid = Settings.bhColor(Palette.Slot.VOID)
+        hole.cRing = Settings.bhColor(Palette.Slot.RING)
+        hole.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
+        hole.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
+        hole.cGlow = Settings.bhColor(Palette.Slot.GLOW)
+        hole.setRadius(dp(30f).toFloat())
+        hole.radiusMax = dp(58f).toFloat()
+        hole.moveTo(w / 2f, h - dp(72f).toFloat())
+        holeView.invalidate()
     }
 
     /** 靠近垃圾桶 → 「热」：放大 + 变红 + 轻震动（行业做法：磁性吸附、接近即高亮） */
@@ -1051,16 +1087,12 @@ class MainActivity : AppCompatActivity() {
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 
+    /**
+     * 垃圾桶已经变成黑洞：**不再画圆盘和红叉**，改成**让黑洞"鼓一下"**。
+     * （原来那套"变红 + 换背景图"作废 —— 现在"热"的表现是黑洞变大、光晕更亮。）
+     */
     private fun applyTrashColors() {
-        val x = findViewById<TextView>(R.id.trashX)
-        x.animate().alpha(if (trashHot) 1f else 0.55f).setDuration(140).start()
-        val can = findViewById<android.widget.ImageView>(R.id.trashCan)
-        can.imageTintList = android.content.res.ColorStateList.valueOf(
-            if (trashHot) 0xFFE0523F.toInt() else 0xFF23201A.toInt()
-        )
-        findViewById<View>(R.id.trashDisc).setBackgroundResource(
-            if (trashHot) R.drawable.bg_trash_disc_hot else R.drawable.bg_trash_disc
-        )
+        holeView.hot = trashHot
     }
 
     private fun endDrag(rawX: Float, rawY: Float, cancel: Boolean) {
@@ -1084,6 +1116,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.pageBar).visibility = View.VISIBLE
         trashHot = false
         applyTrashColors()
+        if (!droppedOnTrash) holeView.active = false
         dragOriginal = null
         dragFolder = null
         dragNote = null
@@ -1096,11 +1129,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (droppedOnTrash) {
-            orig.visibility = View.VISIBLE
-            if (note != null) {
-                confirmDeleteNote(note)
-            } else if (folder != null) {
-                confirmDeleteFolder(folder.name)
+            // ★ 交给黑洞：块自己转着被吸进去（视界会把它"吃掉"），
+            //   吞完再弹确认框 —— 点了取消就把块放回去
+            val target = orig
+            holeView.suck(target) {
+                if (note != null) {
+                    confirmDeleteNote(note, target)
+                } else if (folder != null) {
+                    confirmDeleteFolder(folder.name, target)
+                } else {
+                    target.visibility = View.VISIBLE
+                }
             }
             return
         }
@@ -1367,7 +1406,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun confirmDeleteFolder(name: String) {
+    private fun confirmDeleteFolder(name: String, restore: View? = null) {
         val n = Repo.inFolder(name).size
         val msg = if (n > 0) "其中的 " + n + " 条笔记会移入回收站。" else "这个文件夹是空的。"
         AlertDialog.Builder(this)
@@ -1378,7 +1417,8 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "已删除「" + name + "」", Toast.LENGTH_SHORT).show()
                 fillRows()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton("取消") { _, _ -> restore?.visibility = View.VISIBLE }
+            .setOnCancelListener { restore?.visibility = View.VISIBLE }
             .show()
     }
 

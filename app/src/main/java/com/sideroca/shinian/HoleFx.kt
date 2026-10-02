@@ -70,6 +70,15 @@ class HoleFx(private val density: Float) {
     private var driftX = 0f
     private var driftY = 0f
 
+    /**
+     * **常驻显示**（首页那颗"固定黑洞"用它）。
+     * 编辑器里是 false：只有在吞噬动画期间才画洞。
+     */
+    var alwaysVisible = false
+
+    /** 上一帧有没有画过洞（用来"再刷一帧擦掉鬼影"） */
+    private var lastPainted = false
+
     /** 5 个语义槽的颜色（由调用方从 Palette/Settings 灌进来） */
     var cVoid = 0xFF0A0A0C.toInt()
     var cRing = 0xFFFFF6E4.toInt()
@@ -79,6 +88,9 @@ class HoleFx(private val density: Float) {
 
     /** 吸积盘相对视界的外缘倍数 */
     var diskOuter = 3.1f
+
+    /** 「被指到」时鼓一下（首页拖东西靠近洞口时用） */
+    var flare = 1f
 
     /** 盘面倾角：0 = 正视，1 = 侧视（0.55 左右最像 Interstellar 那张） */
     var inclination = 0.55f
@@ -223,13 +235,25 @@ class HoleFx(private val density: Float) {
 
     // ───────────────────────── 每帧 ─────────────────────────
 
-    /** 推进并绘制。返回 true = 还有东西在动，宿主请续帧。 */
+    /** 推进并绘制。返回 true = **还有东西在动**（宿主请再刷一帧）。 */
     fun draw(canvas: Canvas): Boolean {
-        if (glyphs.isEmpty()) return false
-        val dt = FRAME
+        val hasGlyphs = glyphs.isNotEmpty()
+        val paintHole = hasGlyphs || alwaysVisible
 
+        if (!paintHole) {
+            // ★ 上一帧画过洞、这一帧不该画了 → **再刷一帧把那个洞擦掉**。
+            //   EditText 没有背景、框架不会自动清屏；少了这一步会在正文上留下一个黑洞"鬼影"。
+            if (lastPainted) {
+                lastPainted = false
+                return true
+            }
+            return false
+        }
+        lastPainted = true
+
+        val dt = FRAME
         // 漂移：**尺寸越大，飘得越快越远**（原视频里那颗就是"越大越躁"）
-        if (drift) {
+        if (hasGlyphs || drift) {
             val k = (radius / radiusMin).coerceIn(1f, 6f)
             driftT += dt * (0.7f + (k - 1f) * 0.55f)
             val amp = radius * 0.30f
@@ -238,17 +262,19 @@ class HoleFx(private val density: Float) {
         }
 
         // ① 先画字（洞后画 → 视界天然遮挡）
-        val it = glyphs.iterator()
-        while (it.hasNext()) {
-            val g = it.next()
-            g.t += dt
-            if (g.t >= g.dur) {
-                g.used = false
-                it.remove()
-                continue
+        if (hasGlyphs) {
+            val it = glyphs.iterator()
+            while (it.hasNext()) {
+                val g = it.next()
+                g.t += dt
+                if (g.t >= g.dur) {
+                    g.used = false
+                    it.remove()
+                    continue
+                }
+                if (g.t < 0f) continue                                // 还没起飞
+                drawGlyph(canvas, g)
             }
-            if (g.t < 0f) continue                                // 还没起飞
-            drawGlyph(canvas, g)
         }
 
         // ② 再画洞
@@ -306,7 +332,7 @@ class HoleFx(private val density: Float) {
      *  · 吸积盘用径向渐变填，中间那一圈最亮
      */
     private fun drawHole(canvas: Canvas) {
-        val r = radius
+        val r = radius * flare
         val hx = cx + driftX
         val hy = cy + driftY
         val ro = r * diskOuter

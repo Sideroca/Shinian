@@ -1,0 +1,150 @@
+package com.sideroca.shinian
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.util.AttributeSet
+import android.view.View
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * 首页那颗「**固定黑洞**」—— 垃圾桶的替身。
+ *
+ * 它是一个**覆盖层**：
+ *  · **不拦触摸**（不可点、不可聚焦）→ 手指照常操作下面的画布
+ *  · 洞本体**复用 [HoleFx]**（和编辑器里是同一套绘制、同一套颜色槽）
+ *  · 「吞块」**不走位图快照**，而是把那个 View **直接画进来**（canvas + 矩阵）——
+ *    所以块本身（带它的背景、文字、圆角）真的会转着被吸进去，而且**零额外内存**
+ *
+ * 省电：不拖动的时候它只画一帧**静态**的洞（不连续刷帧）；一开始拖，它才活过来。
+ */
+class HoleView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : View(context, attrs) {
+
+    val hole = HoleFx(resources.displayMetrics.density)
+
+    /** 拖拽中 = 活起来（漂移 + 连续刷帧）；平时静着 */
+    var active = false
+        set(v) {
+            if (field != v) {
+                field = v
+                hole.drift = v
+                invalidate()
+                if (v) postInvalidateOnAnimation()
+            }
+        }
+
+    /** 拖到洞口附近 = 鼓一下 */
+    var hot = false
+        set(v) {
+            if (field != v) {
+                field = v
+                hole.flare = if (v) 1.16f else 1f
+                invalidate()
+            }
+        }
+
+    // ── 正在被吞的块（拖拽本来就是单指，同一时刻只会有一个）──
+    private var eaten: View? = null
+    private var eatenT = 0f
+    private var eatenR0 = 1f
+    private var eatenA0 = 0f
+    private var eatenW = 1
+    private var eatenH = 1
+    private var onEatenDone: (() -> Unit)? = null
+
+    private val matrix = Matrix()
+
+    init {
+        // ★ 不拦触摸：手指要能穿过它去操作下面的画布
+        isClickable = false
+        isFocusable = false
+        hole.alwaysVisible = true          // 首页这颗是常驻的
+        hole.drift = false                 // 平时不动
+    }
+
+    /**
+     * 把一个块交给黑洞吃掉。
+     *
+     * @param v      被吞的视图（会先被设为 INVISIBLE，由动画"代画"它）
+     * @param onDone 吞完的回调 —— 由调用方决定这个块是**删掉**还是**复原**
+     */
+    fun suck(v: View, onDone: () -> Unit) {
+        eaten = v
+        onEatenDone = onDone
+        eatenT = 0f
+        eatenW = v.width.coerceAtLeast(1)
+        eatenH = v.height.coerceAtLeast(1)
+
+        val a = IntArray(2)
+        v.getLocationInWindow(a)
+        val b = IntArray(2)
+        getLocationInWindow(b)
+        val bx = (a[0] - b[0]) + eatenW / 2f
+        val by = (a[1] - b[1]) + eatenH / 2f
+        val dx = bx - hole.cx
+        val dy = by - hole.cy
+        eatenR0 = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+        eatenA0 = atan2(dy, dx)
+
+        v.visibility = View.INVISIBLE
+        active = true
+        invalidate()
+    }
+
+    /** 取消吞噬（用户点了"取消"）—— 把块放回去 */
+    fun unSuck() {
+        eaten?.visibility = View.VISIBLE
+        eaten = null
+        onEatenDone = null
+        active = false
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        val e = eaten
+        if (e != null) {
+            eatenT += 1f / 60f
+            val p = (eatenT / EATEN_DUR).coerceIn(0f, 1f)
+            // 半径一路收到视界；角度用 smoothstep → 中段转得最猛
+            val r = eatenR0 * (1f - p).pow(0.9f) + hole.radius * 0.10f
+            val ang = eatenA0 + TURNS * TWO_PI * (p * p * (3f - 2f * p))
+            val x = hole.cx + r * cos(ang)
+            val y = hole.cy + r * sin(ang)
+            // 先慢后快变小（和字一样的曲线），外加朝向跟着转
+            val sc = ((r / eatenR0).coerceIn(0.02f, 1f)).pow(0.6f)
+
+            canvas.save()
+            canvas.translate(x - eatenW / 2f, y - eatenH / 2f)
+            matrix.setScale(sc, sc, eatenW / 2f, eatenH / 2f)
+            canvas.concat(matrix)
+            e.draw(canvas)                       // ★ 直接把真块画进来
+            canvas.restore()
+
+            if (p >= 1f) {
+                eaten = null
+                active = false
+                onEatenDone?.invoke()
+                onEatenDone = null
+            }
+        }
+
+        hole.draw(canvas)
+
+        // 只有"在动"的时候才连续刷帧 —— 平时一帧就够（省电）
+        if (eaten != null || active) postInvalidateOnAnimation()
+    }
+
+    private companion object {
+        const val EATEN_DUR = 0.95f
+        const val TURNS = 4.2f
+        const val TWO_PI = 6.2831855f
+    }
+}

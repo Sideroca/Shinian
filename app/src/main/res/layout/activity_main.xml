@@ -116,6 +116,15 @@
             android:layout_marginEnd="10dp"
             android:layout_marginBottom="74dp" />
     </LinearLayout>
+    <!-- 首页那颗「固定黑洞」—— 垃圾桶的替身。
+         ★ 不拦触摸（clickable/focusable 都是 false）→ 手指照常操作下面的画布 -->
+    <com.sideroca.shinian.HoleView
+        android:id="@+id/holeView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false" />
+
     <LinearLayout
         android:id="@+id/trashChip"
         android:layout_width="wrap_content"
