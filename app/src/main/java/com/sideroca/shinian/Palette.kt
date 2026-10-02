@@ -59,6 +59,16 @@ object Palette {
      * 第二套直接用用户自己的九色 —— "你的黑洞，默认就是你的颜色"。
      */
     val PRESETS: List<Preset> = listOf(
+        // ★ 第一套是**默认**：A 皮肤「纸上的洞」——结构求真（亮线紧贴黑圆）、材质求纸（暖灰不发光）
+        Preset(
+            "纸上的洞", mapOf(
+                Slot.VOID to 0xFF0A0A0C.toInt(),      // 视界：近黑
+                Slot.RING to 0xFFFFF1D8.toInt(),      // 亮线：奶油（她画稿里实测的色）
+                Slot.DISK_IN to 0xFF6E6350.toInt(),   // 印痕：极淡的暖灰
+                Slot.DISK_OUT to 0xFF4A4238.toInt(),  // 暗带：暖灰
+                Slot.GLOW to 0xFF282622.toInt()       // 长尾：更暗的暖灰
+            )
+        ),
         Preset(
             "物理黑体", mapOf(
                 Slot.VOID to 0xFF0A0A0C.toInt(),

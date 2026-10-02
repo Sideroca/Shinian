@@ -139,11 +139,8 @@ class HoleFx(private val density: Float) {
     private val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val solid = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val oval = RectF()
 
     /** 吸积盘：用**径向渐变**填一个压扁的圆盘（比纯色描边亮得多，也真得多） */
-    private val diskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private var diskShaderR = -1f
     private val bmpCache = HashMap<String, Bitmap>()
 
     /**
@@ -361,129 +358,114 @@ class HoleFx(private val density: Float) {
      *  · 辉光用多层半透明圆叠出来（不用模糊）
      *  · 吸积盘用径向渐变填，中间那一圈最亮
      */
-    private fun drawHole(canvas: Canvas) {
-        val d = dormant.coerceIn(0f, 1f)
-        val r = radius * flare * (1f - 0.48f * d)
-        val diskA = 1f - d
-        val glowA = 0.22f + 0.78f * (1f - d)
-        val ringA = 0.40f + 0.60f * (1f - d)
-        val hx = cx + driftX
-        val hy = cy + driftY
-        val minPx = (density).coerceAtLeast(1f)
 
-        // ① 外层暗晕
-        //   参考项目是**暗底终端**（#17191B），靠"发亮"取胜；
-        //   我们的底是**米白纸**，同一个洞得反过来读 —— 用一圈**暗晕**表达"空间被扭曲"。
-        //   半径到 3.2R（子代理实测的"外晕"），**峰值 alpha ≈0.14**，只和背景差一点点。
-        solid.style = Paint.Style.FILL
-        solid.color = 0xFF2A2620.toInt()
-        var i = 6
-        while (i >= 1) {
-            val f = i / 6f
-            solid.alpha = (36 * (1f - f * 0.62f) * glowA).toInt().coerceIn(0, 40)
-            canvas.drawCircle(hx, hy, r * (1.15f + f * 2.05f), solid)
-            i--
-        }
+    // ───────────────────── A 皮肤：结构求真 + 材质求纸 ─────────────────────
+    //
+    // 用户拍板：「哪一种更真实就用哪一个」→ 选 A：**光子环紧贴视界**才是真的
+    // （那是光绕黑洞好几圈才逃出来的一圈），发亮的盘在更外面。
+    //
+    // ★ 两个场都用 **RadialGradient 编码 α 斜坡** —— 这就是"连续场"在 Canvas 上的写法，
+    //   不叠层、不谈 per-layer α（那条路上我今天摔过两次）。
+    //
+    // ★ 坐标系**就地解决**（这一招消掉了今天反复咬我们的"圆/椭圆"）：
+    //   · **暗带**在 `canvas.scale(1, incl)` 里画 → 局部半径 ρ **就是**椭圆半径 re ✓
+    //   · **长尾**不缩放          → 局部半径 ρ **就是**屏幕半径 rs ✓
+    //   → "盘用椭圆、晕用圆"这条规则，在代码里就是"一处在 scale 里、一处不在"。
+    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tailPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var gradR = -1f
 
-        // ② 光子环：**极细**（实测 0.06R，钳到 1.2~3dp）—— 一粗一糊就成甜甜圈了
-        ring.style = Paint.Style.STROKE
-        ring.color = cRing
-        ring.alpha = (255 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.06f).coerceIn(density * 1.2f, density * 3f)
-        canvas.drawCircle(hx, hy, r * 1.035f, ring)
-        // 外面再罩一层**很淡**的晕（不是粗环，只是让它别像贴上去的）
-        ring.alpha = (70 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.10f).coerceAtLeast(minPx * 2f)
-        canvas.drawCircle(hx, hy, r * 1.10f, ring)
+    /** 倾角：短轴/长轴。子窗从**渲染**里量出 0.551 / 0.545 → 取 0.55 */
+    private val incl = 0.55f
 
-        // 洞边缘的**暖光**（cGlow）—— 在浅色纸上，"发光"要靠暖色，不是靠更亮
-        ring.color = cGlow
-        ring.alpha = (130 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.20f).coerceAtLeast(minPx * 2f)
-        canvas.drawCircle(hx, hy, r * 1.14f, ring)
-
-        // ③ 远侧盘：视界**上方**的一条细弧（"翘起来的那半个"，140°）
-        ring.color = cRing
-        ring.alpha = (215 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.075f).coerceAtLeast(minPx * 1.2f)
-        oval.set(hx - r * 1.20f, hy - r * 1.20f, hx + r * 1.20f, hy + r * 1.20f)
-        canvas.drawArc(oval, 200f, 140f, false, ring)
-
-        // ④ 近侧盘：视界**下方**的厚亮月牙（"下厚"）
-        //    起始角随 spin 轻轻摆动 —— 这就是"盘在流"的观感（子代理草稿里的做法，这里只做小幅摆动，
-        //    免得"下厚"的结构被转跑）
-        val wob = kotlin.math.sin(spin * TWO_PI) * 11f
-        ring.color = cOut
-        ring.alpha = (235 * ringA).toInt().coerceIn(0, 255)
-        ring.strokeWidth = (r * 0.34f).coerceAtLeast(minPx * 3f)
-        oval.set(hx - r * 1.22f, hy - r * 1.22f, hx + r * 1.22f, hy + r * 1.22f)
-        canvas.drawArc(oval, 18f + wob, 144f, false, ring)
-
-        // ⑤ 盘内暖光（薄薄一层，只为了有"温度"）
-        if (diskA > 0.02f) {
-            ensureDiskShader(r * diskOuter)
-            diskPaint.alpha = (150 * diskA).toInt().coerceIn(0, 255)
-            canvas.save()
-            canvas.translate(hx, hy)
-            canvas.scale(1f, inclination)
-            canvas.drawCircle(0f, 0f, r * diskOuter, diskPaint)
-            canvas.restore()
-        }
-
-        // ⑥ 视界：**真黑、边缘锐利、内部无灰雾**（参考图实测整圆 = #000000）
-        solid.color = cVoid
-        solid.alpha = 255
-        canvas.drawCircle(hx, hy, r, solid)
-
-        // ⑦ ★★ **前盘细线：一条笔直亮线横穿黑圆** ★★
-        //    这一条是"这是黑洞"和"这是个发光圆环"的分水岭（子代理的原话）。
-        //    用分段画 + 两端淡出，避免每帧 new 一个 LinearGradient。
-        val span = r * 1.85f
-        val lw = (r * 0.05f).coerceIn(density * 1.2f, density * 2.5f)
-        val segs = 10
-        solid.style = Paint.Style.FILL
-        var k = 0
-        while (k < segs) {
-            val t0 = k / segs.toFloat()
-            val t1 = (k + 1) / segs.toFloat()
-            val mid = (t0 + t1) / 2f
-            val a = (1f - kotlin.math.abs(mid - 0.5f) * 2f).coerceIn(0f, 1f)
-            val alpha = (255 * a * a * ringA).toInt().coerceIn(0, 255)
-            if (alpha >= 4) {
-                solid.color = cRing
-                solid.alpha = alpha
-                canvas.drawRect(
-                    hx - span + 2 * span * t0, hy - lw / 2f,
-                    hx - span + 2 * span * t1, hy + lw / 2f, solid
-                )
-            }
-            k++
-        }
-    }
-
-    /** 吸积盘的径向渐变：只在半径变了才重建（否则每帧 new 一个 Shader 就是给 GC 上供） */
-    private fun ensureDiskShader(ro: Float) {
-        if (kotlin.math.abs(diskShaderR - ro) < 1f && diskPaint.shader != null) return
-        diskShaderR = ro
-        diskPaint.shader = try {
+    private fun ensureGrads(r: Float) {
+        if (Math.abs(gradR - r) < 0.5f && bandPaint.shader != null) return
+        gradR = r
+        // ① 暗带（椭圆空间）：1.19R~1.72R；峰值"与纸差 ≈96" → α ≈ 96/177 ≈ 0.54
+        bandPaint.shader = try {
             RadialGradient(
-                0f, 0f, ro,
+                0f, 0f, r * 2.6f,
                 intArrayOf(
-                    0,
-                    withA(cIn, 200),
-                    withA(cIn, 245),
-                    withA(cOut, 225),
-                    withA(cOut, 95),
-                    0
+                    0, withA(cOut, 0f),
+                    withA(cOut, 0.18f), withA(cOut, 0.54f),
+                    withA(cOut, 0.42f), withA(cOut, 0.12f), 0
                 ),
-                floatArrayOf(0f, 0.32f, 0.46f, 0.68f, 0.88f, 1f),
+                floatArrayOf(0f, 1.19f / 2.6f, 1.45f / 2.6f, 1.72f / 2.6f, 2.10f / 2.6f, 1f),
                 Shader.TileMode.CLAMP
             )
         } catch (t: Throwable) {
-            Logs.e("HoleFx", t, "吸积盘渐变创建失败")
-            null
+            Logs.e("HoleFx", t, "暗带渐变失败"); null
+        }
+        // ② 长尾（屏幕空间）：幂律 136/rs^2.14；**盘内硬置零**（否则灰会从洞里漏出来）
+        tailPaint.shader = try {
+            val n = 12
+            val cols = IntArray(n + 1)
+            val pos = FloatArray(n + 1)
+            for (i in 0..n) {
+                val rr = 1.0f + 5.0f * i / n
+                pos[i] = rr / 6.0f
+                val diff = if (rr < 1.25f) 0f else 136f / Math.pow(rr.toDouble(), 2.14).toFloat()
+                cols[i] = withA(cGlow, (diff / 206f).coerceIn(0f, 1f))
+            }
+            RadialGradient(0f, 0f, r * 6f, cols, pos, Shader.TileMode.CLAMP)
+        } catch (t: Throwable) {
+            Logs.e("HoleFx", t, "长尾渐变失败"); null
         }
     }
+
+    /**
+     * 洞本体（A 皮肤）。
+     * 顺序：长尾 → 暗带 → 印痕 → **亮线** → **视界**（最后画，压掉一切）。
+     */
+    private fun drawHole(canvas: Canvas) {
+        val d = dormant.coerceIn(0f, 1f)
+        val r = radius * flare * (1f - 0.42f * d)        // 休眠：缩小 42%
+        if (r < 1f) return
+        ensureGrads(r)
+        val hx = cx + driftX
+        val hy = cy + driftY
+        val dim = 1f - 0.62f * d                          // 休眠：整体变淡（但不清零）
+        val dimA = (255 * dim).toInt().coerceIn(0, 255)
+
+        canvas.save()
+        canvas.translate(hx, hy)
+
+        // ① 长尾（屏幕空间 = 圆）：几乎看不见的淡影，铺到 6R
+        tailPaint.alpha = dimA
+        canvas.drawCircle(0f, 0f, r * 6f, tailPaint)
+
+        canvas.save()
+        canvas.scale(1f, incl)                            // ★ 此后局部半径 = 椭圆半径 re
+
+        // ② 暗带（椭圆）：纸被压过的痕
+        bandPaint.alpha = dimA
+        canvas.drawCircle(0f, 0f, r * 2.6f, bandPaint)
+
+        // ③ 印痕：3 圈同心，很淡
+        ring.style = Paint.Style.STROKE
+        ring.color = cIn
+        ring.alpha = (26 * dim).toInt().coerceIn(0, 255)
+        ring.strokeWidth = (r * 0.10f).coerceAtLeast(density)
+        for (q in floatArrayOf(1.30f, 1.50f, 1.70f)) canvas.drawCircle(0f, 0f, r * q, ring)
+
+        // ④ ★ 亮线：**紧贴视界** —— 这是 A 的骨（真实黑洞的光子环就在这儿）
+        ring.color = cRing
+        ring.alpha = dimA
+        ring.strokeWidth = (r * 0.055f).coerceAtLeast(density * 1.1f)
+        canvas.drawCircle(0f, 0f, r * 1.09f, ring)
+
+        // ⑤ 视界：**纯黑**，最后画 → 压掉一切
+        solid.style = Paint.Style.FILL
+        solid.color = cVoid
+        solid.alpha = 255
+        canvas.drawCircle(0f, 0f, r, solid)
+
+        canvas.restore()
+        canvas.restore()
+    }
+
+    private fun withA(color: Int, a: Float): Int =
+        (color and 0x00FFFFFF) or ((a.coerceIn(0f, 1f) * 255f).toInt() shl 24)
 
     private fun withA(color: Int, a: Int): Int = (color and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
