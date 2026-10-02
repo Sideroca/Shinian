@@ -58,6 +58,11 @@ class EditActivity : AppCompatActivity() {
     private val redoStack = ArrayDeque<Snap>()
     private var prevSnap: Snap? = null
     private var lastChangeAt = 0L
+
+    // ★ 跨进出也能撤销：记住"打开这篇笔记时的样子"，离开时若变了就留一份给下次
+    private var openedId = -1L
+    private var openedTitle: String? = null
+    private var openedContent: String? = null
     private var suppress = false
 
     private lateinit var lookBar: LookBar
@@ -180,6 +185,19 @@ class EditActivity : AppCompatActivity() {
         findViewById<ImageView>(R.id.tvRedo).setOnClickListener { redo() }
 
         prevSnap = snapshot()
+
+        // ★★ **让撤销能跨进出**：撤销栈是本页的内存，退出页面就没了 ✗
+        //   所以"离页前做的改动"本来撤不回来（用户实测：退出再进，返回键就失效了）。
+        //   这里把「上次离开这篇笔记之前的样子」塞进撤销栈的**栈底** ——
+        //   于是"按返回键"能一路撤回上次离开前的状态。**只补一步，不是整个历史**（那是另一回事）。
+        openedId = note.id
+        openedTitle = note.title
+        openedContent = note.content
+        Settings.prevNoteContent(note.id)?.let { pc ->
+            undoStack.addLast(Snap(Settings.prevNoteTitle(note.id) ?: note.title, SpannableStringBuilder(RichText.fromJson(this, pc, d))))
+            Settings.setPrevNote(note.id, null, null)   // 用掉就清，免得重复塞
+            updateButtons()
+        }
         etTitle.addTextChangedListener(watcher)
         etContent.addTextChangedListener(watcher)
         updateButtons()
@@ -1273,6 +1291,23 @@ class EditActivity : AppCompatActivity() {
     private fun updateButtons() {
         findViewById<ImageView>(R.id.tvUndo).alpha = if (undoStack.isEmpty()) 0.3f else 1f
         findViewById<ImageView>(R.id.tvRedo).alpha = if (redoStack.isEmpty()) 0.3f else 1f
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // ★ 内容变了 → 把"打开时的样子"留下，下次进来就能撤回去
+        try {
+            if (openedId > 0 && openedContent != null) {
+                val now = RichText.toJson(etContent.text, d)
+                if (now != openedContent) {
+                    Settings.setPrevNote(openedId, openedTitle ?: etTitle.text.toString(), openedContent!!)
+                } else {
+                    Settings.setPrevNote(openedId, null, null)
+                }
+            }
+        } catch (e: Exception) {
+            Logs.e("EditActivity", e, "离页留快照失败")
+        }
     }
 
     override fun onResume() {

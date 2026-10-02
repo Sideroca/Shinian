@@ -233,6 +233,24 @@ object Settings {
         ed.apply()
     }
 
+    // ===== 「上次离开这篇笔记之前的样子」=====
+    // 用来让**撤销能跨进出**：撤销栈是页面的内存，退出就没了；
+    // 所以离开时把"打开时的样子"留一份，下次进来塞进撤销栈的栈底。
+    fun prevNoteContent(id: Long): String? = sp.getString("prev_c_$id", null)
+    fun prevNoteTitle(id: Long): String? = sp.getString("prev_t_$id", null)
+
+    fun setPrevNote(id: Long, title: String?, content: String?) {
+        val ed = sp.edit()
+        if (title == null || content == null) {
+            ed.remove("prev_c_$id")
+            ed.remove("prev_t_$id")
+        } else {
+            ed.putString("prev_c_$id", content)
+            ed.putString("prev_t_$id", title)
+        }
+        ed.apply()
+    }
+
     // ===== 首页分页 =====
     fun currentPage(): Long = sp.getLong("cur_page", 1L)
 
