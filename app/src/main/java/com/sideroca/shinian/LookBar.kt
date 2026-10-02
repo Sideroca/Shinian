@@ -34,6 +34,14 @@ class LookBar(
     /** 壁纸条的横向位置。**每次 rebuild 都会重建整条 → 不记住的话，用户挑完一张就弹回最左边** */
     private var wallScrollX = 0
 
+    /**
+     * ★ 壁纸条本体（HorizontalScrollView）。
+     *   原来靠 `c.getChildAt(0)` 去拿它 ✗ —— 但自从我加了**预览面板**（先 addView），
+     *   第 0 个孩子就变成预览了 → **强转永远失败 → wallScrollX 永远是 0 → 永远弹回最左**。
+     *   教训：**别用"孩子的序号"去认孩子**，它会因为别处插了一个而全部错位。
+     */
+    private var wallRow: HorizontalScrollView? = null
+
     /** 预览块的控件：滑杆要实时更新它们（否则整屏面板里看不到遮罩/透明的效果） */
     private var pvScrim: View? = null
     private val pvCards = ArrayList<View>()
@@ -115,8 +123,8 @@ class LookBar(
 
     fun rebuild() {
         val c = root ?: return
-        // ★ 先记住当前位置，重建完再滚回去
-        (c.getChildAt(0) as? HorizontalScrollView)?.let { wallScrollX = it.scrollX }
+        // ★ 先记住当前位置（**直接问那个字段**，不靠孩子序号），重建完无条件滚回去
+        wallRow?.let { wallScrollX = it.scrollX }
         c.removeAllViews()
         val d = activity.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
@@ -142,8 +150,9 @@ class LookBar(
         hsv.isHorizontalScrollBarEnabled = false
         hsv.addView(row)
         c.addView(hsv)
-        // 等量好之后再滚（scrollTo 需要内容已经布局过）
-        if (wallScrollX != 0) hsv.post { hsv.scrollTo(wallScrollX, 0) }
+        wallRow = hsv
+        // ★ **无条件**滚回去（原来写在 `if (wallScrollX != 0)` 里 → 一旦记住的是 0 就永不生效）
+        hsv.post { hsv.scrollTo(wallScrollX, 0) }
 
         val sr = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL

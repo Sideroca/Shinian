@@ -35,7 +35,7 @@ object Settings {
      *  · 蓝山星河 — 同上（豆包 AI 生成，去水印与增强，仅自用）
      */
     val openNames = listOf(
-        "书布", "星空夜", "墨金", "花瓣笺", "横线笺", "米纸云", "青叶", "薄荷糖", "黑革", "多肉", "雪山夜", "雪山星河", "蓝山星河"
+        "书布", "星空夜", "墨金", "花瓣笺", "横线笺", "米纸云", "青叶", "薄荷糖", "黑革", "多肉", "雪山星河", "蓝山星河"
     )
 
     private val assetCache = HashMap<String, Bitmap>()
@@ -119,6 +119,22 @@ object Settings {
                 }
             }
             ed.putBoolean("wall_retire_lanhu", true).apply()
+        }
+
+        // ★ 删掉「雪山夜」（原本 = open:10 → wl11.jpg）之后，索引 11/12 **各前移一位**。
+        //   不做这一步的话，用户现在正用着的「雪山星河 / 蓝山星河」会**悄悄换成别的图** ✗
+        //   （照抄上面 retire_lanhu 的写法；`all` 是快照，所以不会连锁替换）
+        if (!sp.getBoolean("wall_retire_snow", false)) {
+            val ed = sp.edit()
+            val all = sp.all.toMap()
+            for ((k, v) in all) {
+                when (v) {
+                    "open:10" -> ed.putString(k, "none")      // 雪山夜：已删
+                    "open:11" -> ed.putString(k, "open:10")   // 雪山星河 → 前移
+                    "open:12" -> ed.putString(k, "open:11")   // 蓝山星河 → 前移
+                }
+            }
+            ed.putBoolean("wall_retire_snow", true).apply()
         }
     }
 

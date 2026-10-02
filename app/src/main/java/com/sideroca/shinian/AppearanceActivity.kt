@@ -92,11 +92,16 @@ class AppearanceActivity : AppCompatActivity() {
             ContextCompat.getDrawable(this, if (target == "note") R.drawable.bg_chip_on else R.drawable.bg_badge)
 
         val row = findViewById<LinearLayout>(R.id.swRow)
+        // ★ 保住横向位置（诊断出自子窗：症状与 LookBar 同源）。
+        //   refresh() 会 removeAllViews 重建整条 → 内容一短，滚动就被夹回 0 → 弹回最左。
+        val hsv = row.parent as? android.widget.HorizontalScrollView
+        val keep = hsv?.scrollX ?: 0
         row.removeAllViews()
         Settings.presetNames.forEachIndexed { i, nm ->
             row.addView(buildSwatch(i, nm))
         }
         row.addView(buildCustomSwatch())
+        hsv?.post { hsv.scrollTo(keep, 0) }
 
         val slider = findViewById<SeekBar>(R.id.scrimBar)
         val p = Settings.scrim(target)

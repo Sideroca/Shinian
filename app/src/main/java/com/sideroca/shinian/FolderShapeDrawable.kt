@@ -268,10 +268,20 @@ object FolderStyle {
         return tp.measureText(text).toInt()
     }
 
+    // ★★ 长条的"占用"——**唯一来源**：
+    //   barFootprint（算块该多宽）和 makeFolderBlock（实际摆内边距与计数）**都从这里取**。
+    //   原来 barFootprint 里写的是个魔数 0.62f，而实际吃掉 0.42+0.30+0.24 = 0.96f ✗
+    //   → 名字实际拿到的宽度 = 测宽 − 0.34·base ≈ **少掉一个多汉字**（用户实测："只显示两个字"）。
+    //   病根还是那句话：**同一个量在两处各写一遍，迟早对不上。**
+    const val BAR_PAD_L = 0.42f
+    const val BAR_PAD_R = 0.30f
+    const val BAR_COUNT = 0.26f      // 两位计数（0.19·base 字号 ×2 + letterSpacing）的余量
+
     /** 长条占位（宽随文字） */
     fun barFootprint(basePx: Float, name: String): IntArray {
         val h = (basePx * 0.88f).toInt()
-        val w = measureText(name, fontPx(basePx, "bar", name)) + (basePx * 0.62f).toInt()
+        val chrome = (basePx * (BAR_PAD_L + BAR_PAD_R + BAR_COUNT)).toInt()
+        val w = measureText(name, fontPx(basePx, "bar", name)) + chrome
         return intArrayOf(maxOf(w, (basePx * 1.2f).toInt()), h)
     }
 

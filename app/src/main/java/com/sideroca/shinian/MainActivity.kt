@@ -836,7 +836,9 @@ class MainActivity : AppCompatActivity() {
             block.orientation = LinearLayout.HORIZONTAL
             block.gravity = Gravity.CENTER_VERTICAL
             block.background = FolderShapeDrawable("bar", fill, dp(1f).toFloat())
-            block.setPadding(dp(S * 0.42f), 0, dp(S * 0.30f), 0)
+            block.setPadding(
+                dp(S * FolderStyle.BAR_PAD_L), 0, dp(S * FolderStyle.BAR_PAD_R), 0
+            )
             val nameColor = FolderStyle.textColor(fill)
             val countColor =
                 if (fill == 0) ContextCompat.getColor(this@MainActivity, R.color.sub)
