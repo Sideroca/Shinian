@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:clipChildren="false"
+    android:clipToPadding="false">
 
     <View
         android:id="@+id/bgBase"
@@ -24,6 +26,8 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical"
         android:paddingTop="22dp">
 
@@ -114,7 +118,9 @@
             android:layout_marginStart="10dp"
             android:layout_marginTop="6dp"
             android:layout_marginEnd="10dp"
-            android:layout_marginBottom="74dp" />
+            android:layout_marginBottom="74dp"
+            android:clipChildren="false"
+            android:clipToPadding="false" />
     </LinearLayout>
     <!-- 首页那颗「固定黑洞」—— 垃圾桶的替身。
          ★ 不拦触摸（clickable/focusable 都是 false）→ 手指照常操作下面的画布 -->

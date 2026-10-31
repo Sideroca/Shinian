@@ -71,6 +71,7 @@ object RichText {
                         Typeface.ITALIC -> arr.put(entry("I", st, en, 0f))
                     }
                     is UnderlineSpan -> arr.put(entry("U", st, en, 0f))
+                    is UnderlineGapSpan -> arr.put(entry("U", st, en, 0f))
                     is StrikethroughSpan -> arr.put(entry("S", st, en, 0f))
                     is ShadowSpan -> arr.put(entry("SH", st, en, 0f))
                     is RelativeSizeSpan -> arr.put(entry("SZ", st, en, s.sizeChange))
@@ -144,11 +145,20 @@ object RichText {
     }
 
     fun fromJson(c: Context, json: String, density: Float): CharSequence {
-        return try {
-            val j = JSONObject(json)
-            val sb = SpannableStringBuilder(j.optString("t", ""))
-            val arr = j.optJSONArray("s") ?: return sb
-            for (i in 0 until arr.length()) {
+        // ● 第一层：JSON 本身都解析不了 → 只能返回空（保留原内容由上层负责）
+        val j = try {
+            JSONObject(json)
+        } catch (e: Exception) {
+            Logs.e("RichText", e, "正文 JSON 解析失败")
+            return SpannableStringBuilder("")
+        }
+
+        // ★ 关键：先无条件取回正文文字。后面的 span 哪怕有一条坏掉，
+        //   也绝不能把整篇文字丢掉 —— 旧实现 catch 后返回空串，用户会看到“笔记突然空了”。
+        val sb = SpannableStringBuilder(j.optString("t", ""))
+        val arr = j.optJSONArray("s") ?: return sb
+        for (i in 0 until arr.length()) {
+            try {
                 val e = arr.optJSONArray(i) ?: continue
                 val type = e.optString(0)
                 var st = e.optInt(1, 0)
@@ -159,16 +169,17 @@ object RichText {
                 when (type) {
                     "B" -> sb.setSpan(BoldSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     "I" -> sb.setSpan(StyleSpan(Typeface.ITALIC), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    "U" -> sb.setSpan(UnderlineSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    "U" -> sb.setSpan(UnderlineGapSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     "S" -> sb.setSpan(StrikethroughSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     "SH" -> sb.setSpan(ShadowSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     "SZ" -> {
                         val f = e.optDouble(3, 1.0).toFloat()
-                        sb.setSpan(RelativeSizeSpan(f), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        // 段尾继续写字时沿用这一档字号（段落字号继承的第一层保险）
+                        sb.setSpan(RelativeSizeSpan(f), st, en, Spanned.SPAN_EXCLUSIVE_INCLUSIVE)
                     }
                     "Q" -> {
-                        sb.setSpan(QuoteBarSpan((4 * density).toInt(), 0xFFD8CDB4.toInt()), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        sb.setSpan(ForegroundColorSpan(0xFF8D8370.toInt()), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        sb.setSpan(QuoteBarSpan((4 * density).toInt(), QUOTE_BAR), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        sb.setSpan(ForegroundColorSpan(QUOTE_TEXT), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                     "IMG" -> {
                         val w = e.optInt(3, 0)
@@ -203,12 +214,26 @@ object RichText {
                         }
                     }
                 }
+            } catch (e: Exception) {
+                // 单条 span 坏掉 → 跳过它，正文继续保留
+                Logs.e("RichText", e, "第 " + i + " 条格式解析失败（正文已保留）")
             }
-            sb
+        }
+        return sb
+    }
+
+    /** 应急：不解析 span，只把 JSON 里的 `t` 原样捞出来；连 JSON 都不是就直接返回原文。 */
+    fun rawText(json: String): String {
+        return try {
+            JSONObject(json).optString("t", json)
         } catch (e: Exception) {
-            SpannableStringBuilder("")
+            json
         }
     }
+
+    /** 引用的文字颜色：灰，不是橙。 */
+    val QUOTE_TEXT = 0xFF8C8C8C.toInt()
+    val QUOTE_BAR = 0xFFC9C9C9.toInt()
 
     // ───────────────────────── 透传（★ 写新格式的前置条件）─────────────────────────
 

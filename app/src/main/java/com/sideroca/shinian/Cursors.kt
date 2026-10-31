@@ -31,7 +31,19 @@ object Cursors {
     fun apply(c: Context, et: TextView) {
         if (Build.VERSION.SDK_INT < 29) return
         try {
-            et.setTextCursorDrawable(previewDrawable(c))
+            // 系统光标会按 drawable 的**固有宽度**画在插入点右侧，宽图（火把 10dp）
+            // 会盖住后面的字，看起来像“光标跑到文字中间”。改成透明 1px，
+            // 真正的位置由 NoteEditText 自己按 Layout 精确绘制。
+            val invisible = object : android.graphics.drawable.ColorDrawable(0x00000000) {
+                override fun getIntrinsicWidth(): Int = 1
+                override fun getIntrinsicHeight(): Int = 1
+            }
+            invisible.setBounds(0, 0, 1, 1)
+            et.setTextCursorDrawable(invisible)
+            if (et is NoteEditText) {
+                et.drawCaretHere = true
+                et.caretDrawable = previewDrawable(c)
+            }
         } catch (e: Exception) {
         }
     }

@@ -94,9 +94,7 @@ class EditActivity : AppCompatActivity() {
 
     private companion object {
         /** 【想再小一点就改这里】笔记内图片可缩到的最小宽度（dp）—— 绝对值下限 */
-        const val IMG_MIN_W_DP = 28f
-        /** Slider 下限 = 最大宽度 × 此比例，与上面的绝对值取较大者（窄屏时保护可点性） */
-        const val IMG_MIN_RATIO = 0.08f
+        const val IMG_MIN_W_DP = 10f
         /** 行内图的默认宽度 = 正文宽度 × 此比例（要留出两侧文字的位置） */
         const val INLINE_W_RATIO = 0.38f
     }
@@ -104,9 +102,17 @@ class EditActivity : AppCompatActivity() {
     /** 图片可用最大宽度（正文宽度减去左右留白） */
     private fun imgMaxW(): Int = (etContent.width - dp(44f)).coerceAtLeast(dp(120f))
 
-    /** 图片可用最小宽度 */
-    private fun imgMinW(maxW: Int): Int =
-        maxOf((maxW * IMG_MIN_RATIO).toInt(), dp(IMG_MIN_W_DP)).coerceAtMost(maxW - 1)
+    /**
+     * 图片可用最小宽度。
+     *
+     * 用户要的「最小 = 单行文字的高度」：按图片宽高比反推宽度，
+     * 让 targetHeight ≈ 一行正文的高度。再加一个 10dp 的触摸下限。
+     */
+    private fun imgMinW(maxW: Int, bmp: Bitmap): Int {
+        val lineH = etContent.lineHeight.toFloat().coerceAtLeast(1f)
+        val byLine = lineH * bmp.width / bmp.height
+        return maxOf(byLine.toInt(), dp(IMG_MIN_W_DP)).coerceIn(1, (maxW - 1).coerceAtLeast(1))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,7 +135,15 @@ class EditActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.tvChip3).text = note.folder
         etTitle.setText(note.title)
-        etContent.setText(RichText.fromJson(this, note.content, d))
+        var loaded: CharSequence = RichText.fromJson(this, note.content, d)
+        // ★ 最后一道保险：格式层万一解析失败，也把正文原文捞回来，绝不能让编辑框空着
+        //   （空着 → 自动保存会把整篇覆盖成空 → 用户的笔记就真的没了）
+        if (loaded.isEmpty() && note.content.isNotBlank()) {
+            loaded = android.text.SpannableStringBuilder(RichText.rawText(note.content))
+            Toast.makeText(this, "这篇笔记的格式有点问题，已按纯文本打开（正文未丢）", Toast.LENGTH_LONG).show()
+            Logs.w("EditActivity", "正文格式解析为空 → 已回退纯文本，id=" + noteId)
+        }
+        etContent.setTextProgrammatic(loaded)
         etContent.setSelection(etContent.text.length)
         // ★ 打开笔记就**立刻登记**折叠标记：否则"打开后第一下就删掉标记"时，
         //   guardFolds 手里还是空的，发现不了 —— 原文就永久丢了（正是要防的那件事）
@@ -153,8 +167,12 @@ class EditActivity : AppCompatActivity() {
 
         // 燃烧特效（闪译同款，编辑框内自绘）＋ 轻微噼啪声
         etContent.onBurn = { BurnSound.play(this) }
+        // 回车也响一下：用户点名要「删除文字的那种声音」
+        etContent.onNewline = { BurnSound.play(this) }
         // 光标样式（系统默认 / 火把 / 自定义导入）——「外观 → 自定义外观」里可换
         Cursors.apply(this, etContent)
+        // 段落间距（挂在换行符上；不影响段内行距）
+        applyParagraphGaps()
 
         findViewById<TextView>(R.id.tvBack3).setOnClickListener { if (showingLook) toggleLook() else finish() }
         findViewById<TextView>(R.id.tvDone).setOnClickListener {
@@ -201,16 +219,21 @@ class EditActivity : AppCompatActivity() {
         etTitle.addTextChangedListener(watcher)
         etContent.addTextChangedListener(watcher)
         updateButtons()
+        // 打开笔记先跑一遍图旁排：否则图片会以“原来的大图”状态躺在正文里，
+        // 直到用户碰一下文字才重排（用户看到的就是“图中/图下”）。
+        scheduleFloatRefresh()
+        etContent.postDelayed({ scheduleFloatRefresh() }, 220)
 
         fmtButton("B", Fmt.BOLD) { toggleBold() }
         fmtButton("I", Fmt.ITALIC) { toggleStyle(Typeface.ITALIC) }
-        fmtButton("U", Fmt.UNDER) { toggleSimple(UnderlineSpan::class.java) { UnderlineSpan() } }
+        fmtButton("U", Fmt.UNDER) { toggleSimple(UnderlineGapSpan::class.java) { UnderlineGapSpan() } }
         fmtButton("S", Fmt.STRIKE) { toggleSimple(StrikethroughSpan::class.java) { StrikethroughSpan() } }
         fmtButton("阴影", Fmt.SHADOW) { toggleSimple(ShadowSpan::class.java) { ShadowSpan() } }
         fmtButton("A-", Fmt.PLAIN, 1.1f) { changeSize(false) }
         fmtButton("A+", Fmt.PLAIN, 1.1f) { changeSize(true) }
         fmtButton("❝") { toggleQuote() }
         fmtButton("—") { insertDivider() }
+        fmtButton("段距") { showParaGapDialog() }
         fmtButton("插图") { imageResult.launch("image/*") }
         // 长按「插图」= 行内插图：图会嵌在句子中间，而不是独占一行
         findViewById<LinearLayout>(R.id.fmtRow).let { row ->
@@ -396,22 +419,34 @@ class EditActivity : AppCompatActivity() {
         val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.sizeChange) }
         hit.forEach { t.removeSpan(it) }
         for ((s, e, k) in keep) {
-            if (s < a) putSize(t, s, a, k)
-            if (e > b) putSize(t, b, e, k)
+            // ★ 残段一律 EXCLUSIVE：否则在切点上继续打字会**同时落进新旧两条 span**
+            //   → 字号相乘，看起来就像"没有缩小"（用户报的边界情况）。
+            if (s < a) putSize(t, s, a, k, endInclusive = false)
+            if (e > b) putSize(t, b, e, k, startInclusive = false, endInclusive = false)
         }
 
         val next = if (up) (base * 1.12f).coerceAtMost(2.4f) else (base * 0.89f).coerceAtLeast(0.6f)
-        putSize(t, a, b, next)
+        // 选区末尾用 INCLUSIVE：改完字号后接着写，新字沿用新字号
+        putSize(t, a, b, next, startInclusive = false, endInclusive = true)
         curSize = if (next <= 0.99f || next >= 1.01f) next else 1f
+        scheduleFloatRefresh(true)
         autoSave()
     }
 
     /** 挂一档字号；等于 1.0（默认）就不挂 —— 免得 span 越积越多 */
-    private fun putSize(t: Editable, s: Int, e: Int, k: Float) {
+    private fun putSize(
+        t: Editable, s: Int, e: Int, k: Float,
+        startInclusive: Boolean = true, endInclusive: Boolean = true
+    ) {
         if (e - s <= 0 || k <= 0f) return
         if (k > 0.99f && k < 1.01f) return
-        // INCLUSIVE：接着输入的字会"长进"这段 —— A+ 之后继续打字，字号得以延续
-        t.setSpan(RelativeSizeSpan(k), s, e, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        var flags = when {
+            startInclusive && endInclusive -> Spanned.SPAN_INCLUSIVE_INCLUSIVE
+            startInclusive && !endInclusive -> Spanned.SPAN_INCLUSIVE_EXCLUSIVE
+            !startInclusive && endInclusive -> Spanned.SPAN_EXCLUSIVE_INCLUSIVE
+            else -> Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        }
+        t.setSpan(RelativeSizeSpan(k), s, e, flags)
     }
 
     private fun toggleQuote() {
@@ -428,13 +463,27 @@ class EditActivity : AppCompatActivity() {
         val spans = t.getSpans(a, b, QuoteBarSpan::class.java)
         if (spans.isNotEmpty()) {
             spans.forEach { t.removeSpan(it) }
-            t.getSpans(a, b, ForegroundColorSpan::class.java).forEach { t.removeSpan(it) }
+            t.getSpans(a, b, ForegroundColorSpan::class.java)
+                .filter { it.foregroundColor == RichText.QUOTE_TEXT }
+                .forEach { t.removeSpan(it) }
         } else {
-            t.setSpan(QuoteBarSpan(dp(4f), 0xFFD8CDB4.toInt()), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            t.setSpan(ForegroundColorSpan(0xFF8D8370.toInt()), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            t.setSpan(QuoteBarSpan(dp(4f), RichText.QUOTE_BAR), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            t.setSpan(ForegroundColorSpan(RichText.QUOTE_TEXT), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
+    /**
+     * 长横线（分割线）。
+     *
+     * 用户要的节奏：
+     *   · 第一下 = 约 1/3 屏宽；
+     *   · 第二下**紧接在第一段后面**（同一行），不是掉到下一段；
+     *   · 第三下把剩下的右边补完，三下正好一屏宽；
+     *   · 已经铺满就不再增长。
+     *
+     * 做法：把光标留在虚线**末尾、换行符之前**；下一次点击检测到「这一行全是 ─」
+     * 就在行尾续接，于是永远不会另起一段。
+     */
     private fun insertDivider() {
         commit()
         val t = etContent.text
@@ -444,19 +493,40 @@ class EditActivity : AppCompatActivity() {
         var b = pos
         while (b < t.length && t[b] != '\n') b++
         val line = t.subSequence(a, b).toString().trim()
+
+        val dashW = etContent.paint.measureText("─").coerceAtLeast(1f)
+        val contentW = (etContent.width - etContent.totalPaddingLeft - etContent.totalPaddingRight)
+            .coerceAtLeast(dp(80f))
+        val fullCols = (contentW / dashW).toInt().coerceAtLeast(6)
+        val unit = (fullCols / 3).coerceAtLeast(4)
+
         if (line.isNotEmpty() && line.all { it == '─' }) {
-            // 光标已经站在一条分割线上：往它右边延长（最多铺满一屏）
-            if (line.length < 26) {
-                val add = "─".repeat(minOf(8, 26 - line.length))
-                t.insert(b, add)
-                etContent.setSelection((b + add.length).coerceAtMost(t.length))
+            // 光标站在一条分割线上：往右续接，最多铺满一行
+            val have = line.length
+            if (have >= fullCols) {
+                Toast.makeText(this, "这一行已经铺满了", Toast.LENGTH_SHORT).show()
+                etContent.setSelection((a + have).coerceIn(0, t.length))
+                return
             }
+            val addN = if (have + unit >= fullCols - 2) {
+                (fullCols - have).coerceAtLeast(1)
+            } else {
+                minOf(unit, fullCols - have)
+            }
+            val add = "─".repeat(addN)
+            // 插在行尾（不在光标处，避免用户点在中间时把线截断）
+            etContent.runWithoutFx { t.insert(a + have, add) }
+            etContent.setSelection((a + have + addN).coerceIn(0, t.length))
+            scheduleFloatRefresh()
             return
         }
-        // 否则新起一条分割线（半屏起步，继续点它会向右延长）
-        val seg = "\n" + "─".repeat(12) + "\n"
-        t.insert(pos, seg)
-        etContent.setSelection((pos + seg.length).coerceAtMost(t.length))
+
+        // 新起一条分割线：前导换行 + 一段虚线 + 尾部换行；光标停在虚线末尾
+        val lead = if (pos == 0 || t[pos - 1] == '\n') "" else "\n"
+        val seg = lead + "─".repeat(unit) + "\n"
+        etContent.runWithoutFx { t.insert(pos, seg) }
+        etContent.setSelection((pos + lead.length + unit).coerceIn(0, t.length))
+        scheduleFloatRefresh()
     }
 
     private fun insertImage(uri: Uri, inline: Boolean = false) {
@@ -475,27 +545,39 @@ class EditActivity : AppCompatActivity() {
             commit()
             val pos = etContent.selectionStart.coerceIn(0, etContent.text.length)
             // 行内：不加换行 → 图就留在句子中间（"这是一股 [图] 暗潮汹涌的局势。"）
-            val seg = if (inline) Doc.PH.toString() else "\n" + Doc.PH + "\n"
-            etContent.text.insert(pos, seg)
-            val imgPos = pos + if (inline) 0 else 1
+            // 独立图：**只在图前面换行，后面不换行** —— 这样光标就在图右侧，
+            // 打出来的第一行文字与图片顶端对齐，而不是从图片中间开始。
+            val atLineStart = pos == 0 || etContent.text[pos - 1] == '\n'
+            val seg = if (inline || atLineStart) {
+                Doc.PH.toString()
+            } else {
+                "\n" + Doc.PH
+            }
+            etContent.runWithoutFx { etContent.text.insert(pos, seg) }
+            val imgPos = if (inline || atLineStart) pos else pos + 1
             val maxW = imgMaxW()
             // 行内图：默认只占约 38% —— 否则一句话里塞不下它，"这是一股[图]暗潮…"会变成
             // "这是一股" 单独一行、图再单独一行，行内的意思就没了
             val w = if (inline) {
                 (maxW * INLINE_W_RATIO).toInt()
                     .coerceAtMost(bmp.width)
-                    .coerceAtLeast(imgMinW(maxW))
+                    .coerceAtLeast(imgMinW(maxW, bmp))
             } else {
-                maxW.coerceAtMost(bmp.width).coerceAtLeast(imgMinW(maxW))
+                maxW.coerceAtMost(bmp.width).coerceAtLeast(imgMinW(maxW, bmp))
             }
             // 高度按「行」记下来（总纲 四·保险①）：字号一变，图跟着行高缩放，版面不崩
             val lh = etContent.textSize * 1.85f
             val hPx = w.toFloat() * bmp.height / bmp.width
             val lines = if (lh > 0f) hPx / lh else 0f
-            val span = RichImageSpan(this, bmp, file.absolutePath, w, Doc.FloatMode.INLINE, lines)
+            val span = RichImageSpan(
+                this, bmp, file.absolutePath, w,
+                if (inline) Doc.FloatMode.INLINE else Doc.FloatMode.LEFT,
+                lines
+            )
             etContent.text.setSpan(span, imgPos, imgPos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            val afterImg = imgPos + 1 + (if (inline) 0 else 1)
+            val afterImg = imgPos + 1
             etContent.setSelection(afterImg)
+            scheduleFloatRefresh(true)
             etContent.invalidate()
         } catch (e: Exception) {
             Logs.e("EditActivity", e, "插图失败")
@@ -504,30 +586,37 @@ class EditActivity : AppCompatActivity() {
     }
 
     /**
-     * 图是否「独占一行」（前后都是换行或首尾）。
+     * 图是不是「从行首开始」的独立图（前面是换行或正文开头）。
      *
      * ⚠️ 这个判定**必须**同时被两处使用：
-     *   ① 旁排层（`ensureFloatImages`：独占一行的图才交给"图旁排文"）
+     *   ① 旁排层（`ensureFloatImages`：行首图交给"图旁排文"）
      *   ② 图片对话框里的「行内 / 独立一行」开关
      * 一旦两处各写一套，就会出现"点了没反应"——因为旁排层的结论没变。
+     *
+     * 注意：**不要求图片后面是换行**。独立图后面紧跟正文，正是"文字排在图右侧"的形态；
+     * 旧判定要求前后都是换行，导致刚插完图后的第一行永远掉到图片下方（用户报的"从图片中间开始"）。
      */
-    private fun imageAloneOnLine(t: CharSequence, p: Int): Boolean {
+    private fun imageStartsParagraph(t: CharSequence, p: Int): Boolean {
         if (p < 0 || p >= t.length) return false
-        val before = p == 0 || t[p - 1] == '\n'
-        val after = p + 1 >= t.length || t[p + 1] == '\n'
-        return before && after
+        return p == 0 || t[p - 1] == '\n'
     }
 
     // ===== 图旁排文：图片在左、文字成列（回车继续在列内，空行结束分栏） =====
     private var floatPosted = false
+    private var floatForceFull = false
 
-    private fun scheduleFloatRefresh() {
+    private fun scheduleFloatRefresh(forceFull: Boolean = false) {
+        if (forceFull) floatForceFull = true
         if (floatPosted) return
         floatPosted = true
         etContent.post {
             floatPosted = false
             ensureFloatImages()
-            applyFloatPads()
+            // 等这一轮 span 变更完成布局后，再按真实行高收口
+            etContent.post {
+                applyFloatPads()
+                etContent.invalidate()
+            }
         }
     }
 
@@ -536,35 +625,58 @@ class EditActivity : AppCompatActivity() {
         if (t.isEmpty()) return
         val imgs = t.getSpans(0, t.length, RichImageSpan::class.java)
         if (imgs.isEmpty()) return
+        val forceFull = floatForceFull
+        floatForceFull = false
         val want = HashMap<RichImageSpan, Int>()
         for (s in imgs) {
             val p = t.getSpanStart(s)
             if (p < 0 || t.getSpanEnd(s) <= p) continue
 
-            // 行内图（"这是一股 [图] 暗潮汹涌的局势。"）：图后面紧跟正文，不是换行
+            // 行内图（"这是一股 [图] 暗潮汹涌的局势。"）：图前面不是换行
             // → 它就是"一个超大的字"，**不参与旁排**。
-            // 没有这一条，行内图会被收起来变成左侧浮动图（图从句子里消失）。
-            val onOwnLine = imageAloneOnLine(t, p)
+            val startsParagraph = imageStartsParagraph(t, p)
+            // 新独立图记 LEFT；旧数据没有这个区分，用「图后是否换行」兜底：
+            // 旧独立图是 `\n图\n`，旧行内图是「…图文字…」——后者不能浮起来。
+            val oldIndependent = s.mode == Doc.FloatMode.INLINE &&
+                (p + 1 >= t.length || t[p + 1] == '\n')
+            val canFloat = s.mode == Doc.FloatMode.LEFT || oldIndependent
+            // 图片连一行文字的高度都不到（字号后来被放大）→ 不参与旁排，
+            // 否则会出现「每打一个字就浮动/取消」的闪烁。
+            val tallEnough =
+                s.widthPx.toFloat() * s.bmp.height / s.bmp.width >= etContent.lineHeight * 0.75f
             // 编辑器只会「左浮」：显式要求右浮/居中的交给版式层，这里不插手
             val editorCanFloat =
                 s.mode != Doc.FloatMode.RIGHT && s.mode != Doc.FloatMode.CENTER
-            if (!onOwnLine || !editorCanFloat) {
+            if (!startsParagraph || !canFloat || !tallEnough || !editorCanFloat) {
                 want[s] = -1
                 continue
             }
 
-            var end = t.length
-            val idx = t.indexOf("\n\n", p + 1)
-            if (idx >= 0) end = idx
-            val seg = t.subSequence(p + 1, end).trim()
-            want[s] = if (seg.isNotEmpty()) end else -1
+            var end = paragraphEnd(t, p)
+            // 别把后面另一张图也圈进来
+            for (other in imgs) {
+                if (other === s) continue
+                val op = t.getSpanStart(other)
+                if (op > p && op < end) end = op
+            }
+            val seg = t.subSequence(p + 1, end)
+            val hasText = seg.any { it != '\n' && it != '\r' }
+            var qWant = if (hasText) end else -1
+            // 如果用户是在「图片下方那段（已经恢复整行宽度的文字）」里继续写，
+            // 不要把新文字又吸回窄列 —— 保持上一轮已经收好的边界。
+            val oldFloat = t.getSpans(p, p + 1, FloatImageSpan::class.java).firstOrNull()
+            if (oldFloat != null && qWant > p && editCount > 0 && !forceFull) {
+                val qOld = t.getSpanEnd(oldFloat)
+                if (qOld in (p + 1) until qWant && editStart >= qOld) qWant = qOld
+            }
+            want[s] = qWant
         }
         // 清理不再需要的旁排
         for (f in t.getSpans(0, t.length, FloatImageSpan::class.java)) {
             val ok = imgs.any { s -> t.getSpanStart(s) == f.anchor && (want[s] ?: -1) >= 0 }
             if (!ok) t.removeSpan(f)
         }
-        // 更新 / 添加
+        // 更新 / 添加。end 先放到整段末尾，具体“装得下几行”由 applyFloatPads 收口。
         for (s in imgs) {
             val p = t.getSpanStart(s)
             if (p < 0 || p >= t.length) continue
@@ -589,29 +701,110 @@ class EditActivity : AppCompatActivity() {
         }
     }
 
-    /** 按需给旁排区域补足高度（迭代收敛，步长阈值 6px） */
+    /** 图片所在段落的末尾：空行（\n\n）或全文末尾 */
+    private fun paragraphEnd(t: CharSequence, p: Int): Int {
+        val idx = t.indexOf("\n\n", p + 1)
+        return if (idx >= 0) idx else t.length
+    }
+
+    /** 跳过图片后的换行，找到第一行真正正文的起点 */
+    private fun firstTextOffset(t: CharSequence, from: Int, to: Int): Int {
+        var i = from.coerceAtLeast(0)
+        while (i < to && i < t.length && (t[i] == '\n' || t[i] == '\r')) i++
+        return i
+    }
+
+    /** 某一行已经吃掉的 FloatPad 高度（用来还原“自然行高”） */
+    private fun padExtraOnLine(t: CharSequence, lay: Layout, line: Int): Int {
+        val a = lay.getLineStart(line).coerceIn(0, t.length)
+        val b = lay.getLineEnd(line).coerceIn(a, t.length)
+        if (b <= a) return 0
+        val sp = t as? Spanned ?: return 0
+        return sp.getSpans(a, b, FloatPadSpan::class.java).sumOf { it.extra }
+    }
+
+    private fun naturalLineBottom(t: CharSequence, lay: Layout, line: Int): Int =
+        lay.getLineBottom(line) - padExtraOnLine(t, lay, line)
+
+    /**
+     * 图旁排文的“收口”：
+     *   · 只保留**装得进图片高度**的那些行（最后一行之后恢复整行宽度）；
+     *   · 在最后一行补足到图片下沿，保证后续正文不会压到图片上。
+     *
+     * 关键顺序：先把整段都按旁排量一遍，找到最后一条 bottom ≤ 图片 bottom 的行，
+     * 再把 span 的 end 收到那条行的行尾。因为前面的行不受 end 影响，所以不会来回抖。
+     */
     private fun applyFloatPads() {
         val t = etContent.text ?: return
         val lay = etContent.layout ?: return
-        for (f in t.getSpans(0, t.length, FloatImageSpan::class.java)) {
+        if (lay.lineCount <= 0) return
+        // 先把旧的补高全部摘掉：否则上一轮的 pad 还挂在旧的“最后一行”上，
+        // 会多出一段空白，甚至把这一轮的行高算歪。摘完等一帧重排再算。
+        val oldPads = t.getSpans(0, t.length, FloatPadSpan::class.java)
+        if (oldPads.isNotEmpty()) {
+            oldPads.forEach { t.removeSpan(it) }
+            etContent.post { applyFloatPads() }
+            return
+        }
+        for (f in t.getSpans(0, t.length, FloatImageSpan::class.java).toList()) {
             val p = t.getSpanStart(f)
             val q = t.getSpanEnd(f)
-            if (p < 0 || q <= p) continue
-            val firstLine = lay.getLineForOffset(p)
-            val lastLine = lay.getLineForOffset((q - 1).coerceAtLeast(0))
-            val regionH = lay.getLineBottom(lastLine) - lay.getLineTop(firstLine)
+            if (p < 0 || q <= p + 1) continue
+            val textStart = firstTextOffset(t, p + 1, q)
+            if (textStart >= q) continue
+
+            val firstLine = lay.getLineForOffset(textStart)
+            val imgTop = lay.getLineTop(firstLine)
             val imgH = f.targetHeight()
-            val need = imgH - regionH
-            val padFrom = (q - 1).coerceIn(0, t.length - 1)
-            val pad = t.getSpans(padFrom, q, FloatPadSpan::class.java).firstOrNull()
+            val imgBottom = imgTop + imgH
+
+            // 连第一行都比图片高（用户后来把字号放大了）→ 不强行旁排，
+            // 让图回到独立一行、文字落到图下方，至少不会互相压住。
+            if (naturalLineBottom(t, lay, firstLine) > imgBottom + 1) {
+                val img = t.getSpans(p, p + 1, RichImageSpan::class.java).firstOrNull()
+                img?.collapsed = false
+                t.removeSpan(f)
+                continue
+            }
+
+            var lastFit = firstLine
+            var line = firstLine
+            while (line + 1 < lay.lineCount) {
+                val nb = naturalLineBottom(t, lay, line + 1)
+                if (nb <= imgBottom + 1) {
+                    lastFit = line + 1
+                    line++
+                } else {
+                    break
+                }
+            }
+
+            var qNew = lay.getLineEnd(lastFit).coerceAtMost(q)
+            while (qNew > p + 1 && (t[qNew - 1] == '\n' || t[qNew - 1] == '\r')) qNew--
+
+            if (qNew <= p + 1) {
+                // 连一行都放不下：这张图不适合旁排 → 恢复成普通独立图
+                val img = t.getSpans(p, p + 1, RichImageSpan::class.java).firstOrNull()
+                img?.collapsed = false
+                t.removeSpan(f)
+                continue
+            }
+
+            if (t.getSpanStart(f) != p || t.getSpanEnd(f) != qNew) {
+                t.setSpan(f, p, qNew, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+
+            val natural = naturalLineBottom(t, lay, lastFit)
+            val target = (imgBottom - natural).coerceAtLeast(0)
+            val padFrom = (qNew - 1).coerceIn(p, t.length - 1)
+            val pad = t.getSpans(padFrom, qNew, FloatPadSpan::class.java).firstOrNull()
             val cur = pad?.extra ?: 0
-            val target = (cur + need).coerceAtLeast(0)
-            if (target > 6) {
+            if (target > 2) {
                 if (pad == null) {
-                    t.setSpan(FloatPadSpan(target), padFrom, q, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                } else if (Math.abs(target - cur) > 6) {
+                    t.setSpan(FloatPadSpan(target), padFrom, qNew, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else if (Math.abs(target - cur) > 2) {
                     pad.extra = target
-                    t.setSpan(pad, padFrom, q, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    t.setSpan(pad, padFrom, qNew, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             } else if (pad != null) {
                 t.removeSpan(pad)
@@ -620,38 +813,36 @@ class EditActivity : AppCompatActivity() {
     }
 
     /**
-     * 把一张图在「行内」和「独立一行」之间切换。
+     * 把一张图在「行内」和「独立一行（图旁排文）」之间切换。
      *
-     * 只改**文本形状**（前后各加/删一个换行），图片本身、宽度、排布方式都不动。
-     * 因为改的是普通文本，span 的偏移会由 Spannable 自动跟着走，不需要手工搬。
-     * 用完 [ensureFloatImages] 会重新判定它该不该旁排 —— 判定用的是同一个 [imageAloneOnLine]。
-     *
-     * ⚠️ 已知边界：这个切换**不是严格可逆**的。
-     *   `图\n\n正文`（图后面本来就有空行）→ 切行内会吃掉一个换行 → 切回独立不会补回来，
-     *   净效果是「少一个空行」。要让它可逆就得把原始空行数存进元数据里，
-     *   为这点观感差异增加一个字段不划算 —— **所以选择明确记下来，而不是假装没有**。
+     * 只改**文本形状**（图前加/删一个换行），图片本身、宽度、排布方式都不动。
+     * 独立图**不在图后加换行**：光标就停在图右侧，第一行文字与图片顶端对齐。
      */
     private fun setImageInline(span: RichImageSpan, inline: Boolean) {
         val t = etContent.text
         var p = t.getSpanStart(span)
         if (p < 0) return
-        if (inline) {
-            if (p > 0 && t[p - 1] == '\n') t.delete(p - 1, p)
-            p = t.getSpanStart(span)
-            if (p >= 0 && p + 1 < t.length && t[p + 1] == '\n') t.delete(p + 1, p + 2)
-        } else {
-            if (p == 0 || t[p - 1] != '\n') t.insert(p, "\n")
-            p = t.getSpanStart(span)
-            if (p >= 0 && (p + 1 >= t.length || t[p + 1] != '\n')) t.insert(p + 1, "\n")
+        etContent.runWithoutFx {
+            if (inline) {
+                span.mode = Doc.FloatMode.INLINE
+                if (p > 0 && t[p - 1] == '\n') t.delete(p - 1, p)
+                p = t.getSpanStart(span)
+                if (p >= 0 && p + 1 < t.length && t[p + 1] == '\n') t.delete(p + 1, p + 2)
+            } else {
+                // 独立图：只需要保证「图从行首开始」；图后的文字留在同一行，才会排到右侧
+                span.mode = Doc.FloatMode.LEFT
+                if (p > 0 && t[p - 1] != '\n') t.insert(p, "\n")
+            }
         }
         p = t.getSpanStart(span)
         etContent.setSelection((if (p < 0) t.length else p + 1).coerceIn(0, t.length))
+        scheduleFloatRefresh(true)
         etContent.invalidate()
     }
 
     private fun showImageSizeDialog(span: RichImageSpan) {
         val maxW = imgMaxW()
-        val minW = imgMinW(maxW)
+        val minW = imgMinW(maxW, span.bmp)
         val range = (maxW - minW).coerceAtLeast(1)
         val slider = android.widget.SeekBar(this)
         slider.max = 100
@@ -668,7 +859,7 @@ class EditActivity : AppCompatActivity() {
                     t.setSpan(span, st, st + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
                 etContent.invalidate()
-                scheduleFloatRefresh()
+                scheduleFloatRefresh(true)
             }
 
             override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
@@ -719,7 +910,7 @@ class EditActivity : AppCompatActivity() {
         // ── 行内 / 独立一行（改的是**文本形状**，不是元数据）──
         val t0 = etContent.text
         val p0 = t0.getSpanStart(span)
-        val isInlineNow = !imageAloneOnLine(t0, p0)
+        val isInlineNow = !imageStartsParagraph(t0, p0)
         val shapeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(16f), dp(6f), dp(16f), 0)
@@ -776,6 +967,7 @@ class EditActivity : AppCompatActivity() {
                 span.mode = modes[i].first
                 commit()
                 autoSave()          // ★ 必须落库：改 span 不会触发 TextWatcher
+                scheduleFloatRefresh(true)
                 etContent.invalidate()
                 Toast.makeText(
                     this,
@@ -925,7 +1117,19 @@ class EditActivity : AppCompatActivity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
             val bodyTv = TextView(this).apply {
-                setText(android.text.SpannableStringBuilder(etContent.text), TextView.BufferType.SPANNABLE)
+                // UnderlineGapSpan 由编辑框自己画（TextView 不认），分享长图时换成系统下划线
+                val shareBody = android.text.SpannableStringBuilder(etContent.text)
+                shareBody.getSpans(0, shareBody.length, UnderlineGapSpan::class.java).forEach { s ->
+                    val a = shareBody.getSpanStart(s)
+                    val b = shareBody.getSpanEnd(s)
+                    shareBody.removeSpan(s)
+                    if (a >= 0 && b > a) {
+                        shareBody.setSpan(
+                            UnderlineSpan(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                }
+                setText(shareBody, TextView.BufferType.SPANNABLE)
                 setTextColor(0xFF3A352B.toInt())
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(17f).toFloat())
                 setTypeface(tfBody)
@@ -1006,10 +1210,12 @@ class EditActivity : AppCompatActivity() {
     private fun applySnap(s: Snap) {
         suppress = true
         etTitle.setText(s.title)
-        etContent.setText(s.content)
+        etContent.setTextProgrammatic(s.content)
         etContent.setSelection(etContent.text.length)
         suppress = false
         rebuildFolds()          // undo/redo 会整体换文本，登记表要跟着重建
+        applyParagraphGaps()
+        scheduleFloatRefresh(true)
         prevSnap = snapshot()
         lastChangeAt = System.currentTimeMillis()
         autoSave()
@@ -1249,12 +1455,56 @@ class EditActivity : AppCompatActivity() {
         rebuildFolds()
     }
 
+    // 最近一次文本改动（用来做「回车继承字号」「删除引用标记」这类局部判断）
+    private var editStart = -1
+    private var editBefore = 0
+    private var editCount = 0
+    private var deletedStart = -1
+    private var deletedCount = 0
+    /** 这次删除碰到的引用样式（在文字变化前抓住对象，变化后再摘掉） */
+    private val quotesToDrop = ArrayList<Any>()
+
     private val watcher = object : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+            if (s !== etContent.text) return
+            deletedStart = start
+            deletedCount = (count - after).coerceAtLeast(0)
+            quotesToDrop.clear()
+            if (deletedCount > 0 && s is Spanned) {
+                val delB = start + deletedCount
+                for (q in s.getSpans(0, s.length, QuoteBarSpan::class.java)) {
+                    val st = s.getSpanStart(q)
+                    val en = s.getSpanEnd(q)
+                    if (st < 0 || en <= st) continue
+                    // 段首退格 / 删到段尾 / 把整段选中删掉 → 取消引用
+                    if ((delB >= st && start <= st) || (start <= en && delB >= en)) {
+                        quotesToDrop.add(q)
+                        s.getSpans(st, en, ForegroundColorSpan::class.java)
+                            .filter { it.foregroundColor == RichText.QUOTE_TEXT }
+                            .forEach { quotesToDrop.add(it) }
+                    }
+                }
+            }
+        }
+
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            if (s !== etContent.text) return
+            editStart = start
+            editBefore = before
+            editCount = count
+        }
+
         override fun afterTextChanged(s: Editable?) {
-            guardFolds()
-            scheduleFloatRefresh()
+            val isContent = s === etContent.text
+            if (isContent) {
+                // 先把“删除碰到引用边界”处理掉：guardFolds 可能再改文本，
+                // 那会触发新的 beforeTextChanged 清空 quotesToDrop。
+                if (!suppress) dropQuoteOnBoundaryDelete()
+                guardFolds()
+                if (!suppress) inheritParagraphSize()
+                applyParagraphGaps()
+                scheduleFloatRefresh()
+            }
             if (suppress) return
             autoSave()
             val now = System.currentTimeMillis()
@@ -1269,17 +1519,169 @@ class EditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 删除到引用的「边界」时，撤掉整段引用样式。
+     *
+     * 用户原话：引用标记不能只能靠再点一次按钮取消，应该**用退格能删掉**。
+     * 引用本身是一个段落样式（不是字符），所以这里把「在段首退格 / 删到段尾」解释为
+     * “把这条引用删掉”——符合直觉，也不会误删正文。
+     */
+    private fun dropQuoteOnBoundaryDelete() {
+        if (quotesToDrop.isEmpty()) return
+        val t = etContent.text ?: return
+        for (span in quotesToDrop) {
+            when (span) {
+                is QuoteBarSpan, is ForegroundColorSpan -> t.removeSpan(span)
+            }
+        }
+        Logs.i("EditActivity", "引用标记被退格删除 → 已取消 " + quotesToDrop.count { it is QuoteBarSpan } + " 段引用")
+        quotesToDrop.clear()
+    }
+
+    /**
+     * 回车后新段落继承上一段字号。
+     *
+     * 为什么不能只靠 `RelativeSizeSpan` 的 INCLUSIVE 标志：旧数据/旧 span 是 EXCLUSIVE，
+     * 换行符恰好落在 span 外时，新段落就回到默认字号。这里在换行真正插入后，
+     * 给换行符补一条同字号 span（只补在 `\n` 上，不会影响已有文字）。
+     */
+    private fun inheritParagraphSize() {
+        if (editStart < 0 || editCount <= 0) return
+        val t = etContent.text ?: return
+        val end = (editStart + editCount).coerceAtMost(t.length)
+        if (end <= editStart) return
+        val inserted = t.subSequence(editStart, end)
+        val nl = inserted.indexOf('\n')
+        if (nl < 0) return
+        val nlPos = editStart + nl
+        val prev = nlPos - 1
+        if (prev < 0) return
+        val size = sizeChangeAt(t, prev)
+        if (size <= 0.99f || size >= 1.01f) {
+            // 已经有同字号的 span 覆盖换行 → 把它的末尾改成 INCLUSIVE（继续输入沿用），
+            // 绝不重复添加一条 —— 两条 RelativeSizeSpan 会相乘，字号会突然变大。
+            val same = t.getSpans(nlPos, nlPos + 1, RelativeSizeSpan::class.java)
+                .filter { kotlin.math.abs(it.sizeChange - size) < 0.001f }
+            if (same.isEmpty()) {
+                t.setSpan(
+                    RelativeSizeSpan(size), nlPos, nlPos + 1,
+                    Spanned.SPAN_EXCLUSIVE_INCLUSIVE
+                )
+            } else {
+                val s = same.maxByOrNull { t.getSpanEnd(it) }!!
+                val st = t.getSpanStart(s)
+                val en = t.getSpanEnd(s).coerceAtLeast(nlPos + 1)
+                t.setSpan(s, st, en, Spanned.SPAN_EXCLUSIVE_INCLUSIVE)
+            }
+            curSize = size
+        } else {
+            curSize = 1f
+        }
+    }
+
+    /** 某个位置实际生效的字号倍数（多个 RelativeSizeSpan 相乘，和渲染一致） */
+    private fun sizeChangeAt(t: CharSequence, pos: Int): Float {
+        if (pos < 0 || pos >= t.length) return 1f
+        val spans = (t as? Spanned)?.getSpans(pos, pos + 1, RelativeSizeSpan::class.java)
+            ?: return 1f
+        var k = 1f
+        for (s in spans) k *= s.sizeChange
+        return k
+    }
+
+    /** 段落间距：只挂在换行符上，不改变段内行距 */
+    private fun applyParagraphGaps() {
+        val t = etContent.text ?: return
+        t.getSpans(0, t.length, ParagraphGapSpan::class.java).forEach { t.removeSpan(it) }
+        val v = Settings.paraGap()
+        val extra = (((v - 50) / 50f) * dp(8f).toFloat()).toInt()
+        if (extra == 0) return
+        for (i in 0 until t.length) {
+            if (t[i] == '\n') {
+                t.setSpan(ParagraphGapSpan(extra), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+    }
+
+    /** 「段距」按钮：10~100，默认 50；只影响回车后的空行高度 */
+    private fun showParaGapDialog() {
+        val startValue = Settings.paraGap()
+        val wrap = LinearLayout(this)
+        wrap.orientation = LinearLayout.VERTICAL
+        wrap.setPadding(dp(22f), dp(12f), dp(22f), 0)
+        val label = TextView(this).apply {
+            text = "段落间距：" + Settings.paraGap()
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+        }
+        val slider = android.widget.SeekBar(this).apply {
+            max = 90
+            progress = Settings.paraGap() - 10
+        }
+        wrap.addView(label)
+        wrap.addView(slider)
+        val hint = TextView(this).apply {
+            text = "只改回车/空行处，段内行距不变 · 默认 50"
+            textSize = 11.5f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setPadding(0, dp(2f), 0, 0)
+        }
+        wrap.addView(hint)
+        slider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                val v = (p + 10).coerceIn(10, 100)
+                Settings.setParaGap(v)
+                label.text = "段落间距：" + v
+                applyParagraphGaps()
+                scheduleFloatRefresh(true)
+                etContent.invalidate()
+            }
+
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
+                autoSave()
+            }
+        })
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("回车空行的高度")
+            .setView(wrap)
+            .setPositiveButton("完成") { _, _ -> autoSave() }
+            .setNeutralButton("恢复 50") { _, _ ->
+                Settings.setParaGap(50)
+                applyParagraphGaps()
+                scheduleFloatRefresh(true)
+                autoSave()
+            }
+            .setNegativeButton("取消") { _, _ ->
+                Settings.setParaGap(startValue)
+                applyParagraphGaps()
+                scheduleFloatRefresh(true)
+            }
+            .create()
+        dlg.setOnCancelListener {
+            Settings.setParaGap(startValue)
+            applyParagraphGaps()
+            scheduleFloatRefresh(true)
+        }
+        dlg.show()
+    }
+
     private fun autoSave() {
-        val n = Repo.byId(noteId) ?: return
-        Repo.update(
-            n.copy(
-                title = etTitle.text.toString(),
-                content = RichText.toJsonKeeping(etContent.text, d, extraJson),
-                wall = noteWall,
-                updatedAt = System.currentTimeMillis()
+        try {
+            val n = Repo.byId(noteId) ?: return
+            Repo.update(
+                n.copy(
+                    title = etTitle.text.toString(),
+                    content = RichText.toJsonKeeping(etContent.text, d, extraJson),
+                    wall = noteWall,
+                    updatedAt = System.currentTimeMillis()
+                )
             )
-        )
-        updateMeta()
+            updateMeta()
+        } catch (t: Throwable) {
+            // 保存失败不能把编辑页带崩；日志里留证据，用户仍可继续输入/手动备份
+            Logs.e("EditActivity", t, "自动保存失败（正文仍在编辑框中）")
+        }
     }
 
     private fun updateMeta() {

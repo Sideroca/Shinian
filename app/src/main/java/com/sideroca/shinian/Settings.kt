@@ -186,6 +186,27 @@ object Settings {
         sp.edit().putString("editor_font", v).apply()
     }
 
+    // ===== 自动备份的节流标记 =====
+    fun autoBackupDay(): String = sp.getString("auto_backup_day", "") ?: ""
+
+    fun setAutoBackupDay(day: String) {
+        sp.edit().putString("auto_backup_day", day).apply()
+    }
+
+    fun lastRunVersion(): String = sp.getString("last_run_version", "") ?: ""
+
+    fun setLastRunVersion(v: String) {
+        sp.edit().putString("last_run_version", v).apply()
+    }
+
+    // ===== 段落间距 =====
+    // 50 = 原来的观感；10~100 可调。只影响「回车/空行」处，不改变同一段内的行距。
+    fun paraGap(): Int = sp.getInt("para_gap", 50).coerceIn(10, 100)
+
+    fun setParaGap(v: Int) {
+        sp.edit().putInt("para_gap", v.coerceIn(10, 100)).apply()
+    }
+
     // ===== 自定义外观：光标 / 删除音效 =====
     fun cursorStyle(): String = sp.getString("cursor_style", "torch") ?: "torch"
 

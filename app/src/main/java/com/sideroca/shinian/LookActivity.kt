@@ -219,7 +219,13 @@ class LookActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("备份与恢复")
             .setItems(
-                arrayOf("导出全部（zip 存到「下载」）", "导入备份（选择一个 zip）", "查看运行日志")
+                arrayOf(
+                    "导出全部（zip 存到「下载」）",
+                    "导入备份（选择一个 zip）",
+                    "自动备份（最近 " + Backup.listAuto(this).size + " 份）",
+                    "立即创建一份自动备份",
+                    "查看运行日志"
+                )
             ) { _, which ->
                 when (which) {
                     0 -> {
@@ -234,11 +240,60 @@ class LookActivity : AppCompatActivity() {
                             }
                         }.start()
                     }
-                    2 -> startActivity(Intent(this, LogActivity::class.java))
-                    else -> pickZip.launch("*/*")
+                    1 -> pickZip.launch("*/*")
+                    2 -> autoBackupList()
+                    3 -> {
+                        toast("正在备份…")
+                        Thread {
+                            val f = Backup.autoNow(this)
+                            runOnUiThread {
+                                toast(if (f != null) "已备份：" + f.name else "备份失败，请查看运行日志")
+                            }
+                        }.start()
+                    }
+                    else -> startActivity(Intent(this, LogActivity::class.java))
                 }
             }
             .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 自动快照列表：点一份 → 确认恢复（只覆盖同 ID，不删除现有笔记） */
+    private fun autoBackupList() {
+        val files = Backup.listAuto(this)
+        if (files.isEmpty()) {
+            toast("还没有自动备份")
+            return
+        }
+        val df = java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA)
+        val labels = files.map { f ->
+            val whenText = try {
+                df.format(java.util.Date(f.lastModified()))
+            } catch (t: Throwable) {
+                f.name
+            }
+            whenText + " · " + (f.length() / 1024) + " KB"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("自动备份")
+            .setItems(labels) { _, i ->
+                val f = files[i]
+                AlertDialog.Builder(this)
+                    .setTitle("恢复这份备份？")
+                    .setMessage("会覆盖同 ID 的笔记，不会删除现有其它笔记。\n\n" + f.name)
+                    .setPositiveButton("恢复") { _, _ ->
+                        toast("正在恢复…")
+                        Thread {
+                            val n = Backup.importAuto(this, f)
+                            runOnUiThread {
+                                toast(if (n > 0) "已恢复 " + n + " 条笔记" else "恢复失败：备份可能已损坏")
+                            }
+                        }.start()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            .setNegativeButton("关闭", null)
             .show()
     }
 }

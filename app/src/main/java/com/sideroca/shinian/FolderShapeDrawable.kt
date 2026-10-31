@@ -268,6 +268,27 @@ object FolderStyle {
         return tp.measureText(text).toInt()
     }
 
+    /** 在不超过 maxW 的前提下，尽量用 startPx；放不下就逐档缩小（保证标题全部显示） */
+    fun fitTextPx(text: String, startPx: Float, maxW: Int): Float {
+        if (maxW <= 0) return 6f
+        var px = startPx.coerceAtLeast(6f)
+        var guard = 0
+        while (px > 6f && measureText(text, px) > maxW && guard++ < 60) px *= 0.92f
+        return px.coerceAtLeast(6f)
+    }
+
+    /**
+     * 自定义形状（圆 / 方 / 菱形…）的占位：
+     * 形状本身保持原尺寸，名字放到**下方一行**，所以长名字也能完整显示。
+     */
+    fun iconFootprint(basePx: Float, shape: String, name: String): IntArray {
+        val icon = footprint(shape, basePx, 0)   // 形状本身的宽高（与文字无关）
+        val labelPx = (basePx * 0.24f).coerceAtLeast(10f)
+        val labelW = measureText(name, labelPx) + (basePx * 0.16f).toInt()
+        val labelH = (labelPx * 2.5f).toInt() + (basePx * 0.04f).toInt()
+        return intArrayOf(maxOf(icon[0], labelW), icon[1] + labelH)
+    }
+
     // ★★ 长条的"占用"——**唯一来源**：
     //   barFootprint（算块该多宽）和 makeFolderBlock（实际摆内边距与计数）**都从这里取**。
     //   原来 barFootprint 里写的是个魔数 0.62f，而实际吃掉 0.42+0.30+0.24 = 0.96f ✗

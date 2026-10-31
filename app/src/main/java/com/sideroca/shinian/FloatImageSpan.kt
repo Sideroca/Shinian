@@ -8,8 +8,18 @@ import android.text.Layout
 import android.text.style.LeadingMarginSpan
 import android.text.style.LineHeightSpan
 
-/** 图旁排文：图片画在段落左边距里，文字在其右侧成列。
- *  规则：图片后有文字（直到空行）→ 该区域整体左缩进，回车继续在列内；空行结束分栏。 */
+/**
+ * 图旁排文：图片画在段落左边距里，文字在其右侧成列。
+ *
+ * 正确的「浮动」行为（和 CSS float:left 一样）：
+ *   · 第一行文字与图片**顶端对齐**（不再从图片中间开始）；
+ *   · 只有**装得进图片高度**的行才缩进到右边；
+ *   · 装不下的后续文字回到**整行宽度**，从图片下沿继续 —— 不会压在图片上，
+ *     也不会在窄列里一直拖到图片下面。
+ *
+ * 「装得下几行」由 EditActivity.applyFloatPads() 根据当前 Layout 动态算出来，
+ * 并把 span 的 end 收在最后一条合适行的行尾。这里只负责「画」和「缩进」。
+ */
 class FloatImageSpan(
     var anchor: Int,
     val bmp: Bitmap,
@@ -31,16 +41,36 @@ class FloatImageSpan(
     ) {
         val t = text ?: return
         if (t.isEmpty()) return
-        val a = anchor.coerceIn(0, t.length - 1)
-        val lineAnchor = layout.getLineForOffset(a)
+
+        // 图片的顶端 = **第一行正文**的顶端。
+        // 图片自己所在的那一行可能是空的（插入时前面有一个换行），所以不能直接用 anchor 行。
+        val lineDraw = firstTextLine(t, start, end, layout)
         val lineCur = layout.getLineForVertical(top + 1)
-        if (lineCur != lineAnchor) return
-        dst.set(x, top, x + widthPx, top + targetHeight())
+        if (lineCur != lineDraw) return
+
+        val imgTop = layout.getLineTop(lineDraw)
+        dst.set(x, imgTop, x + widthPx, imgTop + targetHeight())
         c.drawBitmap(bmp, null, dst, p)
+    }
+
+    private fun firstTextLine(t: CharSequence, spanStart: Int, spanEnd: Int, layout: Layout): Int {
+        var i = anchor.coerceAtLeast(spanStart) + 1
+        // 跳过图片后面的换行（以及别的图片占位符），找到第一行真正的文字
+        while (i < spanEnd && i < t.length && (t[i] == '\n' || t[i] == '\r')) i++
+        return if (i < spanEnd && i < t.length) {
+            layout.getLineForOffset(i)
+        } else {
+            layout.getLineForOffset(anchor.coerceIn(0, (t.length - 1).coerceAtLeast(0)))
+        }
     }
 }
 
-/** 给旁排区域"最后一行"补足高度：保证图片下方不压到后续内容 */
+/**
+ * 给旁排区域「最后一行」补足高度：保证图片下沿之后的正文从图片下方开始。
+ *
+ * 注意：计算目标高度时必须把已经加上的 [extra] 扣掉（自然行高），
+ * 否则「加 padding → 行变高 → 不需要 padding → 去掉 → 行变矮」会来回抖。
+ */
 class FloatPadSpan(var extra: Int) : LineHeightSpan {
     override fun chooseHeight(
         text: CharSequence?, start: Int, end: Int, spanstartv: Int, v: Int, fm: Paint.FontMetricsInt

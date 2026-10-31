@@ -273,6 +273,10 @@ class HoleFx(private val density: Float) {
     private fun hx() = cx + driftX
     private fun hy() = cy + driftY
 
+    /** 给外部（首页删除判定）用的实际中心：必须和屏幕上画的那颗一致 */
+    fun visualCx(): Float = cx + driftX
+    fun visualCy(): Float = cy + driftY
+
     /** 推进并绘制。返回 true = **还有东西在动**（宿主请再刷一帧）。 */
     fun draw(canvas: Canvas): Boolean {
         val following = followStep()

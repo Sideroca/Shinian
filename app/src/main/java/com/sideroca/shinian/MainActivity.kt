@@ -72,6 +72,14 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Settings.init(this)
         Repo.init(this)
+        // ★ 数据保险：版本升级 / 每天首次启动，在后台留一份完整快照（不阻塞开屏）
+        Thread {
+            try {
+                Backup.autoIfDue(applicationContext)
+            } catch (t: Throwable) {
+                Logs.e("MainActivity", t, "自动快照启动失败")
+            }
+        }.start()
         Logs.i("App", "拾念启动 v" + BuildConfig.VERSION_NAME + " · 笔记 " + Repo.allNotes().size + " 条")
         setContentView(R.layout.activity_main)
 
@@ -423,10 +431,10 @@ class MainActivity : AppCompatActivity() {
         val grid = computeGrid(list, box.width, box.height)
 
         for ((i, f) in list.withIndex()) {
-            val sz = blockSizeOf(f.name)
+            val sz = blockSizeOf(f.name, box.width)
             val w = sz[0]
             val h = sz[1]
-            val b = makeFolderBlock(f.name, counts[f.name] ?: 0)
+            val b = makeFolderBlock(f.name, counts[f.name] ?: 0, w)
             blockViews[f.name] = b
             attachBlockTouch(b, f)
             box.addView(b, FrameLayout.LayoutParams(w, h))
@@ -665,6 +673,7 @@ class MainActivity : AppCompatActivity() {
         chipV.scaleY = 0.86f
         chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        chipV.post { alignTrashChipToHole() }
         findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
@@ -692,13 +701,12 @@ class MainActivity : AppCompatActivity() {
         if (deskW <= 0 || deskH <= 0) return res
         val gap = dp(9f)
         val rowGap = dp(12f)
-        val blockH = if (Settings.folderShape().isEmpty()) dp(46f) else dp(62f)
         val startY = (deskH * 0.20f).toInt().coerceAtLeast(dp(24f))
         val rows = ArrayList<ArrayList<Pair<String, Int>>>()
         var cur = ArrayList<Pair<String, Int>>()
         var use = 0
         for (f in list) {
-            val w = blockSizeOf(f.name)[0]
+            val w = blockSizeOf(f.name, deskW)[0]
             if (cur.size >= 4 || (cur.isNotEmpty() && use + w + gap > deskW)) {
                 rows.add(cur)
                 cur = ArrayList()
@@ -718,7 +726,9 @@ class MainActivity : AppCompatActivity() {
                 res[nm] = intArrayOf(rx, ry)
                 rx += w + gap
             }
-            ry += blockH + rowGap
+            // 每行按这一行最高的块推进，避免自定义形状（带下方名字）互相压住
+            val rowH = row.maxOf { blockSizeOf(it.first, deskW)[1] }
+            ry += maxOf(rowH, if (Settings.folderShape().isEmpty()) dp(46f) else dp(62f)) + rowGap
         }
         return res
     }
@@ -812,17 +822,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 当前风格下每个块的占位（宽,高），单位 px */
-    private fun blockSizeOf(name: String): IntArray {
+    private fun blockSizeOf(name: String, maxW: Int = Int.MAX_VALUE): IntArray {
         val shape = Settings.folderShape()
         val base = dp(Settings.folderSizeDp().toFloat()).toFloat()
-        if (shape.isEmpty()) return FolderStyle.barFootprint(base, name)
-        return FolderStyle.footprint(
-            shape, base,
-            FolderStyle.measureText(name, FolderStyle.fontPx(base, shape, name))
-        )
+        val out = if (shape.isEmpty()) {
+            FolderStyle.barFootprint(base, name)
+        } else {
+            FolderStyle.iconFootprint(base, shape, name)
+        }
+        // 名字再长也不能宽过画布（否则右边会被裁掉，看起来像“只显示两个字”）
+        out[0] = out[0].coerceAtMost(maxW.coerceAtLeast(dp(40f)))
+        return out
     }
 
-    private fun makeFolderBlock(name: String, count: Int): LinearLayout {
+    private fun makeFolderBlock(name: String, count: Int, widthPx: Int): LinearLayout {
         val shape = Settings.folderShape()
         val block = LinearLayout(this).apply {
             isClickable = true
@@ -843,19 +856,24 @@ class MainActivity : AppCompatActivity() {
             val countColor =
                 if (fill == 0) ContextCompat.getColor(this@MainActivity, R.color.sub)
                 else (nameColor and 0x00FFFFFF) or (0xC8 shl 24)
+            // ★ 名字必须完整显示：宽度不够就缩小字号，绝不省略成“两个字”
+            val countText = String.format("%02d", count)
+            val countPx = FolderStyle.measureText(countText, basePx * 0.19f) + (basePx * 0.05f).toInt()
+            val maxTextW = (widthPx - dp(S * FolderStyle.BAR_PAD_L) - dp(S * FolderStyle.BAR_PAD_R) - countPx)
+                .coerceAtLeast(dp(24f))
+            val baseFont = FolderStyle.fontPx(basePx, "bar", name)
             val nameView = TextView(this).apply {
                 text = name
                 setTextColor(nameColor)
                 setTextSize(
                     android.util.TypedValue.COMPLEX_UNIT_PX,
-                    FolderStyle.fontPx(basePx, "bar", name)
+                    FolderStyle.fitTextPx(name, baseFont, maxTextW)
                 )
                 maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             }
             val countView = TextView(this).apply {
-                text = String.format("%02d", count)
+                text = countText
                 setTextColor(countColor)
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, basePx * 0.19f)
                 letterSpacing = 0.1f
@@ -863,25 +881,50 @@ class MainActivity : AppCompatActivity() {
             block.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             block.addView(countView)
         } else {
-            // 自定义形状：名字居中（计数不显示，与预览一致）
-            block.orientation = LinearLayout.VERTICAL
-            block.gravity = Gravity.CENTER
+            // 自定义形状：**形状保持原尺寸，名字放到下方一行**。
+            // 这样圆/方/菱形再小，长标题也能完整显示，不会被裁成两个字。
             val S = Settings.folderSizeDp()
-            block.background = FolderShapeDrawable(shape, Settings.folderColor(), dp(1f).toFloat())
-            if (shape == "triangle") block.setPadding(0, dp(S * 0.30f), 0, 0)
+            val basePx = dp(S.toFloat()).toFloat()
+            val fill = Settings.folderColor()
+            val iconSize = FolderStyle.footprint(shape, basePx, 0)
+            val labelPx = (basePx * 0.24f).coerceAtLeast(10f)
+            val labelW = (widthPx - dp(4f)).coerceAtLeast(dp(30f))
+            block.orientation = LinearLayout.VERTICAL
+            block.gravity = Gravity.CENTER_HORIZONTAL
+            block.setPadding(dp(2f), 0, dp(2f), 0)
+
+            val icon = FrameLayout(this).apply {
+                background = FolderShapeDrawable(shape, fill, dp(1f).toFloat())
+            }
+            if (shape == "triangle") icon.setPadding(0, dp(S * 0.30f), 0, 0)
+            block.addView(
+                icon,
+                LinearLayout.LayoutParams(iconSize[0], iconSize[1])
+            )
+
             val nameView = TextView(this).apply {
                 text = name
                 gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxLines = 2
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
-                setTextColor(FolderStyle.textColor(Settings.folderColor()))
+                setTextColor(FolderStyle.textColor(fill))
                 setTextSize(
                     android.util.TypedValue.COMPLEX_UNIT_PX,
-                    FolderStyle.fontPx(dp(S.toFloat()).toFloat(), shape, name)
+                    FolderStyle.fitTextPx(name, labelPx, labelW)
                 )
+                setLineSpacing(0f, 0.95f)
             }
-            block.addView(nameView)
+            val labelH = (labelPx * 2.55f).toInt()
+            block.addView(
+                nameView,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, labelH
+                )
+            )
+            icon.background?.let {
+                it.mutate()
+                it.alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
+            }
         }
         block.setOnClickListener {
             startActivity(Intent(this, FolderActivity::class.java).putExtra("name", name))
@@ -1018,6 +1061,7 @@ class MainActivity : AppCompatActivity() {
         chipV.scaleY = 0.86f
         chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        chipV.post { alignTrashChipToHole() }
         findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
@@ -1080,16 +1124,24 @@ class MainActivity : AppCompatActivity() {
         holeView.invalidate()
     }
 
-    /** 靠近垃圾桶 → 「热」：放大 + 变红 + 轻震动（行业做法：磁性吸附、接近即高亮） */
+    /** 靠近黑洞 → 「热」：放大 + 轻震动。
+     *
+     *  ⚠️ 判定范围必须跟着**屏幕上那颗洞**走，不能再用旧的 trashDisc 坐标。
+     *  用户实测：把洞拖到别处后，拖文件到屏幕底部仍会触发删除，而洞在远处 ——
+     *  动画飞向洞、判定却留在底部，两件事对不上。
+     */
     private fun updateTrashHot(rawX: Float, rawY: Float) {
-        val disc = findViewById<View>(R.id.trashDisc)
         val loc = IntArray(2)
-        disc.getLocationOnScreen(loc)
-        val cx = loc[0] + disc.width / 2f
-        val cy = loc[1] + disc.height / 2f
+        holeView.getLocationOnScreen(loc)
+        val cx = loc[0] + holeView.hole.visualCx()
+        val cy = loc[1] + holeView.hole.visualCy()
         val dx = (rawX - cx).toDouble()
         val dy = (rawY - cy).toDouble()
-        val r = dp(150f).toDouble()
+        // 吸附范围 = 视界 + 吸积盘再放宽一点；比原来的固定 150dp 更贴合物件大小
+        val r = maxOf(
+            dp(86f).toDouble(),
+            (holeView.hole.radius * holeView.hole.flare * holeView.hole.diskOuter * 1.35f).toDouble()
+        )
         val hot = (dx * dx + dy * dy) < r * r
         if (hot != trashHot) {
             trashHot = hot
@@ -1097,6 +1149,25 @@ class MainActivity : AppCompatActivity() {
             applyTrashColors()
             if (hot) findViewById<View>(R.id.trashChip).performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
+    }
+
+    /** 把隐藏的垃圾桶锚点搬到黑洞中心（视觉上早已不画垃圾桶，但判定/缩放仍以它为中心） */
+    private fun alignTrashChipToHole() {
+        val chip = findViewById<View>(R.id.trashChip)
+        if (chip.width <= 0) return
+        val loc = IntArray(2)
+        chip.getLocationOnScreen(loc)
+        val holeLoc = IntArray(2)
+        holeView.getLocationOnScreen(holeLoc)
+        val cx = holeLoc[0] + holeView.hole.visualCx()
+        val cy = holeLoc[1] + holeView.hole.visualCy()
+        chip.translationX = cx - (loc[0] + chip.width / 2f)
+        chip.translationY = cy - (loc[1] + chip.height / 2f)
+    }
+
+    private fun resetTrashChip() {
+        findViewById<View>(R.id.trashChip).translationX = 0f
+        findViewById<View>(R.id.trashChip).translationY = 0f
     }
 
     private fun applyTrashScale() {
@@ -1131,6 +1202,7 @@ class MainActivity : AppCompatActivity() {
         }
         dragGhost = null
         chip.visibility = View.GONE
+        resetTrashChip()
         findViewById<View>(R.id.btnSearchBar).visibility = View.VISIBLE
         findViewById<View>(R.id.pageBar).visibility = View.VISIBLE
         trashHot = false

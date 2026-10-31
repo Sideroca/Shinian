@@ -1,0 +1,201 @@
+package com.sideroca.shinian
+
+import android.text.InputFilter
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.CharacterStyle
+import android.text.style.LineHeightSpan
+import android.view.inputmethod.BaseInputConnection
+
+/**
+ * 下划线：**画在基线下方一点点**，不再和字形完全相切。
+ *
+ * 系统 UnderlineSpan 的线位置由字体度量决定，和字身贴得很紧；而 Android 没有
+ * 公开的「下划线偏移」参数。所以这里做成一个**不画系统线**的标记 span，
+ * 由 [NoteEditText.onDraw] 统一按行绘制（可精确控制 2~3dp 的间距）。
+ */
+class UnderlineGapSpan : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        // 故意不打开系统下划线：绘制交给 NoteEditText
+    }
+}
+
+/**
+ * 段落间距：挂在换行符上，让「回车」处的空行高度可调。
+ *
+ * 为什么挂在 `\n` 上：`LineHeightSpan` 增加的是**这一行**的高度，
+ * 而换行符属于上一段的最后一行 —— 所以只会拉开段落之间，不会影响段内行距。
+ */
+class ParagraphGapSpan(var extra: Int) : LineHeightSpan {
+    override fun chooseHeight(
+        text: CharSequence?, start: Int, end: Int, spanstartv: Int, v: Int,
+        fm: android.graphics.Paint.FontMetricsInt
+    ) {
+        if (extra > 0) {
+            fm.descent += extra
+            fm.bottom += extra
+        } else if (extra < 0) {
+            // 不能把行高压到 0 以下：至少给字形留出 ascent..descent 的空间
+            val minBottom = fm.ascent + (fm.descent - fm.ascent).coerceAtLeast(1)
+            fm.descent = (fm.descent + extra).coerceAtLeast(fm.ascent + 1)
+            fm.bottom = (fm.bottom + extra).coerceAtLeast(minBottom)
+        }
+    }
+}
+
+/**
+ * 输入时的「排版小习惯」：
+ *
+ *  · 数字左右各留一个空格：`我3个` → `我 3 个`（连续数字算一个整体，`3.14` 也算一个）
+ *  · 感叹号前必须有一个空格：`我!` → `我 !`，`我!!` → `我 ! !`
+ *
+ * 做成 [InputFilter] 而不是 TextWatcher：filter 在**文字真正落进 Editable 之前**
+ * 就改好，光标天然停在正确位置，不会出现「先插入再挪光标」的闪动。
+ *
+ * 只在**用户输入/粘贴**时生效，不会回头改写已经写好的旧笔记。
+ */
+class AutoSpaceFilter(private val enabled: () -> Boolean = { true }) : InputFilter {
+
+    override fun filter(
+        source: CharSequence?, start: Int, end: Int,
+        dest: Spanned?, dstart: Int, dend: Int
+    ): CharSequence? {
+        if (!enabled()) return null
+        if (source == null || dest == null || end <= start) return null
+        // 中文输入法拼写中（有 composing span）先别动，否则会把拼音拆坏
+        if (source is Spanned) {
+            val comp = (source as? Spannable)?.let {
+                BaseInputConnection.getComposingSpanStart(it)
+            } ?: -1
+            if (comp >= 0) return null
+        }
+
+        val raw = source.subSequence(start, end)
+        if (raw.isEmpty()) return null
+
+        val out = SpannableStringBuilder(raw)
+        var changed = false
+
+        // ── 1. 感叹号：前面补一个空格（行首/已有空白除外） ──
+        // 从后往前插，避免位置偏移；连续两个 !! 会各补一个。
+        for (i in out.length - 1 downTo 0) {
+            val c = out[i]
+            if (c != '!' && c != '！') continue
+            val prev = if (i > 0) out[i - 1] else if (dstart > 0) dest[dstart - 1] else '\n'
+            if (!prev.isWhitespace() && prev != '\n') {
+                out.insert(i, " ")
+                changed = true
+            }
+        }
+
+        // ── 2. 数字左右各留空格 ──
+        // 先处理「插入内容与上下文之间」的边界，再处理插入内容内部的数字串。
+        val before = if (dstart > 0) dest[dstart - 1] else '\n'
+        val after = if (dend < dest.length) dest[dend] else '\n'
+        val first = if (out.isNotEmpty()) out[0] else '\n'
+        val last = if (out.isNotEmpty()) out[out.length - 1] else '\n'
+
+        // 插入内容以数字开头，而左边是文字（不是数字/连接符）→ 前面补空格
+        if (isDigit(first) && needsSpaceBetween(before, first, dest, dstart, true)) {
+            out.insert(0, " ")
+            changed = true
+        }
+        // 插入内容以文字开头，而左边是数字 → 前面补空格（在数字后继续写汉字）
+        if (isWord(first) && isDigit(before) && !isDigit(last)) {
+            out.insert(0, " ")
+            changed = true
+        }
+        // 插入内容以数字结尾，而右边是文字 → 后面补空格
+        if (isDigit(last) && needsSpaceBetween(last, after, dest, dstart + (out.length), false)) {
+            out.append(" ")
+            changed = true
+        }
+        // 插入内容以文字结尾，而左边……不对，是右边紧接数字 → 后面补空格
+        if (isWord(last) && isDigit(after)) {
+            out.append(" ")
+            changed = true
+        }
+
+        // 插入内容内部的数字串：在前后补空格
+        var i = 0
+        while (i < out.length) {
+            if (!isDigit(out[i])) {
+                i++
+                continue
+            }
+            var j = i
+            while (j < out.length && isNumberChar(out[j])) j++
+            val left = if (i > 0) out[i - 1] else '\n'
+            val right = if (j < out.length) out[j] else '\n'
+            if (i > 0 && needsSpaceBetween(left, out[i], null, 0, true)) {
+                out.insert(i, " ")
+                changed = true
+                i++
+                j++
+            }
+            if (j < out.length && needsSpaceBetween(out[j - 1], right, null, 0, false)) {
+                out.insert(j, " ")
+                changed = true
+                j++
+            }
+            i = j
+        }
+
+        // 没有改动就返回 null（让系统走原路径，保留原有 span 行为）
+        return if (changed) out else null
+    }
+
+    private fun isDigit(c: Char): Boolean =
+        c in '0'..'9' || c in '０'..'９'
+
+    /** 数字内部字符：小数点/千分位/冒号/斜杠/负号，只在两边都是数字时才并进同一串 */
+    private fun isNumberChar(c: Char): Boolean =
+        isDigit(c) || c == '.' || c == '，' || c == ',' || c == ':' || c == '：' ||
+            c == '/' || c == '-' || c == '－'
+
+    private fun isWord(c: Char): Boolean {
+        if (c.isWhitespace() || c == '\n') return false
+        if (isDigit(c)) return false
+        if (c.isLetter()) return true
+        // 汉字、假名、韩文等：isLetter() 已经覆盖大部分；这里补上 CJK 标点之外的文字区
+        return c.code in 0x3040..0x30FF || c.code in 0x3400..0x9FFF ||
+            c.code in 0xAC00..0xD7AF
+    }
+
+    /** 标点/括号/引号等：这些旁边不自动加空格（否则会变成「3 ，」） */
+    private fun isPunctuation(c: Char): Boolean {
+        if (c.isWhitespace() || c == '\n') return true
+        if (isDigit(c)) return false
+        if (isWord(c)) return false
+        if (c == '!' || c == '！') return true
+        return true
+    }
+
+    /**
+     * 两个字符之间要不要空格。
+     *
+     * @param leftIsInserted 左侧字符是否来自「刚插入的内容」
+     * @param atLeftBoundary 是否是插入内容的左边界（需要看 dest 里更早的字符判断小数点）
+     */
+    private fun needsSpaceBetween(
+        a: Char, b: Char, dest: Spanned?, at: Int, atLeftBoundary: Boolean
+    ): Boolean {
+        if (a == '\n' || b == '\n') return false
+        if (a.isWhitespace() || b.isWhitespace()) return false
+        if (isDigit(a) && isDigit(b)) return false
+        if (isDigit(a) && isNumberChar(b)) return false
+        if (isNumberChar(a) && isDigit(b)) {
+            // `3.` + `1`：如果小数点在数字后面，继续算同一个数
+            if (atLeftBoundary && dest != null && at > 0) {
+                var k = at - 1
+                if (k >= 0 && isNumberChar(dest[k])) k--
+                if (k >= 0 && isDigit(dest[k])) return false
+            }
+            return false
+        }
+        if (isPunctuation(a) || isPunctuation(b)) return false
+        return true
+    }
+}

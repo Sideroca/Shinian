@@ -5,16 +5,67 @@ import android.net.Uri
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 
-/** 备份与恢复：把全部笔记 + 文件夹 + 图片打包成一个 zip；可再导入还原。 */
+/**
+ * 备份与恢复：把全部笔记 + 文件夹 + 图片打包成一个 zip；可再导入还原。
+ *
+ * ★ 数据安全（用户反复强调）：更新 App 不能丢内容。所以这里多了一层
+ *   「自动快照」——每次版本变化 / 每天首次启动，在 App 私有目录留一份同格式 zip。
+ *   它和手动导出**完全同格式**，所以恢复通道也是同一条。
+ */
 object Backup {
+
+    private const val AUTO_DIR = "autobackup"
+    private const val KEEP_AUTO = 7
 
     /** 导出全部；成功返回"可读的保存位置"用于提示 */
     fun exportAll(ctx: Context): String {
         val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.CHINA).format(java.util.Date())
         val name = "拾念备份-" + stamp + ".zip"
         val tmp = File(ctx.cacheDir, name)
-        java.util.zip.ZipOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { zos ->
+        buildZip(ctx, tmp)
+        return if (android.os.Build.VERSION.SDK_INT >= 29) {
+            try {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/zip")
+                    put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = ctx.contentResolver
+                val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        tmp.inputStream().use { ins -> ins.copyTo(out) }
+                    }
+                    values.clear()
+                    values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    "下载/" + name
+                } else {
+                    val dir = ctx.getExternalFilesDir("backup") ?: ctx.filesDir
+                    val out = File(dir, name)
+                    tmp.copyTo(out, overwrite = true)
+                    out.absolutePath
+                }
+            } catch (t: Throwable) {
+                val dir = ctx.getExternalFilesDir("backup") ?: ctx.filesDir
+                val out = File(dir, name)
+                tmp.copyTo(out, overwrite = true)
+                out.absolutePath
+            }
+        } else {
+            val dir = ctx.getExternalFilesDir("backup") ?: ctx.filesDir
+            val out = File(dir, name)
+            tmp.copyTo(out, overwrite = true)
+            out.absolutePath
+        }
+    }
+
+    /** 把「全部笔记 + 文件夹 + 页面 + 图片」写进一个 zip。手动导出与自动快照共用。 */
+    fun buildZip(ctx: Context, outFile: File) {
+        outFile.parentFile?.mkdirs()
+        java.util.zip.ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
             val root = org.json.JSONObject()
             val notesArr = org.json.JSONArray()
             Repo.allNotes().forEach { n ->
@@ -61,133 +112,236 @@ object Backup {
             zos.putNextEntry(java.util.zip.ZipEntry("shinian.json"))
             zos.write(root.toString().toByteArray(Charsets.UTF_8))
             zos.closeEntry()
+
+            // ★ 额外送一份「纯文本」：就算将来拾念的格式大改，也能用别的软件打开
+            Repo.allNotes().forEach { n ->
+                val plain = RichText.plain(n.content)
+                if (plain.isNotBlank()) {
+                    val safe = (n.title.ifBlank { "无标题" })
+                        .replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), "_")
+                        .take(40)
+                    val entry = java.util.zip.ZipEntry("文本/" + safe + "-" + n.id + ".txt")
+                    zos.putNextEntry(entry)
+                    zos.write((n.title + "\n\n" + plain).toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
+            }
+
             ctx.filesDir.listFiles()?.forEach { f ->
-                if (f.isFile && (f.name.startsWith("image_") || f.name.startsWith("wallnote_") || f.name.startsWith("wall_"))) {
+                if (f.isFile && isUserFile(f.name)) {
                     zos.putNextEntry(java.util.zip.ZipEntry("files/" + f.name))
                     f.inputStream().use { it.copyTo(zos) }
                     zos.closeEntry()
                 }
             }
         }
-        return if (android.os.Build.VERSION.SDK_INT >= 29) {
-            try {
-                val values = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
-                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/zip")
-                    put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val resolver = ctx.contentResolver
-                val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    resolver.openOutputStream(uri)?.use { out ->
-                        tmp.inputStream().use { ins -> ins.copyTo(out) }
-                    }
-                    values.clear()
-                    values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                    "下载/" + name
-                } else {
-                    val dir = ctx.getExternalFilesDir("backup") ?: ctx.filesDir
-                    val out = File(dir, name)
-                    tmp.copyTo(out, overwrite = true)
-                    out.absolutePath
-                }
-            } catch (t: Throwable) {
-                val dir = ctx.getExternalFilesDir("backup") ?: ctx.filesDir
-                val out = File(dir, name)
-                tmp.copyTo(out, overwrite = true)
-                out.absolutePath
-            }
-        } else {
-            val dir = ctx.getExternalFilesDir("backup") ?: ctx.filesDir
-            val out = File(dir, name)
-            tmp.copyTo(out, overwrite = true)
-            out.absolutePath
-        }
     }
+
+    private fun isUserFile(name: String): Boolean =
+        name.startsWith("image_") || name.startsWith("wallnote_") || name.startsWith("wall_") ||
+            name == "cursor_custom.png"
 
     /** 导入备份；返回导入的笔记条数。同 ID 覆盖、新 ID 追加。 */
     fun importAll(ctx: Context, uri: Uri): Int {
+        return try {
+            ctx.contentResolver.openInputStream(uri)?.use { ins -> importStream(ctx, ins) } ?: 0
+        } catch (t: Throwable) {
+            Logs.e("Backup", t, "导入备份失败")
+            0
+        }
+    }
+
+    /** 从已经打开的 zip 流恢复（自动备份也走这里） */
+    fun importStream(ctx: Context, input: InputStream): Int {
         var count = 0
-        ctx.contentResolver.openInputStream(uri)?.use { ins ->
-            java.util.zip.ZipInputStream(ins.buffered()).use { zis ->
-                var e = zis.nextEntry
-                var json: String? = null
-                while (e != null) {
-                    val nm = e.name
-                    if (nm == "shinian.json") {
-                        json = zis.readBytes().toString(Charsets.UTF_8)
-                    } else if (nm.startsWith("files/")) {
-                        val fname = nm.removePrefix("files/")
-                        if (fname.isNotEmpty() && !fname.contains('/')) {
-                            val f = File(ctx.filesDir, fname)
-                            FileOutputStream(f).use { zis.copyTo(it) }
-                        }
-                    }
-                    zis.closeEntry()
-                    e = zis.nextEntry
-                }
-                val js = json ?: return 0
-                val root = org.json.JSONObject(js)
-                // 页面（v2 起）；老备份没有这一段 → 下面兜底建一个 id=1 的「主页」
-                val pagesArr = root.optJSONArray("pages")
-                if (pagesArr != null) {
-                    for (i in 0 until pagesArr.length()) {
-                        val o = pagesArr.getJSONObject(i)
-                        Repo.importPage(
-                            PageEntity(
-                                id = o.getLong("id"),
-                                name = o.optString("name", "主页"),
-                                pos = o.optLong("pos", 0L),
-                                createdAt = o.optLong("createdAt", 0L)
-                            )
-                        )
+        java.util.zip.ZipInputStream(input.buffered()).use { zis ->
+            var e = zis.nextEntry
+            var json: String? = null
+            while (e != null) {
+                val nm = e.name
+                if (nm == "shinian.json") {
+                    json = zis.readBytes().toString(Charsets.UTF_8)
+                } else if (nm.startsWith("files/")) {
+                    val fname = nm.removePrefix("files/")
+                    if (fname.isNotEmpty() && !fname.contains('/')) {
+                        val f = File(ctx.filesDir, fname)
+                        FileOutputStream(f).use { zis.copyTo(it) }
                     }
                 }
-                val foldersArr = root.optJSONArray("folders")
-                if (foldersArr != null) {
-                    for (i in 0 until foldersArr.length()) {
-                        val o = foldersArr.getJSONObject(i)
-                        Repo.importFolder(
-                            FolderEntity(
-                                name = o.getString("name"),
-                                createdAt = o.optLong("createdAt", 0L),
-                                pos = o.optLong("pos", 0L),
-                                fx = o.optDouble("fx", -1.0).toFloat(),
-                                fy = o.optDouble("fy", -1.0).toFloat(),
-                                pageId = o.optLong("pageId", 1L)
-                            )
-                        )
-                    }
-                }
-                val notesArr = root.optJSONArray("notes")
-                if (notesArr != null) {
-                    for (i in 0 until notesArr.length()) {
-                        val o = notesArr.getJSONObject(i)
-                        Repo.importNote(
-                            Note(
-                                id = o.getLong("id"),
-                                title = o.optString("title"),
-                                content = o.optString("content"),
-                                folder = o.optString("folder"),
-                                pinned = o.optBoolean("pinned"),
-                                isPrivate = o.optBoolean("isPrivate"),
-                                wall = o.optString("wall"),
-                                updatedAt = o.optLong("updatedAt", 0L),
-                                deletedAt = o.optLong("deletedAt", 0L),
-                                col = o.optInt("col", -1),
-                                hx = o.optDouble("hx", -1.0).toFloat(),
-                                hy = o.optDouble("hy", -1.0).toFloat(),
-                                pageId = o.optLong("pageId", 1L)
-                            )
-                        )
-                        count++
-                    }
-                }
-                // 老备份（v1）没有分页信息 → 兜底建一个「主页」，避免恢复后笔记无处可去
-                if (Repo.pages().isEmpty()) Repo.ensurePage(1L)
+                zis.closeEntry()
+                e = zis.nextEntry
             }
+            val js = json ?: return 0
+            val root = org.json.JSONObject(js)
+            // 页面（v2 起）；老备份没有这一段 → 下面兜底建一个 id=1 的「主页」
+            val pagesArr = root.optJSONArray("pages")
+            if (pagesArr != null) {
+                for (i in 0 until pagesArr.length()) {
+                    val o = pagesArr.getJSONObject(i)
+                    Repo.importPage(
+                        PageEntity(
+                            id = o.getLong("id"),
+                            name = o.optString("name", "主页"),
+                            pos = o.optLong("pos", 0L),
+                            createdAt = o.optLong("createdAt", 0L)
+                        )
+                    )
+                }
+            }
+            val foldersArr = root.optJSONArray("folders")
+            if (foldersArr != null) {
+                for (i in 0 until foldersArr.length()) {
+                    val o = foldersArr.getJSONObject(i)
+                    Repo.importFolder(
+                        FolderEntity(
+                            name = o.getString("name"),
+                            createdAt = o.optLong("createdAt", 0L),
+                            pos = o.optLong("pos", 0L),
+                            fx = o.optDouble("fx", -1.0).toFloat(),
+                            fy = o.optDouble("fy", -1.0).toFloat(),
+                            pageId = o.optLong("pageId", 1L)
+                        )
+                    )
+                }
+            }
+            val notesArr = root.optJSONArray("notes")
+            if (notesArr != null) {
+                for (i in 0 until notesArr.length()) {
+                    val o = notesArr.getJSONObject(i)
+                    Repo.importNote(
+                        Note(
+                            id = o.getLong("id"),
+                            title = o.optString("title"),
+                            content = o.optString("content"),
+                            folder = o.optString("folder"),
+                            pinned = o.optBoolean("pinned"),
+                            isPrivate = o.optBoolean("isPrivate"),
+                            wall = o.optString("wall"),
+                            updatedAt = o.optLong("updatedAt", 0L),
+                            deletedAt = o.optLong("deletedAt", 0L),
+                            col = o.optInt("col", -1),
+                            hx = o.optDouble("hx", -1.0).toFloat(),
+                            hy = o.optDouble("hy", -1.0).toFloat(),
+                            pageId = o.optLong("pageId", 1L)
+                        )
+                    )
+                    count++
+                }
+            }
+            // 老备份（v1）没有分页信息 → 兜底建一个「主页」，避免恢复后笔记无处可去
+            if (Repo.pages().isEmpty()) Repo.ensurePage(1L)
         }
         return count
+    }
+
+    // ───────────────────────── 开库前快照（防迁移/升级意外） ─────────────────────────
+
+    /**
+     * 在 Room 打开数据库**之前**，把 `shinian.db`（含 -wal/-shm）原样复制一份。
+     *
+     * 为什么不能只靠 autoIfDue：autoIfDue 要等 Repo.init 之后才能读笔记，
+     * 万一新版本的数据库迁移本身出问题，那时已经晚了。这个函数不碰 Room、不碰 Repo，
+     * 只做文件复制 —— 是升级前最后一道“原样快照”。
+     */
+    fun snapshotDbBeforeOpen(ctx: Context) {
+        try {
+            val sp = ctx.getSharedPreferences("shinian", Context.MODE_PRIVATE)
+            val last = sp.getString("last_run_version", "") ?: ""
+            if (last == BuildConfig.VERSION_NAME) return
+
+            val db = ctx.getDatabasePath("shinian.db")
+            if (!db.exists()) return
+            val dir = File(ctx.filesDir, "autobackup/preopen")
+            dir.mkdirs()
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.CHINA)
+                .format(java.util.Date())
+            val tag = "升级前-v" + BuildConfig.VERSION_NAME + "-" + stamp
+            val base = tag + ".db"
+            listOf("", "-wal", "-shm").forEach { suffix ->
+                val src = File(db.path + suffix)
+                if (src.exists()) src.copyTo(File(dir, base + suffix), overwrite = true)
+            }
+            // 只留最近 3 份（每份最多 3 个文件）
+            val olds = (dir.listFiles()?.filter { it.isFile } ?: emptyList())
+                .sortedByDescending { it.lastModified() }
+            olds.drop(9).forEach { try { it.delete() } catch (t: Throwable) {} }
+        } catch (t: Throwable) {
+            // 这一步失败不能阻止 App 启动
+        }
+    }
+
+    // ───────────────────────── 自动快照 ─────────────────────────
+
+    /** 每次版本变化 / 每天首次启动，在私有目录留一份自动快照；失败静默，不影响使用。 */
+    @Synchronized
+    fun autoIfDue(ctx: Context) {
+        try {
+            val version = BuildConfig.VERSION_NAME
+            val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.CHINA)
+                .format(java.util.Date())
+            val lastVersion = Settings.lastRunVersion()
+            val lastDay = Settings.autoBackupDay()
+            if (version == lastVersion && today == lastDay) return
+
+            val dir = File(ctx.filesDir, AUTO_DIR)
+            dir.mkdirs()
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.CHINA)
+                .format(java.util.Date())
+            val tag = if (version != lastVersion) "升级-" + version else "每日"
+            val out = File(dir, "自动-" + tag + "-" + stamp + ".zip")
+            buildZip(ctx, out)
+            if (out.exists() && out.length() > 0) {
+                Settings.setLastRunVersion(version)
+                Settings.setAutoBackupDay(today)
+                rotate(dir)
+                Logs.i("Backup", "自动快照完成：" + out.name + "（" + out.length() / 1024 + " KB）")
+            }
+        } catch (t: Throwable) {
+            Logs.e("Backup", t, "自动快照失败（不影响正常使用）")
+        }
+    }
+
+    /** 立刻做一份自动快照（设置页「立即备份」用） */
+    @Synchronized
+    fun autoNow(ctx: Context): File? {
+        return try {
+            val dir = File(ctx.filesDir, AUTO_DIR)
+            dir.mkdirs()
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.CHINA)
+                .format(java.util.Date())
+            val out = File(dir, "自动-手动-" + stamp + ".zip")
+            buildZip(ctx, out)
+            rotate(dir)
+            out
+        } catch (t: Throwable) {
+            Logs.e("Backup", t, "手动快照失败")
+            null
+        }
+    }
+
+    fun listAuto(ctx: Context): List<File> {
+        val dir = File(ctx.filesDir, AUTO_DIR)
+        return (dir.listFiles()?.filter { it.isFile && it.name.endsWith(".zip") } ?: emptyList())
+            .sortedByDescending { it.lastModified() }
+    }
+
+    fun importAuto(ctx: Context, f: File): Int {
+        return try {
+            f.inputStream().use { importStream(ctx, it) }
+        } catch (t: Throwable) {
+            Logs.e("Backup", t, "恢复自动快照失败")
+            0
+        }
+    }
+
+    private fun rotate(dir: File) {
+        val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".zip") }
+            ?.sortedByDescending { it.lastModified() } ?: return
+        files.drop(KEEP_AUTO).forEach {
+            try {
+                it.delete()
+            } catch (t: Throwable) {
+            }
+        }
     }
 }

@@ -1,0 +1,52 @@
+package com.sideroca.shinian
+
+import android.text.SpannedString
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class EditorLogicTest {
+
+    private fun filterAt(destText: String, insert: String, at: Int = destText.length): String {
+        val dest = SpannedString(destText)
+        val out = AutoSpaceFilter().filter(insert, 0, insert.length, dest, at, at)
+        return destText.substring(0, at) + (out?.toString() ?: insert) + destText.substring(at)
+    }
+
+    @Test
+    fun exclamationGetsLeadingSpace() {
+        assertEquals("我 !", filterAt("我", "!"))
+        assertEquals("我 ! !", filterAt("我 !", "!"))
+        assertEquals("我 ！", filterAt("我", "！"))
+    }
+
+    @Test
+    fun numbersGetSpacesOnBothSides() {
+        var s = filterAt("我", "3")
+        s = filterAt(s, "个")
+        assertEquals("我 3 个", s)
+    }
+
+    @Test
+    fun decimalStaysTogether() {
+        var s = filterAt("", "3")
+        s = filterAt(s, ".")
+        s = filterAt(s, "1")
+        s = filterAt(s, "4")
+        assertEquals("3.14", s)
+    }
+
+    @Test
+    fun malformedNoteJsonStillReturnsText() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val json = "{\"t\":\"这段文字不能丢\",\"s\":[[\"B\",0,999]]}"
+        val out = RichText.fromJson(app, json, 3f)
+        assertEquals("这段文字不能丢", out.toString())
+        assertTrue(out.isNotEmpty())
+    }
+}

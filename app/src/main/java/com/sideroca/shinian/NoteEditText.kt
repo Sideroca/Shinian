@@ -2,10 +2,16 @@ package com.sideroca.shinian
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.drawable.Drawable
 import android.text.Editable
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.util.AttributeSet
 import android.view.MotionEvent
 import androidx.appcompat.widget.AppCompatEditText
+import kotlin.math.max
+import kotlin.math.min
 
 /** 能"点中图片"的编辑框：单击图片回调（手势不冲突）；
  *  并内置「字身燃烧」删除特效（移植自闪译 BurnViews，编辑框内自绘）。 */
@@ -31,6 +37,15 @@ class NoteEditText @JvmOverloads constructor(
     /** 删除引燃时回调（用于音效等） */
     var onBurn: (() -> Unit)? = null
 
+    /** 回车/换行时也响一下（复用删除音效，用户点名要的） */
+    var onNewline: (() -> Unit)? = null
+
+    /** 自定义光标图案；null = 细线光标 */
+    var caretDrawable: Drawable? = null
+
+    /** 是否由本控件自己画光标（API 29+ 才接管；旧系统仍用系统光标） */
+    var drawCaretHere = false
+
     private val burnFx = BurnFx(this)
     private var prevText: String? = null
 
@@ -40,14 +55,60 @@ class NoteEditText @JvmOverloads constructor(
         diskOuter = 3.6f          // 皮肤的跨度 = 3.6 × 核半径（clampInto / 抓取范围都用它）
     }
 
+    private val d = resources.displayMetrics.density
+
+    /** 载入整篇笔记 / 撤销快照时临时关掉自动加空格，免得“打开就把旧内容改了” */
+    private var autoSpaceEnabled = true
+    /** 程序化换文时也不要放燃烧/回车音效 */
+    private var suppressFx = false
+    private val autoSpaceFilter = AutoSpaceFilter { autoSpaceEnabled }
+
+    init {
+        // 输入排版小习惯：数字两侧空格、感叹号前空格
+        filters = filters + autoSpaceFilter
+    }
+
+    /** 程序化换文（打开笔记、撤销）用：不触发自动空格/感叹号格式化，也不放音效 */
+    fun setTextProgrammatic(text: CharSequence?) {
+        val oldSpace = autoSpaceEnabled
+        val oldFx = suppressFx
+        autoSpaceEnabled = false
+        suppressFx = true
+        try {
+            setText(text)
+        } finally {
+            autoSpaceEnabled = oldSpace
+            suppressFx = oldFx
+        }
+    }
+
+    /** 程序化插入（插图/分割线/切换行内）用：只改文本，不放燃烧或回车音效 */
+    fun runWithoutFx(block: () -> Unit) {
+        val old = suppressFx
+        suppressFx = true
+        try {
+            block()
+        } finally {
+            suppressFx = old
+        }
+    }
+
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
         val p = prevText
-        if (p != null && lengthBefore > lengthAfter && lengthBefore <= 60 &&
-            start >= 0 && start + lengthBefore <= p.length
-        ) {
-            burnFx.fire(p.substring(start, start + lengthBefore), start, lengthBefore - lengthAfter)
-            onBurn?.invoke()
+        if (!suppressFx && p != null) {
+            if (lengthBefore > lengthAfter && lengthBefore <= 60 &&
+                start >= 0 && start + lengthBefore <= p.length
+            ) {
+                burnFx.fire(p.substring(start, start + lengthBefore), start, lengthBefore - lengthAfter)
+                onBurn?.invoke()
+            } else if (lengthAfter > lengthBefore && text != null &&
+                start >= 0 && start + lengthAfter <= text.length
+            ) {
+                // 回车没有删除音效 → 单独补一个；粘贴多行也只响一次
+                val inserted = text.subSequence(start, start + lengthAfter)
+                if (inserted.indexOf('\n') >= 0) onNewline?.invoke()
+            }
         }
         prevText = text?.toString()
     }
@@ -57,7 +118,101 @@ class NoteEditText @JvmOverloads constructor(
         // 燃烧与黑洞各自驱自己的帧：谁还有东西在动，谁就让宿主续一帧
         if (burnFx.draw(canvas)) postInvalidateOnAnimation()
         if (hole.draw(canvas)) postInvalidateOnAnimation()
+
+        drawGapUnderlines(canvas)
+        drawCaret(canvas)
     }
+
+    // ───────────────────────── 下划线（留 2~3dp 间距） ─────────────────────────
+
+    private val underlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.15f * resources.displayMetrics.density
+    }
+
+    private fun drawGapUnderlines(canvas: Canvas) {
+        val t = text as? Spanned ?: return
+        val lay = layout ?: return
+        val spans = t.getSpans(0, t.length, UnderlineGapSpan::class.java)
+        if (spans.isEmpty()) return
+        underlinePaint.color = currentTextColor
+        canvas.save()
+        canvas.translate(
+            totalPaddingLeft.toFloat() - scrollX,
+            totalPaddingTop.toFloat() - scrollY
+        )
+        for (s in spans) {
+            val st = t.getSpanStart(s)
+            val en = t.getSpanEnd(s)
+            if (st < 0 || en <= st) continue
+            val firstLine = lay.getLineForOffset(st)
+            val lastLine = lay.getLineForOffset((en - 1).coerceIn(0, t.length - 1))
+            for (line in firstLine..lastLine) {
+                val a = max(st, lay.getLineStart(line))
+                val b = min(en, lay.getLineEnd(line))
+                if (b <= a) continue
+                // 跳过行尾换行符：它没有可见字形
+                var realEnd = b
+                while (realEnd > a && (t[realEnd - 1] == '\n' || t[realEnd - 1] == '\r')) realEnd--
+                if (realEnd <= a) continue
+                val x1 = lay.getPrimaryHorizontal(a)
+                val x2 = lay.getPrimaryHorizontal(realEnd)
+                val y = lay.getLineBaseline(line).toFloat() + 2.6f * d
+                canvas.drawLine(min(x1, x2), y, max(x1, x2), y, underlinePaint)
+            }
+        }
+        canvas.restore()
+    }
+
+    // ───────────────────────── 光标（自己画，位置才准） ─────────────────────────
+
+    private val caretPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    private fun drawCaret(canvas: Canvas) {
+        if (!drawCaretHere) return
+        if (!isFocused || !isCursorVisible) return
+        if (selectionStart < 0 || selectionStart != selectionEnd) return
+        val lay = layout ?: return
+        val off = selectionStart.coerceIn(0, text?.length ?: 0)
+        val line = lay.getLineForOffset(off)
+        val x = lay.getPrimaryHorizontal(off) + totalPaddingLeft - scrollX
+        val top = lay.getLineTop(line) + totalPaddingTop - scrollY
+        val bottom = lay.getLineBottom(line) + totalPaddingTop - scrollY
+        if (x < -dp(4f) || x > width + dp(4f)) return
+        // 闪烁：500ms 一亮一灭；只安排到下一个半周期，避免无意义的 120ms 连刷
+        val phase = android.os.SystemClock.uptimeMillis() % 500L
+        val on = phase < 250L
+        if (on) {
+            val cd = caretDrawable
+            if (cd != null && cd.intrinsicHeight > 0) {
+                val h = (bottom - top).coerceAtLeast(dp(12f)).toFloat()
+                val scale = h / cd.intrinsicHeight
+                val w = (cd.intrinsicWidth * scale).coerceAtLeast(dp(1.2f).toFloat())
+                val half = w / 2f
+                cd.setBounds(
+                    (x - half).toInt(),
+                    top.toInt(),
+                    (x + half).toInt(),
+                    bottom.toInt()
+                )
+                cd.alpha = 235
+                cd.draw(canvas)
+            } else {
+                caretPaint.color = currentTextColor
+                val half = 0.85f * d
+                canvas.drawRoundRect(
+                    x - half, top + dp(2f).toFloat(),
+                    x + half, bottom - dp(1f).toFloat(),
+                    half, half, caretPaint
+                )
+            }
+        }
+        postInvalidateDelayed(500L - phase + 8L)
+    }
+
+    private fun dp(v: Float): Int = (v * d).toInt()
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -75,6 +230,12 @@ class NoteEditText @JvmOverloads constructor(
                 }
                 val t = text
                 if (t != null) {
+                    // 先看有没有点到「旁排图」——它被收成了零宽字符，getOffsetForPosition 找不到它
+                    val fl = floatImageAt(event.x, event.y, t)
+                    if (fl != null) {
+                        pending = fl
+                        return true
+                    }
                     val off = getOffsetForPosition(event.x, event.y)
                     if (off >= 0) {
                         val sp = t.getSpans(off, off, RichImageSpan::class.java)
@@ -126,6 +287,31 @@ class NoteEditText @JvmOverloads constructor(
         return super.onTouchEvent(event)
     }
 
+    /** 点到旁排图了吗？（图片画在左边距里，不在字符命中区） */
+    private fun floatImageAt(x: Float, y: Float, t: CharSequence): RichImageSpan? {
+        val lay = layout ?: return null
+        val floats = (t as? Spanned)?.getSpans(0, t.length, FloatImageSpan::class.java)
+            ?: return null
+        for (f in floats) {
+            val p = (t as Spanned).getSpanStart(f)
+            val q = (t as Spanned).getSpanEnd(f)
+            if (p < 0 || q <= p) continue
+            var i = p + 1
+            while (i < q && i < t.length && (t[i] == '\n' || t[i] == '\r')) i++
+            val line = lay.getLineForOffset(if (i < q && i < t.length) i else p)
+            val left = lay.getLineLeft(line) + totalPaddingLeft - scrollX
+            val top = lay.getLineTop(line) + totalPaddingTop - scrollY
+            val right = left + f.widthPx
+            val bottom = top + f.targetHeight()
+            if (x >= left - dp(6f) && x <= right + dp(6f) &&
+                y >= top - dp(4f) && y <= bottom + dp(4f)
+            ) {
+                return (t as Spanned).getSpans(p, p + 1, RichImageSpan::class.java).firstOrNull()
+            }
+        }
+        return null
+    }
+
     /** 折叠胶囊在屏幕上的宽度 */
     private fun chipWidth(s: FoldSpan, off: Int): Float =
         s.getSize(paint, text, off, off + 1, null).toFloat()
@@ -143,5 +329,20 @@ class NoteEditText @JvmOverloads constructor(
         val left = lay.getPrimaryHorizontal(off)
         val slop = 10f * resources.displayMetrics.density   // 手指粗，给一点宽容
         return x >= left - slop && x <= left + width + slop
+    }
+
+    /**
+     * 那个字**真正**的字号 = 基准 × 它身上所有 [RelativeSizeSpan] 的倍数。
+     * （黑洞/燃烧共用；公开出来给 Activity 做「回车继承字号」时用。）
+     */
+    fun sizeAt(off: Int): Float {
+        val base = textSize
+        val t = text as? Spanned ?: return base
+        if (off < 0 || off >= t.length) return base
+        val spans = t.getSpans(off, off + 1, RelativeSizeSpan::class.java)
+        if (spans.isEmpty()) return base
+        var k = 1f
+        for (s in spans) k *= s.sizeChange
+        return (base * k).coerceIn(4f, 400f)
     }
 }
