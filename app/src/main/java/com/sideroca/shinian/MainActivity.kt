@@ -907,7 +907,9 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 maxLines = 2
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
-                setTextColor(FolderStyle.textColor(fill))
+                // ★ 名字在形状**下方**的纸面上，不能用形状内部的自动字色
+                //   （绿底会算成白字，白字落在米白纸上 = 看起来标题消失）
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
                 setTextSize(
                     android.util.TypedValue.COMPLEX_UNIT_PX,
                     FolderStyle.fitTextPx(name, labelPx, labelW)

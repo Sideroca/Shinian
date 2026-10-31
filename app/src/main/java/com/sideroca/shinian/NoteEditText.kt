@@ -25,7 +25,14 @@ class NoteEditText @JvmOverloads constructor(
     }
 
     var onImageTap: ((RichImageSpan) -> Unit)? = null
+    /** 长按图片 = 调整大小 / 删除（单击是查看全图） */
+    var onImageLongPress: ((RichImageSpan) -> Unit)? = null
     private var pending: RichImageSpan? = null
+    private val imagePressHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var imageLongPress: Runnable? = null
+    private var imageLongPressed = false
+    private var imageDownX = 0f
+    private var imageDownY = 0f
 
     /** 正按着洞在拖（洞优先于图片/折叠标记） */
     private var holdingHole = false
@@ -233,14 +240,14 @@ class NoteEditText @JvmOverloads constructor(
                     // 先看有没有点到「旁排图」——它被收成了零宽字符，getOffsetForPosition 找不到它
                     val fl = floatImageAt(event.x, event.y, t)
                     if (fl != null) {
-                        pending = fl
+                        beginImagePress(fl, event.x, event.y)
                         return true
                     }
                     val off = getOffsetForPosition(event.x, event.y)
                     if (off >= 0) {
                         val sp = t.getSpans(off, off, RichImageSpan::class.java)
                         if (sp.isNotEmpty() && inside(event.x, off, sp[0].widthPx.toFloat())) {
-                            pending = sp[0]
+                            beginImagePress(sp[0], event.x, event.y)
                             return true
                         }
                         // 折叠标记：点它 = 展开
@@ -258,6 +265,17 @@ class NoteEditText @JvmOverloads constructor(
                     invalidate()
                     return true
                 }
+                if (imageLongPressed) return true
+                if (pending != null) {
+                    val dx = event.x - imageDownX
+                    val dy = event.y - imageDownY
+                    val slop = 9f * resources.displayMetrics.density
+                    if (dx * dx + dy * dy > slop * slop) {
+                        // 手指移开了：不算单击，也不再等长按
+                        cancelImagePress()
+                    }
+                    return true
+                }
             }
             MotionEvent.ACTION_UP -> {
                 if (holdingHole) {
@@ -265,8 +283,12 @@ class NoteEditText @JvmOverloads constructor(
                     hole.setTarget(event.x, event.y)     // ★ 松手：目标**不变** —— 她按原速走完剩下的
                     return true
                 }
+                if (imageLongPressed) {
+                    cancelImagePress()
+                    return true
+                }
                 val sp = pending
-                pending = null
+                cancelImagePress()
                 if (sp != null) {
                     onImageTap?.invoke(sp)
                     return true
@@ -280,11 +302,42 @@ class NoteEditText @JvmOverloads constructor(
             }
             MotionEvent.ACTION_CANCEL -> {
                 holdingHole = false
-                pending = null
+                cancelImagePress()
                 pendingFold = null
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun beginImagePress(img: RichImageSpan, x: Float, y: Float) {
+        cancelImagePress()
+        pending = img
+        imageLongPressed = false
+        imageDownX = x
+        imageDownY = y
+        val r = Runnable {
+            val p = pending
+            if (p != null && isAttachedToWindow) {
+                imageLongPressed = true
+                pending = null
+                onImageLongPress?.invoke(p)
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            }
+        }
+        imageLongPress = r
+        imagePressHandler.postDelayed(r, 460)
+    }
+
+    private fun cancelImagePress() {
+        imageLongPress?.let { imagePressHandler.removeCallbacks(it) }
+        imageLongPress = null
+        imageLongPressed = false
+        pending = null
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelImagePress()
+        super.onDetachedFromWindow()
     }
 
     /** 点到旁排图了吗？（图片画在左边距里，不在字符命中区） */

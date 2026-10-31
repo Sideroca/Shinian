@@ -154,7 +154,8 @@ class EditActivity : AppCompatActivity() {
         etContent.showSoftInputOnFocus = false
         etTitle.clearFocus()
         etContent.clearFocus()
-        etContent.onImageTap = { span -> showImageSizeDialog(span) }
+        etContent.onImageTap = { span -> showImageViewer(span) }
+        etContent.onImageLongPress = { span -> showImageSizeDialog(span) }
         etContent.onFoldTap = { span -> expandFold(span) }
         // 触摸策略：单击 = 浏览/放光标（不弹键盘）；双击 = 唤出键盘；外观栏打开时点一下 = 收起
         installTouch(etTitle)
@@ -993,11 +994,12 @@ class EditActivity : AppCompatActivity() {
             if (st >= 0 && en > st) t.delete(st, en)
             dlg.dismiss()
         }
-        viewBtn.setOnClickListener { showImageViewer(span.bmp) }
+        viewBtn.setOnClickListener { showImageViewer(span) }
     }
 
-    /** 全屏看大图：双指缩放 + 拖动；轻点关闭 */
-    private fun showImageViewer(bmp: android.graphics.Bitmap) {
+    /** 全屏看大图：双指缩放 + 拖动；轻点关闭；右上角可进入「调整大小」 */
+    private fun showImageViewer(span: RichImageSpan) {
+        val bmp = span.bmp
         val dlg = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val vw = resources.displayMetrics.widthPixels
         val vh = resources.displayMetrics.heightPixels
@@ -1052,7 +1054,7 @@ class EditActivity : AppCompatActivity() {
             true
         }
         val hint = TextView(this).apply {
-            text = "双指缩放 · 轻点关闭"
+            text = "双指缩放 · 轻点关闭 · 右上角可调整大小"
             setTextColor(0xCCFFFFFF.toInt())
             textSize = 12f
             setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
@@ -1063,6 +1065,36 @@ class EditActivity : AppCompatActivity() {
             img,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val adjust = TextView(this).apply {
+            text = "调整大小"
+            textSize = 13f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x66000000)
+                cornerRadius = dp(18f).toFloat()
+            }
+            isClickable = true
+            setOnClickListener {
+                dlg.dismiss()
+                showImageSizeDialog(span)
+            }
+        }
+        topBar.addView(adjust)
+        val tlp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.TOP or android.view.Gravity.END
+        )
+        tlp.topMargin = dp(24f)
+        tlp.marginEnd = dp(14f)
+        root.addView(topBar, tlp)
+
         val clp = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
