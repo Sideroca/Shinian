@@ -7,6 +7,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -126,6 +127,11 @@ class HoleFx(private val density: Float) {
 
     /** 「被指到」时鼓一下（首页拖东西靠近洞口时用） */
     var flare = 1f
+
+    /** 首页/预览的同心环是否自转（相邻环方向相反） */
+    var ringSpin = false
+    private var ringPhase = 0f
+    private val ringPath = Path()
 
     /**
      * **休眠程度**：`0` = 完全苏醒（正在吃），`1` = 完全休眠。
@@ -294,18 +300,15 @@ class HoleFx(private val density: Float) {
             glyphs.add(g)
             i++
         }
-        // 放慢：100 字约 2.6s，1000 字约 5.5s；给文字留下“绕洞 + 自转”的时间
-        suckDuration = (2.2f + n * 0.0035f).coerceIn(2.4f, 5.5f)
+        // 放慢：少量字约 2.6s，大量字最多 5.5s；给文字留下“绕洞 + 自转”的时间
+        suckDuration = (2.6f + n * 0.0025f).coerceIn(2.8f, 5.5f)
         for (g in glyphs) g.life = suckDuration
         suckStartNs = System.nanoTime()
         lastNanos = 0L
-        var maxD = 0f
-        for (g in glyphs) {
-            val dx = g.ox - cx0
-            val dy = g.oy - cy0
-            maxD = maxOf(maxD, sqrt(dx * dx + dy * dy))
-        }
-        sweepTargetR = (maxD + fontPx * 1.15f).coerceIn(radius, radiusMax)
+        // ★ 最终大小只看**吞掉多少字**，不再看选区在屏幕上跨多远。
+        //   十几个字只长大一点点；90 字以上才接近上限。
+        val growK = (n / 90f).coerceIn(0f, 1f)
+        sweepTargetR = radiusMin + (radiusMax - radiusMin) * growK
     }
 
     /** 从对象池取一个（每帧零分配） */
@@ -348,6 +351,7 @@ class HoleFx(private val density: Float) {
             return false
         }
         lastPainted = true
+        if (ringSpin) ringPhase = (ringPhase + dt) % 3600f
 
         // ★ 按「吞噬动画进度」长大，慢一点：smoothstep 前段几乎不涨，后段才张开
         if (hasGlyphs && suckStartNs > 0L) {
@@ -391,7 +395,7 @@ class HoleFx(private val density: Float) {
             alwaysVisible = false
             hideAfterSuck = false
         }
-        return glyphs.isNotEmpty() || following
+        return glyphs.isNotEmpty() || following || ringSpin
     }
 
     /**
@@ -504,15 +508,44 @@ class HoleFx(private val density: Float) {
             canvas.drawCircle(cx + driftX, cy + driftY, rc * 0.92f, solid)
             return
         }
+        val ccx = cx + driftX
+        val ccy = cy + driftY
         val half = rc * skinSpan
         val dim = 1f - 0.66f * d
-        canvas.save()
-        canvas.translate(cx + driftX - half, cy + driftY - half)
-        val k = half * 2f / b.width
-        canvas.scale(k, k)
         skinPaint.alpha = (255 * dim).toInt().coerceIn(0, 255)
-        canvas.drawBitmap(b, 0f, 0f, skinPaint)
-        canvas.restore()
+        val k = half * 2f / b.width
+
+        if (!ringSpin) {
+            canvas.save()
+            canvas.translate(ccx - half, ccy - half)
+            canvas.scale(k, k)
+            canvas.drawBitmap(b, 0f, 0f, skinPaint)
+            canvas.restore()
+            return
+        }
+
+        // ★ 同心环各自转，相邻环方向相反：内圈逆时针、下一圈顺时针…
+        val bands = floatArrayOf(0f, 0.28f, 0.56f, 0.82f, 1f)
+        val speeds = floatArrayOf(-9f, 14f, -18f, 7f)   // 度/秒
+        for (i in 0..3) {
+            val inner = bands[i] * half
+            var outer = bands[i + 1] * half
+            if (i < 3) outer += 1.2f                     // 轻微重叠，避免环缝
+            if (outer <= inner + 0.5f) continue
+
+            ringPath.reset()
+            ringPath.fillType = Path.FillType.EVEN_ODD
+            ringPath.addCircle(ccx, ccy, outer, Path.Direction.CW)
+            if (inner > 0.5f) ringPath.addCircle(ccx, ccy, inner, Path.Direction.CW)
+
+            canvas.save()
+            canvas.clipPath(ringPath)
+            canvas.rotate(ringPhase * speeds[i], ccx, ccy)
+            canvas.translate(ccx - half, ccy - half)
+            canvas.scale(k, k)
+            canvas.drawBitmap(b, 0f, 0f, skinPaint)
+            canvas.restore()
+        }
     }
 
 

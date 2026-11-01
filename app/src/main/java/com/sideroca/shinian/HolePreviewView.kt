@@ -1,17 +1,19 @@
 package com.sideroca.shinian
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 
 /**
  * 笔记编辑器里的「黑洞预览」覆盖层。
  *
- * 关键：**黑洞本体和文字透镜分开**。
- *  - 本 View 只画洞（在 EditText 之上）；
- *  - 文字弯折由 [GravityLens] 作用在下面的 EditText 上；
- * 所以洞本身不会被自己的透镜弯成奇怪的样子，也不会被编辑器裁掉。
+ * 拖动时不再只靠 RenderEffect：会把编辑器正文拍成一张快照，隐藏实时正文，
+ * 再用 Canvas.drawBitmapMesh 对快照做径向拉伸 + 旋涡；黑洞叠在同一坐标系上。
+ * 这样预览和首页一样，移动洞时周围文字会真的被弯折，而不是像贴纸。
  *
  * 预览是纯视觉的：不删一个字。
  */
@@ -26,14 +28,21 @@ class HolePreviewView @JvmOverloads constructor(
         drift = false
         dormant = 0f
         alwaysVisible = false
+        ringSpin = true
     }
 
-    private val lens = GravityLens()
     private val d = resources.displayMetrics.density
     private var showToken = 0
-    private var lensTarget: View? = null
-    private var lensRadius = 0f
     private var holding = false
+    private var targetView: View? = null
+    private var targetLeft = 0f
+    private var targetTop = 0f
+
+    private var warpBitmap: Bitmap? = null
+    private var meshVerts: FloatArray? = null
+    private val warpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val meshCols = 40
+    private val meshRows = 56
 
     init {
         // 洞本身可拖；点在洞外返回 false，让编辑器照常收到触摸
@@ -77,35 +86,56 @@ class HolePreviewView @JvmOverloads constructor(
             hole.moveTo(lx, ly)
             // 小洞也要保证整颗（含盘）在屏幕内，不被裁
             hole.clampInto(width, height, dp(2f).toFloat())
-            lensTarget = target
-            lensRadius = (radius * 6.2f).coerceAtLeast(dp(96f).toFloat())
-            lens.attach(target)
-            refreshLens()
+            captureTarget(target, ol, tl)
             invalidate()
         }
     }
 
-    /** 预览洞可拖动；拖动时透镜中心跟着走 */
-    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+    /** 拍一张未弯的编辑器快照；隐藏实时正文，避免“分身” */
+    private fun captureTarget(target: View, ol: IntArray, tl: IntArray) {
+        if (target.width <= 0 || target.height <= 0) return
+        try {
+            val bmp = Bitmap.createBitmap(target.width, target.height, Bitmap.Config.ARGB_8888)
+            try {
+                target.setRenderEffect(null)
+            } catch (t: Throwable) {
+            }
+            target.draw(Canvas(bmp))
+            warpBitmap?.recycle()
+            warpBitmap = bmp
+            meshVerts = FloatArray((meshCols + 1) * (meshRows + 1) * 2)
+            targetLeft = (tl[0] - ol[0]).toFloat()
+            targetTop = (tl[1] - ol[1]).toFloat()
+            targetView = target
+            target.alpha = 0f
+            target.invalidate()
+        } catch (t: Throwable) {
+            Logs.e("HolePreview", t, "预览快照失败")
+            warpBitmap = null
+            meshVerts = null
+        }
+    }
+
+    /** 预览洞可拖动；网格快照跟着洞实时弯折 */
+    override fun onTouchEvent(e: MotionEvent): Boolean {
         if (visibility != VISIBLE) return false
         val dx = e.x - hole.cx
         val dy = e.y - hole.cy
         val grab = (hole.radius * 2.4f).coerceAtLeast(dp(22f).toFloat())
         when (e.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN -> {
+            MotionEvent.ACTION_DOWN -> {
                 if (dx * dx + dy * dy > grab * grab) return false
                 holding = true
                 return true
             }
-            android.view.MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_MOVE -> {
                 if (!holding) return false
                 hole.moveTo(e.x, e.y)
                 hole.clampInto(width, height, dp(2f).toFloat())
-                refreshLens()
                 invalidate()
                 return true
             }
-            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!holding) return false
                 holding = false
                 return true
@@ -114,38 +144,71 @@ class HolePreviewView @JvmOverloads constructor(
         return holding
     }
 
-    private fun refreshLens() {
-        val target = lensTarget ?: return
-        if (lensRadius <= 1f) return
-        val ol = IntArray(2)
-        val tl = IntArray(2)
-        getLocationOnScreen(ol)
-        target.getLocationOnScreen(tl)
-        val cx = (ol[0] + hole.cx) - tl[0]
-        val cy = (ol[1] + hole.cy) - tl[1]
-        lens.update(cx, cy, lensRadius, strength = 0.50f, swirl = 0.20f)
-    }
-
     fun hideHole() {
         showToken++
         holding = false
         hole.alwaysVisible = false
         hole.resetAll()
         visibility = GONE
-        lensTarget = null
-        lensRadius = 0f
-        lens.detach()
+        targetView?.alpha = 1f
+        targetView?.invalidate()
+        targetView = null
+        warpBitmap?.recycle()
+        warpBitmap = null
+        meshVerts = null
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (visibility != VISIBLE) return
+        drawWarp(canvas)
         if (hole.draw(canvas)) postInvalidateOnAnimation()
     }
 
+    private fun drawWarp(canvas: Canvas) {
+        val bmp = warpBitmap ?: return
+        val verts = meshVerts ?: return
+        val w = bmp.width.toFloat()
+        val h = bmp.height.toFloat()
+        if (w <= 1f || h <= 1f) return
+        val cx = hole.visualCx()
+        val cy = hole.visualCy()
+        val R = (hole.radius * hole.diskOuter * 3.2f)
+            .coerceAtLeast(130f * d)
+        val strength = R * 0.30f
+        var k = 0
+        for (row in 0..meshRows) {
+            val sy = h * row / meshRows
+            for (col in 0..meshCols) {
+                val sx = w * col / meshCols
+                val bx = targetLeft + sx
+                val by = targetTop + sy
+                val dx = bx - cx
+                val dy = by - cy
+                val r = kotlin.math.sqrt(dx * dx + dy * dy)
+                if (r > R || r < 0.001f) {
+                    verts[k++] = bx
+                    verts[k++] = by
+                } else {
+                    val q = r / R
+                    val fall = 1f - q
+                    val pull = strength * fall * fall
+                    val ang = kotlin.math.atan2(dy, dx) + 0.34f * fall * fall
+                    val rr = r + pull
+                    verts[k++] = cx + kotlin.math.cos(ang) * rr
+                    verts[k++] = cy + kotlin.math.sin(ang) * rr
+                }
+            }
+        }
+        canvas.drawBitmapMesh(bmp, meshCols, meshRows, verts, 0, null, 0, warpPaint)
+    }
+
     override fun onDetachedFromWindow() {
-        lens.detach()
+        targetView?.alpha = 1f
+        targetView = null
+        warpBitmap?.recycle()
+        warpBitmap = null
         super.onDetachedFromWindow()
     }
 

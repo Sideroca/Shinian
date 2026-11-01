@@ -130,6 +130,10 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("回收站", R.color.ink) {
             startActivity(Intent(this, TrashActivity::class.java))
         })
+        // 直接入口，不用再进「备份与恢复」里找
+        body.addView(entry("运行日志 · 复制给 AI", R.color.ink) {
+            startActivity(Intent(this, LogActivity::class.java))
+        })
         body.addView(entry("🧪 试验田 · 物理实验", R.color.accent) {
             startActivity(Intent(this, ExperimentActivity::class.java))
         })

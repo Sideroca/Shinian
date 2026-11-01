@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -68,43 +69,63 @@ class HoleView @JvmOverloads constructor(
     private val warpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val meshCols = 40
     private val meshRows = 56
+    /** 拖动快照期间临时藏起来的整页控件（不只是正文：搜索栏/分页/底栏也要一起弯） */
+    private val warpHidden = ArrayList<Pair<View, Int>>()
 
     private fun captureWarp() {
-        val v = lensTarget ?: return
-        if (v.width <= 0 || v.height <= 0) return
+        val root = parent as? ViewGroup ?: return
+        if (root.width <= 0 || root.height <= 0) return
         try {
-            val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-            // 先把 RenderEffect 摘掉，快照必须是“未弯”的原图，否则会二次弯曲
-            try {
-                v.setRenderEffect(null)
-            } catch (t: Throwable) {
-            }
-            v.draw(Canvas(bmp))
-            warpBitmap?.recycle()
-            warpBitmap = bmp
-            meshVerts = FloatArray((meshCols + 1) * (meshRows + 1) * 2)
-            // ★ 关键：把实时内容藏起来，只留这张快照。
-            //   否则快照透明的地方会透出下面未弯的原图 → 用户看到“分身/底图”。
-            v.visibility = View.INVISIBLE
-            // 拖动期间只画网格快照，暂时摘掉 RenderEffect，避免两层透镜叠在一起
+            // 拖动时只保留一张整页快照：页面上的正文、搜索栏、分页、底栏全部来自同一张图
             if (lensOn) {
                 lens.detach()
                 lensOn = false
             }
+            val wasVisible = visibility
+            visibility = View.INVISIBLE
+            val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            try {
+                root.draw(Canvas(bmp))
+            } finally {
+                visibility = wasVisible
+            }
+            warpBitmap?.recycle()
+            warpBitmap = bmp
+            meshVerts = FloatArray((meshCols + 1) * (meshRows + 1) * 2)
+
+            warpHidden.clear()
+            for (i in 0 until root.childCount) {
+                val c = root.getChildAt(i)
+                if (c === this) continue
+                if (c.visibility == View.VISIBLE) {
+                    warpHidden.add(c to c.visibility)
+                    c.visibility = View.INVISIBLE
+                }
+            }
         } catch (t: Throwable) {
-            Logs.e("HoleView", t, "捕捉透镜快照失败")
+            Logs.e("HoleView", t, "捕捉整页透镜快照失败")
+            restoreWarpHidden()
+            warpBitmap?.recycle()
             warpBitmap = null
             meshVerts = null
-            lensTarget?.visibility = View.VISIBLE
         }
+    }
+
+    private fun restoreWarpHidden() {
+        for ((v, vis) in warpHidden) {
+            try {
+                v.visibility = vis
+            } catch (t: Throwable) {
+            }
+        }
+        warpHidden.clear()
     }
 
     private fun clearWarp() {
         warpBitmap?.recycle()
         warpBitmap = null
         meshVerts = null
-        // 快照撤掉后把实时内容放回来
-        lensTarget?.visibility = View.VISIBLE
+        restoreWarpHidden()
         if (isAttachedToWindow && lensTarget != null && !lensOn) startLens()
     }
 
@@ -231,6 +252,7 @@ class HoleView @JvmOverloads constructor(
         hole.alwaysVisible = true          // 首页这颗是常驻的
         hole.drift = false                 // 平时不动
         hole.dormant = 1f                  // ★ 平时是**休眠态**（黑点 + 极淡的环）
+        hole.ringSpin = true               // 同心环常驻自转（相邻环反向）
     }
 
     /** 正按着洞在拖 */
@@ -400,7 +422,7 @@ class HoleView @JvmOverloads constructor(
         updateLens()
 
         // 只有"在动"的时候才连续刷帧 —— 平时一帧就够（省电）
-        if (eaten != null || active || transitioning) postInvalidateOnAnimation()
+        if (eaten != null || active || transitioning || hole.ringSpin) postInvalidateOnAnimation()
     }
 
     override fun onDetachedFromWindow() {
