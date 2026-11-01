@@ -49,4 +49,11 @@ class EditorLogicTest {
         assertEquals("这段文字不能丢", out.toString())
         assertTrue(out.isNotEmpty())
     }
+
+    @Test
+    fun plainFallsBackToRawTextInsteadOfEmpty() {
+        assertEquals("不是 JSON 的正文", RichText.plain("不是 JSON 的正文"))
+        val broken = "{\"t\":\"坏 JSON 也要留下正文\""
+        assertTrue(RichText.plain(broken).contains("坏 JSON"))
+    }
 }

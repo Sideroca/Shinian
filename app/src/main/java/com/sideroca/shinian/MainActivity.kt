@@ -189,25 +189,30 @@ class MainActivity : AppCompatActivity() {
         scaleDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
                 canvasAnim?.cancel()
-                val old = canvasScale
                 // 先夹一次：旧 prefs / 上一次失控的值会在这里被拉回纸面附近，
                 // 否则 flX 会变成几千万，缩放焦点直接飞掉。
                 clampCanvas()
+                val old = canvasScale
                 val ns = (old * d.scaleFactor).coerceIn(minZoom, maxZoom)
                 if (abs(ns - old) < 0.001f) return true
                 // ★ 手指落在离内容很远的空白处时，焦点会贴着屏幕边缘，缩放会把整簇内容推到视野外。
                 //   把焦点夹到「内容包围盒 + 48dp」内：仍然跟手，但不会把内容越推越远。
                 val cb = contentBoundsInViewport(box)
-                val m = dp(48f).toFloat()
-                val fx = if (cb != null) d.focusX.coerceIn(cb.left - m, cb.right + m) else d.focusX
-                val fy = if (cb != null) d.focusY.coerceIn(cb.top - m, cb.bottom + m) else d.focusY
-                val px = fx - box.left
-                val py = fy - box.top
-                val flX = (px - canvasTx) / old
-                val flY = (py - canvasTy) / old
-                canvasScale = ns
-                canvasTx = px - ns * flX
-                canvasTy = py - ns * flY
+                val focusBounds = cb?.let {
+                    CanvasMath.Bounds(it.left, it.top, it.right, it.bottom)
+                }
+                val st = CanvasMath.zoomAt(
+                    CanvasMath.State(canvasScale, canvasTx, canvasTy),
+                    d.focusX, d.focusY,
+                    box.left.toFloat(), box.top.toFloat(),
+                    d.scaleFactor,
+                    minZoom, maxZoom,
+                    focusBounds,
+                    dp(48f).toFloat()
+                )
+                canvasScale = st.scale
+                canvasTx = st.tx
+                canvasTy = st.ty
                 applyCanvas()
                 return true
             }
@@ -533,29 +538,7 @@ class MainActivity : AppCompatActivity() {
      *  3. 内容包围盒至少留 56dp 在视野内（这才是“找不到笔记”的真正兜底）。
      * 旧版本实测出现过 tx=73,392,088 这种失控值；只靠 fitCanvas 是救不回来的。
      */
-    private fun clampCanvas() {
-        val box = findViewById<FrameLayout>(R.id.rowsBox) ?: return
-        if (box.width <= 0 || box.height <= 0) return
-        if (!canvasScale.isFinite()) canvasScale = 1f
-        if (!canvasTx.isFinite()) canvasTx = 0f
-        if (!canvasTy.isFinite()) canvasTy = 0f
-        canvasScale = canvasScale.coerceIn(minZoom, maxZoom)
-
-        val viewW = box.width.toFloat()
-        val viewH = box.height.toFloat()
-        val keep = dp(56f).toFloat()
-        val paperW = viewW * paperSpan * canvasScale
-        val paperH = canvasH(box).toFloat() * paperSpan * canvasScale
-        val beforeX = canvasTx
-        val beforeY = canvasTy
-
-        val minX = keep - paperW
-        val maxX = viewW - keep
-        canvasTx = if (minX <= maxX) canvasTx.coerceIn(minX, maxX) else (viewW - paperW) / 2f
-        val minY = keep - paperH
-        val maxY = viewH - keep
-        canvasTy = if (minY <= maxY) canvasTy.coerceIn(minY, maxY) else (viewH - paperH) / 2f
-
+    private fun contentBoundsCanvas(): CanvasMath.Bounds? {
         var cMinX = Float.MAX_VALUE
         var cMinY = Float.MAX_VALUE
         var cMaxX = -Float.MAX_VALUE
@@ -571,17 +554,33 @@ class MainActivity : AppCompatActivity() {
         }
         blockViews.values.forEach(::add)
         noteViews.forEach(::add)
-        if (any) {
-            val left = cMinX * canvasScale + canvasTx
-            val right = cMaxX * canvasScale + canvasTx
-            if (right < keep) canvasTx += keep - right
-            else if (left > viewW - keep) canvasTx -= left - (viewW - keep)
-            val top = cMinY * canvasScale + canvasTy
-            val bottom = cMaxY * canvasScale + canvasTy
-            if (bottom < keep) canvasTy += keep - bottom
-            else if (top > viewH - keep) canvasTy -= top - (viewH - keep)
-        }
+        if (!any) return null
+        return CanvasMath.Bounds(cMinX, cMinY, cMaxX, cMaxY)
+    }
 
+    private fun clampCanvas() {
+        val box = findViewById<FrameLayout>(R.id.rowsBox) ?: return
+        if (box.width <= 0 || box.height <= 0) return
+        val viewW = box.width.toFloat()
+        val viewH = box.height.toFloat()
+        val keep = dp(56f).toFloat()
+        val beforeX = canvasTx
+        val beforeY = canvasTy
+        // 纸面尺寸按“未乘 scale 的纸面 × scale”
+        val st = CanvasMath.clamp(
+            CanvasMath.State(canvasScale, canvasTx, canvasTy),
+            viewW,
+            viewH,
+            viewW * paperSpan * canvasScale,
+            canvasH(box).toFloat() * paperSpan * canvasScale,
+            keep,
+            minZoom,
+            maxZoom,
+            contentBoundsCanvas()
+        )
+        canvasScale = st.scale
+        canvasTx = st.tx
+        canvasTy = st.ty
         if (abs(beforeX - canvasTx) > 1f || abs(beforeY - canvasTy) > 1f) {
             Diagnostics.event(
                 "canvasClamp " + beforeX.toInt() + "," + beforeY.toInt() +

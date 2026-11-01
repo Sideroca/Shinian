@@ -87,6 +87,10 @@ object Repo {
 
     private fun d(): AppDb = db ?: throw IllegalStateException("Repo 未初始化")
 
+    /** 让一组写操作要么全成、要么全回滚（备份导入用） */
+    fun <T> transaction(block: () -> T): T =
+        d().runInTransaction(java.util.concurrent.Callable { block() })
+
     fun inFolder(folder: String): List<Note> = d().noteDao().inFolder(folder)
     fun byId(id: Long): Note? = d().noteDao().byId(id)
     fun update(n: Note) = d().noteDao().update(n)

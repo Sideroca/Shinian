@@ -153,85 +153,134 @@ object Backup {
 
     /** 从已经打开的 zip 流恢复（自动备份也走这里） */
     fun importStream(ctx: Context, input: InputStream): Int {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.CHINA)
+            .format(java.util.Date())
+        val tmpDir = File(ctx.cacheDir, "import_" + stamp).apply { mkdirs() }
         var count = 0
-        java.util.zip.ZipInputStream(input.buffered()).use { zis ->
-            var e = zis.nextEntry
+        try {
             var json: String? = null
-            while (e != null) {
-                val nm = e.name
-                if (nm == "shinian.json") {
-                    json = zis.readBytes().toString(Charsets.UTF_8)
-                } else if (nm.startsWith("files/")) {
-                    val fname = nm.removePrefix("files/")
-                    if (fname.isNotEmpty() && !fname.contains('/')) {
-                        val f = File(ctx.filesDir, fname)
-                        FileOutputStream(f).use { zis.copyTo(it) }
+            var totalBytes = 0L
+            var fileEntries = 0
+            java.util.zip.ZipInputStream(input.buffered()).use { zis ->
+                var e = zis.nextEntry
+                while (e != null) {
+                    val nm = e.name
+                    if (nm == "shinian.json") {
+                        json = zis.readBytes().toString(Charsets.UTF_8)
+                    } else if (nm.startsWith("files/")) {
+                        val fname = nm.removePrefix("files/")
+                        val safe = fname.isNotEmpty() && fname != "." && fname != ".." &&
+                            !fname.contains('/') && !fname.contains('\\')
+                        if (safe) {
+                            fileEntries++
+                            if (fileEntries > 1000) throw IllegalStateException("备份文件条目过多")
+                            val f = File(tmpDir, fname)
+                            FileOutputStream(f).use { out ->
+                                val copied = zis.copyTo(out)
+                                totalBytes += copied
+                                if (totalBytes > 256L * 1024 * 1024) {
+                                    throw IllegalStateException("备份媒体超过 256MB")
+                                }
+                            }
+                        }
+                    }
+                    zis.closeEntry()
+                    e = zis.nextEntry
+                }
+            }
+
+            // ★ 先验证 JSON，再动数据库；坏备份不会留下半套数据
+            val js = json ?: return 0
+            val root = try {
+                org.json.JSONObject(js)
+            } catch (t: Throwable) {
+                Logs.e("Backup", t, "备份 JSON 无效，已取消导入")
+                return 0
+            }
+            val ver = root.optInt("version", 1)
+            if (ver > 2) Logs.w("Backup", "备份版本 " + ver + " 高于当前 2，按已知字段导入")
+
+            // ★ 导入前先自动快照当前库：导入本身失败也能回到导入前
+            autoNow(ctx)
+
+            // ★ 页面/文件夹/笔记放在一个 Room 事务里：任何一条坏数据都整体回滚
+            Repo.transaction {
+                val pagesArr = root.optJSONArray("pages")
+                if (pagesArr != null) {
+                    for (i in 0 until pagesArr.length()) {
+                        val o = pagesArr.getJSONObject(i)
+                        Repo.importPage(
+                            PageEntity(
+                                id = o.getLong("id"),
+                                name = o.optString("name", "主页"),
+                                pos = o.optLong("pos", 0L),
+                                createdAt = o.optLong("createdAt", 0L)
+                            )
+                        )
                     }
                 }
-                zis.closeEntry()
-                e = zis.nextEntry
-            }
-            val js = json ?: return 0
-            val root = org.json.JSONObject(js)
-            // 页面（v2 起）；老备份没有这一段 → 下面兜底建一个 id=1 的「主页」
-            val pagesArr = root.optJSONArray("pages")
-            if (pagesArr != null) {
-                for (i in 0 until pagesArr.length()) {
-                    val o = pagesArr.getJSONObject(i)
-                    Repo.importPage(
-                        PageEntity(
-                            id = o.getLong("id"),
-                            name = o.optString("name", "主页"),
-                            pos = o.optLong("pos", 0L),
-                            createdAt = o.optLong("createdAt", 0L)
+                val foldersArr = root.optJSONArray("folders")
+                if (foldersArr != null) {
+                    for (i in 0 until foldersArr.length()) {
+                        val o = foldersArr.getJSONObject(i)
+                        Repo.importFolder(
+                            FolderEntity(
+                                name = o.getString("name"),
+                                createdAt = o.optLong("createdAt", 0L),
+                                pos = o.optLong("pos", 0L),
+                                fx = o.optDouble("fx", -1.0).toFloat(),
+                                fy = o.optDouble("fy", -1.0).toFloat(),
+                                pageId = o.optLong("pageId", 1L)
+                            )
                         )
-                    )
+                    }
+                }
+                val notesArr = root.optJSONArray("notes")
+                if (notesArr != null) {
+                    for (i in 0 until notesArr.length()) {
+                        val o = notesArr.getJSONObject(i)
+                        Repo.importNote(
+                            Note(
+                                id = o.getLong("id"),
+                                title = o.optString("title"),
+                                content = o.optString("content"),
+                                folder = o.optString("folder"),
+                                pinned = o.optBoolean("pinned"),
+                                isPrivate = o.optBoolean("isPrivate"),
+                                wall = o.optString("wall"),
+                                updatedAt = o.optLong("updatedAt", 0L),
+                                deletedAt = o.optLong("deletedAt", 0L),
+                                col = o.optInt("col", -1),
+                                hx = o.optDouble("hx", -1.0).toFloat(),
+                                hy = o.optDouble("hy", -1.0).toFloat(),
+                                pageId = o.optLong("pageId", 1L)
+                            )
+                        )
+                        count++
+                    }
+                }
+                // 老备份（v1）没有分页信息 → 兜底建一个「主页」，避免恢复后笔记无处可去
+                if (Repo.pages().isEmpty()) Repo.ensurePage(1L)
+            }
+
+            // 数据库提交成功后再落媒体文件：DB 失败时不会留下半套引用
+            tmpDir.listFiles()?.forEach { src ->
+                try {
+                    if (src.isFile) src.copyTo(File(ctx.filesDir, src.name), overwrite = true)
+                } catch (t: Throwable) {
+                    Logs.e("Backup", t, "媒体写入失败：" + src.name)
                 }
             }
-            val foldersArr = root.optJSONArray("folders")
-            if (foldersArr != null) {
-                for (i in 0 until foldersArr.length()) {
-                    val o = foldersArr.getJSONObject(i)
-                    Repo.importFolder(
-                        FolderEntity(
-                            name = o.getString("name"),
-                            createdAt = o.optLong("createdAt", 0L),
-                            pos = o.optLong("pos", 0L),
-                            fx = o.optDouble("fx", -1.0).toFloat(),
-                            fy = o.optDouble("fy", -1.0).toFloat(),
-                            pageId = o.optLong("pageId", 1L)
-                        )
-                    )
-                }
+            return count
+        } catch (t: Throwable) {
+            Logs.e("Backup", t, "导入失败（已回滚）")
+            return 0
+        } finally {
+            try {
+                if (tmpDir.exists()) tmpDir.deleteRecursively()
+            } catch (t: Throwable) {
             }
-            val notesArr = root.optJSONArray("notes")
-            if (notesArr != null) {
-                for (i in 0 until notesArr.length()) {
-                    val o = notesArr.getJSONObject(i)
-                    Repo.importNote(
-                        Note(
-                            id = o.getLong("id"),
-                            title = o.optString("title"),
-                            content = o.optString("content"),
-                            folder = o.optString("folder"),
-                            pinned = o.optBoolean("pinned"),
-                            isPrivate = o.optBoolean("isPrivate"),
-                            wall = o.optString("wall"),
-                            updatedAt = o.optLong("updatedAt", 0L),
-                            deletedAt = o.optLong("deletedAt", 0L),
-                            col = o.optInt("col", -1),
-                            hx = o.optDouble("hx", -1.0).toFloat(),
-                            hy = o.optDouble("hy", -1.0).toFloat(),
-                            pageId = o.optLong("pageId", 1L)
-                        )
-                    )
-                    count++
-                }
-            }
-            // 老备份（v1）没有分页信息 → 兜底建一个「主页」，避免恢复后笔记无处可去
-            if (Repo.pages().isEmpty()) Repo.ensurePage(1L)
         }
-        return count
     }
 
     // ───────────────────────── 开库前快照（防迁移/升级意外） ─────────────────────────

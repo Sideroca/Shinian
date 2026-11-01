@@ -51,7 +51,9 @@ object RichText {
         val j = JSONObject(json)
         expanded(j.optString("t", ""), j.optJSONArray("s")).replace("\uFFFC", "［图片］")
     } catch (e: Exception) {
-        ""
+        // 摘要层也不能静默变空：至少退回原始文本，别让首页/搜索看起来“笔记没了”
+        Logs.e("RichText", e, "plain() 解析失败，回退原始文本")
+        rawText(json)
     }
 
     fun toJson(text: CharSequence, density: Float): String {
