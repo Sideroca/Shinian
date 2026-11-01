@@ -496,13 +496,14 @@ class HoleFx(private val density: Float) {
         val d = dormant.coerceIn(0f, 1f)
         val rc = radius * flare * (1f - 0.26f * d)
         if (rc < 0.5f) return
-        // 先画一个实心事件视界：万一皮肤位图在某些机器上解码异常/透明，
-        // 至少黑洞本体仍然看得见（这是预览/吞噬“完全没洞”的最后兜底）。
-        solid.color = cVoid
-        solid.alpha = ((1f - 0.35f * d) * 255f).toInt().coerceIn(0, 255)
-        canvas.drawCircle(cx + driftX, cy + driftY, rc * 0.92f, solid)
-
-        val b = skin ?: return
+        val b = skin
+        if (b == null) {
+            // 皮肤位图异常时，至少画一个实心事件视界
+            solid.color = cVoid
+            solid.alpha = ((1f - 0.35f * d) * 255f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(cx + driftX, cy + driftY, rc * 0.92f, solid)
+            return
+        }
         val half = rc * skinSpan
         val dim = 1f - 0.66f * d
         canvas.save()

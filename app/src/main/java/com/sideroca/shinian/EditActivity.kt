@@ -1328,6 +1328,35 @@ class EditActivity : AppCompatActivity() {
         }
 
         val t = etContent.text
+        val lay = etContent.layout ?: return
+        val padX0 = etContent.totalPaddingLeft.toFloat()
+        val padY0 = etContent.totalPaddingTop.toFloat()
+        val host0 = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
+        val small0 = maxOf(host0 * 0.014f, dp(8f).toFloat())
+
+        // ★ 预览改成「光标处召唤」：不必先选中文字；有选区时也放在当前光标处。
+        if (preview) {
+            h0.alwaysVisible = false
+            h0.resetAll()
+            val pos = etContent.selectionStart.coerceIn(0, (t.length - 1).coerceAtLeast(0))
+            val line = lay.getLineForOffset(pos)
+            val px = (lay.getPrimaryHorizontal(pos) + padX0)
+                .coerceIn(dp(34f).toFloat(), (etContent.width - dp(34f)).coerceAtLeast(dp(34f)).toFloat())
+            val py = ((lay.getLineTop(line) + lay.getLineBottom(line)) / 2f + padY0)
+                .coerceIn(dp(34f).toFloat(), (etContent.height - dp(34f)).coerceAtLeast(dp(34f)).toFloat())
+            val loc = IntArray(2)
+            etContent.getLocationOnScreen(loc)
+            holePreview.showAt(
+                loc[0] + px - etContent.scrollX,
+                loc[1] + py - etContent.scrollY,
+                small0, etContent
+            )
+            holeSummoned = true
+            etContent.invalidate()
+            Toast.makeText(this, "黑洞预览 · 光标处召唤（再点一次收回）", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val range = selRange()
         val a = range.first
         val b = range.second
@@ -1335,7 +1364,6 @@ class EditActivity : AppCompatActivity() {
             Toast.makeText(this, "先选中要吞的内容（或把光标放进某一段）", Toast.LENGTH_SHORT).show()
             return
         }
-        val lay = etContent.layout ?: return
 
         val l1 = lay.getLineForOffset(a)
         val l2 = lay.getLineForOffset((b - 1).coerceIn(0, t.length - 1))
@@ -1375,22 +1403,6 @@ class EditActivity : AppCompatActivity() {
             (x1 + x2) / 2f + padX
         } else {
             (padX + (etContent.width - etContent.totalPaddingRight)) / 2f
-        }
-
-        if (preview) {
-            // ★ 预览 = **纯视觉引力透镜**，一个字都不动。
-            //   这正是 Ghostty Blackhole 的做法：洞只是把背后的文字弯折/放大。
-            h0.alwaysVisible = false
-            h0.resetAll()
-            val loc = IntArray(2)
-            etContent.getLocationOnScreen(loc)
-            val screenX = loc[0] + midX - etContent.scrollX
-            val screenY = loc[1] + midY - etContent.scrollY
-            holePreview.showAt(screenX, screenY, smallR, etContent)
-            holeSummoned = true
-            etContent.invalidate()
-            Toast.makeText(this, "黑洞预览 · 周围文字会被引力弯折（再点一次收回）", Toast.LENGTH_SHORT).show()
-            return
         }
 
         // 真正吞噬：先收起预览层，再用编辑器内那颗会吃字的洞
