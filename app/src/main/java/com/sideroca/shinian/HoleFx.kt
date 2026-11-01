@@ -103,6 +103,9 @@ class HoleFx(private val density: Float) {
     private var suckDuration = 1.6f
     private var sweepTargetR = 0f
 
+    /** 本次吞噬的总时长（毫秒）：编辑页用它把“正文回流”延后到动画结束 */
+    val lastSuckMs: Long get() = (suckDuration * 1000f).toLong()
+
     /** 盘面图案相位（0..1）—— "盘在流"的观感来自它 */
     private var spin = 0f
 

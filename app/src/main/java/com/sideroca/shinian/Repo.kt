@@ -73,12 +73,26 @@ object Repo {
         }
     }
 
+    private val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // 显式“在首页/自定义位置”标志：不再用 hx>=0 / fx>=0 当哨兵，允许拖到负坐标
+            db.execSQL("ALTER TABLE notes ADD COLUMN isHome INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE notes SET isHome = 1 WHERE hx >= 0")
+            db.execSQL("ALTER TABLE folders ADD COLUMN hasCustom INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE folders SET hasCustom = 1 WHERE fx >= 0 AND fy >= 0")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
         if (db == null) {
             db = Room.databaseBuilder(c.applicationContext, AppDb::class.java, "shinian.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+                    MIGRATION_9_10, MIGRATION_10_11
+                )
                 .allowMainThreadQueries()
                 .build()
             seedIfNeeded()
@@ -185,7 +199,8 @@ object Repo {
             updatedAt = System.currentTimeMillis(),
             hx = x,
             hy = y,
-            pageId = pageId
+            pageId = pageId,
+            isHome = true
         )
         return d().noteDao().insert(n)
     }

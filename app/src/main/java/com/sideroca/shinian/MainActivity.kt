@@ -729,11 +729,11 @@ class MainActivity : AppCompatActivity() {
             box.addView(b, FrameLayout.LayoutParams(w, h))
 
             val g = grid[f.name]
-            val custom = f.fx >= 0f && f.fy >= 0f
+            val custom = f.hasCustom
             val tx = if (custom) f.fx else (if (g != null) g[0].toFloat() else dp(6f).toFloat())
             val ty = if (custom) f.fy else (if (g != null) g[1].toFloat() else dp(6f).toFloat())
-            val nx = tx.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
-            val ny = ty.coerceIn(0f, (canvasH(box) * paperSpan - h).coerceAtLeast(0f))
+            val nx = tx.coerceIn(-box.width * paperSpan, (box.width * paperSpan - w).coerceAtLeast(0f))
+            val ny = ty.coerceIn(-canvasH(box) * paperSpan, (canvasH(box) * paperSpan - h).coerceAtLeast(0f))
 
             b.translationZ = dp(6f).toFloat()
             if (firstRows) {
@@ -782,8 +782,12 @@ class MainActivity : AppCompatActivity() {
             noteViews.add(b)
             attachNoteTouch(b, n)
             box.addView(b, FrameLayout.LayoutParams(w, h))
-            val nx = n.hx.coerceAtLeast(0f)
-            val ny = n.hy.coerceAtLeast(0f)
+            val maxX = (box.width * paperSpan - w).coerceAtLeast(0f)
+            val minX = -box.width * paperSpan
+            val maxY = (canvasH(box) * paperSpan - h).coerceAtLeast(0f)
+            val minY = -canvasH(box) * paperSpan
+            val nx = if (n.hx.isFinite()) n.hx.coerceIn(minX, maxX) else 0f
+            val ny = if (n.hy.isFinite()) n.hy.coerceIn(minY, maxY) else 0f
             b.translationZ = dp(2.5f).toFloat()
             if (firstRows) {
                 b.alpha = 0f
@@ -1082,10 +1086,12 @@ class MainActivity : AppCompatActivity() {
         val nh = dp(138f).toFloat()
         val maxNX = (box.width * paperSpan - nw).coerceAtLeast(0f)
         val maxNY = (canvasH(box) * paperSpan - nh).coerceAtLeast(0f)
+        val minNX = -box.width * paperSpan
+        val minNY = -canvasH(box) * paperSpan
         for ((idx, n) in notes.withIndex()) {
             val v = noteViews.getOrNull(idx) ?: continue
-            val nx = n.hx.coerceIn(0f, maxNX)
-            val ny = n.hy.coerceIn(0f, maxNY)
+            val nx = n.hx.coerceIn(minNX, maxNX)
+            val ny = n.hy.coerceIn(minNY, maxNY)
             if (nx != n.hx || ny != n.hy) {
                 Repo.setNoteXY(n.id, nx, ny)
                 v.animate()
@@ -1694,8 +1700,8 @@ class MainActivity : AppCompatActivity() {
         val h = orig.height
         // 笔记和文件夹都收在纸面内。paperSpan=2 远大于一屏，正常拖动不会撞到上限；
         // 但能防止“拖到纸外很远、再也找不回来”。（v1.0.9 的“不要同一条边线”仍然成立）
-        val nx = deskX.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
-        val ny = deskY.coerceIn(0f, (canvasH(box) * paperSpan - h).coerceAtLeast(0f))
+        val nx = deskX.coerceIn(-box.width * paperSpan, (box.width * paperSpan - w).coerceAtLeast(0f))
+        val ny = deskY.coerceIn(-canvasH(box) * paperSpan, (canvasH(box) * paperSpan - h).coerceAtLeast(0f))
         orig.bringToFront()
         orig.x = nx
         orig.y = ny

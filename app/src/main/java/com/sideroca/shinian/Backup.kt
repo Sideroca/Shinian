@@ -83,6 +83,7 @@ object Backup {
                 o.put("hx", n.hx.toDouble())
                 o.put("hy", n.hy.toDouble())
                 o.put("pageId", n.pageId)
+                o.put("isHome", n.isHome)
                 notesArr.put(o)
             }
             val foldersArr = org.json.JSONArray()
@@ -94,6 +95,7 @@ object Backup {
                 o.put("fx", f.fx.toDouble())
                 o.put("fy", f.fy.toDouble())
                 o.put("pageId", f.pageId)
+                o.put("hasCustom", f.hasCustom)
                 foldersArr.put(o)
             }
             val pagesArr = org.json.JSONArray()
@@ -223,14 +225,17 @@ object Backup {
                 if (foldersArr != null) {
                     for (i in 0 until foldersArr.length()) {
                         val o = foldersArr.getJSONObject(i)
+                        val fx = o.optDouble("fx", -1.0).toFloat()
+                        val fy = o.optDouble("fy", -1.0).toFloat()
                         Repo.importFolder(
                             FolderEntity(
                                 name = o.getString("name"),
                                 createdAt = o.optLong("createdAt", 0L),
                                 pos = o.optLong("pos", 0L),
-                                fx = o.optDouble("fx", -1.0).toFloat(),
-                                fy = o.optDouble("fy", -1.0).toFloat(),
-                                pageId = o.optLong("pageId", 1L)
+                                fx = fx,
+                                fy = fy,
+                                pageId = o.optLong("pageId", 1L),
+                                hasCustom = o.optBoolean("hasCustom", fx >= 0f && fy >= 0f)
                             )
                         )
                     }
@@ -239,6 +244,8 @@ object Backup {
                 if (notesArr != null) {
                     for (i in 0 until notesArr.length()) {
                         val o = notesArr.getJSONObject(i)
+                        val hx = o.optDouble("hx", -1.0).toFloat()
+                        val hy = o.optDouble("hy", -1.0).toFloat()
                         Repo.importNote(
                             Note(
                                 id = o.getLong("id"),
@@ -251,9 +258,10 @@ object Backup {
                                 updatedAt = o.optLong("updatedAt", 0L),
                                 deletedAt = o.optLong("deletedAt", 0L),
                                 col = o.optInt("col", -1),
-                                hx = o.optDouble("hx", -1.0).toFloat(),
-                                hy = o.optDouble("hy", -1.0).toFloat(),
-                                pageId = o.optLong("pageId", 1L)
+                                hx = hx,
+                                hy = hy,
+                                pageId = o.optLong("pageId", 1L),
+                                isHome = o.optBoolean("isHome", hx >= 0f)
                             )
                         )
                         count++

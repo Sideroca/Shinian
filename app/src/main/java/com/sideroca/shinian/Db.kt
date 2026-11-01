@@ -23,7 +23,10 @@ data class Note(
     var col: Int = -1,
     var hx: Float = -1f,
     var hy: Float = -1f,
-    var pageId: Long = 1
+    var pageId: Long = 1,
+    /** 显式“在首页”：不再用 hx>=0 当哨兵，允许拖到负坐标 */
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    var isHome: Boolean = false
 )
 
 data class FolderCount(val folder: String, val cnt: Int)
@@ -35,7 +38,10 @@ data class FolderEntity(
     var pos: Long = 0L,
     var fx: Float = -1f,
     var fy: Float = -1f,
-    var pageId: Long = 1
+    var pageId: Long = 1,
+    /** 是否拖过自定义位置：不再用 fx>=0 当哨兵，允许负坐标 */
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    var hasCustom: Boolean = false
 )
 
 /** 首页分页：每个页面 = 一块独立屏幕（照小米笔记的胶囊切换做法） */
@@ -71,7 +77,7 @@ interface PageDao {
     @Query("UPDATE notes SET pageId = :pid WHERE pageId = :oldPid")
     fun moveNotesTo(oldPid: Long, pid: Long)
 
-    @Query("UPDATE folders SET fx = -1, fy = -1 WHERE pageId = :pid")
+    @Query("UPDATE folders SET fx = -1, fy = -1, hasCustom = 0 WHERE pageId = :pid")
     fun resetFolderXYsInPage(pid: Long)
 }
 
@@ -104,10 +110,10 @@ interface NoteDao {
     @Query("UPDATE folders SET pos = :pos WHERE name = :name")
     fun setFolderPos(name: String, pos: Long)
 
-    @Query("UPDATE folders SET fx = :x, fy = :y WHERE name = :name")
+    @Query("UPDATE folders SET fx = :x, fy = :y, hasCustom = 1 WHERE name = :name")
     fun setFolderXY(name: String, x: Float, y: Float)
 
-    @Query("UPDATE folders SET fx = -1, fy = -1")
+    @Query("UPDATE folders SET fx = -1, fy = -1, hasCustom = 0")
     fun resetFolderXYs()
 
     @Insert
@@ -140,10 +146,10 @@ interface NoteDao {
     @Query("UPDATE notes SET col = :col WHERE id = :id")
     fun setCol(id: Long, col: Int)
 
-    @Query("SELECT * FROM notes WHERE deletedAt = 0 AND hx >= 0 ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt = 0 AND isHome = 1 ORDER BY updatedAt DESC")
     fun homeNotes(): List<Note>
 
-    @Query("UPDATE notes SET hx = :x, hy = :y WHERE id = :id")
+    @Query("UPDATE notes SET hx = :x, hy = :y, isHome = 1 WHERE id = :id")
     fun setNoteXY(id: Long, x: Float, y: Float)
 
     @Query("DELETE FROM notes WHERE deletedAt > 0")
@@ -165,7 +171,7 @@ interface NoteDao {
     fun insertNoteReplace(n: Note): Long
 }
 
-@Database(entities = [Note::class, FolderEntity::class, PageEntity::class], version = 10, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class, PageEntity::class], version = 11, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun pageDao(): PageDao

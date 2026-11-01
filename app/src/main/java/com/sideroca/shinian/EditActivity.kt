@@ -48,6 +48,18 @@ class EditActivity : AppCompatActivity() {
     private lateinit var etTitle: EditText
     /** ★ 黑洞是否被召唤着（「黑洞·预览」是个开关） */
     private var holeSummoned = false
+    /** 吞噬后延迟删除：字先被洞吃掉，正文布局等动画结束再回流 */
+    private var pendingHoleDelete: Runnable? = null
+    private var pendingHoleSpan: HoleHideSpan? = null
+    private var pendingHoleA = -1
+    private var pendingHoleB = -1
+
+    /** 只在绘制时把字变透明；不会被 RichText.toJson 序列化，动画中途自动保存也不会把正文存成隐身 */
+    private class HoleHideSpan : android.text.style.CharacterStyle() {
+        override fun updateDrawState(tp: android.text.TextPaint) {
+            tp.alpha = 0
+        }
+    }
 
     private lateinit var etContent: NoteEditText
     private lateinit var tvMeta: TextView
@@ -1273,12 +1285,14 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun undo() {
+        flushPendingHoleDelete()
         val s = undoStack.pollLast() ?: return
         redoStack.addLast(snapshot())
         applySnap(s)
     }
 
     private fun redo() {
+        flushPendingHoleDelete()
         val s = redoStack.pollLast() ?: return
         undoStack.addLast(snapshot())
         applySnap(s)
@@ -1312,6 +1326,8 @@ class EditActivity : AppCompatActivity() {
      *     → 必须用 `suppress` 包住（这就是第 6 批那个"重复回填"的坑，子代理提前提醒了）
      */
     private fun holeSuck(preview: Boolean) {
+        // 上一次吞噬还在等待回流：先把它落库，避免新动画和旧区间打架
+        flushPendingHoleDelete()
         val h0 = etContent.hole
 
         // ★ 召唤 / 收回 —— 是个开关。**这一步在"选范围"之前**：收的时候不需要选区。
@@ -1334,7 +1350,7 @@ class EditActivity : AppCompatActivity() {
         val padX0 = etContent.totalPaddingLeft.toFloat()
         val padY0 = etContent.totalPaddingTop.toFloat()
         val host0 = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
-        val small0 = maxOf(host0 * 0.038f, dp(15f).toFloat())
+        val small0 = maxOf(host0 * 0.050f, dp(18f).toFloat())
 
         // ★ 预览改成「光标处召唤」：不必先选中文字；有选区时也放在当前光标处。
         if (preview) {
@@ -1371,10 +1387,19 @@ class EditActivity : AppCompatActivity() {
 
         val l1 = lay.getLineForOffset(a)
         val l2 = lay.getLineForOffset((b - 1).coerceIn(0, t.length - 1))
-        val top = lay.getLineTop(l1).toFloat()
-        val bot = lay.getLineBottom(l2).toFloat()
         val padX = etContent.totalPaddingLeft.toFloat()
         val padY = etContent.totalPaddingTop.toFloat()
+        val lineTopPx = (lay.getLineTop(l1) + padY).toFloat()
+        val lineBottomPx = (lay.getLineBottom(l2) + padY).toFloat()
+
+        // ★ 选区不在可视区时先把编辑器滚到它：否则洞会被夹到可视区顶端，
+        //   看起来像“跑到文章最上面/屏幕外”。
+        if (lineTopPx < etContent.scrollY ||
+            lineBottomPx > etContent.scrollY + etContent.height
+        ) {
+            val target = (lineTopPx - etContent.height / 3f).toInt().coerceAtLeast(0)
+            etContent.scrollTo(etContent.scrollX, target)
+        }
 
         // 洞：放在这段文字的右侧、垂直居中 —— 字往右飞进去
         val h = etContent.hole
@@ -1384,23 +1409,14 @@ class EditActivity : AppCompatActivity() {
         h.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         h.cGlow = Settings.bhColor(Palette.Slot.GLOW)
         h.glyphColor = etContent.currentTextColor
-        // ★ 视界大小按**宿主高**算。实测规格：**直径** = 宿主高 × 2.5%~12.3%（参考图的 seed→full）。
-        //   → 半径 = 直径的一半 ⇒ 初始 **1.5%**（直径 3%）、上限 **3.1%**（直径 6.2%）… 但现在上限按 6.2% 留，
-        //     因为我们要"吃得越多越大"能长到参考图的 full 档。
-        //   ⚠️ 这里踩过一次 2 倍错：我把初始写成 0.030（= 直径 6%）——那已经是**声明区间的上限**，
-        //     难怪用户一直说"一开始就太大"。**"按宿主高算"这句话对，但那个数一直是错的。**
         val hostH = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
-        // ★ 预览：小而精致。半径取「画面高 × 1.4%」与 8dp 的较大者；
-        //   吞噬时同样从这里起步，再随吞掉的字数慢慢长大（见 HoleFx.suck/draw）。
-        val smallR = maxOf(hostH * 0.024f, dp(11f).toFloat())
+        val smallR = maxOf(hostH * 0.030f, dp(14f).toFloat())
         h.setRadius(smallR)
         h.radiusMax = maxOf(hostH * 0.105f, smallR * 2f)
-        h.diskOuter = 2.4f                       // 盘的外缘倍数（别太大，否则贴边就被切）
+        h.diskOuter = 2.4f
 
         // ★ 洞放在**选区包围盒的中心**，不是 selectionStart 那个光标点。
         //   多行选区取正文横向中线；单行取起止字符的中点。
-        val midY = ((lay.getLineTop(l1) + lay.getLineBottom(l2)) / 2f + padY)
-            .coerceIn(dp(40f).toFloat(), (etContent.height - dp(40f)).coerceAtLeast(dp(40f)).toFloat())
         val midX = if (l1 == l2) {
             val x1 = lay.getPrimaryHorizontal(a)
             val x2 = lay.getPrimaryHorizontal(b.coerceAtMost(t.length))
@@ -1408,10 +1424,11 @@ class EditActivity : AppCompatActivity() {
         } else {
             (padX + (etContent.width - etContent.totalPaddingRight)) / 2f
         }
+        val midY = (lay.getLineTop(l1) + lay.getLineBottom(l2)) / 2f + padY
 
         // 真正吞噬：先收起预览层，再用编辑器内那颗会吃字的洞
         holePreview.hideHole()
-        // NoteEditText 可能已经滚动：Layout 坐标要减掉 scroll，否则洞和字会画到屏幕外
+        // ★ 先算“可视坐标”再夹一次；不要在减 scroll 之前先夹，否则会在顶端/底端跳错
         val vx = (midX - etContent.scrollX)
             .coerceIn(dp(30f).toFloat(), (etContent.width - dp(30f)).coerceAtLeast(dp(30f)).toFloat())
         val vy = (midY - etContent.scrollY)
@@ -1427,19 +1444,79 @@ class EditActivity : AppCompatActivity() {
             padX - etContent.scrollX, padY - etContent.scrollY
         )
 
+        // ★ 延迟删除：先给选区套一层透明字色，字号/布局都还在，后面的行不会立刻上移；
+        //   等洞把字吃完再 delete()，这时才回流。
         commit()
-        suppress = true
+        val span = HoleHideSpan()
         try {
-            t.delete(a, b)
+            t.setSpan(span, a, b, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         } catch (e: Exception) {
-            Logs.e("EditActivity", e, "黑洞删除失败")
-        } finally {
-            suppress = false
+            Logs.e("EditActivity", e, "黑洞透明标记失败")
+        }
+        pendingHoleSpan = span
+        pendingHoleA = a
+        pendingHoleB = b
+        etContent.isCursorVisible = false
+        etContent.clearFocus()
+        try {
+            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(etContent.windowToken, 0)
+        } catch (t2: Throwable) {
+        }
+        val delay = h.lastSuckMs.coerceAtLeast(1200L) + 120L
+        val job = Runnable { finishPendingHoleDelete() }
+        pendingHoleDelete = job
+        etContent.postDelayed(job, delay)
+        etContent.invalidate()
+        Toast.makeText(this, "正在吞噬…（动画结束后回流）", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 动画结束（或页面要离开）时真正删除；透明标记先摘掉 */
+    private fun finishPendingHoleDelete() {
+        val job = pendingHoleDelete ?: return
+        pendingHoleDelete = null
+        try {
+            etContent.removeCallbacks(job)
+        } catch (t: Throwable) {
+        }
+        val t = etContent.text ?: return
+        val span = pendingHoleSpan
+        pendingHoleSpan = null
+        if (span != null) {
+            try {
+                t.removeSpan(span)
+            } catch (t2: Throwable) {
+            }
+        }
+        val a = pendingHoleA.coerceIn(0, t.length)
+        val b = pendingHoleB.coerceIn(a, t.length)
+        pendingHoleA = -1
+        pendingHoleB = -1
+        etContent.isCursorVisible = true
+        if (b > a) {
+            suppress = true
+            try {
+                t.delete(a, b)
+            } catch (e: Exception) {
+                Logs.e("EditActivity", e, "黑洞延迟删除失败")
+            } finally {
+                suppress = false
+            }
         }
         rebuildFolds()
         autoSave()
         etContent.invalidate()
         Toast.makeText(this, "已吞噬（撤销可救）", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 离开页面/开始新的吞噬前，先把待删的文本落库，绝不让透明字留在正文里 */
+    private fun flushPendingHoleDelete() {
+        val job = pendingHoleDelete ?: return
+        try {
+            etContent.removeCallbacks(job)
+        } catch (t: Throwable) {
+        }
+        finishPendingHoleDelete()
     }
 
     // ───────────────────────── 折叠 ─────────────────────────
@@ -1611,6 +1688,11 @@ class EditActivity : AppCompatActivity() {
         }
 
         override fun afterTextChanged(s: Editable?) {
+            // 吞噬动画还在等回流时用户又改了字：先把待删区间落库，避免索引错位
+            if (pendingHoleDelete != null) {
+                flushPendingHoleDelete()
+                return
+            }
             val isContent = s === etContent.text
             if (isContent) {
                 // 先把“删除碰到引用边界”处理掉：guardFolds 可能再改文本，
@@ -1812,6 +1894,7 @@ class EditActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        flushPendingHoleDelete()
         super.onPause()
         // ★ 内容变了 → 把"打开时的样子"留下，下次进来就能撤回去
         try {
@@ -1835,6 +1918,7 @@ class EditActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        flushPendingHoleDelete()
         try {
             if (::holePreview.isInitialized) holePreview.hideHole()
         } catch (t: Throwable) {

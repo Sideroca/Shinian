@@ -3,6 +3,14 @@
 自用笔记应用（Android · Kotlin）。设计原型在本地工作区 `拾念/`，本仓库是正式 App 的代码。
 
 ## 当前版本
+**v1.3.0**：负坐标 + 编辑页黑洞定位 + 吞噬延迟回流。
+- **允许笔记/文件夹拖到 0 左边**：Room v11 新增 `Note.isHome` / `FolderEntity.hasCustom`，不再用 `hx>=0` / `fx>=0` 当哨兵；拖拽范围扩到 `-2×纸面 … +2×纸面`。老数据迁移：`hx>=0 → isHome=1`、`fx>=0&&fy>=0 → hasCustom=1`。
+- **编辑页黑洞位置**：先按 `lineTop/Bottom + padding - scroll` 算可视坐标，再夹一次；选区不在可视区时先把编辑器滚到选区。修“吞噬时洞跑到文章最顶端/屏幕外”。
+- **预览黑洞加大**：预览核半径 3.8%→**5.0%** 画面高（min 18dp）；吞噬起始核半径 2.4%→**3.0%**（min 14dp）。
+- **吞噬延迟回流**：先给选区套一个只在绘制时透明的 `HoleHideSpan`（不会被序列化），正文布局保持不变；等 `HoleFx.lastSuckMs` 动画结束再 `delete()`，后面的行才上移。离开页面/撤销/再次吞噬会把待删区间先落库，绝不留透明字。
+- 1.2.1 的 CanvasView 壳、1.2.0 的 CanvasMath/备份原子化全部保留。
+- 测试 15/15 PASS；DB 迁移 v10→v11（升级前会先 `snapshotDbBeforeOpen` 复制旧库）。
+
 **v1.2.1**：CanvasView 壳落地——单指平移/双击归位从 MainActivity 退休。
 - `rowsBox` 现在是 `CanvasView`（`FrameLayout` 子类），持有 `CanvasMath.State`，自己应用 scale/translation。
 - **单指平移只由 CanvasView 负责**：不再同时挂 `rowsBox` + `mainContent` 两个 listener；不再有“局部坐标加进屏幕像素”的入口。
