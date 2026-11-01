@@ -3,6 +3,12 @@
 自用笔记应用（Android · Kotlin）。设计原型在本地工作区 `拾念/`，本仓库是正式 App 的代码。
 
 ## 当前版本
+**v1.3.2**：吞噬前先收键盘 + 空正文不再刷异常。
+- **吞噬滚动过界**：`holeSuck` 现在先 `clearFocus` + 收键盘，`postDelayed(260ms)` 等 `adjustResize` 稳定后再算 `maxScroll`/位置并开始动画。之前用键盘压缩后的 `height` 算 `maxScroll`，键盘一收，`scrollY` 就越界，洞看起来在页面顶端。
+- **空正文不再刷异常**：`RichText.plain("")` 直接返回空串；`Backup.buildZip` 跳过空正文。你日志里 159 条 `JSONException: End of input at character 0` + 堆栈不会再出现。
+- 吞噬定位新增 `HoleEat` 日志：`a/b、height、scrollY、layoutH、lineTop、vy`，如果还偏，直接看这一行。
+- 1.3.1 的 `maxScroll` 夹取、1.3.0 的负坐标/延迟回流全部保留。
+
 **v1.3.1**：吞噬定位再修 + 弹窗文案收紧。
 - **吞噬洞跑到页面顶端**：选区滚动目标改为夹在 `0..maxScroll`（`layout.height + padding - editor.height`）。之前目标可能超过最大滚动量，编辑器被滚到内容底部之外的空白区，洞看起来在顶端、屏幕里几乎没字。
 - **文案收紧**：删除/页面/备份确认改为一行短句；`已吞噬（撤销可救）`→`已吞噬`、`正在吞噬…（动画结束后回流）`→`正在吞噬…`、`黑洞预览 · 光标处召唤（再点一次收回）`→`黑洞预览 · 再点收回`。

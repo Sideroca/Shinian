@@ -53,6 +53,8 @@ class EditActivity : AppCompatActivity() {
     private var pendingHoleSpan: HoleHideSpan? = null
     private var pendingHoleA = -1
     private var pendingHoleB = -1
+    /** 吞噬启动也有令牌：键盘收起/页面离开时取消尚未开始的动画 */
+    private var holeEatToken = 0
 
     /** 只在绘制时把字变透明；不会被 RichText.toJson 序列化，动画中途自动保存也不会把正文存成隐身 */
     private class HoleHideSpan : android.text.style.CharacterStyle() {
@@ -1328,6 +1330,7 @@ class EditActivity : AppCompatActivity() {
     private fun holeSuck(preview: Boolean) {
         // 上一次吞噬还在等待回流：先把它落库，避免新动画和旧区间打架
         flushPendingHoleDelete()
+        holeEatToken++
         val h0 = etContent.hole
 
         // ★ 召唤 / 收回 —— 是个开关。**这一步在"选范围"之前**：收的时候不需要选区。
@@ -1385,6 +1388,29 @@ class EditActivity : AppCompatActivity() {
             return
         }
 
+        // ★ 先收键盘：否则 etContent.height 是键盘压缩后的高度，maxScroll 会算大；
+        //   等键盘收起、编辑器变高，scrollY 就越界，洞看起来跑到页面顶端。
+        etContent.clearFocus()
+        try {
+            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(etContent.windowToken, 0)
+        } catch (t2: Throwable) {
+        }
+        val token = ++holeEatToken
+        Toast.makeText(this, "正在吞噬…", Toast.LENGTH_SHORT).show()
+        // 等键盘收起 + adjustResize 稳定后再定位；260ms 是一次键盘动画的量级
+        etContent.postDelayed({ startHoleEat(a, b, token) }, 260L)
+    }
+
+    /** 键盘收起、布局稳定后，按当前 height/scroll 定位并开始吞噬 */
+    private fun startHoleEat(a0: Int, b0: Int, token: Int) {
+        if (token != holeEatToken || isFinishing) return
+        val t = etContent.text ?: return
+        val a = a0.coerceIn(0, t.length)
+        val b = b0.coerceIn(a, t.length)
+        if (b <= a) return
+        val lay = etContent.layout ?: return
+        etContent.isCursorVisible = false
         val l1 = lay.getLineForOffset(a)
         val l2 = lay.getLineForOffset((b - 1).coerceIn(0, t.length - 1))
         val padX = etContent.totalPaddingLeft.toFloat()
@@ -1437,6 +1463,12 @@ class EditActivity : AppCompatActivity() {
             .coerceIn(dp(30f).toFloat(), (etContent.width - dp(30f)).coerceAtLeast(dp(30f)).toFloat())
         val vy = (midY - etContent.scrollY)
             .coerceIn(dp(30f).toFloat(), (etContent.height - dp(30f)).coerceAtLeast(dp(30f)).toFloat())
+        Logs.i(
+            "HoleEat",
+            "a=" + a + " b=" + b + " h=" + etContent.height +
+                " scrollY=" + etContent.scrollY + " layoutH=" + lay.height +
+                " lineTop=" + lineTopPx.toInt() + " vy=" + vy.toInt()
+        )
         h.moveTo(vx, vy)
         h.clampInto(etContent.width, etContent.height, dp(6f).toFloat())
         h.alwaysVisible = true
@@ -1460,19 +1492,11 @@ class EditActivity : AppCompatActivity() {
         pendingHoleSpan = span
         pendingHoleA = a
         pendingHoleB = b
-        etContent.isCursorVisible = false
-        etContent.clearFocus()
-        try {
-            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-            imm.hideSoftInputFromWindow(etContent.windowToken, 0)
-        } catch (t2: Throwable) {
-        }
         val delay = h.lastSuckMs.coerceAtLeast(1200L) + 120L
         val job = Runnable { finishPendingHoleDelete() }
         pendingHoleDelete = job
         etContent.postDelayed(job, delay)
         etContent.invalidate()
-        Toast.makeText(this, "正在吞噬…", Toast.LENGTH_SHORT).show()
     }
 
     /** 动画结束（或页面要离开）时真正删除；透明标记先摘掉 */
@@ -1515,6 +1539,7 @@ class EditActivity : AppCompatActivity() {
 
     /** 离开页面/开始新的吞噬前，先把待删的文本落库，绝不让透明字留在正文里 */
     private fun flushPendingHoleDelete() {
+        holeEatToken++
         val job = pendingHoleDelete ?: return
         try {
             etContent.removeCallbacks(job)
@@ -1899,6 +1924,7 @@ class EditActivity : AppCompatActivity() {
 
     override fun onPause() {
         flushPendingHoleDelete()
+        holeEatToken++
         super.onPause()
         // ★ 内容变了 → 把"打开时的样子"留下，下次进来就能撤回去
         try {
@@ -1923,6 +1949,7 @@ class EditActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         flushPendingHoleDelete()
+        holeEatToken++
         try {
             if (::holePreview.isInitialized) holePreview.hideHole()
         } catch (t: Throwable) {

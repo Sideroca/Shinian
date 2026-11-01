@@ -47,13 +47,17 @@ object RichText {
     /**
      * 纯文本（摘要 / 搜索片段 / 分享用）。**折叠的内容会被展开** —— 折叠只是"视图"，导出要完整。
      */
-    fun plain(json: String): String = try {
-        val j = JSONObject(json)
-        expanded(j.optString("t", ""), j.optJSONArray("s")).replace("\uFFFC", "［图片］")
-    } catch (e: Exception) {
-        // 摘要层也不能静默变空：至少退回原始文本，别让首页/搜索看起来“笔记没了”
-        Logs.e("RichText", e, "plain() 解析失败，回退原始文本")
-        rawText(json)
+    fun plain(json: String): String {
+        // 空正文不是“格式错误”：直接返回空串，别在自动备份/首页摘要里刷异常堆栈
+        if (json.isBlank()) return ""
+        return try {
+            val j = JSONObject(json)
+            expanded(j.optString("t", ""), j.optJSONArray("s")).replace("\uFFFC", "［图片］")
+        } catch (e: Exception) {
+            // 摘要层也不能静默变空：至少退回原始文本，别让首页/搜索看起来“笔记没了”
+            Logs.e("RichText", e, "plain() 解析失败，回退原始文本")
+            rawText(json)
+        }
     }
 
     fun toJson(text: CharSequence, density: Float): String {

@@ -117,6 +117,7 @@ object Backup {
 
             // ★ 额外送一份「纯文本」：就算将来拾念的格式大改，也能用别的软件打开
             Repo.allNotes().forEach { n ->
+                if (n.content.isBlank()) return@forEach
                 val plain = RichText.plain(n.content)
                 if (plain.isNotBlank()) {
                     val safe = (n.title.ifBlank { "无标题" })
