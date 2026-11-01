@@ -219,9 +219,9 @@ class HolePreviewView @JvmOverloads constructor(
         if (w <= 1f || h <= 1f) return
         val cx = hole.visualCx()
         val cy = hole.visualCy()
-        val R = (hole.radius * 3.8f)
-            .coerceAtLeast(92f * d)
-        val strength = R * 0.22f
+        val R = (hole.radius * 3.15f)
+            .coerceAtLeast(100f * d)
+        val strength = R * 0.28f
         var k = 0
         for (row in 0..meshRows) {
             val sy = h * row / meshRows

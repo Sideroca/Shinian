@@ -1332,7 +1332,7 @@ class EditActivity : AppCompatActivity() {
         val padX0 = etContent.totalPaddingLeft.toFloat()
         val padY0 = etContent.totalPaddingTop.toFloat()
         val host0 = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
-        val small0 = maxOf(host0 * 0.026f, dp(14f).toFloat())
+        val small0 = maxOf(host0 * 0.034f, dp(14f).toFloat())
 
         // ★ 预览改成「光标处召唤」：不必先选中文字；有选区时也放在当前光标处。
         if (preview) {
