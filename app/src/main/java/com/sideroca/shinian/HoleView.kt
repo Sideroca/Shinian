@@ -116,6 +116,7 @@ class HoleView @JvmOverloads constructor(
             // 没有它，某次 draw 失败就会让整个首页一直是 INVISIBLE（只剩洞）。
             warpDrawn = false
             val token = ++warpToken
+            Diagnostics.event("holeWarp capture bitmap=" + bmp.width + "x" + bmp.height + " hidden=" + warpHidden.size)
             postDelayed({
                 if (token == warpToken && warpBitmap != null && !warpDrawn) {
                     Logs.e("HoleView", null, "透镜快照未绘制，恢复实时层")
@@ -144,6 +145,7 @@ class HoleView @JvmOverloads constructor(
     private fun clearWarp() {
         warpToken++
         warpDrawn = false
+        if (warpBitmap != null) Diagnostics.event("holeWarp clear hidden=" + warpHidden.size)
         warpBitmap?.recycle()
         warpBitmap = null
         meshVerts = null
@@ -353,6 +355,7 @@ class HoleView @JvmOverloads constructor(
     /** 离开首页/回首页时把临时拖动状态收干净：松手、落定、恢复实时层，绝不留快照 */
     fun cancelTransient() {
         holding = false
+        Diagnostics.event("hole cancelTransient " + debugState())
         // 吞噬动画中途离开：把被吞的块放回去；删除确认框还没弹，数据未动
         val e = eaten
         if (e != null) {
@@ -364,6 +367,19 @@ class HoleView @JvmOverloads constructor(
         active = false
         clearWarp()
     }
+
+    /** 给运行监测看的紧凑状态（不参与绘制） */
+    fun debugState(): String =
+        "hole active=" + active +
+            " holding=" + holding +
+            " hot=" + hot +
+            " dormant=" + String.format(java.util.Locale.CHINA, "%.2f", hole.dormant) +
+            " warp=" + (warpBitmap != null) +
+            " hidden=" + warpHidden.size +
+            " eaten=" + (eaten != null) +
+            " r=" + hole.radius.toInt() +
+            " cx=" + hole.cx.toInt() +
+            " cy=" + hole.cy.toInt()
 
     /**
      * 把一个块交给黑洞吃掉。

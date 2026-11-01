@@ -41,6 +41,12 @@ class LogActivity : AppCompatActivity() {
         row.addView(btn("返回") { finish() }, lp())
         root.addView(row)
 
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(btn("运行监测") {
+            startActivity(android.content.Intent(this@LogActivity, DiagnosticsActivity::class.java))
+        }, lp())
+        root.addView(row2)
+
         // 环境头：粘出去时对方不用再问"你什么版本、什么机器"
         val head = TextView(this).apply {
             text = Logs.header(this@LogActivity)

@@ -1830,6 +1830,7 @@ class EditActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        Diagnostics.attach(this)
         applyLook()
     }
 

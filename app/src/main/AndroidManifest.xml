@@ -64,6 +64,11 @@
             android:name=".LogActivity"
             android:exported="false" />
 
+        <!-- 运行监测（录制帧 + 事件，本机打包导出） -->
+        <activity
+            android:name=".DiagnosticsActivity"
+            android:exported="false" />
+
         <!-- 外观（独立整页） -->
         <activity
             android:name=".LookActivity"

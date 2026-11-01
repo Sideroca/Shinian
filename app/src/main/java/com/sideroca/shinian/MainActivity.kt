@@ -113,9 +113,18 @@ class MainActivity : AppCompatActivity() {
         fab.setOnClickListener { askNewFolder() }
         Touch.press(fab, 0.92f)
         // 试验田备用入口：长按左上角版本号（主入口在外观页里）
+        // 长按左上角版本号：试验田 / 运行监测 / 运行日志
         findViewById<TextView>(R.id.tvInfo).setOnLongClickListener {
-            openLab()
-            Toast.makeText(this, "试验田已打开", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this)
+                .setTitle("拾念 · 工具")
+                .setItems(arrayOf("物理试验页", "运行监测（录制 8 秒）", "运行日志")) { _, w ->
+                    when (w) {
+                        0 -> openLab()
+                        1 -> startActivity(Intent(this, DiagnosticsActivity::class.java))
+                        else -> startActivity(Intent(this, LogActivity::class.java))
+                    }
+                }
+                .show()
             true
         }
         curPage = Settings.currentPage()
@@ -232,6 +241,7 @@ class MainActivity : AppCompatActivity() {
                         downX = panLX
                         downY = panLY
                         moved = false
+                        Diagnostics.touch("PAN_DOWN", e.rawX, e.rawY, Diagnostics.stats(this))
                         false
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
@@ -291,6 +301,11 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         panId = -1
+                        if (!moved) {
+                            Diagnostics.touch("PAN_TAP", e.rawX, e.rawY)
+                        } else {
+                            Diagnostics.event("PAN_UP moved=true")
+                        }
                         false
                     }
                     MotionEvent.ACTION_CANCEL -> {
@@ -319,13 +334,22 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         applyLook()
         if (this::holeView.isInitialized) holeView.cancelTransient()
+        Diagnostics.attach(this)
+        val sig = dataSig()
+        if (Diagnostics.enabled) {
+            Diagnostics.event("MainActivity onResume sig=$sig last=$lastRenderSig")
+        }
         // 只在数据/版式设置真的变了时重建：每次回来都 removeAllViews 会让画布层重建，
         // 紧接着滑动就可能出现“旧层/新层一分为二”的残影。
-        if (dataSig() != lastRenderSig) {
+        if (sig != lastRenderSig) {
             fillRows()
         }
         // 外观页可能改过黑洞配色；回首页时重新灌一次颜色，并把它夹回视野
         holeView.post { placeHole() }
+        if (Diagnostics.enabled) {
+            Diagnostics.stats(this)
+            diagInvariants("resume")
+        }
     }
 
     override fun onBackPressed() {
@@ -337,6 +361,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        diagInvariants("pause")
+        Diagnostics.event("MainActivity onPause")
         canvasAnim?.cancel()
         directTarget = null
         if (this::holeView.isInitialized) holeView.cancelTransient()
@@ -441,6 +467,7 @@ class MainActivity : AppCompatActivity() {
             v.getLocationOnScreen(directLoc)
             directSx = (v.scaleX * canvasScale).coerceAtLeast(0.01f)
             directSy = (v.scaleY * canvasScale).coerceAtLeast(0.01f)
+            Diagnostics.touch("DIRECT_HIT", ev.rawX, ev.rawY, "tag=" + v.tag + " " + Diagnostics.stats(this))
             if (!dispatchToDirect(ev)) {
                 directTarget = null
                 return false
@@ -449,11 +476,44 @@ class MainActivity : AppCompatActivity() {
         }
         if (directTarget == null) return false
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            Diagnostics.touch("DIRECT_UP", ev.rawX, ev.rawY)
             dispatchToDirect(ev)
             directTarget = null
+            diagInvariants("direct-up")
             return true
         }
         return dispatchToDirect(ev)
+    }
+
+    private fun diagInvariants(where: String) {
+        if (!Diagnostics.enabled) return
+        try {
+            val rows = findViewById<ViewGroup>(R.id.rowsBox)
+            val expected = noteViews.size + blockViews.size
+            val invisible = noteViews.count { it.visibility != View.VISIBLE } +
+                blockViews.values.count { it.visibility != View.VISIBLE }
+            val content = findViewById<ViewGroup>(android.R.id.content)
+            var ghosts = 0
+            for (i in 0 until content.childCount) {
+                if (content.getChildAt(i).tag == "drag_ghost") ghosts++
+            }
+            val hole = findViewById<HoleView>(R.id.holeView)
+            val eating = hole.debugState().contains("eaten=true")
+            val msg = "invariants[$where] rowsChild=" + rows.childCount +
+                " expected=" + expected +
+                " invisible=" + invisible +
+                " content=" + content.childCount +
+                " ghosts=" + ghosts +
+                " direct=" + (directTarget?.javaClass?.simpleName ?: "-") +
+                " drag=" + (dragGhost != null) +
+                " eating=" + eating
+            Diagnostics.event(msg)
+            if (rows.childCount != expected || (invisible > 0 && dragGhost == null && !eating)) {
+                Logs.e("Diagnostics", null, msg)
+            }
+        } catch (t: Throwable) {
+            Logs.e("Diagnostics", t, "invariants failed")
+        }
     }
 
     private fun applyCanvas() {
@@ -464,10 +524,12 @@ class MainActivity : AppCompatActivity() {
         box.scaleY = canvasScale
         box.translationX = canvasTx
         box.translationY = canvasTy
+        Diagnostics.canvas(canvasScale, canvasTx, canvasTy)
     }
 
     // ===== 文件夹摆放（网格位 + 自定义坐标）=====
     private fun fillRows() {
+        Diagnostics.event("fillRows curPage=$curPage")
         val pages = Repo.pages()
         if (pages.isNotEmpty() && pages.none { it.id == curPage }) {
             curPage = pages.first().id
@@ -643,6 +705,7 @@ class MainActivity : AppCompatActivity() {
         layoutNotes(box, Repo.homeNotes().filter { it.pageId == curPage })
         layoutBlocks(box, list, counts)
         lastRenderSig = dataSig()
+        Diagnostics.event("renderFolders children=" + box.childCount + " notes=" + noteViews.size + " folders=" + blockViews.size)
     }
 
     private fun updateInfo() {
@@ -942,6 +1005,7 @@ class MainActivity : AppCompatActivity() {
         dragNote = note
 
         val ghost = makeNoteBlock(note)
+        ghost.tag = "drag_ghost"
         host.addView(ghost, FrameLayout.LayoutParams(view.width, view.height))
         ghost.x = viewScreenX - hostLoc[0]
         ghost.y = viewScreenY - hostLoc[1]
@@ -976,6 +1040,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("会移入回收站（可从「外观 → 回收站」找回）。")
             .setPositiveButton("删除") { _, _ ->
                 Repo.softDelete(listOf(n.id))
+                Diagnostics.event("deleteNote id=${n.id} folder=${n.folder}")
                 // 只摘掉这一张卡，不整页重建：removeAllViews 后再滑动容易出残影
                 removeNoteView(n.id)
                 updateFolderCount(n.folder)
@@ -1463,6 +1528,7 @@ class MainActivity : AppCompatActivity() {
         dragFolder = folder
 
         val ghost = buildGhost(folder.name, Repo.inFolder(folder.name).size)
+        ghost.tag = "drag_ghost"
         val lp = FrameLayout.LayoutParams(view.width, view.height)
         host.addView(ghost, lp)
         ghost.x = viewScreenX - hostLoc[0]
@@ -1955,6 +2021,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("删除") { _, _ ->
                 val ids = Repo.inFolder(name).map { it.id }
                 Repo.deleteFolder(name)
+                Diagnostics.event("deleteFolder name=$name ids=$ids")
                 removeFolderView(name)
                 ids.forEach { removeNoteView(it) }
                 updateInfo()
