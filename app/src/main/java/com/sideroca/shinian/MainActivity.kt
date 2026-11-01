@@ -231,14 +231,22 @@ class MainActivity : AppCompatActivity() {
                 for (i in 0 until e.pointerCount) if (e.getPointerId(i) == id) return i
                 return -1
             }
+            // ★ 必须用屏幕坐标：rowsBox 自己被 scale/translate 过，e.getX(i) 是局部坐标，
+            //   把它加进 canvasTx（屏幕像素）会形成“位移→局部坐标→再位移”的正反馈。
+            fun rawXOf(e: MotionEvent, i: Int): Float =
+                if (android.os.Build.VERSION.SDK_INT >= 29) e.getRawX(i)
+                else e.getX(i) + (e.rawX - e.getX(0))
+            fun rawYOf(e: MotionEvent, i: Int): Float =
+                if (android.os.Build.VERSION.SDK_INT >= 29) e.getRawY(i)
+                else e.getY(i) + (e.rawY - e.getY(0))
             v.isClickable = true
             v.setOnTouchListener { _, e ->
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         canvasAnim?.cancel()
                         panId = e.getPointerId(0)
-                        panLX = e.getX(0)
-                        panLY = e.getY(0)
+                        panLX = rawXOf(e, 0)
+                        panLY = rawYOf(e, 0)
                         downX = panLX
                         downY = panLY
                         moved = false
@@ -259,8 +267,8 @@ class MainActivity : AppCompatActivity() {
                             if (e.pointerCount > 1) {
                                 val remain = if (e.actionIndex == 0) 1 else 0
                                 panId = e.getPointerId(remain)
-                                panLX = e.getX(remain)
-                                panLY = e.getY(remain)
+                                panLX = rawXOf(e, remain)
+                                panLY = rawYOf(e, remain)
                             }
                         }
                         false
@@ -274,8 +282,8 @@ class MainActivity : AppCompatActivity() {
                             if (i < 0) {
                                 false
                             } else {
-                                val x = e.getX(i)
-                                val y = e.getY(i)
+                                val x = rawXOf(e, i)
+                                val y = rawYOf(e, i)
                                 if (abs(x - downX) > slop || abs(y - downY) > slop) moved = true
                                 canvasTx += x - panLX
                                 canvasTy += y - panLY
@@ -291,14 +299,14 @@ class MainActivity : AppCompatActivity() {
                         if (!moved && !scaleDetector.isInProgress) {
                             val now = android.os.SystemClock.uptimeMillis()
                             if (now - lastTapAt in 1..320 &&
-                                abs(e.x - lastTapX) < dp(28f) && abs(e.y - lastTapY) < dp(28f)
+                                abs(e.rawX - lastTapX) < dp(28f) && abs(e.rawY - lastTapY) < dp(28f)
                             ) {
                                 lastTapAt = 0L
                                 fitCanvas(findViewById<FrameLayout>(R.id.rowsBox))
                             } else {
                                 lastTapAt = now
-                                lastTapX = e.x
-                                lastTapY = e.y
+                                lastTapX = e.rawX
+                                lastTapY = e.rawY
                             }
                         }
                         panId = -1
