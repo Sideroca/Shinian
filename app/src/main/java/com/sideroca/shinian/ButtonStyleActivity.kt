@@ -32,6 +32,7 @@ class ButtonStyleActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Settings.init(this)
         setContentView(R.layout.activity_button_style)
+        Settings.applyStatusBar(this, "page")
         previewBox = findViewById(R.id.previewBox)
         findViewById<TextView>(R.id.tvBackS).setOnClickListener { finish() }
         buildShapeGrid()

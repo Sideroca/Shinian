@@ -88,6 +88,14 @@ class HoleFx(private val density: Float) {
      */
     var alwaysVisible = false
 
+    /** 编辑器吞噬结束后是否自动收起洞（首页常驻洞不要用） */
+    var hideAfterSuck = false
+
+    // ── 吞噬动画的时间轴（按字数放慢，而不是每帧固定 +8%）──
+    private var suckStartNs = 0L
+    private var suckDuration = 1.6f
+    private var sweepTargetR = 0f
+
     /** 盘面图案相位（0..1）—— "盘在流"的观感来自它 */
     private var spin = 0f
 
@@ -242,6 +250,9 @@ class HoleFx(private val density: Float) {
     ) {
         val n = to - from
         if (n <= 0) return
+        clear()                         // 上一次没演完的，不叠在一起
+        // 注意：不要在这里累计 eatenTotal —— setRadius() 会用 grownRadius() 取初始值，
+        // 累计后下一次预览/吞噬就不再是「小洞起步」了。长大交给下面的动画进度。
         var i = 0
         while (i < n && glyphs.size < MAX_GLYPHS) {
             val off = from + i
@@ -259,6 +270,17 @@ class HoleFx(private val density: Float) {
             glyphs.add(g)
             i++
         }
+        // 动画时长按字数放慢：100 字约 1.2s，1000 字约 3.7s，封顶 4.5s
+        suckDuration = (0.85f + n * 0.0032f).coerceIn(1.15f, 4.5f)
+        suckStartNs = System.nanoTime()
+        lastNanos = 0L
+        var maxD = 0f
+        for (g in glyphs) {
+            val dx = g.ox - hx()
+            val dy = g.oy - hy()
+            maxD = maxOf(maxD, sqrt(dx * dx + dy * dy))
+        }
+        sweepTargetR = (maxD + fontPx * 1.15f).coerceIn(radius, radiusMax)
     }
 
     /** 从对象池取一个（每帧零分配） */
@@ -302,10 +324,20 @@ class HoleFx(private val density: Float) {
         }
         lastPainted = true
 
-        // ★★ **长大：+8.0%/秒** —— 视频实测（首帧核占画幅高 12.5%，10 秒后 21.6%）。
-        //   只在"有东西可吃"的时候长；长到上限就停（上限受"外晕要装得下纸宽"限制）。
-        if (hasGlyphs) {
-            radius = (radius * (1f + GROW_PER_SEC * dt)).coerceAtMost(radiusMax)
+        // ★ 按「吞噬动画进度」长大，而不是每帧固定 +8%：
+        //   小段文字约 1.2s 吃完，大段最多 4.5s；洞在这段时间里从小长到大。
+        //   这样既不会一闪而过，也不会因为洞太大而把整篇瞬间扫没。
+        if (hasGlyphs && suckStartNs > 0L) {
+            val elapsed = ((now - suckStartNs) / 1_000_000_000.0).toFloat().coerceAtLeast(0f)
+            val p = (elapsed / suckDuration).coerceIn(0f, 1f)
+            val ease = 1f - (1f - p) * (1f - p)
+            radius = radiusMin + (sweepTargetR - radiusMin) * ease
+            if (p >= 1f) {
+                // 收尾：哪怕还有很远的字没被视界扫到，也统一清掉，避免永远刷帧
+                for (g in glyphs) g.used = false
+                glyphs.clear()
+                if (hideAfterSuck) alwaysVisible = false
+            }
         }
 
         if (hasGlyphs || drift) {

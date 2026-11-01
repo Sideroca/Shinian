@@ -57,6 +57,7 @@ class CustomStyleActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Settings.init(this)
         setContentView(R.layout.activity_custom_style)
+        Settings.applyStatusBar(this, "page")
         findViewById<TextView>(R.id.tvBackCS).setOnClickListener { finish() }
 
         findViewById<TextView>(R.id.btnCursorImport).setOnClickListener { pickCursor.launch("image/*") }

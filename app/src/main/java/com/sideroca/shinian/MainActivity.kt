@@ -103,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         // ── 垃圾桶 → 固定黑洞 ──
         // 黑洞画在覆盖层上；垃圾桶原来的图标全部隐藏，只留 trashDisc 当"位置锚点"
         holeView = findViewById(R.id.holeView)
+        holeView.lensTarget = findViewById(R.id.mainContent)
         findViewById<android.widget.ImageView>(R.id.trashCan).visibility = View.GONE
         findViewById<TextView>(R.id.trashX).visibility = View.GONE
         findViewById<FrameLayout>(R.id.trashDisc).background = null
@@ -1522,6 +1523,7 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.bgBase),
             findViewById<View>(R.id.bgScrim)
         )
+        Settings.applyStatusBar(this, "page")
         val w = Settings.wall("page")
         val deco = w == "none" || w == "0"
         findViewById<View>(R.id.markView).visibility = if (deco) View.VISIBLE else View.GONE

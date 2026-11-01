@@ -51,6 +51,7 @@ class EditActivity : AppCompatActivity() {
 
     private lateinit var etContent: NoteEditText
     private lateinit var tvMeta: TextView
+    private lateinit var holePreview: HolePreviewView
 
     private data class Snap(val title: String, val content: SpannableStringBuilder)
 
@@ -132,6 +133,7 @@ class EditActivity : AppCompatActivity() {
         etTitle = findViewById(R.id.etTitle)
         etContent = findViewById(R.id.etContent)
         tvMeta = findViewById(R.id.tvMeta)
+        holePreview = findViewById(R.id.holePreview)
 
         findViewById<TextView>(R.id.tvChip3).text = note.folder
         etTitle.setText(note.title)
@@ -198,7 +200,7 @@ class EditActivity : AppCompatActivity() {
 
         lookInner = findViewById(R.id.lookInner)
         fmtScroll = findViewById(R.id.fmtScroll)
-        lookBar = LookBar(this, { noteWall }, { v -> noteWall = v; autoSave() }, "note", { File(filesDir, "wallnote_" + noteId + ".jpg") }, { applyLook() }, { pickWall.launch("image/*") })
+        lookBar = LookBar(this, { noteWall }, { v -> noteWall = v; autoSave() }, "note", { File(filesDir, "wallnote_" + noteId + ".jpg") }, { applyLook() }, { pickWall.launch("image/*") }, showPreview = false)
         lookBar.attach(lookInner)
         findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }
         findViewById<ImageView>(R.id.tvRedo).setOnClickListener { redo() }
@@ -848,9 +850,32 @@ class EditActivity : AppCompatActivity() {
         val slider = android.widget.SeekBar(this)
         slider.max = 100
         slider.progress = (((span.widthPx - minW).toFloat() / range) * 100).toInt().coerceIn(0, 100)
-        val wrap = LinearLayout(this)
-        wrap.setPadding(dp(20f), dp(16f), dp(20f), 0)
-        wrap.addView(slider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val wrap = LinearLayout(this).apply {
+            // ★ 原实现漏了 orientation：LinearLayout 默认横向，
+            //   于是滑块、排布、行内切换、底部按钮全被排成一行挤到右侧；
+            //   对话框里只剩一根滑块，下面一大片空白。这里必须竖排。
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(22f), dp(20f), dp(4f))
+        }
+        val widthLabel = TextView(this).apply {
+            text = "宽度"
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setPadding(0, 0, 0, dp(2f))
+        }
+        wrap.addView(
+            widthLabel,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        wrap.addView(
+            slider,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42f)
+            )
+        )
         slider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
                 span.widthPx = minW + (range * p / 100f).toInt()
@@ -882,7 +907,7 @@ class EditActivity : AppCompatActivity() {
         )
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(16f), dp(6f), dp(16f), 0)
+            setPadding(0, dp(12f), 0, 0)
         }
         val chips = ArrayList<TextView>()
         for ((value, label) in modes) {
@@ -914,7 +939,7 @@ class EditActivity : AppCompatActivity() {
         val isInlineNow = !imageStartsParagraph(t0, p0)
         val shapeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(16f), dp(6f), dp(16f), 0)
+            setPadding(0, dp(10f), 0, 0)
         }
         val shapeChip = TextView(this).apply {
             text = if (isInlineNow) "改成「独立一行」" else "改成「行内」"
@@ -936,7 +961,7 @@ class EditActivity : AppCompatActivity() {
 
         val foot = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(14f), dp(2f), dp(14f), 0)
+            setPadding(0, dp(10f), 0, 0)
         }
         val delBtn = TextView(this).apply {
             text = "删除图片"
@@ -961,6 +986,13 @@ class EditActivity : AppCompatActivity() {
             .setPositiveButton("完成") { _, _ -> commit() }
             .setNegativeButton("取消", null)
             .show()
+        // 有些 ROM 的 AlertDialog 默认把内容区撑到接近全屏；显式收成 WRAP_CONTENT，
+        // 否则会出现“标题—滑块—按钮”之间一大片空白。
+        try {
+            val w = (resources.displayMetrics.widthPixels - dp(48f)).coerceAtLeast(dp(240f))
+            dlg.window?.setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        } catch (t: Throwable) {
+        }
 
         // 排布方式的点击（放在 dlg 创建之后，避免前向引用）
         chips.forEachIndexed { i, tv ->
@@ -1271,6 +1303,7 @@ class EditActivity : AppCompatActivity() {
 
         // ★ 召唤 / 收回 —— 是个开关。**这一步在"选范围"之前**：收的时候不需要选区。
         if (preview && holeSummoned) {
+            holePreview.hideHole()
             h0.resetAll()
             h0.alwaysVisible = false
             holeSummoned = false
@@ -1309,39 +1342,52 @@ class EditActivity : AppCompatActivity() {
         //   ⚠️ 这里踩过一次 2 倍错：我把初始写成 0.030（= 直径 6%）——那已经是**声明区间的上限**，
         //     难怪用户一直说"一开始就太大"。**"按宿主高算"这句话对，但那个数一直是错的。**
         val hostH = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
-        // ★ radius 的含义已改：现在指「**核半径 Rc**」（皮肤位图的跨度 = 3.6 × Rc）
-        //   用户定案：核直径 = 画面高 × 8% ⇒ Rc = 高 × 4%
-        h.setRadius((hostH * 0.040f).coerceAtLeast(dp(9f).toFloat()))
-        h.radiusMax = (hostH * 0.0625f).coerceAtLeast(dp(14f).toFloat())
+        // ★ 预览：小而精致。半径取「画面高 × 1.4%」与 8dp 的较大者；
+        //   吞噬时同样从这里起步，再随吞掉的字数慢慢长大（见 HoleFx.suck/draw）。
+        val smallR = maxOf(hostH * 0.014f, dp(8f).toFloat())
+        h.setRadius(smallR)
+        h.radiusMax = maxOf(hostH * 0.105f, smallR * 2f)
         h.diskOuter = 2.4f                       // 盘的外缘倍数（别太大，否则贴边就被切）
-        val minY = dp(50f).toFloat()
-        val maxY = (etContent.height - dp(50f)).coerceAtLeast(dp(50f)).toFloat()
-        // ★ 召唤在**光标位置**（用户要的新交互）
-        val cur = etContent.selectionStart.coerceIn(0, (t.length - 1).coerceAtLeast(0))
-        val curLine = lay.getLineForOffset(cur)
-        val cxx = lay.getPrimaryHorizontal(cur) + padX
-        val cyy = ((lay.getLineTop(curLine) + lay.getLineBottom(curLine)) / 2f + padY)
-            .coerceIn(minY, maxY)
-        h.moveTo(cxx, cyy)
-        // ★ 保证整颗（含吸积盘）都在正文区里
-        h.clampInto(etContent.width, etContent.height, dp(6f).toFloat())
 
-        // ★ 先采样位置，再删
-        h.alwaysVisible = true          // 让它留在屏幕上，把字一颗颗扫掉
+        // ★ 洞放在**选区包围盒的中心**，不是 selectionStart 那个光标点。
+        //   多行选区取正文横向中线；单行取起止字符的中点。
+        val midY = ((lay.getLineTop(l1) + lay.getLineBottom(l2)) / 2f + padY)
+            .coerceIn(dp(40f).toFloat(), (etContent.height - dp(40f)).coerceAtLeast(dp(40f)).toFloat())
+        val midX = if (l1 == l2) {
+            val x1 = lay.getPrimaryHorizontal(a)
+            val x2 = lay.getPrimaryHorizontal(b.coerceAtMost(t.length))
+            (x1 + x2) / 2f + padX
+        } else {
+            (padX + (etContent.width - etContent.totalPaddingRight)) / 2f
+        }
+
+        if (preview) {
+            // ★ 预览 = **纯视觉引力透镜**，一个字都不动。
+            //   这正是 Ghostty Blackhole 的做法：洞只是把背后的文字弯折/放大。
+            h0.alwaysVisible = false
+            h0.resetAll()
+            val loc = IntArray(2)
+            etContent.getLocationOnScreen(loc)
+            val screenX = loc[0] + midX - etContent.scrollX
+            val screenY = loc[1] + midY - etContent.scrollY
+            holePreview.showAt(screenX, screenY, smallR, etContent)
+            holeSummoned = true
+            etContent.invalidate()
+            Toast.makeText(this, "黑洞预览 · 周围文字会被引力弯折（再点一次收回）", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // 真正吞噬：先收起预览层，再用编辑器内那颗会吃字的洞
+        holePreview.hideHole()
+        h.moveTo(midX, midY)
+        h.clampInto(etContent.width, etContent.height, dp(6f).toFloat())
+        h.alwaysVisible = true
+        h.hideAfterSuck = true
         holeSummoned = false
         h.suck(
             t.subSequence(a, b).toString(), lay, a, b,
             etContent.textSize, etContent.typeface, padX, padY
         )
-
-        if (preview) {
-            // ★ 召唤：洞留在屏幕上，**字一个都不动** —— 你可以按住它拖到别处
-            h0.alwaysVisible = true
-            holeSummoned = true
-            etContent.invalidate()
-            Toast.makeText(this, "黑洞已召唤 · 按住它拖动（再点一次收回）", Toast.LENGTH_SHORT).show()
-            return
-        }
 
         commit()
         suppress = true
@@ -1749,6 +1795,14 @@ class EditActivity : AppCompatActivity() {
         applyLook()
     }
 
+    override fun onDestroy() {
+        try {
+            if (::holePreview.isInitialized) holePreview.hideHole()
+        } catch (t: Throwable) {
+        }
+        super.onDestroy()
+    }
+
     override fun onBackPressed() {
         if (showingLook) toggleLook() else super.onBackPressed()
     }
@@ -1760,6 +1814,8 @@ class EditActivity : AppCompatActivity() {
         val scrimLayer = android.graphics.drawable.ColorDrawable(Settings.paperColor("note"))
         scrimLayer.alpha = Settings.scrim("note") * 255 / 100
         window.setBackgroundDrawable(android.graphics.drawable.LayerDrawable(arrayOf(base, scrimLayer)))
+        // 状态栏透明：直接露出同一条笔记壁纸，不再固定米黄
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
         findViewById<View>(R.id.bgBase).visibility = View.GONE
         findViewById<View>(R.id.bgImage).visibility = View.GONE
         findViewById<View>(R.id.bgScrim).visibility = View.GONE

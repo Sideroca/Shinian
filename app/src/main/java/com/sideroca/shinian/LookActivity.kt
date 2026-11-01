@@ -112,7 +112,7 @@ class LookActivity : AppCompatActivity() {
             { Settings.setWall("page", it) },
             "page",
             { Settings.customFile(this, "page") },
-            { /* 预览由 LookBar 内部实时更新；画布会在返回时 onResume 刷新 */ },
+            { Settings.applyStatusBar(this, "page") },
             { pickWall.launch("image/*") },
             "page",
             "page"
@@ -139,10 +139,12 @@ class LookActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         )
         setContentView(root)
+        Settings.applyStatusBar(this, "page")
     }
 
     override fun onResume() {
         super.onResume()
+        Settings.applyStatusBar(this, "page")
         updateFontLabel()          // 从字体对话框回来时刷新标签
     }
 

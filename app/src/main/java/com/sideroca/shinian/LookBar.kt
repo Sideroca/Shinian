@@ -26,7 +26,9 @@ class LookBar(
     private val onPick: () -> Unit,
     private val cardOpTarget: String? = null,
     /** 卡片蒙层（有壁纸的卡片上，壁纸与文字之间那一层）—— 不传就不显示这个滑杆 */
-    private val cardScrimTarget: String? = null
+    private val cardScrimTarget: String? = null,
+    /** 是否显示顶部那张「预览」卡片（笔记内的外观条不需要它） */
+    private val showPreview: Boolean = true
 ) {
 
     private var root: LinearLayout? = null
@@ -131,13 +133,16 @@ class LookBar(
 
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         // ① 预览（整屏面板看不到画布，所以预览必须在这里）
-        c.addView(
-            buildPreview(d),
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(16f) }
-        )
+        //    → 笔记内的外观条不显示：用户明确说那张占位卡没用，要删掉。
+        if (showPreview) {
+            c.addView(
+                buildPreview(d),
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(16f) }
+            )
+        }
         // 「相册」（自定义）放整排最左
         row.addView(buildCustomTile(d))
         Settings.presetNames.forEachIndexed { i, nm ->

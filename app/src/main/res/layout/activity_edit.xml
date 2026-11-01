@@ -185,5 +185,12 @@
             android:paddingBottom="22dp"
             android:visibility="gone" />
     </LinearLayout>
-</LinearLayout>
+    </LinearLayout>
+<com.sideroca.shinian.HolePreviewView
+    android:id="@+id/holePreview"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clickable="false"
+    android:focusable="false"
+    android:visibility="gone" />
 </FrameLayout>

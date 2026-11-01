@@ -349,6 +349,19 @@ object Settings {
         return LayerDrawable(arrayOf(base, scrimLayer))
     }
 
+    /**
+     * 状态栏不再用主题里那块固定米黄：透明状态栏 + 窗口背景 = 当前页面的壁纸。
+     * 这样换任何壁纸/自定义图片，状态栏都会跟着铺满。
+     */
+    fun applyStatusBar(activity: android.app.Activity, target: String) {
+        try {
+            activity.window.statusBarColor = android.graphics.Color.TRANSPARENT
+            activity.window.setBackgroundDrawable(windowDrawable(activity, target))
+        } catch (t: Throwable) {
+            Logs.e("Settings", t, "状态栏跟随壁纸失败")
+        }
+    }
+
     fun applyLook(c: Context, target: String, image: ImageView, base: View, scrimView: View) {
         val w = wall(target)
         val f = customFile(c, target)

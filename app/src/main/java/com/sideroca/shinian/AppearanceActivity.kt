@@ -43,6 +43,7 @@ class AppearanceActivity : AppCompatActivity() {
         Settings.init(this)
         target = intent.getStringExtra("target") ?: "page"
         setContentView(R.layout.activity_appearance)
+        Settings.applyStatusBar(this, "page")
 
         findViewById<TextView>(R.id.tvBackA).setOnClickListener { finish() }
         findViewById<TextView>(R.id.chipPage).setOnClickListener {

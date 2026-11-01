@@ -40,10 +40,48 @@ class HoleView @JvmOverloads constructor(
             if (field != v) {
                 field = v
                 hole.drift = v
+                if (v) startLens() else stopLens()
                 invalidate()
                 if (v) postInvalidateOnAnimation()
             }
         }
+
+    /** 黑洞周围的内容（文字/卡片）——引力透镜作用在它上面，洞本体不参与 */
+    var lensTarget: View? = null
+        set(v) {
+            field = v
+            if (active) startLens() else stopLens()
+        }
+
+    private val lens = GravityLens()
+
+    private fun startLens() {
+        val t = lensTarget ?: return
+        lens.attach(t)
+        updateLens()
+    }
+
+    private fun updateLens() {
+        if (!active) return
+        val t = lensTarget ?: return
+        // 洞中心换算到目标 View 的局部坐标（首页 mainContent 与 HoleView 同原点）
+        val hx = hole.visualCx()
+        val hy = hole.visualCy()
+        val loc = IntArray(2)
+        val tloc = IntArray(2)
+        getLocationOnScreen(loc)
+        t.getLocationOnScreen(tloc)
+        val cx = hx + (loc[0] - tloc[0])
+        val cy = hy + (loc[1] - tloc[1])
+        val r = (hole.radius * hole.diskOuter * 2.35f)
+            .coerceAtLeast(92f * resources.displayMetrics.density)
+        lens.update(cx, cy, r, strength = 0.52f, swirl = 0.14f)
+    }
+
+    private fun stopLens() {
+        lens.detach()
+        lensTarget?.invalidate()
+    }
 
     /** 拖到洞口附近 = 鼓一下 */
     var hot = false
@@ -237,8 +275,16 @@ class HoleView @JvmOverloads constructor(
 
         hole.draw(canvas)
 
+        // 洞移动时，实时把 MainContent 的引力透镜中心跟着挪
+        if (active) updateLens()
+
         // 只有"在动"的时候才连续刷帧 —— 平时一帧就够（省电）
         if (eaten != null || active || transitioning) postInvalidateOnAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopLens()
+        super.onDetachedFromWindow()
     }
 
     private companion object {
