@@ -1,8 +1,10 @@
 package com.sideroca.shinian
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
@@ -41,6 +43,7 @@ class HoleView @JvmOverloads constructor(
                 field = v
                 hole.drift = v
                 if (v) startLens()
+                if (!v) clearWarp()
                 invalidate()
                 if (v) postInvalidateOnAnimation()
             }
@@ -55,6 +58,85 @@ class HoleView @JvmOverloads constructor(
 
     private val lens = GravityLens()
     private var lensOn = false
+
+    // ── 拖动洞时的「同一图层」透镜：先把内容拍成一张位图，再用网格做真正的弯曲 ──
+    // RenderEffect 在部分机型/父容器上会显得很弱，所以拖动时改用 Canvas.drawBitmapMesh：
+    // 文字、卡片、背景都来自同一张快照，洞叠在同一个坐标系里，观感才像“在同一个图层”。
+    private var warpBitmap: Bitmap? = null
+    private var meshVerts: FloatArray? = null
+    private val warpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val meshCols = 40
+    private val meshRows = 56
+
+    private fun captureWarp() {
+        val v = lensTarget ?: return
+        if (v.width <= 0 || v.height <= 0) return
+        try {
+            val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            // 先把 RenderEffect 摘掉，快照必须是“未弯”的原图，否则会二次弯曲
+            try {
+                v.setRenderEffect(null)
+            } catch (t: Throwable) {
+            }
+            v.draw(Canvas(bmp))
+            warpBitmap?.recycle()
+            warpBitmap = bmp
+            meshVerts = FloatArray((meshCols + 1) * (meshRows + 1) * 2)
+            // 拖动期间只画网格快照，暂时摘掉 RenderEffect，避免两层透镜叠在一起
+            if (lensOn) {
+                lens.detach()
+                lensOn = false
+            }
+        } catch (t: Throwable) {
+            Logs.e("HoleView", t, "捕捉透镜快照失败")
+            warpBitmap = null
+            meshVerts = null
+        }
+    }
+
+    private fun clearWarp() {
+        warpBitmap?.recycle()
+        warpBitmap = null
+        meshVerts = null
+        if (isAttachedToWindow && lensTarget != null && !lensOn) startLens()
+    }
+
+    /** 用网格把快照绕洞弯折：径向拉伸 + 轻微旋涡；洞外保持原样 */
+    private fun drawWarp(canvas: Canvas) {
+        val bmp = warpBitmap ?: return
+        val verts = meshVerts ?: return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 1f || h <= 1f) return
+        val cx = hole.visualCx()
+        val cy = hole.visualCy()
+        val R = (hole.radius * hole.diskOuter * 3.15f)
+            .coerceAtLeast(150f * resources.displayMetrics.density)
+        val strength = R * 0.30f
+        var k = 0
+        for (row in 0..meshRows) {
+            val sy = h * row / meshRows
+            for (col in 0..meshCols) {
+                val sx = w * col / meshCols
+                val dx = sx - cx
+                val dy = sy - cy
+                val r = kotlin.math.sqrt(dx * dx + dy * dy)
+                if (r > R || r < 0.001f) {
+                    verts[k++] = sx
+                    verts[k++] = sy
+                } else {
+                    val q = r / R
+                    val fall = 1f - q
+                    val pull = strength * fall * fall
+                    val ang = kotlin.math.atan2(dy, dx) + 0.34f * fall * fall
+                    val rr = r + pull
+                    verts[k++] = cx + kotlin.math.cos(ang) * rr
+                    verts[k++] = cy + kotlin.math.sin(ang) * rr
+                }
+            }
+        }
+        canvas.drawBitmapMesh(bmp, meshCols, meshRows, verts, 0, null, 0, warpPaint)
+    }
 
     private fun startLens() {
         val t = lensTarget ?: return
@@ -153,6 +235,8 @@ class HoleView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!holding) return false
+                // 真正开始拖动后才拍快照；轻点洞不会闪一下
+                if (warpBitmap == null) captureWarp()
                 // ★ 不直接搬她 —— 只更新「目标」，由 followStep 每帧走 20%：
                 //   按住时她落在指尖后面（用户："慢一些，慢 20%"），
                 //   松手时目标不变，她自己走完剩下的（用户："位移到我松开前的地方"）。
@@ -165,6 +249,7 @@ class HoleView @JvmOverloads constructor(
                 if (!holding) return false
                 holding = false
                 active = false
+                clearWarp()
                 if (width > 0 && height > 0) {
                     Settings.setBhPos(hole.cx / width, hole.cy / height)   // 拖过就记住
                 }
@@ -214,6 +299,9 @@ class HoleView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+
+        // 拖洞时的整页快照透镜：文字/卡片/背景来自同一张图，真正被网格弯折
+        if (warpBitmap != null) drawWarp(canvas)
 
         // ── 休眠 ⇄ 苏醒 的平滑过渡（约 0.45 秒）──
         // 真实黑洞就是这样：**没有东西吃的时候，吸积盘会冷掉、暗掉**
@@ -294,6 +382,7 @@ class HoleView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         stopLens()
+        clearWarp()
         super.onDetachedFromWindow()
     }
 
