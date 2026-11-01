@@ -47,6 +47,25 @@ class NoteEditText @JvmOverloads constructor(
     /** 回车/换行时也响一下（复用删除音效，用户点名要的） */
     var onNewline: (() -> Unit)? = null
 
+    /** 最近一次真实选区（用户选中文字后，点顶部按钮时 EditText 可能收掉选区） */
+    private var lastSelA = -1
+    private var lastSelB = -1
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        if (selStart >= 0 && selEnd > selStart) {
+            lastSelA = selStart
+            lastSelB = selEnd
+        }
+    }
+
+    /** 取“刚才真正选中的范围”；没有就返回 null */
+    fun lastRealSelection(): Pair<Int, Int>? {
+        val t = text ?: return null
+        if (lastSelA >= 0 && lastSelB > lastSelA && lastSelB <= t.length) return lastSelA to lastSelB
+        return null
+    }
+
     /** 自定义光标图案；null = 细线光标 */
     var caretDrawable: Drawable? = null
 
@@ -237,6 +256,9 @@ class NoteEditText @JvmOverloads constructor(
                 }
                 val t = text
                 if (t != null) {
+                    // 手指落到正文上：旧选区作废；接下来如果长按选字，onSelectionChanged 会重新记录
+                    lastSelA = -1
+                    lastSelB = -1
                     // 先看有没有点到「旁排图」——它被收成了零宽字符，getOffsetForPosition 找不到它
                     val fl = floatImageAt(event.x, event.y, t)
                     if (fl != null) {

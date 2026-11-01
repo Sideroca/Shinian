@@ -366,7 +366,11 @@ class EditActivity : AppCompatActivity() {
     private fun selRange(): Pair<Int, Int> {
         val s = etContent.selectionStart
         val e = etContent.selectionEnd
-        if (s < 0 || e < 0 || s == e) return paraRange()
+        if (s < 0 || e < 0 || s == e) {
+            // 点顶部格式按钮时，有些 ROM 会把正文选区收掉；优先用刚才真正选中的范围
+            etContent.lastRealSelection()?.let { return it }
+            return paraRange()
+        }
         return minOf(s, e) to maxOf(s, e)
     }
 
@@ -1391,14 +1395,18 @@ class EditActivity : AppCompatActivity() {
 
         // 真正吞噬：先收起预览层，再用编辑器内那颗会吃字的洞
         holePreview.hideHole()
-        h.moveTo(midX, midY)
+        // NoteEditText 可能已经滚动：Layout 坐标要减掉 scroll，否则洞和字会画到屏幕外
+        val vx = midX - etContent.scrollX
+        val vy = midY - etContent.scrollY
+        h.moveTo(vx, vy)
         h.clampInto(etContent.width, etContent.height, dp(6f).toFloat())
         h.alwaysVisible = true
         h.hideAfterSuck = true
         holeSummoned = false
         h.suck(
             t.subSequence(a, b).toString(), lay, a, b,
-            etContent.textSize, etContent.typeface, padX, padY
+            etContent.textSize, etContent.typeface,
+            padX - etContent.scrollX, padY - etContent.scrollY
         )
 
         commit()

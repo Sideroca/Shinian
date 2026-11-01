@@ -272,6 +272,8 @@ class HoleView @JvmOverloads constructor(
      * @param onDone 吞完的回调 —— 由调用方决定这个块是**删掉**还是**复原**
      */
     fun suck(v: View, onDone: () -> Unit) {
+        // 投喂时只升到「移动黑洞」那档：不要因为 hot 的 1.16 倍flare再鼓成第三档
+        hot = false
         eaten = v
         onEatenDone = onDone
         eatenT = 0f
@@ -394,14 +396,13 @@ class HoleView @JvmOverloads constructor(
 
     private companion object {
         /**
-         * 吞噬总时长。用户反馈「删除动画太快，尤其刚开始」：
-         * 把飞行段拉长到 36%，绕行圈数降到 1.45，总时长 3.6 秒。
-         * 36% 之前**完全不转**，先慢慢靠近；之后才绕洞。
+         * 吞噬总时长。第一版 3.6s 用户觉得旋转略慢，收紧到 3.2s；
+         * 仍保留前 33% 纯飞行（约 1.05 秒）不旋转，起步不会“唰”地转。
          */
-        const val EATEN_DUR = 3.6f
+        const val EATEN_DUR = 3.2f
 
-        /** 绕行圈数：慢一点，约 0.63 圈/秒 */
-        const val TURNS = 1.45f
+        /** 绕行圈数：约 0.75 圈/秒，比 3.6s/1.45 圈稍快 */
+        const val TURNS = 1.6f
 
         /**
          * ★ 绕行的半径上限 = **3R**。
@@ -410,8 +411,8 @@ class HoleView @JvmOverloads constructor(
          */
         const val SPIN_R = 3.0f
 
-        /** 前 36% 的时间只做一件事：**径向飞进来**（几乎不转）—— 约 1.3 秒 */
-        const val FLY = 0.36f
+        /** 前 33% 的时间只做一件事：**径向飞进来**（几乎不转）—— 约 1.05 秒 */
+        const val FLY = 0.33f
 
         const val TWO_PI = 6.2831855f
     }

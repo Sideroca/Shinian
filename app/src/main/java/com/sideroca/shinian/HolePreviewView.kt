@@ -36,6 +36,7 @@ class HolePreviewView @JvmOverloads constructor(
         isClickable = false
         isFocusable = false
         visibility = GONE
+        setWillNotDraw(false)
     }
 
     /**
@@ -58,6 +59,7 @@ class HolePreviewView @JvmOverloads constructor(
         visibility = VISIBLE
         elevation = dp(48f).toFloat()
         bringToFront()
+        Logs.i("HolePreview", "show screen=(${screenX.toInt()},${screenY.toInt()}) r=${radius.toInt()} target=${target.width}x${target.height}")
         val token = ++showToken
         // 等这一帧布局完成后再换算坐标（GONE → VISIBLE 时 getLocationOnScreen 才可靠）
         post {
