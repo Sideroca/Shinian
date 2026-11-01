@@ -23,10 +23,16 @@ import kotlin.math.sqrt
  * 它**就是从她定案的那张蓝图裁下来的** —— 所以外形 100% 是原图，我们不用重画。
  */
 fun loadHoleSkin(ctx: android.content.Context): Bitmap? = try {
-    ctx.assets.open("bh/skin.png").use { android.graphics.BitmapFactory.decodeStream(it) }
+    // 外晕做过径向 alpha 羽化：中心/事件视界仍是实的，外圈逐渐透明，
+    // 这样拖动黑洞时边缘不会把周围文字整块盖死（只弯折、不吞掉）。
+    ctx.assets.open("bh/skin_soft.png").use { android.graphics.BitmapFactory.decodeStream(it) }
 } catch (t: Throwable) {
-    Logs.e("HoleFx", t, "黑洞皮肤载入失败（assets/bh/skin.png）")
-    null
+    try {
+        ctx.assets.open("bh/skin.png").use { android.graphics.BitmapFactory.decodeStream(it) }
+    } catch (t2: Throwable) {
+        Logs.e("HoleFx", t2, "黑洞皮肤载入失败（assets/bh/skin_soft.png）")
+        null
+    }
 }
 
 /**
