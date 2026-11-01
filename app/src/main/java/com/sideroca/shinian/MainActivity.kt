@@ -50,6 +50,9 @@ class MainActivity : AppCompatActivity() {
     private var trashHot = false
     private var dragNote: Note? = null
     private val noteViews = mutableListOf<View>()
+    private val folderCountViews = HashMap<String, TextView>()
+    /** 上次渲染时的数据/设置签名：onResume 没变化就不整页重建，避免“回来一滑就分裂/闪” */
+    private var lastRenderSig = ""
     /** 直接命中：内容可能画在 rowsBox 布局边界外，正常子树分不到触摸；这里按屏幕矩形直接派给块 */
     private var directTarget: View? = null
     private val directLoc = IntArray(2)
@@ -315,7 +318,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyLook()
-        fillRows()
+        if (this::holeView.isInitialized) holeView.cancelTransient()
+        // 只在数据/版式设置真的变了时重建：每次回来都 removeAllViews 会让画布层重建，
+        // 紧接着滑动就可能出现“旧层/新层一分为二”的残影。
+        if (dataSig() != lastRenderSig) {
+            fillRows()
+        }
         // 外观页可能改过黑洞配色；回首页时重新灌一次颜色，并把它夹回视野
         holeView.post { placeHole() }
     }
@@ -331,6 +339,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         canvasAnim?.cancel()
         directTarget = null
+        if (this::holeView.isInitialized) holeView.cancelTransient()
         if (dragGhost != null) endDrag(0f, 0f, true)
         getSharedPreferences("canvas", MODE_PRIVATE).edit()
             .putFloat("s", canvasScale)
@@ -611,9 +620,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderFolders(list: List<FolderEntity> = Repo.folders()) {
         val counts = HashMap<String, Int>()
         Repo.counts().forEach { counts[it.folder] = it.cnt }
-        val total = counts.values.sum()
-        findViewById<TextView>(R.id.tvInfo).text =
-            "v" + BuildConfig.VERSION_NAME + " · 共 " + total + " 条 · 本机存储"
+        updateInfo()
 
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         directTarget = null
@@ -631,9 +638,51 @@ class MainActivity : AppCompatActivity() {
         box.removeAllViews()
         blockViews.clear()
         noteViews.clear()
+        folderCountViews.clear()
 
         layoutNotes(box, Repo.homeNotes().filter { it.pageId == curPage })
         layoutBlocks(box, list, counts)
+        lastRenderSig = dataSig()
+    }
+
+    private fun updateInfo() {
+        val total = Repo.allNotes().count { it.deletedAt == 0L }
+        findViewById<TextView>(R.id.tvInfo).text =
+            "v" + BuildConfig.VERSION_NAME + " · 共 " + total + " 条 · 本机存储"
+    }
+
+    /** onResume 用：只有数据或会影响首页版式的设置变了，才值得整页重建 */
+    private fun dataSig(): String {
+        val notes = Repo.allNotes()
+        val active = notes.count { it.deletedAt == 0L }
+        // 只关心首页便签的修改时间；文件夹内笔记的编辑不该让首页整页重建
+        val maxUpd = Repo.homeNotes().maxOfOrNull { it.updatedAt } ?: 0L
+        // fx/fy 是拖拽后的当前位置，视图本身已经在了；放进签名会导致“拖一下再回来”就重建
+        val fs = Repo.folders().joinToString("|") { it.name + "," + it.pageId }
+        val ps = Repo.pages().joinToString("|") { it.id.toString() + "," + it.name + "," + it.pos }
+        return "$active:$maxUpd:$fs:$ps:$curPage:" +
+            Settings.folderShape() + ":" + Settings.folderColor() + ":" +
+            Settings.folderSizeDp() + ":" + Settings.cardOpacity("page")
+    }
+
+    private fun removeNoteView(id: Long) {
+        val idx = noteViews.indexOfFirst { it.tag == id }
+        if (idx < 0) return
+        val v = noteViews.removeAt(idx)
+        if (directTarget === v) directTarget = null
+        (v.parent as? ViewGroup)?.removeView(v)
+    }
+
+    private fun removeFolderView(name: String) {
+        val v = blockViews.remove(name) ?: return
+        if (directTarget === v) directTarget = null
+        (v.parent as? ViewGroup)?.removeView(v)
+        folderCountViews.remove(name)
+    }
+
+    private fun updateFolderCount(folder: String) {
+        val cnt = Repo.counts().firstOrNull { it.folder == folder }?.cnt ?: 0
+        folderCountViews[folder]?.text = String.format("%02d", cnt)
     }
 
     /** 自由摆放渲染：没拖过的用网格位；拖动过的固定在自定义坐标 */
@@ -727,6 +776,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun makeNoteBlock(n: Note): FrameLayout {
         val block = FrameLayout(this).apply {
+            tag = n.id
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
             isClickable = true
             isFocusable = true
@@ -926,7 +976,11 @@ class MainActivity : AppCompatActivity() {
             .setMessage("会移入回收站（可从「外观 → 回收站」找回）。")
             .setPositiveButton("删除") { _, _ ->
                 Repo.softDelete(listOf(n.id))
-                renderFolders(Repo.folders().filter { it.pageId == curPage })
+                // 只摘掉这一张卡，不整页重建：removeAllViews 后再滑动容易出残影
+                removeNoteView(n.id)
+                updateFolderCount(n.folder)
+                updateInfo()
+                lastRenderSig = dataSig()
             }
             .setNegativeButton("取消") { _, _ -> restore?.visibility = View.VISIBLE }
             .setOnCancelListener { restore?.visibility = View.VISIBLE }
@@ -1223,6 +1277,7 @@ class MainActivity : AppCompatActivity() {
             }
             block.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             block.addView(countView)
+            folderCountViews[name] = countView
         } else {
             // 自定义形状：**形状保持原尺寸，名字放到下方一行**。
             // 这样圆/方/菱形再小，长标题也能完整显示，不会被裁成两个字。
@@ -1898,9 +1953,13 @@ class MainActivity : AppCompatActivity() {
             .setTitle("删除文件夹「" + name + "」？")
             .setMessage(msg)
             .setPositiveButton("删除") { _, _ ->
+                val ids = Repo.inFolder(name).map { it.id }
                 Repo.deleteFolder(name)
+                removeFolderView(name)
+                ids.forEach { removeNoteView(it) }
+                updateInfo()
+                lastRenderSig = dataSig()
                 Toast.makeText(this, "已删除「" + name + "」", Toast.LENGTH_SHORT).show()
-                fillRows()
             }
             .setNegativeButton("取消") { _, _ -> restore?.visibility = View.VISIBLE }
             .setOnCancelListener { restore?.visibility = View.VISIBLE }

@@ -350,6 +350,21 @@ class HoleView @JvmOverloads constructor(
         return holding
     }
 
+    /** 离开首页/回首页时把临时拖动状态收干净：松手、落定、恢复实时层，绝不留快照 */
+    fun cancelTransient() {
+        holding = false
+        // 吞噬动画中途离开：把被吞的块放回去；删除确认框还没弹，数据未动
+        val e = eaten
+        if (e != null) {
+            e.alpha = 1f
+            e.visibility = View.VISIBLE
+            eaten = null
+            onEatenDone = null
+        }
+        active = false
+        clearWarp()
+    }
+
     /**
      * 把一个块交给黑洞吃掉。
      *
