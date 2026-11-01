@@ -506,8 +506,8 @@ class MainActivity : AppCompatActivity() {
             noteViews.add(b)
             attachNoteTouch(b, n)
             box.addView(b, FrameLayout.LayoutParams(w, h))
-            val nx = n.hx.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
-            val ny = n.hy.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
+            val nx = n.hx.coerceAtLeast(0f)
+            val ny = n.hy.coerceAtLeast(0f)
             b.translationZ = dp(2.5f).toFloat()
             if (firstRows) {
                 b.alpha = 0f
@@ -1277,8 +1277,14 @@ class MainActivity : AppCompatActivity() {
         val deskY = (rawY - grabDY - deskScreenY) / canvasScale
         val w = orig.width
         val h = orig.height
-        val nx = deskX.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
-        val ny = deskY.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
+        var nx = deskX.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
+        var ny = deskY.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
+        // 笔记允许自由摆到纸面边界外（否则多张笔记会被同一个上限夹到同一条 x 线上，
+        // 看起来就像“整理后被强制对齐”）；文件夹仍按纸面范围收。
+        if (note != null) {
+            nx = deskX.coerceAtLeast(0f)
+            ny = deskY.coerceAtLeast(0f)
+        }
         orig.bringToFront()
         orig.x = nx
         orig.y = ny
