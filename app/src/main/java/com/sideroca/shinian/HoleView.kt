@@ -257,6 +257,9 @@ class HoleView @JvmOverloads constructor(
 
     /** 正按着洞在拖 */
     private var holding = false
+    /** 按下点与洞中心的偏移：拖动时保持这个偏移，别让洞心闪到手指底下 */
+    private var dragOffX = 0f
+    private var dragOffY = 0f
 
     /**
      * **手指拖洞**。
@@ -273,6 +276,9 @@ class HoleView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 if (dx * dx + dy * dy > grab * grab) return false     // 不在洞上 → 放行给画布
                 holding = true
+                // 保持“手指落点 → 洞心”的原始偏移：不再把洞心吸到手指正下方
+                dragOffX = hole.cx - e.x
+                dragOffY = hole.cy - e.y
                 active = true                                          // 拖的时候它醒着
                 return true
             }
@@ -283,7 +289,7 @@ class HoleView @JvmOverloads constructor(
                 // ★ 不直接搬她 —— 只更新「目标」，由 followStep 每帧走 20%：
                 //   按住时她落在指尖后面（用户："慢一些，慢 20%"），
                 //   松手时目标不变，她自己走完剩下的（用户："位移到我松开前的地方"）。
-                hole.setTarget(e.x, e.y)
+                hole.setTarget(e.x + dragOffX, e.y + dragOffY)
                 hole.clampInto(width, height, 4f * resources.displayMetrics.density)
                 invalidate()
                 return true

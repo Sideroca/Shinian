@@ -1346,11 +1346,13 @@ class EditActivity : AppCompatActivity() {
                 .coerceIn(dp(34f).toFloat(), (etContent.height - dp(34f)).coerceAtLeast(dp(34f)).toFloat())
             val loc = IntArray(2)
             etContent.getLocationOnScreen(loc)
-            holePreview.showAt(
-                loc[0] + px - etContent.scrollX,
-                loc[1] + py - etContent.scrollY,
-                small0, etContent
-            )
+            val left = (loc[0] + dp(34f)).toFloat()
+            val right = (loc[0] + (etContent.width - dp(34f)).coerceAtLeast(dp(34f))).toFloat()
+            val top = (loc[1] + dp(34f)).toFloat()
+            val bottom = (loc[1] + (etContent.height - dp(34f)).coerceAtLeast(dp(34f))).toFloat()
+            val sx = (loc[0] + px - etContent.scrollX).coerceIn(left, right)
+            val sy = (loc[1] + py - etContent.scrollY).coerceIn(top, bottom)
+            holePreview.showAt(sx, sy, small0, etContent)
             holeSummoned = true
             etContent.invalidate()
             Toast.makeText(this, "黑洞预览 · 光标处召唤（再点一次收回）", Toast.LENGTH_SHORT).show()
@@ -1408,8 +1410,10 @@ class EditActivity : AppCompatActivity() {
         // 真正吞噬：先收起预览层，再用编辑器内那颗会吃字的洞
         holePreview.hideHole()
         // NoteEditText 可能已经滚动：Layout 坐标要减掉 scroll，否则洞和字会画到屏幕外
-        val vx = midX - etContent.scrollX
-        val vy = midY - etContent.scrollY
+        val vx = (midX - etContent.scrollX)
+            .coerceIn(dp(30f).toFloat(), (etContent.width - dp(30f)).coerceAtLeast(dp(30f)).toFloat())
+        val vy = (midY - etContent.scrollY)
+            .coerceIn(dp(30f).toFloat(), (etContent.height - dp(30f)).coerceAtLeast(dp(30f)).toFloat())
         h.moveTo(vx, vy)
         h.clampInto(etContent.width, etContent.height, dp(6f).toFloat())
         h.alwaysVisible = true

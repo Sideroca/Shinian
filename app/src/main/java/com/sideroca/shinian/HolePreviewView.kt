@@ -4,16 +4,17 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 
 /**
  * 笔记编辑器里的「黑洞预览」覆盖层。
  *
- * 拖动时不再只靠 RenderEffect：会把编辑器正文拍成一张快照，隐藏实时正文，
- * 再用 Canvas.drawBitmapMesh 对快照做径向拉伸 + 旋涡；黑洞叠在同一坐标系上。
- * 这样预览和首页一样，移动洞时周围文字会真的被弯折，而不是像贴纸。
+ * 拖动时拍一张**整页快照**，只在洞周围半径内把快照按网格弯折，再叠黑洞。
+ * ★ 不隐藏、不透明化正文：即使预览层没画出来，用户的文字也绝不会消失。
  *
  * 预览是纯视觉的：不删一个字。
  */
@@ -34,29 +35,25 @@ class HolePreviewView @JvmOverloads constructor(
     private val d = resources.displayMetrics.density
     private var showToken = 0
     private var holding = false
-    private var targetView: View? = null
+    private var dragOffX = 0f
+    private var dragOffY = 0f
     private var targetLeft = 0f
     private var targetTop = 0f
 
     private var warpBitmap: Bitmap? = null
     private var meshVerts: FloatArray? = null
     private val warpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val clipPath = Path()
     private val meshCols = 40
     private val meshRows = 56
 
     init {
-        // 洞本身可拖；点在洞外返回 false，让编辑器照常收到触摸
         isClickable = true
         isFocusable = false
         visibility = GONE
         setWillNotDraw(false)
     }
 
-    /**
-     * @param screenX/screenY 洞中心的屏幕坐标
-     * @param radius 核半径（px）
-     * @param target 要弯折的内容 View（编辑器正文）
-     */
     fun showAt(screenX: Float, screenY: Float, radius: Float, target: View) {
         hole.cVoid = Settings.bhColor(Palette.Slot.VOID)
         hole.cRing = Settings.bhColor(Palette.Slot.RING)
@@ -67,48 +64,41 @@ class HolePreviewView @JvmOverloads constructor(
         hole.radiusMax = radius
         hole.alwaysVisible = true
         hole.dormant = 0f
-        // 先用屏幕坐标占位，避免第一帧闪在左上角；post 里再按真实局部坐标夹紧
         hole.moveTo(screenX, screenY)
         visibility = VISIBLE
         elevation = dp(48f).toFloat()
         bringToFront()
         Logs.i("HolePreview", "show screen=(${screenX.toInt()},${screenY.toInt()}) r=${radius.toInt()} target=${target.width}x${target.height}")
         val token = ++showToken
-        // 等这一帧布局完成后再换算坐标（GONE → VISIBLE 时 getLocationOnScreen 才可靠）
         post {
             if (token != showToken || visibility != VISIBLE) return@post
             val ol = IntArray(2)
-            val tl = IntArray(2)
             getLocationOnScreen(ol)
-            target.getLocationOnScreen(tl)
-            val lx = screenX - ol[0]
-            val ly = screenY - ol[1]
-            hole.moveTo(lx, ly)
-            // 小洞也要保证整颗（含盘）在屏幕内，不被裁
+            hole.moveTo(screenX - ol[0], screenY - ol[1])
             hole.clampInto(width, height, dp(2f).toFloat())
-            captureTarget(target, ol, tl)
+            captureRoot(ol)
             invalidate()
         }
     }
 
-    /** 拍一张未弯的编辑器快照；隐藏实时正文，避免“分身” */
-    private fun captureTarget(target: View, ol: IntArray, tl: IntArray) {
-        if (target.width <= 0 || target.height <= 0) return
+    /** 拍整页快照（含背景/正文/工具栏）；不隐藏任何实时内容。 */
+    private fun captureRoot(ol: IntArray) {
+        val root = parent as? ViewGroup ?: return
+        if (root.width <= 0 || root.height <= 0) return
         try {
-            val bmp = Bitmap.createBitmap(target.width, target.height, Bitmap.Config.ARGB_8888)
+            val was = visibility
+            visibility = INVISIBLE
+            val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             try {
-                target.setRenderEffect(null)
-            } catch (t: Throwable) {
+                root.draw(Canvas(bmp))
+            } finally {
+                visibility = was
             }
-            target.draw(Canvas(bmp))
             warpBitmap?.recycle()
             warpBitmap = bmp
             meshVerts = FloatArray((meshCols + 1) * (meshRows + 1) * 2)
-            targetLeft = (tl[0] - ol[0]).toFloat()
-            targetTop = (tl[1] - ol[1]).toFloat()
-            targetView = target
-            target.alpha = 0f
-            target.invalidate()
+            targetLeft = -ol[0].toFloat()
+            targetTop = -ol[1].toFloat()
         } catch (t: Throwable) {
             Logs.e("HolePreview", t, "预览快照失败")
             warpBitmap = null
@@ -116,7 +106,6 @@ class HolePreviewView @JvmOverloads constructor(
         }
     }
 
-    /** 预览洞可拖动；网格快照跟着洞实时弯折 */
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (visibility != VISIBLE) return false
         val dx = e.x - hole.cx
@@ -126,11 +115,13 @@ class HolePreviewView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 if (dx * dx + dy * dy > grab * grab) return false
                 holding = true
+                dragOffX = hole.cx - e.x
+                dragOffY = hole.cy - e.y
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!holding) return false
-                hole.moveTo(e.x, e.y)
+                hole.moveTo(e.x + dragOffX, e.y + dragOffY)
                 hole.clampInto(width, height, dp(2f).toFloat())
                 invalidate()
                 return true
@@ -150,9 +141,6 @@ class HolePreviewView @JvmOverloads constructor(
         hole.alwaysVisible = false
         hole.resetAll()
         visibility = GONE
-        targetView?.alpha = 1f
-        targetView?.invalidate()
-        targetView = null
         warpBitmap?.recycle()
         warpBitmap = null
         meshVerts = null
@@ -201,12 +189,16 @@ class HolePreviewView @JvmOverloads constructor(
                 }
             }
         }
+        // 只在洞周围画快照，外面保留实时正文（所以预览层失效也不会让文字消失）
+        clipPath.reset()
+        clipPath.addCircle(cx, cy, R, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(clipPath)
         canvas.drawBitmapMesh(bmp, meshCols, meshRows, verts, 0, null, 0, warpPaint)
+        canvas.restore()
     }
 
     override fun onDetachedFromWindow() {
-        targetView?.alpha = 1f
-        targetView = null
         warpBitmap?.recycle()
         warpBitmap = null
         super.onDetachedFromWindow()

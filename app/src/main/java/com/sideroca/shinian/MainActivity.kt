@@ -501,7 +501,7 @@ class MainActivity : AppCompatActivity() {
             box.addView(b, FrameLayout.LayoutParams(w, h))
             val nx = n.hx.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
             val ny = n.hy.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
-            b.translationZ = dp(6f).toFloat()
+            b.translationZ = dp(2.5f).toFloat()
             if (firstRows) {
                 b.alpha = 0f
                 b.x = nx
@@ -526,6 +526,12 @@ class MainActivity : AppCompatActivity() {
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
             isClickable = true
             isFocusable = true
+            // 叠在别的卡片上时，默认 6dp 的黑影会显得特别重；统一压成 2.5dp 的浅影
+            translationZ = dp(2.5f).toFloat()
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                outlineSpotShadowColor = 0x1A23201A
+                outlineAmbientShadowColor = 0x1223201A
+            }
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
