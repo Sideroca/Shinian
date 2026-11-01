@@ -111,12 +111,26 @@ object Repo {
     }
 
     fun addFolder(name: String, pageId: Long = 1L): Boolean {
-        val n = name.trim()
-        if (n.isEmpty() || n.length > 16) return false
+        // 允许空标题：给一个可读的占位名（不是拒绝创建）
+        var n = name.trim()
+        if (n.isEmpty()) n = nextUntitledFolderName()
+        if (n.length > 16) return false
         if (folders().any { it.name == n }) return false
         val nextPos = (folders().maxOfOrNull { it.pos } ?: -1L) + 1L
         d().noteDao().insertFolder(FolderEntity(name = n, createdAt = System.currentTimeMillis(), pos = nextPos, pageId = pageId))
         return true
+    }
+
+    private fun nextUntitledFolderName(): String {
+        val base = "未命名"
+        if (folders().none { it.name == base }) return base
+        var i = 2
+        while (i < 10000) {
+            val candidate = base + i
+            if (folders().none { it.name == candidate }) return candidate
+            i++
+        }
+        return base + System.currentTimeMillis()
     }
 
     fun create(folder: String): Long {

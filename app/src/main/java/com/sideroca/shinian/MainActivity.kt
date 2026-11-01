@@ -887,7 +887,8 @@ class MainActivity : AppCompatActivity() {
             val S = Settings.folderSizeDp()
             val basePx = dp(S.toFloat()).toFloat()
             val fill = Settings.folderColor()
-            val iconSize = FolderStyle.footprint(shape, basePx, 0)
+            // 统一正方形图标区：所有自定义形状看起来一样大，不会有的宽有的窄
+            val iconSide = dp(S.toFloat()).coerceAtLeast(1)
             val labelPx = (basePx * 0.24f).coerceAtLeast(10f)
             val labelW = (widthPx - dp(4f)).coerceAtLeast(dp(30f))
             block.orientation = LinearLayout.VERTICAL
@@ -900,7 +901,7 @@ class MainActivity : AppCompatActivity() {
             if (shape == "triangle") icon.setPadding(0, dp(S * 0.30f), 0, 0)
             block.addView(
                 icon,
-                LinearLayout.LayoutParams(iconSize[0], iconSize[1])
+                LinearLayout.LayoutParams(iconSide, iconSide)
             )
 
             val nameView = TextView(this).apply {
@@ -1125,6 +1126,7 @@ class MainActivity : AppCompatActivity() {
         // ★ 保证整颗（含吸积盘）都在视野里 —— 否则贴边会被切掉（用户实测"黑洞不是完整的"）
         hole.clampInto(w, h, dp(4f).toFloat())
         holeView.invalidate()
+        holeView.refreshLens()
     }
 
     /** 靠近黑洞 → 「热」：放大 + 轻震动。
@@ -1447,7 +1449,7 @@ class MainActivity : AppCompatActivity() {
         fun applyMode() {
             if (mode == 0) {
                 titleTv.text = "新建文件夹"
-                input.hint = "文件夹名（最多 16 个字）"
+                input.hint = "文件夹名（可留空，自动叫未命名）"
                 input.filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(16))
             } else {
                 titleTv.text = "新建笔记"
@@ -1485,7 +1487,7 @@ class MainActivity : AppCompatActivity() {
                     dlg.dismiss()
                     fillRows()
                 } else {
-                    Toast.makeText(this, "名字不行（空 / 重复 / 超过 16 字）", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "名字不行（重复 / 超过 16 字）", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 val folder = Repo.folders().firstOrNull()?.name ?: "剧情"

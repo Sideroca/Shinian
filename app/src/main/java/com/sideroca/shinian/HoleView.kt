@@ -40,7 +40,7 @@ class HoleView @JvmOverloads constructor(
             if (field != v) {
                 field = v
                 hole.drift = v
-                if (v) startLens() else stopLens()
+                if (v) startLens()
                 invalidate()
                 if (v) postInvalidateOnAnimation()
             }
@@ -50,19 +50,28 @@ class HoleView @JvmOverloads constructor(
     var lensTarget: View? = null
         set(v) {
             field = v
-            if (active) startLens() else stopLens()
+            if (v != null) startLens() else stopLens()
         }
 
     private val lens = GravityLens()
+    private var lensOn = false
 
     private fun startLens() {
         val t = lensTarget ?: return
         lens.attach(t)
+        lensOn = true
         updateLens()
     }
 
+    /** 首页摆好洞之后调用：让透镜**常驻**，不是只有手指按住时才出现 */
+    fun refreshLens() {
+        if (lensTarget != null) {
+            if (!lensOn) startLens() else updateLens()
+        }
+    }
+
     private fun updateLens() {
-        if (!active) return
+        if (!lensOn) return
         val t = lensTarget ?: return
         // 洞中心换算到目标 View 的局部坐标（首页 mainContent 与 HoleView 同原点）
         val hx = hole.visualCx()
@@ -73,13 +82,14 @@ class HoleView @JvmOverloads constructor(
         t.getLocationOnScreen(tloc)
         val cx = hx + (loc[0] - tloc[0])
         val cy = hy + (loc[1] - tloc[1])
-        val r = (hole.radius * hole.diskOuter * 2.35f)
-            .coerceAtLeast(92f * resources.displayMetrics.density)
-        lens.update(cx, cy, r, strength = 0.52f, swirl = 0.14f)
+        val r = (hole.radius * hole.diskOuter * 2.75f)
+            .coerceAtLeast(104f * resources.displayMetrics.density)
+        lens.update(cx, cy, r, strength = 0.68f, swirl = 0.20f)
     }
 
     private fun stopLens() {
         lens.detach()
+        lensOn = false
         lensTarget?.invalidate()
     }
 
@@ -276,7 +286,7 @@ class HoleView @JvmOverloads constructor(
         hole.draw(canvas)
 
         // 洞移动时，实时把 MainContent 的引力透镜中心跟着挪
-        if (active) updateLens()
+        updateLens()
 
         // 只有"在动"的时候才连续刷帧 —— 平时一帧就够（省电）
         if (eaten != null || active || transitioning) postInvalidateOnAnimation()

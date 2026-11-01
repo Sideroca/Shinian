@@ -279,14 +279,15 @@ object FolderStyle {
 
     /**
      * 自定义形状（圆 / 方 / 菱形…）的占位：
-     * 形状本身保持原尺寸，名字放到**下方一行**，所以长名字也能完整显示。
+     * 形状本身统一放进一个**正方形**（不再让 rect/pill 的宽高比把图标拉成不同大小），
+     * 名字放到下方一行，所以长名字也能完整显示。
      */
     fun iconFootprint(basePx: Float, shape: String, name: String): IntArray {
-        val icon = footprint(shape, basePx, 0)   // 形状本身的宽高（与文字无关）
+        val side = basePx.toInt().coerceAtLeast(1)
         val labelPx = (basePx * 0.24f).coerceAtLeast(10f)
         val labelW = measureText(name, labelPx) + (basePx * 0.16f).toInt()
         val labelH = (labelPx * 2.5f).toInt() + (basePx * 0.04f).toInt()
-        return intArrayOf(maxOf(icon[0], labelW), icon[1] + labelH)
+        return intArrayOf(maxOf(side, labelW), side + labelH)
     }
 
     // ★★ 长条的"占用"——**唯一来源**：
