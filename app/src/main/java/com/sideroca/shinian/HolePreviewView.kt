@@ -31,9 +31,13 @@ class HolePreviewView @JvmOverloads constructor(
     private val lens = GravityLens()
     private val d = resources.displayMetrics.density
     private var showToken = 0
+    private var lensTarget: View? = null
+    private var lensRadius = 0f
+    private var holding = false
 
     init {
-        isClickable = false
+        // 洞本身可拖；点在洞外返回 false，让编辑器照常收到触摸
+        isClickable = true
         isFocusable = false
         visibility = GONE
         setWillNotDraw(false)
@@ -73,20 +77,63 @@ class HolePreviewView @JvmOverloads constructor(
             hole.moveTo(lx, ly)
             // 小洞也要保证整颗（含盘）在屏幕内，不被裁
             hole.clampInto(width, height, dp(2f).toFloat())
-            val cx = (ol[0] + hole.cx) - tl[0]
-            val cy = (ol[1] + hole.cy) - tl[1]
-            val lensR = (radius * 6.2f).coerceAtLeast(dp(96f).toFloat())
+            lensTarget = target
+            lensRadius = (radius * 6.2f).coerceAtLeast(dp(96f).toFloat())
             lens.attach(target)
-            lens.update(cx, cy, lensR, strength = 0.50f, swirl = 0.20f)
+            refreshLens()
             invalidate()
         }
     }
 
+    /** 预览洞可拖动；拖动时透镜中心跟着走 */
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (visibility != VISIBLE) return false
+        val dx = e.x - hole.cx
+        val dy = e.y - hole.cy
+        val grab = (hole.radius * 2.4f).coerceAtLeast(dp(22f).toFloat())
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                if (dx * dx + dy * dy > grab * grab) return false
+                holding = true
+                return true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (!holding) return false
+                hole.moveTo(e.x, e.y)
+                hole.clampInto(width, height, dp(2f).toFloat())
+                refreshLens()
+                invalidate()
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                if (!holding) return false
+                holding = false
+                return true
+            }
+        }
+        return holding
+    }
+
+    private fun refreshLens() {
+        val target = lensTarget ?: return
+        if (lensRadius <= 1f) return
+        val ol = IntArray(2)
+        val tl = IntArray(2)
+        getLocationOnScreen(ol)
+        target.getLocationOnScreen(tl)
+        val cx = (ol[0] + hole.cx) - tl[0]
+        val cy = (ol[1] + hole.cy) - tl[1]
+        lens.update(cx, cy, lensRadius, strength = 0.50f, swirl = 0.20f)
+    }
+
     fun hideHole() {
         showToken++
+        holding = false
         hole.alwaysVisible = false
         hole.resetAll()
         visibility = GONE
+        lensTarget = null
+        lensRadius = 0f
         lens.detach()
         invalidate()
     }

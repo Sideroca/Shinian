@@ -42,6 +42,7 @@ class HoleView @JvmOverloads constructor(
             if (field != v) {
                 field = v
                 hole.drift = v
+                refreshFlare()
                 if (v) startLens()
                 if (!v) clearWarp()
                 invalidate()
@@ -186,10 +187,24 @@ class HoleView @JvmOverloads constructor(
         set(v) {
             if (field != v) {
                 field = v
-                hole.flare = if (v) 1.16f else 1f
+                refreshFlare()
                 invalidate()
             }
         }
+
+    /**
+     * 三档大小：
+     *  · idle：flare=1 + dormant 的 0.74 收缩 → 最小；
+     *  · 移动黑洞/投喂：flare=0.92（比原来第二档略小）；
+     *  · 靠近洞口 hot：flare=1.16（拖动经过时鼓一下，投喂瞬间会归零）。
+     */
+    private fun refreshFlare() {
+        hole.flare = when {
+            hot -> 1.16f
+            active -> 0.92f
+            else -> 1f
+        }
+    }
 
     // ── 正在被吞的块（拖拽本来就是单指，同一时刻只会有一个）──
     private var eaten: View? = null
@@ -401,8 +416,8 @@ class HoleView @JvmOverloads constructor(
          */
         const val EATEN_DUR = 3.2f
 
-        /** 绕行圈数：约 0.75 圈/秒，比 3.6s/1.45 圈稍快 */
-        const val TURNS = 1.6f
+        /** 绕行圈数：3.2 圈 / 约 2.1 秒 ≈ 1.5 圈/秒；圈数多，但不会慢到拖沓 */
+        const val TURNS = 3.2f
 
         /**
          * ★ 绕行的半径上限 = **3R**。

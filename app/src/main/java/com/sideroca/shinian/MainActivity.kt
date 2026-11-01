@@ -1145,12 +1145,17 @@ class MainActivity : AppCompatActivity() {
         holeView.getLocationOnScreen(loc)
         val cx = loc[0] + holeView.hole.visualCx()
         val cy = loc[1] + holeView.hole.visualCy()
-        val dx = (rawX - cx).toDouble()
-        val dy = (rawY - cy).toDouble()
-        // 吸附范围 = 视界 + 吸积盘再放宽一点；比原来的固定 150dp 更贴合物件大小
+        // 用**被拖文件夹/笔记的中心**判定，不是手指：手指在块内偏一点就不该误吞
+        val g = dragGhost
+        val px = if (g != null) g.x + g.width / 2f + hostLoc[0] else rawX
+        val py = if (g != null) g.y + g.height / 2f + hostLoc[1] else rawY
+        val dx = (px - cx).toDouble()
+        val dy = (py - cy).toDouble()
+        // 只认「核/事件视界附近」，不再按 3.6× 的蓝色外盘算；
+        // 52dp 是手指/块的可操作下限，避免太小点不中。
         val r = maxOf(
-            dp(86f).toDouble(),
-            (holeView.hole.radius * holeView.hole.flare * holeView.hole.diskOuter * 1.35f).toDouble()
+            dp(52f).toDouble(),
+            (holeView.hole.radius * holeView.hole.flare * 1.35f).toDouble()
         )
         val hot = (dx * dx + dy * dy) < r * r
         if (hot != trashHot) {
