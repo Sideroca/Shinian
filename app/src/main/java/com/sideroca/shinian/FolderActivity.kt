@@ -567,7 +567,7 @@ class FolderActivity : AppCompatActivity() {
         val ids = selectedNotes().map { it.id }
         val dlg = AlertDialog.Builder(this)
             .setTitle("把 " + ids.size + " 项移入回收站？")
-            .setMessage("移入回收站后可以还原；\n直接删除会永久删除，无法恢复。")
+            .setMessage("移入回收站可还原；直接删除不可恢复。")
             .setPositiveButton("移入") { _, _ ->
                 Repo.softDelete(ids)
                 toast("已移入回收站（可在回收站还原）")

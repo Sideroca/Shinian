@@ -204,7 +204,7 @@ class LookActivity : AppCompatActivity() {
         val options = values.map { Fonts.label(it) }.toTypedArray()
         val cur = values.indexOf(Settings.editorFont()).coerceAtLeast(0)
         AlertDialog.Builder(this)
-            .setTitle("正文字体（编辑器标题与正文）")
+            .setTitle("正文字体")
             .setSingleChoiceItems(options, cur) { dlg, which ->
                 Settings.setEditorFont(values[which])
                 updateFontLabel()
@@ -286,7 +286,7 @@ class LookActivity : AppCompatActivity() {
                 val f = files[i]
                 AlertDialog.Builder(this)
                     .setTitle("恢复这份备份？")
-                    .setMessage("会覆盖同 ID 的笔记，不会删除现有其它笔记。\n\n" + f.name)
+                    .setMessage("同 ID 笔记会被覆盖，其它笔记保留。\n" + f.name)
                     .setPositiveButton("恢复") { _, _ ->
                         toast("正在恢复…")
                         Thread {

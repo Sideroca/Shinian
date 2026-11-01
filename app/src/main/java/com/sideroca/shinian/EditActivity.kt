@@ -1373,7 +1373,7 @@ class EditActivity : AppCompatActivity() {
             holePreview.showAt(sx, sy, small0, etContent)
             holeSummoned = true
             etContent.invalidate()
-            Toast.makeText(this, "黑洞预览 · 光标处召唤（再点一次收回）", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "黑洞预览 · 再点收回", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -1381,7 +1381,7 @@ class EditActivity : AppCompatActivity() {
         val a = range.first
         val b = range.second
         if (b <= a) {
-            Toast.makeText(this, "先选中要吞的内容（或把光标放进某一段）", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "先选中要吞的内容", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -1397,7 +1397,11 @@ class EditActivity : AppCompatActivity() {
         if (lineTopPx < etContent.scrollY ||
             lineBottomPx > etContent.scrollY + etContent.height
         ) {
-            val target = (lineTopPx - etContent.height / 3f).toInt().coerceAtLeast(0)
+            // ★ 目标必须夹在 0..maxScroll：否则会滚到内容底部之外的空白区，
+            //   洞看起来在页面顶端，屏幕里几乎没有字。
+            val contentBottom = lay.height + padY + etContent.totalPaddingBottom
+            val maxScroll = (contentBottom - etContent.height).toInt().coerceAtLeast(0)
+            val target = (lineTopPx - etContent.height / 3f).toInt().coerceIn(0, maxScroll)
             etContent.scrollTo(etContent.scrollX, target)
         }
 
@@ -1468,7 +1472,7 @@ class EditActivity : AppCompatActivity() {
         pendingHoleDelete = job
         etContent.postDelayed(job, delay)
         etContent.invalidate()
-        Toast.makeText(this, "正在吞噬…（动画结束后回流）", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "正在吞噬…", Toast.LENGTH_SHORT).show()
     }
 
     /** 动画结束（或页面要离开）时真正删除；透明标记先摘掉 */
@@ -1506,7 +1510,7 @@ class EditActivity : AppCompatActivity() {
         rebuildFolds()
         autoSave()
         etContent.invalidate()
-        Toast.makeText(this, "已吞噬（撤销可救）", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "已吞噬", Toast.LENGTH_SHORT).show()
     }
 
     /** 离开页面/开始新的吞噬前，先把待删的文本落库，绝不让透明字留在正文里 */

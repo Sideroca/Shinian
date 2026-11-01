@@ -619,7 +619,7 @@ class MainActivity : AppCompatActivity() {
                         .setView(et)
                         .setPositiveButton("确定") { _, _ ->
                             if (!Repo.renamePage(p.id, et.text.toString())) {
-                                Toast.makeText(this, "名字不行（空 / 重复 / 超过 8 字）", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, "页面名需 1–8 字且不重复", Toast.LENGTH_SHORT).show()
                             }
                             buildPageBar()
                         }
@@ -628,7 +628,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     AlertDialog.Builder(this)
                         .setTitle("删除页面「" + p.name + "」？")
-                        .setMessage("页面里的标签和笔记会移动到其他页面。")
+                        .setMessage("页面内的笔记会移到其他页面。")
                         .setPositiveButton("删除") { _, _ ->
                             Repo.deletePage(p.id)
                             if (Repo.pages().none { it.id == curPage }) {
@@ -1008,7 +1008,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmDeleteNote(n: Note, restore: View? = null) {
         AlertDialog.Builder(this)
             .setTitle("删除「" + viewLabel(n) + "」？")
-            .setMessage("会移入回收站（可从「外观 → 回收站」找回）。")
+            .setMessage("移入回收站，可恢复。")
             .setPositiveButton("删除") { _, _ ->
                 Repo.softDelete(listOf(n.id))
                 Diagnostics.event("deleteNote id=${n.id} folder=${n.folder}")
@@ -1107,7 +1107,7 @@ class MainActivity : AppCompatActivity() {
         // ★ 顺手把**视角**也收回来 —— 否则"整理"之后东西还是可能在你视野外。
         //   （用户原话："有时候这种位移会导致他们全部跑到屏幕外面去，我找都找不到"）
         box.postDelayed({ fitCanvas(box) }, (320L + i * 20L))
-        Toast.makeText(this, "已整理 · 视角已归位", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "已整理", Toast.LENGTH_SHORT).show()
     }
 
     /**
@@ -1933,7 +1933,7 @@ class MainActivity : AppCompatActivity() {
                     dlg.dismiss()
                     fillRows()
                 } else {
-                    Toast.makeText(this, "名字不行（重复 / 超过 16 字）", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "文件夹名需 1–16 字且不重复", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 // 优先用当前页的文件夹；没有再退回全库第一个，最后才是老默认「剧情」
