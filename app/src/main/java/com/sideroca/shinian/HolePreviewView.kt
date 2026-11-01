@@ -56,6 +56,8 @@ class HolePreviewView @JvmOverloads constructor(
         // 先用屏幕坐标占位，避免第一帧闪在左上角；post 里再按真实局部坐标夹紧
         hole.moveTo(screenX, screenY)
         visibility = VISIBLE
+        elevation = dp(48f).toFloat()
+        bringToFront()
         val token = ++showToken
         // 等这一帧布局完成后再换算坐标（GONE → VISIBLE 时 getLocationOnScreen 才可靠）
         post {

@@ -565,15 +565,29 @@ class FolderActivity : AppCompatActivity() {
 
     private fun actDel() {
         val ids = selectedNotes().map { it.id }
-        AlertDialog.Builder(this)
+        val dlg = AlertDialog.Builder(this)
             .setTitle("把 " + ids.size + " 项移入回收站？")
+            .setMessage("移入回收站后可以还原；\n直接删除会永久删除，无法恢复。")
             .setPositiveButton("移入") { _, _ ->
                 Repo.softDelete(ids)
                 toast("已移入回收站（可在回收站还原）")
                 reloadKeepStep()
             }
+            .setNeutralButton("直接删除") { _, _ ->
+                Repo.purge(ids)
+                toast("已永久删除 " + ids.size + " 项")
+                reloadKeepStep()
+            }
             .setNegativeButton("取消", null)
             .show()
+        // 「直接删除」放最左边，红色；其余保持原有语义色
+        dlg.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
+            ?.setTextColor(ContextCompat.getColor(this, R.color.red))
+        try {
+            val w = (resources.displayMetrics.widthPixels - dp(48f)).coerceAtLeast(dp(240f))
+            dlg.window?.setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        } catch (t: Throwable) {
+        }
     }
 
     private fun openEditor(n: Note) {

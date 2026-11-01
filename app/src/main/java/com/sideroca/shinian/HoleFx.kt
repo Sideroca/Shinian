@@ -118,6 +118,9 @@ class HoleFx(private val density: Float) {
     var cOut = 0xFFFF8A3C.toInt()
     var cGlow = 0xFFFFB070.toInt()
 
+    /** 被吞文字的颜色（默认墨色；由编辑器传入 currentTextColor） */
+    var glyphColor = 0xFF23201A.toInt()
+
     /** 吸积盘相对视界的外缘倍数 */
     var diskOuter = 3.1f
 
@@ -156,6 +159,12 @@ class HoleFx(private val density: Float) {
         var size = 40f
         var tf: android.graphics.Typeface? = null
         var used = false
+        // 被吞时的轨道/自转参数
+        var rot = 0f             // 自转角（弧度）
+        var orbit = 0f           // 绕洞转角（弧度）
+        var delay = 0f
+        var life = 2.5f
+        var dir = 1f
     }
 
     private val pool = ArrayList<G>(MAX_GLYPHS)
@@ -259,6 +268,8 @@ class HoleFx(private val density: Float) {
         clear()                         // 上一次没演完的，不叠在一起
         // 注意：不要在这里累计 eatenTotal —— setRadius() 会用 grownRadius() 取初始值，
         // 累计后下一次预览/吞噬就不再是「小洞起步」了。长大交给下面的动画进度。
+        val cx0 = hx()
+        val cy0 = hy()
         var i = 0
         while (i < n && glyphs.size < MAX_GLYPHS) {
             val off = from + i
@@ -273,17 +284,25 @@ class HoleFx(private val density: Float) {
             g.size = fontPx
             g.tf = tf
             g.used = true
+            g.r0 = sqrt((x - cx0) * (x - cx0) + (y - cy0) * (y - cy0))
+            g.a0 = atan2(y - cy0, x - cx0)
+            g.dir = if (Math.random() < 0.5) -1f else 1f
+            // 自转 1.2~2.2 圈；绕洞 1.1~2.0 圈，方向随机
+            g.rot = g.dir * (1.2f + Math.random().toFloat() * 1.0f) * TWO_PI
+            g.orbit = g.dir * (1.1f + Math.random().toFloat() * 0.9f) * TWO_PI
+            g.delay = (i * 0.012f).coerceAtMost(0.75f)
             glyphs.add(g)
             i++
         }
-        // 动画时长按字数放慢：100 字约 1.2s，1000 字约 3.7s，封顶 4.5s
-        suckDuration = (0.85f + n * 0.0032f).coerceIn(1.15f, 4.5f)
+        // 放慢：100 字约 2.6s，1000 字约 5.5s；给文字留下“绕洞 + 自转”的时间
+        suckDuration = (2.2f + n * 0.0035f).coerceIn(2.4f, 5.5f)
+        for (g in glyphs) g.life = suckDuration
         suckStartNs = System.nanoTime()
         lastNanos = 0L
         var maxD = 0f
         for (g in glyphs) {
-            val dx = g.ox - hx()
-            val dy = g.oy - hy()
+            val dx = g.ox - cx0
+            val dy = g.oy - cy0
             maxD = maxOf(maxD, sqrt(dx * dx + dy * dy))
         }
         sweepTargetR = (maxD + fontPx * 1.15f).coerceIn(radius, radiusMax)
@@ -330,20 +349,12 @@ class HoleFx(private val density: Float) {
         }
         lastPainted = true
 
-        // ★ 按「吞噬动画进度」长大，而不是每帧固定 +8%：
-        //   小段文字约 1.2s 吃完，大段最多 4.5s；洞在这段时间里从小长到大。
-        //   这样既不会一闪而过，也不会因为洞太大而把整篇瞬间扫没。
+        // ★ 按「吞噬动画进度」长大，慢一点：smoothstep 前段几乎不涨，后段才张开
         if (hasGlyphs && suckStartNs > 0L) {
             val elapsed = ((now - suckStartNs) / 1_000_000_000.0).toFloat().coerceAtLeast(0f)
             val p = (elapsed / suckDuration).coerceIn(0f, 1f)
-            val ease = 1f - (1f - p) * (1f - p)
+            val ease = p * p * (3f - 2f * p)
             radius = radiusMin + (sweepTargetR - radiusMin) * ease
-            if (p >= 1f) {
-                // 收尾：哪怕还有很远的字没被视界扫到，也统一清掉，避免永远刷帧
-                for (g in glyphs) g.used = false
-                glyphs.clear()
-                if (hideAfterSuck) alwaysVisible = false
-            }
         }
 
         if (hasGlyphs || drift) {
@@ -354,38 +365,73 @@ class HoleFx(private val density: Float) {
             driftY = cos(driftT * 1.1f) * amp * 0.6f
         }
 
-        // ★★★ **A 的核心**：离洞**比半径近**的字 = 被光晕扫过 = **不画**。
-        //   —— 不是"飞进去"，是"被盖住"。所以它不需要重画、不需要弯曲、不需要局部接管。
+        // ★ 字不再“站着等被盖住”：先飞到洞口附近的轨道，绕洞转、同时自转，
+        //   再螺旋向内；最后被视界遮掉。角度由闭式公式算，帧率无关。
         if (hasGlyphs) {
             val hx0 = hx()
             val hy0 = hy()
-            val r2 = radius * radius * SWEEP_BIAS
+            val elapsed = ((now - suckStartNs) / 1_000_000_000.0).toFloat().coerceAtLeast(0f)
             val it = glyphs.iterator()
             while (it.hasNext()) {
                 val g = it.next()
-                val dx = g.ox - hx0
-                val dy = g.oy - hy0
-                if (dx * dx + dy * dy <= r2) {
+                val p = ((elapsed - g.delay) / g.life.coerceAtLeast(0.2f)).coerceIn(0f, 1f)
+                if (p >= 1f) {
                     g.used = false
                     it.remove()
                     continue
                 }
-                drawGlyph(canvas, g)
+                drawOrbitingGlyph(canvas, g, p, hx0, hy0)
             }
         }
 
         // 洞最后画（视界压掉一切）
         drawHole(canvas)
 
+        if (glyphs.isEmpty() && hideAfterSuck) {
+            alwaysVisible = false
+            hideAfterSuck = false
+        }
         return glyphs.isNotEmpty() || following
     }
 
-    /** 画一个字：**原位、原大小、不转**（视频里字形没有位移也没有弯曲） */
-    private fun drawGlyph(canvas: Canvas, g: G) {
+    /**
+     * 一个字被吸进去的过程：
+     *  - 前 22%：从原位置飞到洞口外缘的轨道；
+     *  - 之后：绕洞转 1~2 圈，同时绕自身中心转 1~2 圈；
+     *  - 半径越来越小，最后被黑洞视界盖住。
+     */
+    private fun drawOrbitingGlyph(canvas: Canvas, g: G, p: Float, hx0: Float, hy0: Float) {
         val bmp = glyphBitmap(g.ch, g.size, g.tf) ?: return
+        val approach = 0.22f
+        val ringR = (radius * 2.55f).coerceAtLeast(g.size * 1.4f)
+        val rr: Float
+        val ang: Float
+        if (p < approach) {
+            val q = p / approach
+            val e = q * q * (3f - 2f * q)
+            rr = g.r0 + (ringR - g.r0) * e
+            ang = g.a0
+        } else {
+            val q = (p - approach) / (1f - approach)
+            val e = q * q * (3f - 2f * q)
+            rr = ringR * (1f - e)
+            ang = g.a0 + g.orbit * e
+        }
+        val x = hx0 + cos(ang) * rr
+        val y = hy0 + sin(ang) * rr
+        val sc = (1f - 0.32f * p).coerceAtLeast(0.35f)
+        val alpha = if (p > 0.74f) {
+            (1f - (p - 0.74f) / 0.26f).coerceIn(0f, 1f)
+        } else 1f
+
         drawPaint.colorFilter = null
-        drawPaint.alpha = 255
-        canvas.drawBitmap(bmp, g.ox - bmp.width / 2f, g.oy - bmp.height / 2f, drawPaint)
+        drawPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.rotate(Math.toDegrees((g.rot * p).toDouble()).toFloat())
+        canvas.scale(sc, sc)
+        canvas.drawBitmap(bmp, -bmp.width / 2f, -bmp.height / 2f, drawPaint)
+        canvas.restore()
     }
 
 
@@ -475,14 +521,14 @@ class HoleFx(private val density: Float) {
      * 这是"能把上限从 160 抬到 600"的真正原因。
      */
     private fun glyphBitmap(ch: Char, fontPx: Float, tf: android.graphics.Typeface?): Bitmap? {
-        val key = ch.code.toString() + "@" + fontPx.toInt() + "@" + (tf?.hashCode() ?: 0)
+        val key = ch.code.toString() + "@" + fontPx.toInt() + "@" + (tf?.hashCode() ?: 0) + "@" + glyphColor
         bmpCache[key]?.let { return it }
         if (bmpCache.size > 512) bmpCache.clear()
         return try {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = fontPx
                 typeface = tf
-                color = Color.WHITE
+                color = glyphColor
                 isSubpixelText = true
             }
             val s = ch.toString()

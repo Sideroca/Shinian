@@ -1310,13 +1310,17 @@ class EditActivity : AppCompatActivity() {
 
         // ★ 召唤 / 收回 —— 是个开关。**这一步在"选范围"之前**：收的时候不需要选区。
         if (preview && holeSummoned) {
-            holePreview.hideHole()
-            h0.resetAll()
-            h0.alwaysVisible = false
+            if (holePreview.visibility == View.VISIBLE) {
+                holePreview.hideHole()
+                h0.resetAll()
+                h0.alwaysVisible = false
+                holeSummoned = false
+                etContent.invalidate()
+                Toast.makeText(this, "已收回黑洞", Toast.LENGTH_SHORT).show()
+                return
+            }
+            // 上一次预览没有真正显示出来（状态残留）→ 这次当“打开”处理，别再吞掉点击
             holeSummoned = false
-            etContent.invalidate()
-            Toast.makeText(this, "已收回黑洞", Toast.LENGTH_SHORT).show()
-            return
         }
 
         val t = etContent.text
@@ -1343,6 +1347,7 @@ class EditActivity : AppCompatActivity() {
         h.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
         h.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         h.cGlow = Settings.bhColor(Palette.Slot.GLOW)
+        h.glyphColor = etContent.currentTextColor
         // ★ 视界大小按**宿主高**算。实测规格：**直径** = 宿主高 × 2.5%~12.3%（参考图的 seed→full）。
         //   → 半径 = 直径的一半 ⇒ 初始 **1.5%**（直径 3%）、上限 **3.1%**（直径 6.2%）… 但现在上限按 6.2% 留，
         //     因为我们要"吃得越多越大"能长到参考图的 full 档。

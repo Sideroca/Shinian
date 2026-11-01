@@ -82,6 +82,9 @@ class HoleView @JvmOverloads constructor(
             warpBitmap?.recycle()
             warpBitmap = bmp
             meshVerts = FloatArray((meshCols + 1) * (meshRows + 1) * 2)
+            // ★ 关键：把实时内容藏起来，只留这张快照。
+            //   否则快照透明的地方会透出下面未弯的原图 → 用户看到“分身/底图”。
+            v.visibility = View.INVISIBLE
             // 拖动期间只画网格快照，暂时摘掉 RenderEffect，避免两层透镜叠在一起
             if (lensOn) {
                 lens.detach()
@@ -91,6 +94,7 @@ class HoleView @JvmOverloads constructor(
             Logs.e("HoleView", t, "捕捉透镜快照失败")
             warpBitmap = null
             meshVerts = null
+            lensTarget?.visibility = View.VISIBLE
         }
     }
 
@@ -98,6 +102,8 @@ class HoleView @JvmOverloads constructor(
         warpBitmap?.recycle()
         warpBitmap = null
         meshVerts = null
+        // 快照撤掉后把实时内容放回来
+        lensTarget?.visibility = View.VISIBLE
         if (isAttachedToWindow && lensTarget != null && !lensOn) startLens()
     }
 
@@ -388,16 +394,14 @@ class HoleView @JvmOverloads constructor(
 
     private companion object {
         /**
-         * 吞噬总时长。
-         * 用户给的速率：**1.2 圈/秒**（这是今天最具体的一条调参要求）。
-         *   FLY=0.23 → 飞入 0.5 秒；绕行段 1.67 秒 × 1.2 圈/秒 = **2.0 圈** ✓
-         *   合计 2.17 秒。
-         * （原来 3.2 圈 / 1.14 秒绕行 = **2.8 圈/秒**，比目标快 2.3 倍 —— 难怪"实在太快"。）
+         * 吞噬总时长。用户反馈「删除动画太快，尤其刚开始」：
+         * 把飞行段拉长到 36%，绕行圈数降到 1.45，总时长 3.6 秒。
+         * 36% 之前**完全不转**，先慢慢靠近；之后才绕洞。
          */
-        const val EATEN_DUR = 2.17f
+        const val EATEN_DUR = 3.6f
 
-        /** 绕行圈数。按 1.2 圈/秒 定的：3.2 圈要 2.7 秒（总 4 秒）太久，取 2.0 圈。 */
-        const val TURNS = 2.0f
+        /** 绕行圈数：慢一点，约 0.63 圈/秒 */
+        const val TURNS = 1.45f
 
         /**
          * ★ 绕行的半径上限 = **3R**。
@@ -406,8 +410,8 @@ class HoleView @JvmOverloads constructor(
          */
         const val SPIN_R = 3.0f
 
-        /** 前 23% 的时间只做一件事：**径向飞进来**（几乎不转）—— 约 0.5 秒 */
-        const val FLY = 0.23f
+        /** 前 36% 的时间只做一件事：**径向飞进来**（几乎不转）—— 约 1.3 秒 */
+        const val FLY = 0.36f
 
         const val TWO_PI = 6.2831855f
     }
