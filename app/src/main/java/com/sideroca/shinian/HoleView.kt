@@ -43,6 +43,8 @@ class HoleView @JvmOverloads constructor(
             if (field != v) {
                 field = v
                 hole.drift = v
+                // 松手/吞完：把「视觉中心」收成「逻辑中心」，洞不会回弹，也不会和抓取判定错位
+                if (!v) hole.settle()
                 refreshFlare()
                 if (v) startLens()
                 if (!v) clearWarp()
@@ -71,6 +73,9 @@ class HoleView @JvmOverloads constructor(
     private val meshRows = 56
     /** 拖动快照期间临时藏起来的整页控件（不只是正文：搜索栏/分页/底栏也要一起弯） */
     private val warpHidden = ArrayList<Pair<View, Int>>()
+    /** 快照这一帧有没有真的被画出来（画不出来就要把实时层放回来，不能一直藏着） */
+    private var warpDrawn = false
+    private var warpToken = 0
 
     private fun captureWarp() {
         val root = parent as? ViewGroup ?: return
@@ -102,6 +107,16 @@ class HoleView @JvmOverloads constructor(
                     c.visibility = View.INVISIBLE
                 }
             }
+            // 安全网：如果这一帧快照没画出来，0.6s 后恢复实时层。
+            // 没有它，某次 draw 失败就会让整个首页一直是 INVISIBLE（只剩洞）。
+            warpDrawn = false
+            val token = ++warpToken
+            postDelayed({
+                if (token == warpToken && warpBitmap != null && !warpDrawn) {
+                    Logs.e("HoleView", null, "透镜快照未绘制，恢复实时层")
+                    clearWarp()
+                }
+            }, 600L)
         } catch (t: Throwable) {
             Logs.e("HoleView", t, "捕捉整页透镜快照失败")
             restoreWarpHidden()
@@ -122,6 +137,8 @@ class HoleView @JvmOverloads constructor(
     }
 
     private fun clearWarp() {
+        warpToken++
+        warpDrawn = false
         warpBitmap?.recycle()
         warpBitmap = null
         meshVerts = null
@@ -234,6 +251,8 @@ class HoleView @JvmOverloads constructor(
     private var eatenA0 = 0f
     private var eatenW = 1
     private var eatenH = 1
+    /** 被吞块在画布上的缩放（rowsBox.scaleX）；用来让动画起点/大小和拖拽时看到的完全一致 */
+    private var eatenPs = 1f
     private var onEatenDone: (() -> Unit)? = null
 
     /**
@@ -241,6 +260,8 @@ class HoleView @JvmOverloads constructor(
      *   后者在 120Hz 屏上会让速度**直接翻倍** —— 那多半也是用户觉得"太快"的一部分原因。
      */
     private var lastNanos = 0L
+    /** 休眠/苏醒过渡的真实时间基准（固定 1/60 在 120Hz 上会快一倍） */
+    private var lastDormantNanos = 0L
 
     private val matrix = Matrix()
 
@@ -269,18 +290,29 @@ class HoleView @JvmOverloads constructor(
      *   所以点在别处时事件会自然落到下面的画布上 ✓
      */
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val dx = e.x - hole.cx
-        val dy = e.y - hole.cy
+        val vx = hole.visualCx()
+        val vy = hole.visualCy()
+        val dx = e.x - vx
+        val dy = e.y - vy
         val grab = (hole.radius * 1.35f).coerceAtLeast(20f * resources.displayMetrics.density)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (dx * dx + dy * dy > grab * grab) return false     // 不在洞上 → 放行给画布
                 holding = true
                 // 保持“手指落点 → 洞心”的原始偏移：不再把洞心吸到手指正下方
-                dragOffX = hole.cx - e.x
-                dragOffY = hole.cy - e.y
+                dragOffX = vx - e.x
+                dragOffY = vy - e.y
                 active = true                                          // 拖的时候它醒着
                 return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // 第二根手指落下 = 用户要捏合缩放，不是要拖洞。
+                // 立刻松开洞（active=false 会 settle + 恢复实时层），让 ScaleGestureDetector 接管。
+                if (holding) {
+                    holding = false
+                    active = false
+                }
+                return false
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!holding) return false
@@ -300,6 +332,7 @@ class HoleView @JvmOverloads constructor(
                 active = false
                 clearWarp()
                 if (width > 0 && height > 0) {
+                    // active=false 已经 settle：这里 cx/cy 就是屏幕上看到的洞心
                     Settings.setBhPos(hole.cx / width, hole.cy / height)   // 拖过就记住
                 }
                 return true
@@ -320,8 +353,10 @@ class HoleView @JvmOverloads constructor(
         eaten = v
         onEatenDone = onDone
         eatenT = 0f
-        eatenW = v.width.coerceAtLeast(1)
-        eatenH = v.height.coerceAtLeast(1)
+        // 块在 rowsBox 里被画布缩放过；吞的时候也要按同样的视觉大小起飞，不能突然变回 1×
+        eatenPs = ((v.parent as? View)?.scaleX ?: 1f).coerceIn(0.05f, 4f)
+        eatenW = (v.width * eatenPs).toInt().coerceAtLeast(1)
+        eatenH = (v.height * eatenPs).toInt().coerceAtLeast(1)
 
         val a = IntArray(2)
         v.getLocationInWindow(a)
@@ -352,7 +387,10 @@ class HoleView @JvmOverloads constructor(
         super.onDraw(canvas)
 
         // 拖洞时的整页快照透镜：文字/卡片/背景来自同一张图，真正被网格弯折
-        if (warpBitmap != null) drawWarp(canvas)
+        if (warpBitmap != null) {
+            drawWarp(canvas)
+            warpDrawn = true
+        }
 
         // ── 休眠 ⇄ 苏醒 的平滑过渡（约 0.45 秒）──
         // 真实黑洞就是这样：**没有东西吃的时候，吸积盘会冷掉、暗掉**
@@ -360,12 +398,18 @@ class HoleView @JvmOverloads constructor(
         val target = if (active) 0f else 1f
         var transitioning = false
         if (abs(hole.dormant - target) > 0.005f) {
-            val step = (1f / 0.45f) / 60f
+            val nowD = System.nanoTime()
+            val dtD = if (lastDormantNanos == 0L) 1f / 60f
+            else ((nowD - lastDormantNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
+            lastDormantNanos = nowD
+            val step = dtD / 0.45f
             hole.dormant = if (hole.dormant < target)
                 (hole.dormant + step).coerceAtMost(target)
             else
                 (hole.dormant - step).coerceAtLeast(target)
             transitioning = true
+        } else {
+            lastDormantNanos = 0L
         }
 
         val e = eaten
@@ -407,7 +451,8 @@ class HoleView @JvmOverloads constructor(
 
             canvas.save()
             canvas.translate(x - eatenW / 2f, y - eatenH / 2f)
-            matrix.setScale(sc, sc, eatenW / 2f, eatenH / 2f)
+            canvas.scale(eatenPs, eatenPs)
+            matrix.setScale(sc, sc, e.width.toFloat().coerceAtLeast(1f) / 2f, e.height.toFloat().coerceAtLeast(1f) / 2f)
             canvas.concat(matrix)
             e.alpha = fade
             e.draw(canvas)                       // ★ 直接把真块画进来
@@ -417,8 +462,11 @@ class HoleView @JvmOverloads constructor(
             if (p >= 1f) {
                 eaten = null
                 active = false
-                onEatenDone?.invoke()
+                // 弹确认框不要在 onDraw 里直接 show（requestLayout during draw）；
+                // 这一帧画完再 post，界面不会抖。
+                val done = onEatenDone
                 onEatenDone = null
+                if (done != null) post { done() }
             }
         }
 

@@ -29,6 +29,10 @@ class MainActivity : AppCompatActivity() {
 
     private var firstRows = true
     private var curPage = 1L
+    /** 防止 rowsBox 还没测量时反复 post 渲染（首屏重建两次会把入场动画直接抹掉） */
+    private var renderQueued = false
+    /** 视角“适应内容”的动画（双击空白 / 整理后归位） */
+    private var canvasAnim: android.animation.ValueAnimator? = null
 
     // 外观已搬去独立的 LookActivity（原来贴在底部的半屏面板作废）
 
@@ -114,6 +118,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.trashX).visibility = View.GONE
         findViewById<FrameLayout>(R.id.trashDisc).background = null
         holeView.post { placeHole() }
+        // 根布局尺寸变化（旋转 / 键盘开合）时重新摆洞：否则它会留在旧坐标，或者被屏幕裁掉
+        findViewById<View>(android.R.id.content).addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) holeView.post { placeHole() }
+        }
 
         // 底部搜索条（留在本页：搜索模式）/ 正文字体 / 备份与恢复 / 回收站
         findViewById<TextView>(R.id.btnSearchBar).setOnClickListener { enterSearch() }
@@ -155,6 +163,7 @@ class MainActivity : AppCompatActivity() {
         // 双指缩放（以手指焦点为中心，0.5x ~ 4x）
         scaleDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+                canvasAnim?.cancel()
                 val old = canvasScale
                 val ns = (old * d.scaleFactor).coerceIn(minZoom, maxZoom)
                 if (abs(ns - old) < 0.001f) return true
@@ -176,25 +185,93 @@ class MainActivity : AppCompatActivity() {
         fun installPan(v: View) {
             var panLX = 0f
             var panLY = 0f
+            var panId = -1
+            var downX = 0f
+            var downY = 0f
+            var moved = false
+            var lastTapAt = 0L
+            var lastTapX = 0f
+            var lastTapY = 0f
+            val slop = ViewConfiguration.get(this).scaledTouchSlop
+            fun idxOf(e: MotionEvent, id: Int): Int {
+                for (i in 0 until e.pointerCount) if (e.getPointerId(i) == id) return i
+                return -1
+            }
             v.isClickable = true
             v.setOnTouchListener { _, e ->
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        panLX = e.rawX
-                        panLY = e.rawY
+                        canvasAnim?.cancel()
+                        panId = e.getPointerId(0)
+                        panLX = e.getX(0)
+                        panLY = e.getY(0)
+                        downX = panLX
+                        downY = panLY
+                        moved = false
+                        false
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        // 两指落下 = 捏合缩放；立刻停止平移，别和 ScaleGestureDetector 抢
+                        panId = -1
+                        moved = true
+                        false
+                    }
+                    MotionEvent.ACTION_POINTER_UP -> {
+                        // 抬起的是正在平移的那根手指：把起点重置到“剩下那根手指的当前位置”，
+                        // 否则下一帧会用旧起点算出一个巨大的位移（画布瞬跳）。
+                        if (e.getPointerId(e.actionIndex) == panId) {
+                            panId = -1
+                            if (e.pointerCount > 1) {
+                                val remain = if (e.actionIndex == 0) 1 else 0
+                                panId = e.getPointerId(remain)
+                                panLX = e.getX(remain)
+                                panLY = e.getY(remain)
+                            }
+                        }
                         false
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if (e.pointerCount == 1) {
-                            canvasTx += e.rawX - panLX
-                            canvasTy += e.rawY - panLY
-                            panLX = e.rawX
-                            panLY = e.rawY
-                            applyCanvas()
-                            true
-                        } else {
+                        if (panId < 0 || e.pointerCount != 1 || scaleDetector.isInProgress) {
+                            moved = true
                             false
+                        } else {
+                            val i = idxOf(e, panId)
+                            if (i < 0) {
+                                false
+                            } else {
+                                val x = e.getX(i)
+                                val y = e.getY(i)
+                                if (abs(x - downX) > slop || abs(y - downY) > slop) moved = true
+                                canvasTx += x - panLX
+                                canvasTy += y - panLY
+                                panLX = x
+                                panLY = y
+                                applyCanvas()
+                                true
+                            }
                         }
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        // 空白处双击 = 视角归位（不新增按钮，也不影响单指拖动/双指缩放）
+                        if (!moved && !scaleDetector.isInProgress) {
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (now - lastTapAt in 1..320 &&
+                                abs(e.x - lastTapX) < dp(28f) && abs(e.y - lastTapY) < dp(28f)
+                            ) {
+                                lastTapAt = 0L
+                                fitCanvas(findViewById<FrameLayout>(R.id.rowsBox))
+                            } else {
+                                lastTapAt = now
+                                lastTapX = e.x
+                                lastTapY = e.y
+                            }
+                        }
+                        panId = -1
+                        false
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        panId = -1
+                        false
                     }
                     else -> false
                 }
@@ -204,7 +281,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.mainContent)?.let { installPan(it) }
 
         applyLook()
-        fillRows()
+        // 首屏只由 onResume 渲染一次：onCreate 再调一次会把刚启动的入场动画整体重建掉
         applyCanvas()
         box.post { applyCanvas() }
 
@@ -218,6 +295,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         applyLook()
         fillRows()
+        // 外观页可能改过黑洞配色；回首页时重新灌一次颜色，并把它夹回视野
+        holeView.post { placeHole() }
     }
 
     override fun onBackPressed() {
@@ -229,6 +308,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        canvasAnim?.cancel()
         if (dragGhost != null) endDrag(0f, 0f, true)
         getSharedPreferences("canvas", MODE_PRIVATE).edit()
             .putFloat("s", canvasScale)
@@ -427,14 +507,21 @@ class MainActivity : AppCompatActivity() {
             "v" + BuildConfig.VERSION_NAME + " · 共 " + total + " 条 · 本机存储"
 
         val box = findViewById<FrameLayout>(R.id.rowsBox)
+        // 还没测量：只排一次重绘。原来每次 fillRows 都 post，首屏会渲染两遍、入场动画被抹掉
+        if (box.width == 0) {
+            if (!renderQueued) {
+                renderQueued = true
+                box.post {
+                    renderQueued = false
+                    if (box.width > 0) renderFolders(list)
+                }
+            }
+            return
+        }
         box.removeAllViews()
         blockViews.clear()
         noteViews.clear()
 
-        if (box.width == 0) {
-            box.post { if (box.width > 0) renderFolders(list) }
-            return
-        }
         layoutNotes(box, Repo.homeNotes().filter { it.pageId == curPage })
         layoutBlocks(box, list, counts)
     }
@@ -679,8 +766,11 @@ class MainActivity : AppCompatActivity() {
         host.addView(ghost, FrameLayout.LayoutParams(view.width, view.height))
         ghost.x = viewScreenX - hostLoc[0]
         ghost.y = viewScreenY - hostLoc[1]
-        ghost.scaleX = 1.06f
-        ghost.scaleY = 1.06f
+        ghost.pivotX = 0f
+        ghost.pivotY = 0f
+        // 幽灵层在 host（未缩放）里：大小必须乘上画布缩放，否则 0.1×/2× 时拖起来的卡片会和原卡片不一样大
+        ghost.scaleX = 1.06f * canvasScale
+        ghost.scaleY = 1.06f * canvasScale
         ghost.translationZ = dp(12f).toFloat()
         dragGhost = ghost
 
@@ -772,9 +862,31 @@ class MainActivity : AppCompatActivity() {
                 .start()
             i++
         }
+        // 笔记不重排（保留用户摆位），但把跑出纸面的拉回来：保证“整理”后一定找得到
+        val notes = Repo.homeNotes().filter { it.pageId == curPage }
+        val nw = dp(150f).toFloat()
+        val nh = dp(138f).toFloat()
+        val maxNX = (box.width * paperSpan - nw).coerceAtLeast(0f)
+        val maxNY = (box.height * paperSpan - nh).coerceAtLeast(0f)
+        for ((idx, n) in notes.withIndex()) {
+            val v = noteViews.getOrNull(idx) ?: continue
+            val nx = n.hx.coerceIn(0f, maxNX)
+            val ny = n.hy.coerceIn(0f, maxNY)
+            if (nx != n.hx || ny != n.hy) {
+                Repo.setNoteXY(n.id, nx, ny)
+                v.animate()
+                    .x(nx)
+                    .y(ny)
+                    .setDuration(240)
+                    .setStartDelay((i * 20).toLong())
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+                i++
+            }
+        }
         // ★ 顺手把**视角**也收回来 —— 否则"整理"之后东西还是可能在你视野外。
         //   （用户原话："有时候这种位移会导致他们全部跑到屏幕外面去，我找都找不到"）
-        box.postDelayed({ fitCanvas(box) }, 420)
+        box.postDelayed({ fitCanvas(box) }, (320L + i * 20L))
         Toast.makeText(this, "已整理 · 视角已归位", Toast.LENGTH_SHORT).show()
     }
 
@@ -799,7 +911,7 @@ class MainActivity : AppCompatActivity() {
             maxY = maxOf(maxY, v.y + v.height)
         }
         if (minX > maxX || minY > maxY) {
-            setCanvas(1f, 0f, 0f)
+            animateCanvasTo(1f, 0f, 0f)
             return
         }
         val pad = dp(18f).toFloat()
@@ -813,7 +925,42 @@ class MainActivity : AppCompatActivity() {
         val s = minOf(box.width / cw, box.height / ch).coerceIn(minZoom, 1f)
         val tx = (box.width - cw * s) / 2f - minX * s
         val ty = (box.height - ch * s) / 2f - minY * s
-        setCanvas(s, tx, ty)
+        animateCanvasTo(s, tx, ty)
+    }
+
+    /** 视角动画：双击空白 / 整理后归位都走这里，避免“唰”地瞬移 */
+    private fun animateCanvasTo(s: Float, tx: Float, ty: Float, duration: Long = 300L) {
+        canvasAnim?.cancel()
+        val s0 = canvasScale
+        val x0 = canvasTx
+        val y0 = canvasTy
+        if (abs(s - s0) < 0.0005f && abs(tx - x0) < 0.5f && abs(ty - y0) < 0.5f) {
+            setCanvas(s, tx, ty)
+            return
+        }
+        val a = android.animation.ValueAnimator.ofFloat(0f, 1f)
+        a.duration = duration
+        a.interpolator = android.view.animation.DecelerateInterpolator()
+        var cancelled = false
+        a.addUpdateListener {
+            val t = it.animatedValue as Float
+            canvasScale = s0 + (s - s0) * t
+            canvasTx = x0 + (tx - x0) * t
+            canvasTy = y0 + (ty - y0) * t
+            applyCanvas()
+        }
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationCancel(animation: android.animation.Animator) {
+                cancelled = true
+            }
+
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (!cancelled) setCanvas(s, tx, ty)
+                if (canvasAnim === a) canvasAnim = null
+            }
+        })
+        canvasAnim = a
+        a.start()
     }
 
     /** 设置视角并落盘 */
@@ -1070,8 +1217,11 @@ class MainActivity : AppCompatActivity() {
         host.addView(ghost, lp)
         ghost.x = viewScreenX - hostLoc[0]
         ghost.y = viewScreenY - hostLoc[1]
-        ghost.scaleX = 1.06f
-        ghost.scaleY = 1.06f
+        ghost.pivotX = 0f
+        ghost.pivotY = 0f
+        // 幽灵层在 host（未缩放）里：大小必须乘上画布缩放，否则 0.1×/2× 时拖起来的卡片会和原卡片不一样大
+        ghost.scaleX = 1.06f * canvasScale
+        ghost.scaleY = 1.06f * canvasScale
         ghost.translationZ = dp(12f).toFloat()
         dragGhost = ghost
 
@@ -1277,14 +1427,10 @@ class MainActivity : AppCompatActivity() {
         val deskY = (rawY - grabDY - deskScreenY) / canvasScale
         val w = orig.width
         val h = orig.height
-        var nx = deskX.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
-        var ny = deskY.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
-        // 笔记允许自由摆到纸面边界外（否则多张笔记会被同一个上限夹到同一条 x 线上，
-        // 看起来就像“整理后被强制对齐”）；文件夹仍按纸面范围收。
-        if (note != null) {
-            nx = deskX.coerceAtLeast(0f)
-            ny = deskY.coerceAtLeast(0f)
-        }
+        // 笔记和文件夹都收在纸面内。paperSpan=2 远大于一屏，正常拖动不会撞到上限；
+        // 但能防止“拖到纸外很远、再也找不回来”。（v1.0.9 的“不要同一条边线”仍然成立）
+        val nx = deskX.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
+        val ny = deskY.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
         orig.bringToFront()
         orig.x = nx
         orig.y = ny
@@ -1519,10 +1665,25 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "名字不行（重复 / 超过 16 字）", Toast.LENGTH_SHORT).show()
                 }
             } else {
-                val folder = Repo.folders().firstOrNull()?.name ?: "剧情"
+                // 优先用当前页的文件夹；没有再退回全库第一个，最后才是老默认「剧情」
+                val folder = Repo.folders().firstOrNull { it.pageId == curPage }?.name
+                    ?: Repo.folders().firstOrNull()?.name ?: "剧情"
                 val box = findViewById<FrameLayout>(R.id.rowsBox)
-                val x = if (box.width > 0) box.width * 0.22f else dp(40f).toFloat()
-                val y = if (box.height > 0) box.height * 0.30f else dp(60f).toFloat()
+                val nw = dp(150f).toFloat()
+                val nh = dp(138f).toFloat()
+                val x: Float
+                val y: Float
+                if (box.width > 0 && box.height > 0 && canvasScale > 0f) {
+                    // 放在「当前视野中心」，而不是固定的纸面 22%/30%：
+                    // 缩放/平移到别处后新建，也一定看得见。
+                    x = ((box.width / 2f - canvasTx) / canvasScale - nw / 2f)
+                        .coerceIn(0f, (box.width * paperSpan - nw).coerceAtLeast(0f))
+                    y = ((box.height / 2f - canvasTy) / canvasScale - nh / 2f)
+                        .coerceIn(0f, (box.height * paperSpan - nh).coerceAtLeast(0f))
+                } else {
+                    x = dp(40f).toFloat()
+                    y = dp(60f).toFloat()
+                }
                 val id = Repo.createHomeNote(folder, input.text.toString().trim(), x, y, curPage)
                 dlg.dismiss()
                 fillRows()

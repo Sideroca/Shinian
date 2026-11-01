@@ -134,6 +134,8 @@ class EditActivity : AppCompatActivity() {
         etContent = findViewById(R.id.etContent)
         tvMeta = findViewById(R.id.tvMeta)
         holePreview = findViewById(R.id.holePreview)
+        // 预览把整页都拍成快照后，工具栏是点不到的；右上角这个 ✕ 是唯一出口
+        holePreview.onCloseRequest = { holeSuck(true) }
 
         findViewById<TextView>(R.id.tvChip3).text = note.folder
         etTitle.setText(note.title)
@@ -1840,6 +1842,11 @@ class EditActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
+        // 预览打开时，返回键先收回黑洞，而不是直接退出笔记
+        if (::holePreview.isInitialized && holePreview.visibility == View.VISIBLE) {
+            holeSuck(true)
+            return
+        }
         if (showingLook) toggleLook() else super.onBackPressed()
     }
 

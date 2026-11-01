@@ -214,6 +214,25 @@ class HoleFx(private val density: Float) {
     }
 
     /**
+     * **落定**：把「视觉中心」收成「逻辑中心」。
+     *
+     * 绘制用的是 `cx + driftX`，抓取/持久化用的是 `cx`。如果不收，拖过一次之后
+     * 两者会永久差一个漂移量：下一次抓洞可能抓空，保存的位置也会和看到的位置差一截。
+     * 松手 / 吞完时调它 —— 洞停在现在看起来的位置，不会回弹。
+     */
+    fun settle() {
+        val vx = cx + driftX
+        val vy = cy + driftY
+        cx = vx
+        cy = vy
+        tx = vx
+        ty = vy
+        driftX = 0f
+        driftY = 0f
+        driftT = 0f
+    }
+
+    /**
      * 把洞夹进视野里 —— **保证整颗（含吸积盘）都看得见**。
      *
      * 用户实测："黑洞不是完整的" —— 因为盘有半径的 [diskOuter] 倍，

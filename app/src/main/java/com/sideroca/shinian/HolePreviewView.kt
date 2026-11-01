@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import kotlin.math.abs
 
 /**
  * 笔记编辑器里的「黑洞预览」覆盖层。
@@ -50,6 +51,12 @@ class HolePreviewView @JvmOverloads constructor(
     private val warpHidden = ArrayList<Pair<View, Int>>()
     private var hasDrawn = false
     private var recapturing = false
+    /** 点右上角 ✕ 收回预览：预览期间整页是快照，工具栏点不到，必须留一个“活”的出口 */
+    var onCloseRequest: (() -> Unit)? = null
+    private var closePressed = false
+    private val closeFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val closeStroke = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val closeGlyph = Paint(Paint.ANTI_ALIAS_FLAG)
     private val globalLayout = ViewTreeObserver.OnGlobalLayoutListener {
         if (visibility != VISIBLE || warpBitmap == null || recapturing) return@OnGlobalLayoutListener
         val root = parent as? ViewGroup ?: return@OnGlobalLayoutListener
@@ -156,15 +163,35 @@ class HolePreviewView @JvmOverloads constructor(
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (visibility != VISIBLE) return false
-        val dx = e.x - hole.cx
-        val dy = e.y - hole.cy
+        // ✕ 是预览期间唯一“活着”的控件：整页快照把工具栏藏了，必须留这个出口
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && closeHit(e.x, e.y)) {
+            closePressed = true
+            return true
+        }
+        if (closePressed) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> return true
+                MotionEvent.ACTION_UP -> {
+                    val hit = closeHit(e.x, e.y)
+                    closePressed = false
+                    if (hit) onCloseRequest?.invoke()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    closePressed = false
+                    return true
+                }
+            }
+        }
+        val dx = e.x - hole.visualCx()
+        val dy = e.y - hole.visualCy()
         val grab = (hole.radius * 2.4f).coerceAtLeast(dp(22f).toFloat())
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (dx * dx + dy * dy > grab * grab) return false
                 holding = true
-                dragOffX = hole.cx - e.x
-                dragOffY = hole.cy - e.y
+                dragOffX = hole.visualCx() - e.x
+                dragOffY = hole.visualCy() - e.y
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -185,9 +212,38 @@ class HolePreviewView @JvmOverloads constructor(
         return holding
     }
 
+    private fun closeCx(): Float = (width - dp(24f) - dp(15f)).toFloat()
+    private fun closeCy(): Float = (dp(24f) + dp(15f)).toFloat()
+
+    private fun closeHit(x: Float, y: Float): Boolean {
+        if (width <= 0) return false
+        return abs(x - closeCx()) <= dp(24f) && abs(y - closeCy()) <= dp(24f)
+    }
+
+    /** 9sp 小符号 + 48dp 判定；纸色半透明底，任何壁纸上都看得见 */
+    private fun drawClose(canvas: Canvas) {
+        val cx = closeCx()
+        val cy = closeCy()
+        val r = dp(15f).toFloat()
+        closeFill.style = Paint.Style.FILL
+        closeFill.color = android.graphics.Color.argb(242, 251, 248, 240)
+        canvas.drawCircle(cx, cy, r, closeFill)
+        closeStroke.style = Paint.Style.STROKE
+        closeStroke.strokeWidth = dp(0.8f).toFloat()
+        closeStroke.color = android.graphics.Color.argb(51, 141, 131, 112)
+        canvas.drawCircle(cx, cy, r, closeStroke)
+        closeGlyph.color = android.graphics.Color.rgb(35, 32, 26)
+        closeGlyph.textAlign = Paint.Align.CENTER
+        closeGlyph.textSize = 9f * resources.displayMetrics.scaledDensity
+        val fm = closeGlyph.fontMetrics
+        val baseline = cy - (fm.ascent + fm.descent) / 2f
+        canvas.drawText("×", cx, baseline, closeGlyph)
+    }
+
     fun hideHole() {
         showToken++
         holding = false
+        closePressed = false
         hole.alwaysVisible = false
         hole.resetAll()
         visibility = GONE
@@ -209,6 +265,7 @@ class HolePreviewView @JvmOverloads constructor(
         hasDrawn = true
         drawWarp(canvas)
         if (hole.draw(canvas)) postInvalidateOnAnimation()
+        drawClose(canvas)
     }
 
     private fun drawWarp(canvas: Canvas) {
