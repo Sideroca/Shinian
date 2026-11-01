@@ -37,6 +37,7 @@ class HolePreviewView @JvmOverloads constructor(
     private var holding = false
     private var dragOffX = 0f
     private var dragOffY = 0f
+    private var targetView: View? = null
     private var targetLeft = 0f
     private var targetTop = 0f
 
@@ -76,29 +77,37 @@ class HolePreviewView @JvmOverloads constructor(
             getLocationOnScreen(ol)
             hole.moveTo(screenX - ol[0], screenY - ol[1])
             hole.clampInto(width, height, dp(2f).toFloat())
-            captureRoot(ol)
+            targetView = target
             invalidate()
         }
     }
 
-    /** 拍整页快照（含背景/正文/工具栏）；不隐藏任何实时内容。 */
-    private fun captureRoot(ol: IntArray) {
+    /** 只截「编辑器正文」这块矩形（含它背后的纸/壁纸），不截工具栏/键盘，避免幽灵按钮。 */
+    private fun captureTarget(target: View) {
         val root = parent as? ViewGroup ?: return
-        if (root.width <= 0 || root.height <= 0) return
+        if (target.width <= 0 || target.height <= 0) return
         try {
+            val ol = IntArray(2)
+            val tl = IntArray(2)
+            getLocationOnScreen(ol)
+            target.getLocationOnScreen(tl)
+            val left = (tl[0] - ol[0]).toFloat()
+            val top = (tl[1] - ol[1]).toFloat()
+            val bmp = Bitmap.createBitmap(target.width, target.height, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.translate(-left, -top)
             val was = visibility
             visibility = INVISIBLE
-            val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             try {
-                root.draw(Canvas(bmp))
+                root.draw(c)
             } finally {
                 visibility = was
             }
             warpBitmap?.recycle()
             warpBitmap = bmp
             meshVerts = FloatArray((meshCols + 1) * (meshRows + 1) * 2)
-            targetLeft = -ol[0].toFloat()
-            targetTop = -ol[1].toFloat()
+            targetLeft = left
+            targetTop = top
         } catch (t: Throwable) {
             Logs.e("HolePreview", t, "预览快照失败")
             warpBitmap = null
@@ -121,6 +130,8 @@ class HolePreviewView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!holding) return false
+                // 召唤时只画洞，不弯字；第一次真正移动才开始拍快照并施力
+                if (warpBitmap == null) targetView?.let { captureTarget(it) }
                 hole.moveTo(e.x + dragOffX, e.y + dragOffY)
                 hole.clampInto(width, height, dp(2f).toFloat())
                 invalidate()
@@ -141,6 +152,7 @@ class HolePreviewView @JvmOverloads constructor(
         hole.alwaysVisible = false
         hole.resetAll()
         visibility = GONE
+        targetView = null
         warpBitmap?.recycle()
         warpBitmap = null
         meshVerts = null
@@ -162,9 +174,9 @@ class HolePreviewView @JvmOverloads constructor(
         if (w <= 1f || h <= 1f) return
         val cx = hole.visualCx()
         val cy = hole.visualCy()
-        val R = (hole.radius * hole.diskOuter * 3.2f)
-            .coerceAtLeast(130f * d)
-        val strength = R * 0.30f
+        val R = (hole.radius * 3.8f)
+            .coerceAtLeast(92f * d)
+        val strength = R * 0.22f
         var k = 0
         for (row in 0..meshRows) {
             val sy = h * row / meshRows

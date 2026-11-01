@@ -108,7 +108,8 @@ class MainActivity : AppCompatActivity() {
         // ── 垃圾桶 → 固定黑洞 ──
         // 黑洞画在覆盖层上；垃圾桶原来的图标全部隐藏，只留 trashDisc 当"位置锚点"
         holeView = findViewById(R.id.holeView)
-        holeView.lensTarget = findViewById(R.id.mainContent)
+        // 不在首页常驻 RenderEffect：缩放/拖动时它会让整层画面闪；拖动洞的弯折由整页网格快照负责
+        holeView.lensTarget = null
         findViewById<android.widget.ImageView>(R.id.trashCan).visibility = View.GONE
         findViewById<TextView>(R.id.trashX).visibility = View.GONE
         findViewById<FrameLayout>(R.id.trashDisc).background = null
@@ -170,31 +171,37 @@ class MainActivity : AppCompatActivity() {
         })
 
         // 单指拖动（在网格空白处平移画布，松手不归位）
-        var panLX = 0f
-        var panLY = 0f
-        box.isClickable = true
-        box.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    panLX = e.rawX
-                    panLY = e.rawY
-                    false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (e.pointerCount == 1) {
-                        canvasTx += e.rawX - panLX
-                        canvasTy += e.rawY - panLY
+        // 也挂到 mainContent 上：内容被放大后，边缘会跑到 rowsBox 的外面，
+        // 只在 rowsBox 上监听会出现“边缘拖不动”的情况。
+        fun installPan(v: View) {
+            var panLX = 0f
+            var panLY = 0f
+            v.isClickable = true
+            v.setOnTouchListener { _, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
                         panLX = e.rawX
                         panLY = e.rawY
-                        applyCanvas()
-                        true
-                    } else {
                         false
                     }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (e.pointerCount == 1) {
+                            canvasTx += e.rawX - panLX
+                            canvasTy += e.rawY - panLY
+                            panLX = e.rawX
+                            panLY = e.rawY
+                            applyCanvas()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
                 }
-                else -> false
             }
         }
+        installPan(box)
+        findViewById<LinearLayout>(R.id.mainContent)?.let { installPan(it) }
 
         applyLook()
         fillRows()

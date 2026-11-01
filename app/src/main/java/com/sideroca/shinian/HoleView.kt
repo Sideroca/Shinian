@@ -271,7 +271,7 @@ class HoleView @JvmOverloads constructor(
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val dx = e.x - hole.cx
         val dy = e.y - hole.cy
-        val grab = hole.radius * hole.diskOuter * 0.95f
+        val grab = (hole.radius * 1.35f).coerceAtLeast(20f * resources.displayMetrics.density)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (dx * dx + dy * dy > grab * grab) return false     // 不在洞上 → 放行给画布
