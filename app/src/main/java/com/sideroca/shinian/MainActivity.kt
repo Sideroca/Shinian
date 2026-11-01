@@ -66,9 +66,16 @@ class MainActivity : AppCompatActivity() {
     private val minZoom = 0.1f
     private val maxZoom = 4f
 
-    private var canvasScale = 1f
-    private var canvasTx = 0f
-    private var canvasTy = 0f
+    private var canvasScale: Float
+        get() = canvasView.state.scale
+        set(v) { canvasView.state = canvasView.state.copy(scale = v) }
+    private var canvasTx: Float
+        get() = canvasView.state.tx
+        set(v) { canvasView.state = canvasView.state.copy(tx = v) }
+    private var canvasTy: Float
+        get() = canvasView.state.ty
+        set(v) { canvasView.state = canvasView.state.copy(ty = v) }
+    private lateinit var canvasView: CanvasView
 
     /**
      * 「纸」有多大（局部坐标允许的范围 = 这个倍数 × 一屏）。
@@ -99,6 +106,9 @@ class MainActivity : AppCompatActivity() {
         }.start()
         Logs.i("App", "拾念启动 v" + BuildConfig.VERSION_NAME + " · 笔记 " + Repo.allNotes().size + " 条")
         setContentView(R.layout.activity_main)
+        canvasView = findViewById(R.id.rowsBox)
+        canvasView.onTransformChanged = { applyCanvas() }
+        canvasView.onDoubleTap = { fitCanvas(canvasView) }
 
         // 「外观」现在是一个**独立整页**（原来贴在底部的半屏面板已作废）
         findViewById<TextView>(R.id.btnAppear).setOnClickListener {
@@ -218,120 +228,6 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        // 单指拖动（在网格空白处平移画布，松手不归位）
-        // 也挂到 mainContent 上：内容被放大后，边缘会跑到 rowsBox 的外面，
-        // 只在 rowsBox 上监听会出现“边缘拖不动”的情况。
-        fun installPan(v: View) {
-            var panLX = 0f
-            var panLY = 0f
-            var panId = -1
-            var downX = 0f
-            var downY = 0f
-            var moved = false
-            var lastTapAt = 0L
-            var lastTapX = 0f
-            var lastTapY = 0f
-            val slop = ViewConfiguration.get(this).scaledTouchSlop
-            fun idxOf(e: MotionEvent, id: Int): Int {
-                for (i in 0 until e.pointerCount) if (e.getPointerId(i) == id) return i
-                return -1
-            }
-            // ★ 必须用屏幕坐标：rowsBox 自己被 scale/translate 过，e.getX(i) 是局部坐标，
-            //   把它加进 canvasTx（屏幕像素）会形成“位移→局部坐标→再位移”的正反馈。
-            fun rawXOf(e: MotionEvent, i: Int): Float =
-                if (android.os.Build.VERSION.SDK_INT >= 29) e.getRawX(i)
-                else e.getX(i) + (e.rawX - e.getX(0))
-            fun rawYOf(e: MotionEvent, i: Int): Float =
-                if (android.os.Build.VERSION.SDK_INT >= 29) e.getRawY(i)
-                else e.getY(i) + (e.rawY - e.getY(0))
-            v.isClickable = true
-            v.setOnTouchListener { _, e ->
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        canvasAnim?.cancel()
-                        panId = e.getPointerId(0)
-                        panLX = rawXOf(e, 0)
-                        panLY = rawYOf(e, 0)
-                        downX = panLX
-                        downY = panLY
-                        moved = false
-                        Diagnostics.touch("PAN_DOWN", e.rawX, e.rawY, Diagnostics.stats(this))
-                        false
-                    }
-                    MotionEvent.ACTION_POINTER_DOWN -> {
-                        // 两指落下 = 捏合缩放；立刻停止平移，别和 ScaleGestureDetector 抢
-                        panId = -1
-                        moved = true
-                        false
-                    }
-                    MotionEvent.ACTION_POINTER_UP -> {
-                        // 抬起的是正在平移的那根手指：把起点重置到“剩下那根手指的当前位置”，
-                        // 否则下一帧会用旧起点算出一个巨大的位移（画布瞬跳）。
-                        if (e.getPointerId(e.actionIndex) == panId) {
-                            panId = -1
-                            if (e.pointerCount > 1) {
-                                val remain = if (e.actionIndex == 0) 1 else 0
-                                panId = e.getPointerId(remain)
-                                panLX = rawXOf(e, remain)
-                                panLY = rawYOf(e, remain)
-                            }
-                        }
-                        false
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (panId < 0 || e.pointerCount != 1 || scaleDetector.isInProgress) {
-                            moved = true
-                            false
-                        } else {
-                            val i = idxOf(e, panId)
-                            if (i < 0) {
-                                false
-                            } else {
-                                val x = rawXOf(e, i)
-                                val y = rawYOf(e, i)
-                                if (abs(x - downX) > slop || abs(y - downY) > slop) moved = true
-                                canvasTx += x - panLX
-                                canvasTy += y - panLY
-                                panLX = x
-                                panLY = y
-                                applyCanvas()
-                                true
-                            }
-                        }
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        // 空白处双击 = 视角归位（不新增按钮，也不影响单指拖动/双指缩放）
-                        if (!moved && !scaleDetector.isInProgress) {
-                            val now = android.os.SystemClock.uptimeMillis()
-                            if (now - lastTapAt in 1..320 &&
-                                abs(e.rawX - lastTapX) < dp(28f) && abs(e.rawY - lastTapY) < dp(28f)
-                            ) {
-                                lastTapAt = 0L
-                                fitCanvas(findViewById<FrameLayout>(R.id.rowsBox))
-                            } else {
-                                lastTapAt = now
-                                lastTapX = e.rawX
-                                lastTapY = e.rawY
-                            }
-                        }
-                        panId = -1
-                        if (!moved) {
-                            Diagnostics.touch("PAN_TAP", e.rawX, e.rawY)
-                        } else {
-                            Diagnostics.event("PAN_UP moved=true")
-                        }
-                        false
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        panId = -1
-                        false
-                    }
-                    else -> false
-                }
-            }
-        }
-        installPan(box)
-        findViewById<LinearLayout>(R.id.mainContent)?.let { installPan(it) }
 
         applyLook()
         // 首屏只由 onResume 渲染一次：onCreate 再调一次会把刚启动的入场动画整体重建掉
@@ -592,13 +488,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyCanvas() {
         clampCanvas()
-        val box = findViewById<FrameLayout>(R.id.rowsBox)
-        box.pivotX = 0f
-        box.pivotY = 0f
-        box.scaleX = canvasScale
-        box.scaleY = canvasScale
-        box.translationX = canvasTx
-        box.translationY = canvasTy
+        canvasView.applyTransform()
         Diagnostics.canvas(canvasScale, canvasTx, canvasTy)
     }
 

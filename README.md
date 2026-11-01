@@ -3,6 +3,15 @@
 自用笔记应用（Android · Kotlin）。设计原型在本地工作区 `拾念/`，本仓库是正式 App 的代码。
 
 ## 当前版本
+**v1.2.1**：CanvasView 壳落地——单指平移/双击归位从 MainActivity 退休。
+- `rowsBox` 现在是 `CanvasView`（`FrameLayout` 子类），持有 `CanvasMath.State`，自己应用 scale/translation。
+- **单指平移只由 CanvasView 负责**：不再同时挂 `rowsBox` + `mainContent` 两个 listener；不再有“局部坐标加进屏幕像素”的入口。
+- **双击空白归位**也移到 CanvasView；`fitCanvas` 仍由 MainActivity 提供。
+- 双指缩放暂时仍由 Activity 的 `ScaleGestureDetector` 负责（黑洞/笔记/预览的多指取消逻辑共用），下一版再收进 CanvasView。
+- 新增 `CanvasViewTest`：0.6× 下拖 60px，`state.tx` 必须只加 60，不能变成 100；15/15 测试 PASS。
+- 黑洞内拉、影响范围滑条、运行监测、v1.2.0 的备份原子化/plain 回退全部保留。
+- 未做：folderId / 坐标归一化（Room 迁移，下一版单独做）。
+
 **v1.2.0**：地基版——不碰外观，先给“再加功能不会塌”的地方打桩。
 - **CanvasMath**：从 `MainActivity` 抽出画布纯数学（消毒 / 边界夹取 / 焦点缩放 / 屏幕↔画布），纯 JVM 可测；新增 5 个 `CanvasMathTest`（含 7339 万 tx、NaN/Inf、焦点缩放、内容可见性）。
 - **备份导入原子化**：先解压媒体到 `cache/import_*` → 验证 `shinian.json`/版本 → **导入前自动快照** → `Repo.transaction` 单事务写 pages/folders/notes → 事务成功后才把媒体落盘；坏备份不会留下半套数据，导入失败整体回滚。
