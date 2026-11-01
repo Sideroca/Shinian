@@ -43,6 +43,8 @@ class MainActivity : AppCompatActivity() {
     private var trashHot = false
     private var dragNote: Note? = null
     private val noteViews = mutableListOf<View>()
+    /** 「外观」连点防抖：避免一次没看到转场就连开好几个设置页 */
+    private var lastAppearTap = 0L
 
     // ===== 画布（缩放/拖动）=====
     /** 画布缩放的上下限。「无限变小」是用户明确要的 —— 0.1 已经足够把整张纸收进视野 */
@@ -85,6 +87,9 @@ class MainActivity : AppCompatActivity() {
 
         // 「外观」现在是一个**独立整页**（原来贴在底部的半屏面板已作废）
         findViewById<TextView>(R.id.btnAppear).setOnClickListener {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastAppearTap < 600L) return@setOnClickListener
+            lastAppearTap = now
             startActivity(Intent(this, LookActivity::class.java))
         }
         Touch.press(findViewById(R.id.btnAppear), 0.95f)

@@ -67,7 +67,10 @@
             android:id="@+id/tvLook"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:padding="8dp"
+            android:gravity="center"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:padding="10dp"
             android:text="外观"
             android:textColor="@color/ink"
             android:textSize="14sp" />

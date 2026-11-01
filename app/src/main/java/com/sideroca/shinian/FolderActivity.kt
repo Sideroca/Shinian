@@ -96,7 +96,12 @@ class FolderActivity : AppCompatActivity() {
         }
         Touch.press(findViewById(R.id.fabAddNote), 0.92f)
 
-        findViewById<TextView>(R.id.tvLookF).setOnClickListener { toggleLookF() }
+        findViewById<TextView>(R.id.tvLookF).setOnClickListener {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastLookTap < 420L) return@setOnClickListener
+            lastLookTap = now
+            toggleLookF()
+        }
         findViewById<TextView>(R.id.lookCloseF).setOnClickListener { toggleLookF() }
         // 首次进入某文件夹：把现有通用配置当作起点继承，之后各文件夹独立
         if (!Settings.prefHas("wall_$wallKey")) Settings.setWall(wallKey, Settings.wall("stack"))
@@ -574,6 +579,8 @@ class FolderActivity : AppCompatActivity() {
     private fun openEditor(n: Note) {
         startActivity(Intent(this, EditActivity::class.java).putExtra("id", n.id))
     }
+
+    private var lastLookTap = 0L
 
     private fun toggleLookF() {
         val p = findViewById<LinearLayout>(R.id.lookPanelF)

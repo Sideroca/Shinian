@@ -187,7 +187,14 @@ class EditActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<TextView>(R.id.tvLook).setOnClickListener { toggleLook() }
+        findViewById<TextView>(R.id.tvLook).setOnClickListener {
+            // 面板从底部展开有 ~150ms 动画；手指连点时第二次会被当成“收起”，
+            // 看起来就像“点好几下才弹出来”。这里做一个很短的防抖。
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastLookTap < 420L) return@setOnClickListener
+            lastLookTap = now
+            toggleLook()
+        }
         // 长按「外观」→ 这篇笔记的版式预览（带 id；在预览页里可把曲面/曲率存回来）
         findViewById<TextView>(R.id.tvLook).setOnLongClickListener {
             startActivity(
@@ -1820,6 +1827,8 @@ class EditActivity : AppCompatActivity() {
         findViewById<View>(R.id.bgImage).visibility = View.GONE
         findViewById<View>(R.id.bgScrim).visibility = View.GONE
     }
+
+    private var lastLookTap = 0L
 
     private fun toggleLook() {
         showingLook = !showingLook
