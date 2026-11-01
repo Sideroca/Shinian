@@ -226,6 +226,15 @@ object Settings {
     /** -1 = 还没拖过 → 用默认位置（底部居中） */
     fun bhPosY(): Float = sp.getFloat("bh_pos_y", -1f)
 
+    /** 黑洞拖动时的透镜方向：0 = 外扩（透镜），1 = 内拉（吸引） */
+    fun bhLensMode(): Int = sp.getInt("bh_lens_mode", 1).coerceIn(0, 1)
+    fun setBhLensMode(m: Int) = sp.edit().putInt("bh_lens_mode", m.coerceIn(0, 1)).apply()
+
+    /** 黑洞拖动时的影响范围倍数（只影响透镜半径，不改洞本身大小） */
+    fun bhLensScale(): Float = sp.getFloat("bh_lens_scale", 1f).coerceIn(0.5f, 1.5f)
+    fun setBhLensScale(v: Float) =
+        sp.edit().putFloat("bh_lens_scale", v.coerceIn(0.5f, 1.5f)).apply()
+
     fun setBhPos(x: Float, y: Float) {
         sp.edit().putFloat("bh_pos_x", x).putFloat("bh_pos_y", y).apply()
     }

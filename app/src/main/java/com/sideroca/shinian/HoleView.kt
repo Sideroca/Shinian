@@ -53,6 +53,11 @@ class HoleView @JvmOverloads constructor(
             }
         }
 
+    /** 拖动透镜方向：0 = 外扩（透镜），1 = 内拉（吸引） */
+    var lensMode = 1
+    /** 拖动透镜半径倍数（只影响影响范围，不改洞本身） */
+    var lensScale = 1f
+
     /** 黑洞周围的内容（文字/卡片）——引力透镜作用在它上面，洞本体不参与 */
     var lensTarget: View? = null
         set(v) {
@@ -155,9 +160,12 @@ class HoleView @JvmOverloads constructor(
         if (w <= 1f || h <= 1f) return
         val cx = hole.visualCx()
         val cy = hole.visualCy()
-        val R = (hole.radius * hole.diskOuter * 3.15f)
+        val baseR = hole.radius * hole.diskOuter * 3.15f
+        val R = (baseR * lensScale)
             .coerceAtLeast(150f * resources.displayMetrics.density)
-        val strength = R * 0.30f
+        // 正号 = 外扩（背景被推离洞）；负号 = 内拉（内容朝洞心收）
+        val strength = R * 0.30f * (if (lensMode == 1) -1f else 1f)
+        val swirl = if (lensMode == 1) 0.46f else 0.34f
         var k = 0
         for (row in 0..meshRows) {
             val sy = h * row / meshRows
@@ -173,8 +181,9 @@ class HoleView @JvmOverloads constructor(
                     val q = r / R
                     val fall = 1f - q
                     val pull = strength * fall * fall
-                    val ang = kotlin.math.atan2(dy, dx) + 0.34f * fall * fall
-                    val rr = r + pull
+                    val ang = kotlin.math.atan2(dy, dx) + swirl * fall * fall
+                    // 内拉时 r - pull 可能小于 0：夹到洞心，别让采样跑出画布
+                    val rr = (r + pull).coerceIn(0.5f, R * 1.35f)
                     verts[k++] = cx + kotlin.math.cos(ang) * rr
                     verts[k++] = cy + kotlin.math.sin(ang) * rr
                 }

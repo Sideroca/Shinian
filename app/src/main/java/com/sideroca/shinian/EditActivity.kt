@@ -1334,7 +1334,7 @@ class EditActivity : AppCompatActivity() {
         val padX0 = etContent.totalPaddingLeft.toFloat()
         val padY0 = etContent.totalPaddingTop.toFloat()
         val host0 = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
-        val small0 = maxOf(host0 * 0.034f, dp(14f).toFloat())
+        val small0 = maxOf(host0 * 0.038f, dp(15f).toFloat())
 
         // ★ 预览改成「光标处召唤」：不必先选中文字；有选区时也放在当前光标处。
         if (preview) {
@@ -1392,7 +1392,7 @@ class EditActivity : AppCompatActivity() {
         val hostH = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
         // ★ 预览：小而精致。半径取「画面高 × 1.4%」与 8dp 的较大者；
         //   吞噬时同样从这里起步，再随吞掉的字数慢慢长大（见 HoleFx.suck/draw）。
-        val smallR = maxOf(hostH * 0.020f, dp(10f).toFloat())
+        val smallR = maxOf(hostH * 0.024f, dp(11f).toFloat())
         h.setRadius(smallR)
         h.radiusMax = maxOf(hostH * 0.105f, smallR * 2f)
         h.diskOuter = 2.4f                       // 盘的外缘倍数（别太大，否则贴边就被切）

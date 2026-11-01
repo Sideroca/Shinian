@@ -27,6 +27,9 @@ class MainActivity : AppCompatActivity() {
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
 
+    /** rowsBox 现在延伸到屏幕底边（为了最外围笔记可触摸）；网格/视角/黑洞默认位仍按「减去底部 74dp」算 */
+    private fun canvasH(box: View): Int = (box.height - dp(74f)).coerceAtLeast(1)
+
     private var firstRows = true
     private var curPage = 1L
     /** 防止 rowsBox 还没测量时反复 post 渲染（首屏重建两次会把入场动画直接抹掉） */
@@ -47,6 +50,11 @@ class MainActivity : AppCompatActivity() {
     private var trashHot = false
     private var dragNote: Note? = null
     private val noteViews = mutableListOf<View>()
+    /** 直接命中：内容可能画在 rowsBox 布局边界外，正常子树分不到触摸；这里按屏幕矩形直接派给块 */
+    private var directTarget: View? = null
+    private val directLoc = IntArray(2)
+    private var directSx = 1f
+    private var directSy = 1f
     /** 「外观」连点防抖：避免一次没看到转场就连开好几个设置页 */
     private var lastAppearTap = 0L
 
@@ -120,7 +128,9 @@ class MainActivity : AppCompatActivity() {
         holeView.post { placeHole() }
         // 根布局尺寸变化（旋转 / 键盘开合）时重新摆洞：否则它会留在旧坐标，或者被屏幕裁掉
         findViewById<View>(android.R.id.content).addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if (r - l != or - ol || b - t != ob - ot) holeView.post { placeHole() }
+            if (r - l != or - ol || b - t != ob - ot) {
+                holeView.post { placeHole() }
+            }
         }
 
         // 底部搜索条（留在本页：搜索模式）/ 正文字体 / 备份与恢复 / 回收站
@@ -167,8 +177,14 @@ class MainActivity : AppCompatActivity() {
                 val old = canvasScale
                 val ns = (old * d.scaleFactor).coerceIn(minZoom, maxZoom)
                 if (abs(ns - old) < 0.001f) return true
-                val px = d.focusX - box.left
-                val py = d.focusY - box.top
+                // ★ 手指落在离内容很远的空白处时，焦点会贴着屏幕边缘，缩放会把整簇内容推到视野外。
+                //   把焦点夹到「内容包围盒 + 48dp」内：仍然跟手，但不会把内容越推越远。
+                val cb = contentBoundsInViewport(box)
+                val m = dp(48f).toFloat()
+                val fx = if (cb != null) d.focusX.coerceIn(cb.left - m, cb.right + m) else d.focusX
+                val fy = if (cb != null) d.focusY.coerceIn(cb.top - m, cb.bottom + m) else d.focusY
+                val px = fx - box.left
+                val py = fy - box.top
                 val flX = (px - canvasTx) / old
                 val flY = (py - canvasTy) / old
                 canvasScale = ns
@@ -176,6 +192,11 @@ class MainActivity : AppCompatActivity() {
                 canvasTy = py - ns * flY
                 applyCanvas()
                 return true
+            }
+
+            override fun onScaleEnd(detector: android.view.ScaleGestureDetector) {
+                // 兜底：如果捏合后大半个画布都不在视野里，自动做一次“视角归位”
+                box.postDelayed({ recoverIfMostlyOffscreen(box) }, 120L)
             }
         })
 
@@ -309,6 +330,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         canvasAnim?.cancel()
+        directTarget = null
         if (dragGhost != null) endDrag(0f, 0f, true)
         getSharedPreferences("canvas", MODE_PRIVATE).edit()
             .putFloat("s", canvasScale)
@@ -335,7 +357,94 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (t: Throwable) {
         }
+        // ★ 内容可能画在 rowsBox 的布局边界外（clipChildren=false 只保证看得见）。
+        //   正常子树分不到这种触摸；这里按屏幕矩形直接命中块，再把事件按块本地坐标派进去。
+        if (proxyBlockTouch(ev)) return true
         return super.dispatchTouchEvent(ev)
+    }
+
+    /** 画布上的块可视矩形直接命中（不依赖 rowsBox 的布局边界） */
+    private fun findBlockAtScreen(x: Float, y: Float): View? {
+        fun hit(v: View): Boolean {
+            if (v.visibility != View.VISIBLE) return false
+            val l = IntArray(2)
+            v.getLocationOnScreen(l)
+            val w = v.width * v.scaleX * canvasScale
+            val h = v.height * v.scaleY * canvasScale
+            return x >= l[0] && x <= l[0] + w && y >= l[1] && y <= l[1] + h
+        }
+        for (v in blockViews.values.reversed()) if (hit(v)) return v
+        for (v in noteViews.asReversed()) if (hit(v)) return v
+        return null
+    }
+
+    private fun screenRectContains(v: View?, x: Float, y: Float): Boolean {
+        if (v == null || v.visibility != View.VISIBLE) return false
+        val l = IntArray(2)
+        v.getLocationOnScreen(l)
+        return x >= l[0] && x <= l[0] + v.width && y >= l[1] && y <= l[1] + v.height
+    }
+
+    private fun dispatchToDirect(ev: MotionEvent): Boolean {
+        val v = directTarget ?: return false
+        if (directSx <= 0.01f || directSy <= 0.01f) return false
+        val copy = MotionEvent.obtain(ev)
+        // setLocation 改的是本地坐标；rawX/rawY 仍是屏幕坐标，拖拽逻辑不受影响
+        copy.setLocation(
+            (ev.rawX - directLoc[0]) / directSx,
+            (ev.rawY - directLoc[1]) / directSy
+        )
+        val handled = try {
+            v.dispatchTouchEvent(copy)
+        } catch (t: Throwable) {
+            Logs.e("MainActivity", t, "直接派发到块失败")
+            false
+        }
+        copy.recycle()
+        return handled
+    }
+
+    private fun proxyBlockTouch(ev: MotionEvent): Boolean {
+        val action = ev.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            directTarget = null
+            if (searchMode || dragGhost != null) return false
+            val box = findViewById<View>(R.id.rowsBox) ?: return false
+            // 顶栏 / 分页条 / 底栏 / 黑洞优先，别抢它们的触摸
+            if (ev.rawY < box.top) return false
+            if (screenRectContains(findViewById(R.id.pageBar), ev.rawX, ev.rawY)) return false
+            if (screenRectContains(findViewById(R.id.bottomBar), ev.rawX, ev.rawY)) return false
+            if (this::holeView.isInitialized) {
+                val hl = IntArray(2)
+                holeView.getLocationOnScreen(hl)
+                val hx = hl[0] + holeView.hole.visualCx()
+                val hy = hl[1] + holeView.hole.visualCy()
+                val r = maxOf(
+                    dp(52f).toFloat(),
+                    holeView.hole.radius * holeView.hole.flare * 1.35f
+                )
+                val dx = ev.rawX - hx
+                val dy = ev.rawY - hy
+                if (dx * dx + dy * dy < r * r) return false
+            }
+            val v = findBlockAtScreen(ev.rawX, ev.rawY) ?: return false
+            directTarget = v
+            v.getLocationOnScreen(directLoc)
+            directSx = (v.scaleX * canvasScale).coerceAtLeast(0.01f)
+            directSy = (v.scaleY * canvasScale).coerceAtLeast(0.01f)
+            if (!dispatchToDirect(ev)) {
+                directTarget = null
+                return false
+            }
+            return true
+        }
+        if (directTarget == null) return false
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            dispatchToDirect(ev)
+            directTarget = null
+            return true
+        }
+        return dispatchToDirect(ev)
     }
 
     private fun applyCanvas() {
@@ -507,6 +616,7 @@ class MainActivity : AppCompatActivity() {
             "v" + BuildConfig.VERSION_NAME + " · 共 " + total + " 条 · 本机存储"
 
         val box = findViewById<FrameLayout>(R.id.rowsBox)
+        directTarget = null
         // 还没测量：只排一次重绘。原来每次 fillRows 都 post，首屏会渲染两遍、入场动画被抹掉
         if (box.width == 0) {
             if (!renderQueued) {
@@ -528,7 +638,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 自由摆放渲染：没拖过的用网格位；拖动过的固定在自定义坐标 */
     private fun layoutBlocks(box: FrameLayout, list: List<FolderEntity>, counts: Map<String, Int>) {
-        val grid = computeGrid(list, box.width, box.height)
+        val grid = computeGrid(list, box.width, canvasH(box))
 
         for ((i, f) in list.withIndex()) {
             val sz = blockSizeOf(f.name, box.width)
@@ -544,7 +654,7 @@ class MainActivity : AppCompatActivity() {
             val tx = if (custom) f.fx else (if (g != null) g[0].toFloat() else dp(6f).toFloat())
             val ty = if (custom) f.fy else (if (g != null) g[1].toFloat() else dp(6f).toFloat())
             val nx = tx.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
-            val ny = ty.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
+            val ny = ty.coerceIn(0f, (canvasH(box) * paperSpan - h).coerceAtLeast(0f))
 
             b.translationZ = dp(6f).toFloat()
             if (firstRows) {
@@ -693,14 +803,17 @@ class MainActivity : AppCompatActivity() {
         var downY = 0f
         var lastX = 0f
         var lastY = 0f
+        /** 这次手势里出现过第二根手指 = 捏合缩放，绝不能再当成长按拖拽 */
+        var multi = false
         val startDrag = Runnable {
-            if (dragGhost == null) {
+            if (dragGhost == null && !multi && !scaleDetector.isInProgress) {
                 beginDragNote(block, note, lastX, lastY)
             }
         }
         block.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    multi = false
                     downX = e.rawX
                     downY = e.rawY
                     lastX = downX
@@ -709,10 +822,21 @@ class MainActivity : AppCompatActivity() {
                     handler.postDelayed(startDrag, 380)
                     false
                 }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // 双指落下：取消长按拖拽，把控制权交给 ScaleGestureDetector
+                    multi = true
+                    handler.removeCallbacks(startDrag)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    false
+                }
                 MotionEvent.ACTION_MOVE -> {
                     lastX = e.rawX
                     lastY = e.rawY
-                    if (dragGhost != null) {
+                    if (multi || e.pointerCount > 1) {
+                        multi = true
+                        handler.removeCallbacks(startDrag)
+                        false
+                    } else if (dragGhost != null) {
                         moveDrag(e.rawX, e.rawY)
                         true
                     } else {
@@ -724,7 +848,11 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(startDrag)
-                    if (dragGhost != null) {
+                    if (multi) {
+                        multi = false
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        false
+                    } else if (dragGhost != null) {
                         endDrag(e.rawX, e.rawY, false)
                         true
                     } else {
@@ -734,6 +862,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(startDrag)
+                    multi = false
                     if (dragGhost != null) {
                         endDrag(lastX, lastY, true)
                     } else {
@@ -787,7 +916,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
         applyTrashColors()
-        holeView.active = true          // 黑洞活过来（漂移 + 连续刷帧）
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
@@ -848,7 +976,7 @@ class MainActivity : AppCompatActivity() {
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         if (box.width == 0) return
         val list = Repo.folders().filter { it.pageId == curPage }
-        val grid = computeGrid(list, box.width, box.height)
+        val grid = computeGrid(list, box.width, canvasH(box))
         var i = 0
         for (f in list) {
             val v = blockViews[f.name] ?: continue
@@ -867,7 +995,7 @@ class MainActivity : AppCompatActivity() {
         val nw = dp(150f).toFloat()
         val nh = dp(138f).toFloat()
         val maxNX = (box.width * paperSpan - nw).coerceAtLeast(0f)
-        val maxNY = (box.height * paperSpan - nh).coerceAtLeast(0f)
+        val maxNY = (canvasH(box) * paperSpan - nh).coerceAtLeast(0f)
         for ((idx, n) in notes.withIndex()) {
             val v = noteViews.getOrNull(idx) ?: continue
             val nx = n.hx.coerceIn(0f, maxNX)
@@ -888,6 +1016,54 @@ class MainActivity : AppCompatActivity() {
         //   （用户原话："有时候这种位移会导致他们全部跑到屏幕外面去，我找都找不到"）
         box.postDelayed({ fitCanvas(box) }, (320L + i * 20L))
         Toast.makeText(this, "已整理 · 视角已归位", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * 当前所有块在「mainContent 坐标」里的包围盒。
+     * 缩放时用它把焦点夹在内容附近，避免手指落在远处空白时把整簇内容推出屏幕。
+     */
+    private fun contentBoundsInViewport(box: FrameLayout): android.graphics.RectF? {
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        var any = false
+        fun add(v: View) {
+            if (v.width <= 0 || v.height <= 0) return
+            val l = box.left + canvasTx + v.x * canvasScale
+            val t = box.top + canvasTy + v.y * canvasScale
+            minX = minOf(minX, l)
+            minY = minOf(minY, t)
+            maxX = maxOf(maxX, l + v.width * canvasScale)
+            maxY = maxOf(maxY, t + v.height * canvasScale)
+            any = true
+        }
+        blockViews.values.forEach(::add)
+        noteViews.forEach(::add)
+        if (!any) return null
+        return android.graphics.RectF(minX, minY, maxX, maxY)
+    }
+
+    /** 捏合结束后：如果大部分块都不在视野里，自动做一次视角归位（不是删除、不是整理） */
+    private fun recoverIfMostlyOffscreen(box: FrameLayout) {
+        if (box.width <= 0 || box.height <= 0 || canvasScale <= 0f) return
+        if (dragGhost != null || searchMode) return
+        val total = blockViews.size + noteViews.size
+        if (total < 3) return
+        val vw = box.width.toFloat()
+        val vh = canvasH(box).toFloat()
+        var visible = 0
+        fun check(v: View) {
+            val cx = canvasTx + (v.x + v.width / 2f) * canvasScale
+            val cy = canvasTy + (v.y + v.height / 2f) * canvasScale
+            if (cx in 0f..vw && cy in 0f..vh) visible++
+        }
+        blockViews.values.forEach(::check)
+        noteViews.forEach(::check)
+        if (visible * 100 < total * 35) {
+            Logs.i("Home", "捏合后仅 $visible/$total 个块在视野内，自动归位")
+            fitCanvas(box)
+        }
     }
 
     /**
@@ -921,10 +1097,11 @@ class MainActivity : AppCompatActivity() {
         maxY += pad
         val cw = (maxX - minX).coerceAtLeast(1f)
         val ch = (maxY - minY).coerceAtLeast(1f)
+        val vh = canvasH(box).toFloat()
         // 只缩小不放大（放大会让人失去空间感）；下限与捏合缩放一致，免得下次一捏就跳
-        val s = minOf(box.width / cw, box.height / ch).coerceIn(minZoom, 1f)
+        val s = minOf(box.width / cw, vh / ch).coerceIn(minZoom, 1f)
         val tx = (box.width - cw * s) / 2f - minX * s
-        val ty = (box.height - ch * s) / 2f - minY * s
+        val ty = (vh - ch * s) / 2f - minY * s
         animateCanvasTo(s, tx, ty)
     }
 
@@ -1113,14 +1290,17 @@ class MainActivity : AppCompatActivity() {
         var downY = 0f
         var lastX = 0f
         var lastY = 0f
+        /** 这次手势里出现过第二根手指 = 捏合缩放，绝不能再当成长按拖拽 */
+        var multi = false
         val startDrag = Runnable {
-            if (dragGhost == null) {
+            if (dragGhost == null && !multi && !scaleDetector.isInProgress) {
                 beginDrag(block, folder, lastX, lastY)
             }
         }
         block.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    multi = false
                     downX = e.rawX
                     downY = e.rawY
                     lastX = downX
@@ -1129,10 +1309,20 @@ class MainActivity : AppCompatActivity() {
                     handler.postDelayed(startDrag, 380)
                     false
                 }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    multi = true
+                    handler.removeCallbacks(startDrag)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    false
+                }
                 MotionEvent.ACTION_MOVE -> {
                     lastX = e.rawX
                     lastY = e.rawY
-                    if (dragGhost != null) {
+                    if (multi || e.pointerCount > 1) {
+                        multi = true
+                        handler.removeCallbacks(startDrag)
+                        false
+                    } else if (dragGhost != null) {
                         moveDrag(e.rawX, e.rawY)
                         true
                     } else {
@@ -1144,7 +1334,11 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(startDrag)
-                    if (dragGhost != null) {
+                    if (multi) {
+                        multi = false
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        false
+                    } else if (dragGhost != null) {
                         endDrag(e.rawX, e.rawY, false)
                         true
                     } else {
@@ -1154,6 +1348,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(startDrag)
+                    multi = false
                     if (dragGhost != null) {
                         endDrag(lastX, lastY, true)
                     } else {
@@ -1238,7 +1433,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
         applyTrashColors()
-        holeView.active = true          // 黑洞活过来（漂移 + 连续刷帧）
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
@@ -1273,6 +1467,8 @@ class MainActivity : AppCompatActivity() {
         hole.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
         hole.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         hole.cGlow = Settings.bhColor(Palette.Slot.GLOW)
+        holeView.lensMode = Settings.bhLensMode()
+        holeView.lensScale = Settings.bhLensScale()
         // ★ 视界大小按**宿主高**算（实测规格：直径 = 宿主高 × 2.5%~12.3%）
         //   ⚠️ 踩过一次 2 倍错：初始写成 0.030（= 直径 6%）已经是声明区间的上限了。
         // radius 现在指「核半径 Rc」；核直径 = 画面高 × 8% ⇒ Rc = 高 × 4%
@@ -1284,7 +1480,7 @@ class MainActivity : AppCompatActivity() {
         //   按画布底算才能落在"能扔东西的地方"。
         val box = findViewById<View>(R.id.rowsBox)
         val need = hole.radius * hole.flare * hole.diskOuter
-        val defY = (box.top + box.height).toFloat() - need - dp(20f)
+        val defY = (box.top + canvasH(box)).toFloat() - need - dp(20f)
         val fx = Settings.bhPosX()
         val fy = Settings.bhPosY()
         hole.moveTo(
@@ -1361,6 +1557,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyTrashColors() {
         holeView.hot = trashHot
+        // 只有拖到洞口附近才让黑洞醒来（漂移/连续刷帧）；远处拖笔记时它保持休眠，不会跟着动
+        holeView.active = trashHot
     }
 
     private fun endDrag(rawX: Float, rawY: Float, cancel: Boolean) {
@@ -1379,6 +1577,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         dragGhost = null
+        directTarget = null
         chip.visibility = View.GONE
         resetTrashChip()
         findViewById<View>(R.id.btnSearchBar).visibility = View.VISIBLE
@@ -1430,7 +1629,7 @@ class MainActivity : AppCompatActivity() {
         // 笔记和文件夹都收在纸面内。paperSpan=2 远大于一屏，正常拖动不会撞到上限；
         // 但能防止“拖到纸外很远、再也找不回来”。（v1.0.9 的“不要同一条边线”仍然成立）
         val nx = deskX.coerceIn(0f, (box.width * paperSpan - w).coerceAtLeast(0f))
-        val ny = deskY.coerceIn(0f, (box.height * paperSpan - h).coerceAtLeast(0f))
+        val ny = deskY.coerceIn(0f, (canvasH(box) * paperSpan - h).coerceAtLeast(0f))
         orig.bringToFront()
         orig.x = nx
         orig.y = ny
@@ -1678,8 +1877,8 @@ class MainActivity : AppCompatActivity() {
                     // 缩放/平移到别处后新建，也一定看得见。
                     x = ((box.width / 2f - canvasTx) / canvasScale - nw / 2f)
                         .coerceIn(0f, (box.width * paperSpan - nw).coerceAtLeast(0f))
-                    y = ((box.height / 2f - canvasTy) / canvasScale - nh / 2f)
-                        .coerceIn(0f, (box.height * paperSpan - nh).coerceAtLeast(0f))
+                    y = ((canvasH(box) / 2f - canvasTy) / canvasScale - nh / 2f)
+                        .coerceIn(0f, (canvasH(box) * paperSpan - nh).coerceAtLeast(0f))
                 } else {
                     x = dp(40f).toFloat()
                     y = dp(60f).toFloat()

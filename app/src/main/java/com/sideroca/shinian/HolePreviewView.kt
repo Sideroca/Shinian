@@ -43,6 +43,10 @@ class HolePreviewView @JvmOverloads constructor(
     private var targetLeft = 0f
     private var targetTop = 0f
 
+    /** 预览透镜方向：0 = 外扩，1 = 内拉；与首页共用设置 */
+    var lensMode = 1
+    var lensScale = 1f
+
     private var warpBitmap: Bitmap? = null
     private var meshVerts: FloatArray? = null
     private val warpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -84,6 +88,8 @@ class HolePreviewView @JvmOverloads constructor(
         hole.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
         hole.cOut = Settings.bhColor(Palette.Slot.DISK_OUT)
         hole.cGlow = Settings.bhColor(Palette.Slot.GLOW)
+        lensMode = Settings.bhLensMode()
+        lensScale = Settings.bhLensScale()
         hole.setRadius(radius)
         hole.radiusMax = radius
         hole.alwaysVisible = true
@@ -186,6 +192,13 @@ class HolePreviewView @JvmOverloads constructor(
         val dx = e.x - hole.visualCx()
         val dy = e.y - hole.visualCy()
         val grab = (hole.radius * 2.4f).coerceAtLeast(dp(22f).toFloat())
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && dx * dx + dy * dy > grab * grab) {
+            // ★ 点洞外：先把整页快照收回，恢复实时编辑器；这一下继续传给下面的 EditText，
+            //   所以召唤预览后仍然可以直接长按选字/滚动，不必先关掉黑洞。
+            //   洞本身留在原地，下次拖它再重新拍快照。
+            if (warpBitmap != null) clearWarp()
+            return false
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (dx * dx + dy * dy > grab * grab) return false
@@ -240,6 +253,16 @@ class HolePreviewView @JvmOverloads constructor(
         canvas.drawText("×", cx, baseline, closeGlyph)
     }
 
+    /** 只收回快照、不收起洞：恢复实时编辑器，让选字/滚动继续可用 */
+    private fun clearWarp() {
+        restoreWarpHidden()
+        warpBitmap?.recycle()
+        warpBitmap = null
+        meshVerts = null
+        hasDrawn = false
+        invalidate()
+    }
+
     fun hideHole() {
         showToken++
         holding = false
@@ -252,11 +275,7 @@ class HolePreviewView @JvmOverloads constructor(
             viewTreeObserver.removeOnGlobalLayoutListener(globalLayout)
         } catch (t: Throwable) {
         }
-        restoreWarpHidden()
-        warpBitmap?.recycle()
-        warpBitmap = null
-        meshVerts = null
-        invalidate()
+        clearWarp()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -276,9 +295,11 @@ class HolePreviewView @JvmOverloads constructor(
         if (w <= 1f || h <= 1f) return
         val cx = hole.visualCx()
         val cy = hole.visualCy()
-        val R = (hole.radius * 3.15f)
-            .coerceAtLeast(100f * d)
-        val strength = R * 0.28f
+        // 笔记内的影响范围比首页更积极：基础 4.0×核半径，再乘设置里的倍数
+        val R = (hole.radius * 4.0f * lensScale)
+            .coerceAtLeast(120f * d)
+        val strength = R * 0.28f * (if (lensMode == 1) -1f else 1f)
+        val swirl = if (lensMode == 1) 0.46f else 0.34f
         var k = 0
         for (row in 0..meshRows) {
             val sy = h * row / meshRows
@@ -296,8 +317,8 @@ class HolePreviewView @JvmOverloads constructor(
                     val q = r / R
                     val fall = 1f - q
                     val pull = strength * fall * fall
-                    val ang = kotlin.math.atan2(dy, dx) + 0.34f * fall * fall
-                    val rr = r + pull
+                    val ang = kotlin.math.atan2(dy, dx) + swirl * fall * fall
+                    val rr = (r + pull).coerceIn(0.5f, R * 1.35f)
                     verts[k++] = cx + kotlin.math.cos(ang) * rr
                     verts[k++] = cy + kotlin.math.sin(ang) * rr
                 }

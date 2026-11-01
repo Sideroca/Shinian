@@ -114,6 +114,89 @@ class CustomStyleActivity : AppCompatActivity() {
     // ───────────────────────── 黑洞配色 ─────────────────────────
 
     private fun buildBlackHoleSection(body: LinearLayout) {
+        body.addView(sectionLabel("黑洞形态"))
+
+        // 方向：外扩 / 内拉
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        val modeChips = LinkedHashMap<Int, TextView>()
+        fun refreshMode() {
+            for ((m, tv) in modeChips) {
+                val on = Settings.bhLensMode() == m
+                tv.background = ContextCompat.getDrawable(
+                    this@CustomStyleActivity,
+                    if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line
+                )
+                tv.setTextColor(
+                    ContextCompat.getColor(
+                        this@CustomStyleActivity,
+                        if (on) R.color.accent else R.color.ink
+                    )
+                )
+            }
+        }
+        listOf("外扩 · 透镜" to 0, "内拉 · 吸引" to 1).forEach { (label, mode) ->
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
+                isClickable = true
+                setOnClickListener {
+                    Settings.setBhLensMode(mode)
+                    refreshMode()
+                }
+            }
+            Touch.press(chip, 0.95f)
+            modeChips[mode] = chip
+            modeRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8f) }
+            )
+        }
+        body.addView(modeRow)
+        refreshMode()
+
+        // 影响范围滑条：只改透镜半径，不改洞本身大小
+        val scaleLabel = TextView(this).apply {
+            text = "影响范围 ×" + String.format(Locale.CHINA, "%.2f", Settings.bhLensScale())
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+            setPadding(0, dp(10f), 0, dp(2f))
+        }
+        body.addView(scaleLabel)
+        val sb = android.widget.SeekBar(this).apply {
+            max = 20
+            progress = Math.round((Settings.bhLensScale() - 0.5f) / 0.05f).coerceIn(0, 20)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                    val v = 0.5f + p * 0.05f
+                    scaleLabel.text = "影响范围 ×" + String.format(Locale.CHINA, "%.2f", v)
+                    Settings.setBhLensScale(v)
+                }
+
+                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            })
+        }
+        body.addView(
+            sb,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2f) }
+        )
+        body.addView(hint(
+            "拖动黑洞时生效。外扩 = 内容被推离洞；内拉 = 内容向洞心收。\n" +
+                "影响范围只改透镜半径，不改洞本身；0.50×–1.50×，默认 1.00×。"
+        ))
+
         body.addView(sectionLabel("黑洞配色"))
 
         // 预设
