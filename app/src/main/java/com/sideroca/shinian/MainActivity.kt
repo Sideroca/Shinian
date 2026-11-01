@@ -117,7 +117,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvInfo).setOnLongClickListener {
             AlertDialog.Builder(this)
                 .setTitle("拾念 · 工具")
-                .setItems(arrayOf("物理试验页", "运行监测（录制 8 秒）", "运行日志")) { _, w ->
+                .setItems(arrayOf("物理试验页", "运行监测（录制 12 秒）", "运行日志")) { _, w ->
                     when (w) {
                         0 -> openLab()
                         1 -> startActivity(Intent(this, DiagnosticsActivity::class.java))
@@ -178,15 +178,21 @@ class MainActivity : AppCompatActivity() {
 
         // 画布：恢复上次的缩放/位移
         val cp = getSharedPreferences("canvas", MODE_PRIVATE)
-        canvasScale = cp.getFloat("s", 1f)
-        canvasTx = cp.getFloat("x", 0f)
-        canvasTy = cp.getFloat("y", 0f)
+        // 旧版本可能把失控的 tx/ty 存进 prefs（实测出现过 7 千万）；读的时候先拦掉 NaN/Inf 和超界
+        canvasScale = cp.getFloat("s", 1f).let {
+            if (it.isFinite()) it.coerceIn(minZoom, maxZoom) else 1f
+        }
+        canvasTx = cp.getFloat("x", 0f).let { if (it.isFinite()) it else 0f }
+        canvasTy = cp.getFloat("y", 0f).let { if (it.isFinite()) it else 0f }
 
         // 双指缩放（以手指焦点为中心，0.5x ~ 4x）
         scaleDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
                 canvasAnim?.cancel()
                 val old = canvasScale
+                // 先夹一次：旧 prefs / 上一次失控的值会在这里被拉回纸面附近，
+                // 否则 flX 会变成几千万，缩放焦点直接飞掉。
+                clampCanvas()
                 val ns = (old * d.scaleFactor).coerceIn(minZoom, maxZoom)
                 if (abs(ns - old) < 0.001f) return true
                 // ★ 手指落在离内容很远的空白处时，焦点会贴着屏幕边缘，缩放会把整簇内容推到视野外。
@@ -204,11 +210,6 @@ class MainActivity : AppCompatActivity() {
                 canvasTy = py - ns * flY
                 applyCanvas()
                 return true
-            }
-
-            override fun onScaleEnd(detector: android.view.ScaleGestureDetector) {
-                // 兜底：如果捏合后大半个画布都不在视野里，自动做一次“视角归位”
-                box.postDelayed({ recoverIfMostlyOffscreen(box) }, 120L)
             }
         })
 
@@ -346,6 +347,7 @@ class MainActivity : AppCompatActivity() {
         }
         // 外观页可能改过黑洞配色；回首页时重新灌一次颜色，并把它夹回视野
         holeView.post { placeHole() }
+        applyCanvas()
         if (Diagnostics.enabled) {
             Diagnostics.stats(this)
             diagInvariants("resume")
@@ -516,7 +518,73 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 画布边界消毒：
+     *  1. scale/tx/ty 必须是有限数，scale 夹在 0.1–4；
+     *  2. 纸面至少留 56dp 在视野内；
+     *  3. 内容包围盒至少留 56dp 在视野内（这才是“找不到笔记”的真正兜底）。
+     * 旧版本实测出现过 tx=73,392,088 这种失控值；只靠 fitCanvas 是救不回来的。
+     */
+    private fun clampCanvas() {
+        val box = findViewById<FrameLayout>(R.id.rowsBox) ?: return
+        if (box.width <= 0 || box.height <= 0) return
+        if (!canvasScale.isFinite()) canvasScale = 1f
+        if (!canvasTx.isFinite()) canvasTx = 0f
+        if (!canvasTy.isFinite()) canvasTy = 0f
+        canvasScale = canvasScale.coerceIn(minZoom, maxZoom)
+
+        val viewW = box.width.toFloat()
+        val viewH = box.height.toFloat()
+        val keep = dp(56f).toFloat()
+        val paperW = viewW * paperSpan * canvasScale
+        val paperH = canvasH(box).toFloat() * paperSpan * canvasScale
+        val beforeX = canvasTx
+        val beforeY = canvasTy
+
+        val minX = keep - paperW
+        val maxX = viewW - keep
+        canvasTx = if (minX <= maxX) canvasTx.coerceIn(minX, maxX) else (viewW - paperW) / 2f
+        val minY = keep - paperH
+        val maxY = viewH - keep
+        canvasTy = if (minY <= maxY) canvasTy.coerceIn(minY, maxY) else (viewH - paperH) / 2f
+
+        var cMinX = Float.MAX_VALUE
+        var cMinY = Float.MAX_VALUE
+        var cMaxX = -Float.MAX_VALUE
+        var cMaxY = -Float.MAX_VALUE
+        var any = false
+        fun add(v: View) {
+            if (v.width <= 0 || v.height <= 0) return
+            cMinX = minOf(cMinX, v.x)
+            cMinY = minOf(cMinY, v.y)
+            cMaxX = maxOf(cMaxX, v.x + v.width)
+            cMaxY = maxOf(cMaxY, v.y + v.height)
+            any = true
+        }
+        blockViews.values.forEach(::add)
+        noteViews.forEach(::add)
+        if (any) {
+            val left = cMinX * canvasScale + canvasTx
+            val right = cMaxX * canvasScale + canvasTx
+            if (right < keep) canvasTx += keep - right
+            else if (left > viewW - keep) canvasTx -= left - (viewW - keep)
+            val top = cMinY * canvasScale + canvasTy
+            val bottom = cMaxY * canvasScale + canvasTy
+            if (bottom < keep) canvasTy += keep - bottom
+            else if (top > viewH - keep) canvasTy -= top - (viewH - keep)
+        }
+
+        if (abs(beforeX - canvasTx) > 1f || abs(beforeY - canvasTy) > 1f) {
+            Diagnostics.event(
+                "canvasClamp " + beforeX.toInt() + "," + beforeY.toInt() +
+                    " -> " + canvasTx.toInt() + "," + canvasTy.toInt() +
+                    " scale=" + canvasScale
+            )
+        }
+    }
+
     private fun applyCanvas() {
+        clampCanvas()
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         box.pivotX = 0f
         box.pivotY = 0f
@@ -705,6 +773,8 @@ class MainActivity : AppCompatActivity() {
         layoutNotes(box, Repo.homeNotes().filter { it.pageId == curPage })
         layoutBlocks(box, list, counts)
         lastRenderSig = dataSig()
+        // 布局完立刻按内容包围盒夹一次：旧 prefs 里可能存着上千万的 tx/ty
+        applyCanvas()
         Diagnostics.event("renderFolders children=" + box.childCount + " notes=" + noteViews.size + " folders=" + blockViews.size)
     }
 
@@ -1161,28 +1231,6 @@ class MainActivity : AppCompatActivity() {
         noteViews.forEach(::add)
         if (!any) return null
         return android.graphics.RectF(minX, minY, maxX, maxY)
-    }
-
-    /** 捏合结束后：如果大部分块都不在视野里，自动做一次视角归位（不是删除、不是整理） */
-    private fun recoverIfMostlyOffscreen(box: FrameLayout) {
-        if (box.width <= 0 || box.height <= 0 || canvasScale <= 0f) return
-        if (dragGhost != null || searchMode) return
-        val total = blockViews.size + noteViews.size
-        if (total < 3) return
-        val vw = box.width.toFloat()
-        val vh = canvasH(box).toFloat()
-        var visible = 0
-        fun check(v: View) {
-            val cx = canvasTx + (v.x + v.width / 2f) * canvasScale
-            val cy = canvasTy + (v.y + v.height / 2f) * canvasScale
-            if (cx in 0f..vw && cy in 0f..vh) visible++
-        }
-        blockViews.values.forEach(::check)
-        noteViews.forEach(::check)
-        if (visible * 100 < total * 35) {
-            Logs.i("Home", "捏合后仅 $visible/$total 个块在视野内，自动归位")
-            fitCanvas(box)
-        }
     }
 
     /**
