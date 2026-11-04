@@ -23,6 +23,31 @@ class UnderlineGapSpan : CharacterStyle() {
 }
 
 /**
+ * 自定义字色。用独立 span（不用系统 ForegroundColorSpan）是为了：
+ *  · 能被 RichText 序列化成自己的 "C" 条目；
+ *  · 不会和「引用」那层灰色 ForegroundColorSpan 混在一起，互相误删。
+ */
+class TextColorSpan(val color: Int) : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        tp.color = color
+    }
+}
+
+/**
+ * 可调倾斜的斜体。用独立 span 记录 skew，滑条才能继续调同一个选区。
+ * 旧笔记里的 StyleSpan(ITALIC) 仍按原样读取。
+ */
+class ItalicSpan(var skew: Float = 0.28f) : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        tp.typeface = android.graphics.Typeface.create(
+            tp.typeface ?: android.graphics.Typeface.DEFAULT,
+            android.graphics.Typeface.ITALIC
+        )
+        tp.textSkewX = -skew.coerceIn(0f, 0.8f)
+    }
+}
+
+/**
  * 段落间距：挂在换行符上，让「回车」处的空行高度可调。
  *
  * 为什么挂在 `\n` 上：`LineHeightSpan` 增加的是**这一行**的高度，

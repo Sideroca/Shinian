@@ -114,6 +114,54 @@ class CustomStyleActivity : AppCompatActivity() {
     // ───────────────────────── 黑洞配色 ─────────────────────────
 
     private fun buildBlackHoleSection(body: LinearLayout) {
+        body.addView(sectionLabel("黑洞样式"))
+
+        val styleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        val styleChips = LinkedHashMap<String, TextView>()
+        fun refreshStyle() {
+            for ((id, tv) in styleChips) {
+                val on = Settings.bhStyle() == id
+                tv.background = ContextCompat.getDrawable(
+                    this@CustomStyleActivity,
+                    if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line
+                )
+                tv.setTextColor(
+                    ContextCompat.getColor(
+                        this@CustomStyleActivity,
+                        if (on) R.color.accent else R.color.ink
+                    )
+                )
+            }
+        }
+        listOf("星环（默认）" to "cosmic", "莲华（不旋转）" to "lotus").forEach { (label, id) ->
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
+                isClickable = true
+                setOnClickListener {
+                    Settings.setBhStyle(id)
+                    refreshStyle()
+                }
+            }
+            Touch.press(chip, 0.95f)
+            styleChips[id] = chip
+            styleRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8f) }
+            )
+        }
+        body.addView(styleRow)
+        refreshStyle()
+        body.addView(hint("星环 = 第 2 张（星尘/光环，默认，会缓慢自转）；莲华 = 第 1 张（水彩莲花，不旋转）。都是原图等比缩放，不重画。"))
+
         body.addView(sectionLabel("黑洞形态"))
 
         // 方向：外扩 / 内拉
@@ -174,17 +222,12 @@ class CustomStyleActivity : AppCompatActivity() {
             max = 20
             progress = Math.round((Settings.bhLensScale() - 0.5f) / 0.05f).coerceIn(0, 20)
             setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
-            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
-                    val v = 0.5f + p * 0.05f
-                    scaleLabel.text = "影响范围 ×" + String.format(Locale.CHINA, "%.2f", v)
-                    Settings.setBhLensScale(v)
-                }
-
-                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
-            })
         }
+        Ratchet.attach(sb, 1, {
+            val v = 0.5f + sb.progress * 0.05f
+            scaleLabel.text = "影响范围 ×" + String.format(Locale.CHINA, "%.2f", v)
+            Settings.setBhLensScale(v)
+        })
         body.addView(
             sb,
             LinearLayout.LayoutParams(
@@ -200,32 +243,39 @@ class CustomStyleActivity : AppCompatActivity() {
         body.addView(sectionLabel("黑洞配色"))
 
         // 预设
-        val presetRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // 5 个预设名字较长，窄屏横排会挤出屏幕；按 3 + 2 分成两行，全部可见。
+        val presetWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8f), 0, dp(6f))
         }
-        Palette.PRESETS.forEach { p ->
-            val chip = TextView(this).apply {
-                text = p.name
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
-                background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
-                isClickable = true
-                setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-                setOnClickListener {
-                    Settings.applyBhPreset(p)
-                    refreshBh()
-                    Toast.makeText(this@CustomStyleActivity, "已套用：" + p.name, Toast.LENGTH_SHORT).show()
-                }
+        Palette.PRESETS.chunked(3).forEach { chunk ->
+            val presetRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
             }
-            Touch.press(chip, 0.95f)
-            presetRow.addView(chip, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8f) })
+            chunk.forEach { p ->
+                val chip = TextView(this).apply {
+                    text = p.name
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+                    background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
+                    isClickable = true
+                    setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+                    setOnClickListener {
+                        Settings.applyBhPreset(p)
+                        refreshBh()
+                        Toast.makeText(this@CustomStyleActivity, "已套用：" + p.name, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                Touch.press(chip, 0.95f)
+                presetRow.addView(chip, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8f); bottomMargin = dp(6f) })
+            }
+            presetWrap.addView(presetRow)
         }
-        body.addView(presetRow)
+        body.addView(presetWrap)
 
         // 5 个槽
         Palette.SLOTS.forEach { def ->

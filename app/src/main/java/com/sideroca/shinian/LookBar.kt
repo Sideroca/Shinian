@@ -185,16 +185,12 @@ class LookBar(
             gravity = Gravity.CENTER
         }
         sr.addView(tv)
-        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                tv.text = p.toString() + "%"
-                Settings.setScrim(scrimTarget, p)
-                pvScrim?.alpha = p / 100f
-                onChange()
-            }
-
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
+        Ratchet.attach(sb, 5, {
+            val p = sb.progress
+            tv.text = p.toString() + "%"
+            Settings.setScrim(scrimTarget, p)
+            pvScrim?.alpha = p / 100f
+            onChange()
         })
         c.addView(sr)
 
@@ -225,17 +221,13 @@ class LookBar(
                 gravity = Gravity.CENTER
             }
             cr.addView(ctv)
-            cb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    ctv.text = p.toString() + "%"
-                    Settings.setCardOpacity(cardOpTarget, p)
-                    val a = (p * 255 / 100).coerceIn(26, 255) / 255f
-                    pvCards.forEach { v -> v.alpha = a }
-                    onChange()
-                }
-
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
+            Ratchet.attach(cb, 5, {
+                val p = cb.progress
+                ctv.text = p.toString() + "%"
+                Settings.setCardOpacity(cardOpTarget, p)
+                val a = (p * 255 / 100).coerceIn(26, 255) / 255f
+                pvCards.forEach { v -> v.alpha = a }
+                onChange()
             })
             c.addView(cr)
         }
@@ -267,16 +259,11 @@ class LookBar(
                 gravity = Gravity.CENTER
             }
             mr.addView(mtv)
-            mb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    mtv.text = p.toString() + "%"
-                    Settings.setCardScrim(cardScrimTarget, p)
-                    onChange()
-                }
-
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-
-                override fun onStopTrackingTouch(s: SeekBar?) {}
+            Ratchet.attach(mb, 5, {
+                val p = mb.progress
+                mtv.text = p.toString() + "%"
+                Settings.setCardScrim(cardScrimTarget, p)
+                onChange()
             })
             c.addView(mr)
         }

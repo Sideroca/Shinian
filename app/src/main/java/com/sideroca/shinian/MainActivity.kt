@@ -58,6 +58,8 @@ class MainActivity : AppCompatActivity() {
     private val directLoc = IntArray(2)
     private var directSx = 1f
     private var directSy = 1f
+    /** 空白拖拽走了 Activity 级兜底：画布缩放 <1 时，CanvasView 的触摸框会缩小，边缘空白收不到事件 */
+    private var canvasDirect = false
     /** 「外观」连点防抖：避免一次没看到转场就连开好几个设置页 */
     private var lastAppearTap = 0L
 
@@ -86,6 +88,8 @@ class MainActivity : AppCompatActivity() {
      */
     private val paperSpan = 2f
     private lateinit var scaleDetector: android.view.ScaleGestureDetector
+    /** ScaleGestureDetector 的真实进行状态；不用 isInProgress 直接判断，避免复杂交互后残留 true */
+    private var scaleGestureActive = false
 
     // ===== 首页内搜索模式 =====
     private var searchMode = false
@@ -109,6 +113,9 @@ class MainActivity : AppCompatActivity() {
         canvasView = findViewById(R.id.rowsBox)
         canvasView.onTransformChanged = { applyCanvas() }
         canvasView.onDoubleTap = { fitCanvas(canvasView) }
+        // 双指缩放期间禁止 CanvasView 再用单指流平移：split-motion 会把第一根手指
+        // 作为单指事件送来，和 ScaleGestureDetector 同时改 tx/ty，缩放时位置会来回闪。
+        canvasView.isScaleInProgress = { scaleGestureActive }
 
         // 「外观」现在是一个**独立整页**（原来贴在底部的半屏面板已作废）
         findViewById<TextView>(R.id.btnAppear).setOnClickListener {
@@ -197,6 +204,15 @@ class MainActivity : AppCompatActivity() {
 
         // 双指缩放（以手指焦点为中心，0.5x ~ 4x）
         scaleDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: android.view.ScaleGestureDetector): Boolean {
+                scaleGestureActive = true
+                return true
+            }
+
+            override fun onScaleEnd(d: android.view.ScaleGestureDetector) {
+                scaleGestureActive = false
+            }
+
             override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
                 canvasAnim?.cancel()
                 // 先夹一次：旧 prefs / 上一次失控的值会在这里被拉回纸面附近，
@@ -303,9 +319,17 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (t: Throwable) {
         }
+        // 兜底：复杂交互（指针换手/子视图取消）后，detector 的 onScaleEnd 偶尔没走到；
+        // 手指全抬起时必须把缩放闸门放掉，否则空白拖动会永远被 CanvasView 拒绝。
+        if (ev.actionMasked == MotionEvent.ACTION_UP ||
+            ev.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
+            scaleGestureActive = false
+        }
         // ★ 内容可能画在 rowsBox 的布局边界外（clipChildren=false 只保证看得见）。
         //   正常子树分不到这种触摸；这里按屏幕矩形直接命中块，再把事件按块本地坐标派进去。
         if (proxyBlockTouch(ev)) return true
+        if (proxyCanvasTouch(ev)) return true
         return super.dispatchTouchEvent(ev)
     }
 
@@ -360,19 +384,7 @@ class MainActivity : AppCompatActivity() {
             if (ev.rawY < box.top) return false
             if (screenRectContains(findViewById(R.id.pageBar), ev.rawX, ev.rawY)) return false
             if (screenRectContains(findViewById(R.id.bottomBar), ev.rawX, ev.rawY)) return false
-            if (this::holeView.isInitialized) {
-                val hl = IntArray(2)
-                holeView.getLocationOnScreen(hl)
-                val hx = hl[0] + holeView.hole.visualCx()
-                val hy = hl[1] + holeView.hole.visualCy()
-                val r = maxOf(
-                    dp(52f).toFloat(),
-                    holeView.hole.radius * holeView.hole.flare * 1.35f
-                )
-                val dx = ev.rawX - hx
-                val dy = ev.rawY - hy
-                if (dx * dx + dy * dy < r * r) return false
-            }
+            if (holeGrabAt(ev.rawX, ev.rawY)) return false
             val v = findBlockAtScreen(ev.rawX, ev.rawY) ?: return false
             directTarget = v
             v.getLocationOnScreen(directLoc)
@@ -394,6 +406,52 @@ class MainActivity : AppCompatActivity() {
             return true
         }
         return dispatchToDirect(ev)
+    }
+
+    /**
+     * 空白拖拽兜底。
+     *
+     * CanvasView 自己会被 scaleX/scaleY 缩放；缩放 < 1 时，Android 的命中框也跟着缩小，
+     * 只有左上角那一块收得到「空白拖动」。整理后 fitCanvas 常把画布缩到 0.4–0.6，
+     * 于是混合区周围的空白就拖不动了。
+     *
+     * 这里在 Activity 层按「画布布局矩形」重新接一遍空白触摸，再直接交给 CanvasView；
+     * 它内部用的仍是 raw 屏幕坐标，不会形成旧的“局部坐标加进屏幕像素”正反馈。
+     */
+    private fun proxyCanvasTouch(ev: MotionEvent): Boolean {
+        val action = ev.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            canvasDirect = false
+            if (searchMode || dragGhost != null) return false
+            val box = findViewById<FrameLayout>(R.id.rowsBox) ?: return false
+            val parent = box.parent as? View ?: return false
+            val pl = IntArray(2)
+            parent.getLocationOnScreen(pl)
+            val left = pl[0] + box.left
+            val top = pl[1] + box.top
+            val right = left + box.width
+            val bottom = top + box.height
+            if (ev.rawX < left || ev.rawX > right || ev.rawY < top || ev.rawY > bottom) return false
+            if (screenRectContains(findViewById(R.id.pageBar), ev.rawX, ev.rawY)) return false
+            if (screenRectContains(findViewById(R.id.bottomBar), ev.rawX, ev.rawY)) return false
+            if (holeGrabAt(ev.rawX, ev.rawY)) return false
+            // 真的落在块上就交给上面的直接命中；这里只接空白
+            if (findBlockAtScreen(ev.rawX, ev.rawY) != null) return false
+            val handled = canvasView.onTouchEvent(ev)
+            if (handled) {
+                canvasDirect = true
+                Diagnostics.touch("CANVAS_PROXY_DOWN", ev.rawX, ev.rawY)
+            }
+            return handled
+        }
+        if (!canvasDirect) return false
+        canvasView.onTouchEvent(ev)
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            canvasDirect = false
+            Diagnostics.touch("CANVAS_PROXY_UP", ev.rawX, ev.rawY)
+        }
+        // 从 DOWN 起就由这里接管，MOVE/UP 不能再掉给按缩放后边界命中的子树
+        return true
     }
 
     private fun diagInvariants(where: String) {
@@ -902,15 +960,23 @@ class MainActivity : AppCompatActivity() {
                     downY = e.rawY
                     lastX = downX
                     lastY = downY
-                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
-                    handler.postDelayed(startDrag, 380)
+                    // 双指已经进入缩放时，不要再给这张卡加“按下缩小”反馈：
+                    // 它会在缩放过程中单独缩一下再弹回，看起来像卡片位置闪了一下。
+                    if (!scaleDetector.isInProgress) {
+                        v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
+                        handler.postDelayed(startDrag, 380)
+                    }
                     false
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
-                    // 双指落下：取消长按拖拽，把控制权交给 ScaleGestureDetector
+                    // 双指落下：取消长按拖拽 + 立刻把按下缩小归零（不要用 120ms 动画慢慢回，
+                    // 那会在缩放的开头几帧继续改变卡片大小，观感就是位置闪）。
                     multi = true
                     handler.removeCallbacks(startDrag)
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    if (dragGhost != null) endDrag(lastX, lastY, true)
+                    v.animate().cancel()
+                    v.scaleX = 1f
+                    v.scaleY = 1f
                     false
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -934,7 +1000,11 @@ class MainActivity : AppCompatActivity() {
                     handler.removeCallbacks(startDrag)
                     if (multi) {
                         multi = false
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        // 缩放结束：如果长按幽灵还在（极端时序），先无条件取消并复原
+                        if (dragGhost != null) endDrag(e.rawX, e.rawY, true)
+                        v.animate().cancel()
+                        v.scaleX = 1f
+                        v.scaleY = 1f
                         false
                     } else if (dragGhost != null) {
                         endDrag(e.rawX, e.rawY, false)
@@ -1060,53 +1130,135 @@ class MainActivity : AppCompatActivity() {
         return res
     }
 
+    /**
+     * 整理用的「简化圣诞树」排布。
+     *
+     * 行序：第 1 行 2 个（笔记、文件夹）→ 第 2 行 3 个（笔记、文件夹、笔记）
+     *      → 第 3 行 2 个 → 第 4 行 3 个……依次交替。
+     * 每行整体居中；文件夹在 3 个那行的正中间，笔记在两边。
+     * 某一类用完时，用另一类补位，保证所有块都被摆进去。
+     */
+    private data class TidyItem(
+        val note: Note?,
+        val folder: FolderEntity?,
+        val w: Int,
+        val h: Int
+    )
+
+    private data class TidyPlan(
+        val notes: HashMap<Long, IntArray>,
+        val folders: HashMap<String, IntArray>
+    )
+
+    private fun computeTidyPlan(
+        folders: List<FolderEntity>,
+        notes: List<Note>,
+        deskW: Int,
+        deskH: Int
+    ): TidyPlan {
+        val noteXY = HashMap<Long, IntArray>()
+        val folderXY = HashMap<String, IntArray>()
+        if (deskW <= 0 || deskH <= 0) return TidyPlan(noteXY, folderXY)
+
+        val gapBase = dp(12f)
+        val rowGap = dp(16f)
+        val noteW = dp(150f)
+        val noteH = dp(138f)
+        val startY = (deskH * 0.06f).toInt().coerceAtLeast(dp(8f))
+
+        var ni = 0
+        var fi = 0
+        var row = 0
+        var y = startY
+
+        fun takeNote(): TidyItem? {
+            if (ni >= notes.size) return null
+            val n = notes[ni++]
+            return TidyItem(n, null, noteW, noteH)
+        }
+
+        fun takeFolder(): TidyItem? {
+            if (fi >= folders.size) return null
+            val f = folders[fi++]
+            val sz = blockSizeOf(f.name, deskW)
+            return TidyItem(null, f, sz[0], sz[1])
+        }
+
+        while (ni < notes.size || fi < folders.size) {
+            val pattern = if (row % 2 == 0) intArrayOf(0, 1) else intArrayOf(0, 1, 0)
+            val items = ArrayList<TidyItem>(pattern.size)
+            for (kind in pattern) {
+                // kind=0 优先笔记，kind=1 优先文件夹；缺了就互相补位
+                val picked = if (kind == 0) (takeNote() ?: takeFolder()) else (takeFolder() ?: takeNote())
+                if (picked == null) break
+                items.add(picked)
+            }
+            if (items.isEmpty()) break
+
+            var sumW = 0
+            for (it in items) sumW += it.w
+            val gap = if (items.size > 1) {
+                val room = (deskW - sumW).coerceAtLeast(0)
+                minOf(gapBase, room / (items.size - 1))
+            } else 0
+            val totalW = sumW + gap * (items.size - 1)
+            var x = (deskW - totalW) / 2f
+            val rowH = items.maxOf { it.h }
+            for (it in items) {
+                // 同一行按垂直中心对齐：文件夹会落在两个笔记的中间高度
+                val iy = y + (rowH - it.h) / 2f
+                if (it.note != null) {
+                    noteXY[it.note.id] = intArrayOf(x.toInt(), iy.toInt())
+                } else if (it.folder != null) {
+                    folderXY[it.folder.name] = intArrayOf(x.toInt(), iy.toInt())
+                }
+                x += it.w + gap
+            }
+            y += rowH + rowGap
+            row++
+        }
+        return TidyPlan(noteXY, folderXY)
+    }
+
     /** 整理：清除全部自定义坐标，动画回到网格 */
     private fun tidyUp() {
-        Repo.resetFolderXYsInPage(curPage)
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         if (box.width == 0) return
-        val list = Repo.folders().filter { it.pageId == curPage }
-        val grid = computeGrid(list, box.width, canvasH(box))
-        var i = 0
-        for (f in list) {
+        val folders = Repo.folders().filter { it.pageId == curPage }
+        val notes = Repo.homeNotes().filter { it.pageId == curPage }
+        val plan = computeTidyPlan(folders, notes, box.width, canvasH(box))
+
+        val moves = ArrayList<Triple<View, Float, Float>>()
+        for (f in folders) {
+            val p = plan.folders[f.name] ?: continue
+            val nx = p[0].toFloat()
+            val ny = p[1].toFloat()
+            Repo.setFolderXY(f.name, nx, ny)
             val v = blockViews[f.name] ?: continue
-            val g = grid[f.name] ?: continue
-            v.animate()
-                .x(g[0].toFloat())
-                .y(g[1].toFloat())
-                .setDuration(240)
-                .setStartDelay((i * 20).toLong())
+            moves.add(Triple(v, nx, ny))
+        }
+        for (n in notes) {
+            val p = plan.notes[n.id] ?: continue
+            val nx = p[0].toFloat()
+            val ny = p[1].toFloat()
+            Repo.setNoteXY(n.id, nx, ny)
+            val v = noteViews.firstOrNull { it.tag == n.id } ?: continue
+            moves.add(Triple(v, nx, ny))
+        }
+
+        // 从上到下、从左到右依次落位，看起来像树一层层展开
+        moves.sortWith(compareBy({ it.third }, { it.second }))
+        for ((idx, m) in moves.withIndex()) {
+            m.first.animate()
+                .x(m.second)
+                .y(m.third)
+                .setDuration(260)
+                .setStartDelay((idx * 18).toLong())
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
                 .start()
-            i++
         }
-        // 笔记不重排（保留用户摆位），但把跑出纸面的拉回来：保证“整理”后一定找得到
-        val notes = Repo.homeNotes().filter { it.pageId == curPage }
-        val nw = dp(150f).toFloat()
-        val nh = dp(138f).toFloat()
-        val maxNX = (box.width * paperSpan - nw).coerceAtLeast(0f)
-        val maxNY = (canvasH(box) * paperSpan - nh).coerceAtLeast(0f)
-        val minNX = -box.width * paperSpan
-        val minNY = -canvasH(box) * paperSpan
-        for ((idx, n) in notes.withIndex()) {
-            val v = noteViews.getOrNull(idx) ?: continue
-            val nx = n.hx.coerceIn(minNX, maxNX)
-            val ny = n.hy.coerceIn(minNY, maxNY)
-            if (nx != n.hx || ny != n.hy) {
-                Repo.setNoteXY(n.id, nx, ny)
-                v.animate()
-                    .x(nx)
-                    .y(ny)
-                    .setDuration(240)
-                    .setStartDelay((i * 20).toLong())
-                    .setInterpolator(android.view.animation.DecelerateInterpolator())
-                    .start()
-                i++
-            }
-        }
-        // ★ 顺手把**视角**也收回来 —— 否则"整理"之后东西还是可能在你视野外。
-        //   （用户原话："有时候这种位移会导致他们全部跑到屏幕外面去，我找都找不到"）
-        box.postDelayed({ fitCanvas(box) }, (320L + i * 20L))
+        // 整理完把视角收回；延迟要覆盖最后一个动画
+        box.postDelayed({ fitCanvas(box) }, (380L + moves.size * 18L))
         Toast.makeText(this, "已整理", Toast.LENGTH_SHORT).show()
     }
 
@@ -1376,14 +1528,23 @@ class MainActivity : AppCompatActivity() {
                     downY = e.rawY
                     lastX = downX
                     lastY = downY
-                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
-                    handler.postDelayed(startDrag, 380)
+                    // 双指已经进入缩放时，不要再给这个块加“按下缩小”反馈（会看起来像位置闪）
+                    if (!scaleDetector.isInProgress) {
+                        v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
+                        handler.postDelayed(startDrag, 380)
+                    }
                     false
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     multi = true
                     handler.removeCallbacks(startDrag)
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    // 长按拖拽已经起来时，双指落下要立刻把原块放回去并清掉幽灵，
+                    // 不能让幽灵留在原位置、被后续缩放晾在那里。
+                    if (dragGhost != null) endDrag(lastX, lastY, true)
+                    // 立刻归零，别用 120ms 动画在缩放开头继续改变块的大小
+                    v.animate().cancel()
+                    v.scaleX = 1f
+                    v.scaleY = 1f
                     false
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -1407,7 +1568,11 @@ class MainActivity : AppCompatActivity() {
                     handler.removeCallbacks(startDrag)
                     if (multi) {
                         multi = false
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        // 缩放结束：如果长按幽灵还在（极端时序），先无条件取消并复原
+                        if (dragGhost != null) endDrag(e.rawX, e.rawY, true)
+                        v.animate().cancel()
+                        v.scaleX = 1f
+                        v.scaleY = 1f
                         false
                     } else if (dragGhost != null) {
                         endDrag(e.rawX, e.rawY, false)
@@ -1534,6 +1699,12 @@ class MainActivity : AppCompatActivity() {
         val w = if (root.width > 0) root.width else resources.displayMetrics.widthPixels
         val h = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
         val hole = holeView.hole
+        val style = Settings.bhStyle()
+        if (hole.style != style) {
+            hole.style = style
+            hole.setSkin(loadHoleSkin(this, style), 3.4f)
+        }
+        hole.ringSpin = style != "lotus"
         hole.cVoid = Settings.bhColor(Palette.Slot.VOID)
         hole.cRing = Settings.bhColor(Palette.Slot.RING)
         hole.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
@@ -1565,6 +1736,51 @@ class MainActivity : AppCompatActivity() {
         holeView.refreshLens()
     }
 
+    /**
+     * 这个屏幕点是否落在「拖洞」的抓取范围里。
+     * 这个范围必须和 HoleView.onTouchEvent 的实际 grab 半径完全一致：
+     * 以前这里用了投放热区（52dp），比抓取半径大一圈，形成一圈“既拖不到洞、也不能拖空白”的死区。
+     */
+    private fun holeGrabAt(px: Float, py: Float): Boolean {
+        if (!this::holeView.isInitialized) return false
+        val loc = IntArray(2)
+        holeView.getLocationOnScreen(loc)
+        val cx = loc[0] + holeView.hole.visualCx()
+        val cy = loc[1] + holeView.hole.visualCy()
+        val grab = maxOf(dp(20f).toFloat(), holeView.hole.radius * 1.35f)
+        val dx = px - cx
+        val dy = py - cy
+        return dx * dx + dy * dy < grab * grab
+    }
+
+    /**
+     * 这个屏幕点是否落在黑洞的「热区」里。
+     * 判定必须和屏幕上画的那颗洞同源（含漂移后的视觉中心）。
+     */
+    private fun holeHotAt(px: Float, py: Float): Boolean {
+        if (!this::holeView.isInitialized) return false
+        val loc = IntArray(2)
+        holeView.getLocationOnScreen(loc)
+        val cx = loc[0] + holeView.hole.visualCx()
+        val cy = loc[1] + holeView.hole.visualCy()
+        // 只认「核/事件视界附近」，不再按 3.6× 的蓝色外盘算；
+        // 52dp 是手指/块的可操作下限，避免太小点不中。
+        val r = maxOf(
+            dp(52f).toFloat(),
+            holeView.hole.radius * holeView.hole.flare * 1.35f
+        )
+        val dx = px - cx
+        val dy = py - cy
+        return dx * dx + dy * dy < r * r
+    }
+
+    /** 被拖块的视觉中心（屏幕坐标）——幽灵在 content 层，宽高要乘它自己的 scale。 */
+    private fun dragGhostCenterScreen(g: View): Pair<Float, Float> {
+        val cx = hostLoc[0] + g.x + g.width * g.scaleX / 2f
+        val cy = hostLoc[1] + g.y + g.height * g.scaleY / 2f
+        return Pair(cx, cy)
+    }
+
     /** 靠近黑洞 → 「热」：放大 + 轻震动。
      *
      *  ⚠️ 判定范围必须跟着**屏幕上那颗洞**走，不能再用旧的 trashDisc 坐标。
@@ -1572,23 +1788,16 @@ class MainActivity : AppCompatActivity() {
      *  动画飞向洞、判定却留在底部，两件事对不上。
      */
     private fun updateTrashHot(rawX: Float, rawY: Float) {
-        val loc = IntArray(2)
-        holeView.getLocationOnScreen(loc)
-        val cx = loc[0] + holeView.hole.visualCx()
-        val cy = loc[1] + holeView.hole.visualCy()
-        // 用**被拖文件夹/笔记的中心**判定，不是手指：手指在块内偏一点就不该误吞
+        // 用**被拖文件夹/笔记的视觉中心**判定，不是手指，也不是未经缩放的布局宽高：
+        // 幽灵的 scaleX/scaleY = 1.06 × canvasScale，画布缩到 0.3× 时若仍按 width/2 算，
+        // 中心会偏出近 200px，正好把「放到洞口」判成没放中 —— 这就是拖到黑洞没反应的根因。
         val g = dragGhost
-        val px = if (g != null) g.x + g.width / 2f + hostLoc[0] else rawX
-        val py = if (g != null) g.y + g.height / 2f + hostLoc[1] else rawY
-        val dx = (px - cx).toDouble()
-        val dy = (py - cy).toDouble()
-        // 只认「核/事件视界附近」，不再按 3.6× 的蓝色外盘算；
-        // 52dp 是手指/块的可操作下限，避免太小点不中。
-        val r = maxOf(
-            dp(52f).toDouble(),
-            (holeView.hole.radius * holeView.hole.flare * 1.35f).toDouble()
-        )
-        val hot = (dx * dx + dy * dy) < r * r
+        val hot = if (g != null) {
+            val c = dragGhostCenterScreen(g)
+            holeHotAt(c.first, c.second)
+        } else {
+            holeHotAt(rawX, rawY)
+        }
         if (hot != trashHot) {
             trashHot = hot
             applyTrashScale()
@@ -1629,8 +1838,10 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyTrashColors() {
         holeView.hot = trashHot
-        // 只有拖到洞口附近才让黑洞醒来（漂移/连续刷帧）；远处拖笔记时它保持休眠，不会跟着动
-        holeView.active = trashHot
+        // ★ 不再把 active 跟 hot 绑在一起。
+        //   active 会让 HoleFx 开启 drift（洞心每秒左右漂），松手时 settle 还会把
+        //   漂移量写进洞的 cx/cy —— 于是拖笔记靠近洞口时，看起来就像笔记把洞“挤”走了。
+        //   拖块靠近只应该让洞醒来/鼓一下（hot），洞的位置只能由用户直接拖洞来改。
     }
 
     private fun endDrag(rawX: Float, rawY: Float, cancel: Boolean) {
@@ -1639,8 +1850,19 @@ class MainActivity : AppCompatActivity() {
         val orig = dragOriginal
         var droppedOnTrash = false
         val chip = findViewById<View>(R.id.trashChip)
-        if (!cancel && chip.visibility == View.VISIBLE && trashHot) {
+        // ★ 松手时再按「幽灵当前中心」实算一次，不只看上一帧缓存的 trashHot：
+        //   快速拖到洞口立刻抬手时，最后一帧 MOVE 可能没来得及更新；也可能中心算偏。
+        //   （这个兜底只在真落在热区时生效，不会扩大误删范围。）
+        val ghost = dragGhost
+        val dropScreen = if (ghost != null) dragGhostCenterScreen(ghost) else Pair(rawX, rawY)
+        val overHole = if (ghost != null) {
+            holeHotAt(dropScreen.first, dropScreen.second)
+        } else {
+            trashHot
+        }
+        if (!cancel && chip.visibility == View.VISIBLE && overHole) {
             droppedOnTrash = true
+            Diagnostics.event("dropOnHole note=" + (note?.id ?: -1) + " folder=" + (folder?.name ?: "-"))
         }
         dragGhost?.let {
             try {
@@ -1672,7 +1894,13 @@ class MainActivity : AppCompatActivity() {
             // ★ 交给黑洞：块自己转着被吸进去（视界会把它"吃掉"），
             //   吞完再弹确认框 —— 点了取消就把块放回去
             val target = orig
-            holeView.suck(target) {
+            val hl = IntArray(2)
+            holeView.getLocationOnScreen(hl)
+            holeView.suck(
+                target,
+                dropScreen.first - hl[0],
+                dropScreen.second - hl[1]
+            ) {
                 if (note != null) {
                     confirmDeleteNote(note, target)
                 } else if (folder != null) {
@@ -1767,19 +1995,69 @@ class MainActivity : AppCompatActivity() {
             box.removeAllViews()
             return
         }
-        val results = Repo.search(q)
+        // 搜索范围：所有未删除笔记（含文件夹内）+ 文件夹名；
+        // 文件夹名命中时，把它里面的笔记也一起列出来。
+        val folderHits = Repo.folders().filter { it.name.contains(q, ignoreCase = true) }
+        val direct = Repo.search(q)
+        val inMatchedFolders = folderHits.flatMap { Repo.inFolder(it.name) }
+        val results = (direct + inMatchedFolders).distinctBy { it.id }
+            .sortedByDescending { it.updatedAt }
+
         box.removeAllViews()
-        if (results.isEmpty()) {
-            renderSearchHint("没找到「" + q + "」相关的笔记")
+        if (results.isEmpty() && folderHits.isEmpty()) {
+            renderSearchHint("没找到「" + q + "」相关的笔记或文件夹")
             return
         }
         val head = TextView(this).apply {
-            text = "找到 " + results.size + " 条"
+            text = if (folderHits.isEmpty()) "找到 " + results.size + " 条笔记"
+            else "找到 " + results.size + " 条笔记 · " + folderHits.size + " 个文件夹"
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
             textSize = 11f
             setPadding(0, dp(6f), 0, dp(8f))
         }
         box.addView(head)
+
+        // 文件夹命中优先显示，点进去看整个文件夹
+        for (f in folderHits) {
+            val count = Repo.inFolder(f.name).size
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
+                setPadding(dp(14f), dp(11f), dp(14f), dp(11f))
+                isClickable = true
+                setOnClickListener {
+                    startActivity(
+                        Intent(this@MainActivity, FolderActivity::class.java)
+                            .putExtra("name", f.name)
+                    )
+                }
+            }
+            val title = TextView(this).apply {
+                text = "文件夹 · " + f.name
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+                textSize = 14f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
+            }
+            val meta = TextView(this).apply {
+                text = count.toString() + " 条笔记"
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                textSize = 10.5f
+                letterSpacing = 0.06f
+                setPadding(0, dp(4f), 0, 0)
+            }
+            card.addView(title)
+            card.addView(meta)
+            val lpc = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lpc.bottomMargin = dp(8f)
+            box.addView(card, lpc)
+            Touch.pressLift(card, 0.975f, 1.2f)
+        }
+
         for (n in results) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

@@ -44,4 +44,41 @@ class CanvasViewTest {
 
         down.recycle(); move.recycle(); up.recycle()
     }
+
+    @Test
+    fun panIsSuppressedWhileScaleInProgressAndDoesNotJumpAfterIt() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val v = CanvasView(ctx)
+        v.measure(
+            View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY)
+        )
+        v.layout(0, 0, 400, 800)
+        v.state = CanvasMath.State(0.6f, 0f, 0f)
+        v.applyTransform()
+
+        var scaling = false
+        v.isScaleInProgress = { scaling }
+
+        val t = android.os.SystemClock.uptimeMillis()
+        val down = ev(t, MotionEvent.ACTION_DOWN, 100f, 100f)
+        val moveDuringScale = ev(t + 20, MotionEvent.ACTION_MOVE, 160f, 130f)
+        v.onTouchEvent(down)
+        scaling = true
+        v.onTouchEvent(moveDuringScale)
+
+        // 双指缩放期间，单指流不能平移画布
+        assertEquals(0f, v.state.tx, 0.01f)
+        assertEquals(0f, v.state.ty, 0.01f)
+
+        scaling = false
+        val moveAfterScale = ev(t + 40, MotionEvent.ACTION_MOVE, 190f, 150f)
+        v.onTouchEvent(moveAfterScale)
+
+        // 缩放结束后只补最后一段 30/20，不能把缩放期间的 60/30 一次性补进来
+        assertEquals(30f, v.state.tx, 0.01f)
+        assertEquals(20f, v.state.ty, 0.01f)
+
+        down.recycle(); moveDuringScale.recycle(); moveAfterScale.recycle()
+    }
 }

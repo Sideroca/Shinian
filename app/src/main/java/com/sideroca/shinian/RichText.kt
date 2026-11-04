@@ -71,16 +71,18 @@ object RichText {
                 val en = text.getSpanEnd(s)
                 if (st < 0 || en <= st) continue
                 when (s) {
-                    is BoldSpan -> arr.put(entry("B", st, en, 0f))
+                    is BoldSpan -> arr.put(entry("B", st, en, s.weight))
                     is StyleSpan -> when (s.style) {
-                        Typeface.BOLD -> arr.put(entry("B", st, en, 0f))
+                        Typeface.BOLD -> arr.put(entry("B", st, en, 1f))
                         Typeface.ITALIC -> arr.put(entry("I", st, en, 0f))
                     }
+                    is ItalicSpan -> arr.put(entry("IT", st, en, s.skew))
                     is UnderlineSpan -> arr.put(entry("U", st, en, 0f))
                     is UnderlineGapSpan -> arr.put(entry("U", st, en, 0f))
                     is StrikethroughSpan -> arr.put(entry("S", st, en, 0f))
                     is ShadowSpan -> arr.put(entry("SH", st, en, 0f))
                     is RelativeSizeSpan -> arr.put(entry("SZ", st, en, s.sizeChange))
+                    is TextColorSpan -> arr.put(colorEntry("C", st, en, s.color))
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
                     is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
                     is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density)))
@@ -150,6 +152,16 @@ object RichText {
         return a
     }
 
+    /** 颜色条目：[ "C", start, end, ARGB 整数 ] —— 颜色不能走 Float，会丢精度 */
+    private fun colorEntry(type: String, start: Int, end: Int, color: Int): JSONArray {
+        val a = JSONArray()
+        a.put(type)
+        a.put(start)
+        a.put(end)
+        a.put(color)
+        return a
+    }
+
     fun fromJson(c: Context, json: String, density: Float): CharSequence {
         // ● 第一层：JSON 本身都解析不了 → 只能返回空（保留原内容由上层负责）
         val j = try {
@@ -173,8 +185,15 @@ object RichText {
                 en = en.coerceIn(0, sb.length)
                 if (en <= st) continue
                 when (type) {
-                    "B" -> sb.setSpan(BoldSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    "B" -> {
+                        val w = e.optDouble(3, 1.0).toFloat().let { if (it <= 0.01f) 1f else it }
+                        sb.setSpan(BoldSpan(w), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
                     "I" -> sb.setSpan(StyleSpan(Typeface.ITALIC), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    "IT" -> {
+                        val skew = e.optDouble(3, 0.28).toFloat().coerceIn(0f, 0.8f)
+                        sb.setSpan(ItalicSpan(skew), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
                     "U" -> sb.setSpan(UnderlineGapSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     "S" -> sb.setSpan(StrikethroughSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     "SH" -> sb.setSpan(ShadowSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -182,6 +201,12 @@ object RichText {
                         val f = e.optDouble(3, 1.0).toFloat()
                         // 段尾继续写字时沿用这一档字号（段落字号继承的第一层保险）
                         sb.setSpan(RelativeSizeSpan(f), st, en, Spanned.SPAN_EXCLUSIVE_INCLUSIVE)
+                    }
+                    "C" -> {
+                        val color = e.optInt(3, 0)
+                        if (color != 0) {
+                            sb.setSpan(TextColorSpan(color), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
                     }
                     "Q" -> {
                         sb.setSpan(QuoteBarSpan((4 * density).toInt(), QUOTE_BAR), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

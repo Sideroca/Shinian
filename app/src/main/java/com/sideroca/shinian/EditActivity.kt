@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.text.Editable
@@ -27,6 +29,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -250,11 +253,13 @@ class EditActivity : AppCompatActivity() {
         scheduleFloatRefresh()
         etContent.postDelayed({ scheduleFloatRefresh() }, 220)
 
-        fmtButton("B", Fmt.BOLD) { toggleBold() }
-        fmtButton("I", Fmt.ITALIC) { toggleStyle(Typeface.ITALIC) }
+        btnBold = fmtButton("B", Fmt.BOLD) { toggleBold(); showBoldPanel(btnBold) }
+        btnItalic = fmtButton("I", Fmt.ITALIC) { toggleItalic(); showItalicPanel(btnItalic) }
         fmtButton("U", Fmt.UNDER) { toggleSimple(UnderlineGapSpan::class.java) { UnderlineGapSpan() } }
         fmtButton("S", Fmt.STRIKE) { toggleSimple(StrikethroughSpan::class.java) { StrikethroughSpan() } }
         fmtButton("阴影", Fmt.SHADOW) { toggleSimple(ShadowSpan::class.java) { ShadowSpan() } }
+        btnTextColor = fmtButton("字色") { showTextColorDialog() }
+        updateTextColorButton()
         fmtButton("A-", Fmt.PLAIN, 1.1f) { changeSize(false) }
         fmtButton("A+", Fmt.PLAIN, 1.1f) { changeSize(true) }
         fmtButton("❝") { toggleQuote() }
@@ -285,6 +290,12 @@ class EditActivity : AppCompatActivity() {
 
     /** 当前输入字号（A+ / A- 的档位；之后继续输入的文字会延续它） */
     private var curSize = 1f
+
+    /** 当前输入字色；0 = 跟随主题默认。选完颜色后，接着打的字也用它。 */
+    private var curTextColor = 0
+    private var btnTextColor: TextView? = null
+    private var btnBold: TextView? = null
+    private var btnItalic: TextView? = null
 
     private fun installTouch(et: EditText) {
         et.showSoftInputOnFocus = false
@@ -341,7 +352,7 @@ class EditActivity : AppCompatActivity() {
      */
     private enum class Fmt { PLAIN, BOLD, ITALIC, UNDER, STRIKE, SHADOW }
 
-    private fun fmtButton(label: String, fmt: Fmt = Fmt.PLAIN, scale: Float = 1f, action: () -> Unit) {
+    private fun fmtButton(label: String, fmt: Fmt = Fmt.PLAIN, scale: Float = 1f, action: () -> Unit): TextView {
         val row = findViewById<LinearLayout>(R.id.fmtRow)
         val single = label.length == 1
         // 「S」用一个自绘的标签：系统那条删除线太细太短（下面有 StrikeLabel 的说明）
@@ -361,8 +372,18 @@ class EditActivity : AppCompatActivity() {
             setOnClickListener { action(); autoSave() }
         }
         when (fmt) {
-            Fmt.BOLD -> b.setTypeface(b.typeface, android.graphics.Typeface.BOLD)
-            Fmt.ITALIC -> b.setTypeface(b.typeface, android.graphics.Typeface.ITALIC)
+            Fmt.BOLD -> {
+                // 只加笔画粗细，不把字母面积放大
+                b.setTypeface(b.typeface, android.graphics.Typeface.NORMAL)
+                b.paint.style = android.graphics.Paint.Style.FILL_AND_STROKE
+                b.paint.strokeJoin = android.graphics.Paint.Join.ROUND
+                b.paint.strokeWidth = 0.9f * resources.displayMetrics.density
+            }
+            Fmt.ITALIC -> {
+                b.setTypeface(b.typeface, android.graphics.Typeface.ITALIC)
+                // 图标再斜 5%（不是正文的倾斜参数）
+                b.paint.textSkewX = -0.05f
+            }
             Fmt.UNDER -> b.paintFlags = b.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
             Fmt.SHADOW -> b.setShadowLayer(dp(2.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0x77000000)
             // STRIKE 不用系统标志：StrikeLabel 自己画（更粗、更长）
@@ -376,6 +397,7 @@ class EditActivity : AppCompatActivity() {
         lp.marginEnd = dp(8f)
         row.addView(b, lp)
         Touch.press(b, 0.95f)
+        return b
     }
 
     /** 选中了就作用于选中段；没选中就只作用于「光标所在段落」（不再改全篇） */
@@ -428,7 +450,168 @@ class EditActivity : AppCompatActivity() {
             custom.forEach { t.removeSpan(it) }
             legacy.forEach { t.removeSpan(it) }
         } else {
-            t.setSpan(BoldSpan(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            t.setSpan(BoldSpan(1f), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun toggleItalic() {
+        commit()
+        val t = etContent.text
+        val (a, b) = selRange()
+        val custom = t.getSpans(a, b, ItalicSpan::class.java)
+        val legacy = t.getSpans(a, b, StyleSpan::class.java).filter { it.style == Typeface.ITALIC }
+        if (custom.isNotEmpty() || legacy.isNotEmpty()) {
+            custom.forEach { t.removeSpan(it) }
+            legacy.forEach { t.removeSpan(it) }
+        } else {
+            t.setSpan(ItalicSpan(0.28f), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    // ───────────────────────── 加粗 / 倾斜的底部小面板 ─────────────────────────
+
+    /**
+     * 从格式按钮上方弹出的小面板。底部留一个“▾”指向按钮，
+     * 滑条调的是当前选区（没选区时按段落）的加粗程度或倾斜程度。
+     */
+    private fun showFmtPanel(
+        anchor: TextView?,
+        title: String,
+        start: Int,
+        max: Int,
+        value: Int,
+        onValue: (Int) -> Unit
+    ) {
+        val a = anchor ?: return
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_card)
+            setPadding(dp(16f), dp(12f), dp(16f), dp(6f))
+            elevation = dp(10f).toFloat()
+        }
+        val label = TextView(this).apply {
+            text = title + "：" + value
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            this.max = max
+            progress = value.coerceIn(0, max)
+        }
+        val arrow = TextView(this).apply {
+            text = "▾"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+        }
+        wrap.addView(label)
+        wrap.addView(seek)
+        wrap.addView(
+            arrow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        Ratchet.attach(seek, 5, {
+            val v = seek.progress.coerceIn(start, max)
+            label.text = title + "：" + v
+            onValue(v)
+        }) {
+            autoSave()
+        }
+        val popup = PopupWindow(
+            wrap,
+            dp(238f),
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = false
+            elevation = dp(10f).toFloat()
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        }
+        wrap.post {
+            wrap.measure(
+                View.MeasureSpec.makeMeasureSpec(dp(238f), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val dy = -wrap.measuredHeight - dp(8f)
+            popup.showAsDropDown(a, (a.width - dp(238f)) / 2, dy)
+        }
+    }
+
+    private fun showBoldPanel(anchor: TextView?) {
+        val t = etContent.text ?: return
+        val (a, b) = selRange()
+        val custom = t.getSpans(a, b, BoldSpan::class.java)
+        val legacy = t.getSpans(a, b, StyleSpan::class.java).any { it.style == Typeface.BOLD }
+        val weight = when {
+            custom.isNotEmpty() -> custom.maxOf { it.weight }
+            legacy -> 1f
+            else -> 0f
+        }
+        val value = ((weight.coerceIn(0f, 1.6f) / 1.6f) * 100f).toInt()
+        showFmtPanel(anchor, "加粗程度", 0, 100, value) { p ->
+            applyBoldRange(t, a, b, (p / 100f) * 1.6f)
+        }
+    }
+
+    private fun showItalicPanel(anchor: TextView?) {
+        val t = etContent.text ?: return
+        val (a, b) = selRange()
+        val custom = t.getSpans(a, b, ItalicSpan::class.java)
+        val legacy = t.getSpans(a, b, StyleSpan::class.java).any { it.style == Typeface.ITALIC }
+        val skew = when {
+            custom.isNotEmpty() -> custom.maxOf { it.skew }
+            legacy -> 0.28f
+            else -> 0f
+        }
+        val value = ((skew.coerceIn(0f, 0.8f) / 0.8f) * 100f).toInt()
+        showFmtPanel(anchor, "倾斜程度", 0, 100, value) { p ->
+            applyItalicRange(t, a, b, (p / 100f) * 0.8f)
+        }
+    }
+
+    private fun applyBoldRange(t: Editable, a: Int, b: Int, weight: Float) {
+        if (b <= a) return
+        val custom = t.getSpans(a, b, BoldSpan::class.java)
+        val keep = custom.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.weight) }
+        custom.forEach { t.removeSpan(it) }
+        val legacy = t.getSpans(a, b, StyleSpan::class.java).filter { it.style == Typeface.BOLD }
+        val legacyKeep = legacy.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), 1f) }
+        legacy.forEach { t.removeSpan(it) }
+        for ((s, e, w) in keep) {
+            if (s < a) t.setSpan(BoldSpan(w), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (e > b) t.setSpan(BoldSpan(w), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        for ((s, e, _) in legacyKeep) {
+            if (s < a) t.setSpan(StyleSpan(Typeface.BOLD), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (e > b) t.setSpan(StyleSpan(Typeface.BOLD), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (weight > 0.02f) {
+            t.setSpan(BoldSpan(weight.coerceAtMost(1.6f)), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun applyItalicRange(t: Editable, a: Int, b: Int, skew: Float) {
+        if (b <= a) return
+        val custom = t.getSpans(a, b, ItalicSpan::class.java)
+        val keep = custom.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.skew) }
+        custom.forEach { t.removeSpan(it) }
+        val legacy = t.getSpans(a, b, StyleSpan::class.java).filter { it.style == Typeface.ITALIC }
+        val legacyKeep = legacy.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), 0.28f) }
+        legacy.forEach { t.removeSpan(it) }
+        for ((s, e, k) in keep) {
+            if (s < a) t.setSpan(ItalicSpan(k), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (e > b) t.setSpan(ItalicSpan(k), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        for ((s, e, _) in legacyKeep) {
+            if (s < a) t.setSpan(StyleSpan(Typeface.ITALIC), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (e > b) t.setSpan(StyleSpan(Typeface.ITALIC), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (skew > 0.01f) {
+            t.setSpan(ItalicSpan(skew.coerceAtMost(0.8f)), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
@@ -499,6 +682,167 @@ class EditActivity : AppCompatActivity() {
         } else {
             t.setSpan(QuoteBarSpan(dp(4f), RichText.QUOTE_BAR), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             t.setSpan(ForegroundColorSpan(RichText.QUOTE_TEXT), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    // ───────────────────────── 正文自定义字色（中国传统色）─────────────────────────
+
+    /** 只认真正的选区；没有选区就提示，不把整段偷偷染色。 */
+    private fun selectedForColor(): Pair<Int, Int>? {
+        val s = etContent.selectionStart
+        val e = etContent.selectionEnd
+        if (s >= 0 && e > s) return minOf(s, e) to maxOf(s, e)
+        return etContent.lastRealSelection()
+    }
+
+    private fun showTextColorDialog() {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10f), dp(2f), dp(10f), dp(2f))
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("文字颜色 · 中国传统色")
+            .setView(android.widget.ScrollView(this).apply { addView(wrap) })
+            .setNegativeButton("取消", null)
+            .create()
+
+        val clear = TextView(this).apply {
+            text = "默认（去掉字色）"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener {
+                clearTextColorSelection()
+                dlg.dismiss()
+            }
+        }
+        wrap.addView(
+            clear,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2f); bottomMargin = dp(6f) }
+        )
+
+        val perRow = 5
+        var row: LinearLayout? = null
+        TextPalette.COLORS.forEachIndexed { i, item ->
+            val (name, color) = item
+            if (i % perRow == 0) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(3f), 0, dp(3f))
+                }
+                wrap.addView(row)
+            }
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                isClickable = true
+                setPadding(dp(2f), dp(4f), dp(2f), dp(4f))
+                setOnClickListener {
+                    applyTextColor(color, name)
+                    dlg.dismiss()
+                }
+                addView(colorSwatch(color, 32f))
+                addView(TextView(this@EditActivity).apply {
+                    text = name
+                    textSize = 8.5f
+                    maxLines = 1
+                    gravity = Gravity.CENTER
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                })
+            }
+            row!!.addView(
+                cell,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+        }
+        dlg.show()
+    }
+
+    private fun applyTextColor(color: Int, name: String) {
+        val range = selectedForColor()
+        curTextColor = color
+        updateTextColorButton()
+        if (range != null) {
+            commit()
+            val t = etContent.text ?: return
+            putTextColor(t, range.first, range.second, color)
+            autoSave()
+            Toast.makeText(this, "字色：$name", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "已选字色：$name，接着输入的字会用它", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun clearTextColorSelection() {
+        val range = selectedForColor()
+        curTextColor = 0
+        updateTextColorButton()
+        if (range != null) {
+            commit()
+            val t = etContent.text ?: return
+            clearTextColor(t, range.first, range.second)
+            autoSave()
+            Toast.makeText(this, "已恢复默认字色", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "已恢复默认字色，接着输入的字不再染色", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun updateTextColorButton() {
+        btnTextColor?.setTextColor(
+            if (curTextColor == 0) ContextCompat.getColor(this, R.color.ink)
+            else curTextColor
+        )
+    }
+
+    /** 把 [a,b) 区间换色；相交的旧色只切掉交集，保留选区外的部分。 */
+    private fun putTextColor(t: Editable, a: Int, b: Int, color: Int) {
+        if (b <= a) return
+        val hit = t.getSpans(a, b, TextColorSpan::class.java)
+        val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.color) }
+        hit.forEach { t.removeSpan(it) }
+        for ((s, e, c) in keep) {
+            if (s < a) t.setSpan(TextColorSpan(c), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (e > b) t.setSpan(TextColorSpan(c), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        t.setSpan(TextColorSpan(color), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    private fun clearTextColor(t: Editable, a: Int, b: Int) {
+        if (b <= a) return
+        val hit = t.getSpans(a, b, TextColorSpan::class.java)
+        val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.color) }
+        hit.forEach { t.removeSpan(it) }
+        for ((s, e, c) in keep) {
+            if (s < a) t.setSpan(TextColorSpan(c), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (e > b) t.setSpan(TextColorSpan(c), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    /** 选好颜色后再打字：新插入的那一段自动带上当前字色。 */
+    private fun inheritTextColor() {
+        if (curTextColor == 0) return
+        if (editStart < 0 || editCount <= 0) return
+        val t = etContent.text ?: return
+        if (android.view.inputmethod.BaseInputConnection.getComposingSpanStart(t) >= 0) return
+        val a = editStart.coerceIn(0, t.length)
+        val b = (editStart + editCount).coerceIn(a, t.length)
+        if (b > a) putTextColor(t, a, b, curTextColor)
+    }
+
+    private fun colorSwatch(color: Int, sizeDp: Float): View = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(8f).toFloat()
+            setColor(color)
+            setStroke(dp(1f), 0x33000000)
         }
     }
 
@@ -903,25 +1247,19 @@ class EditActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(42f)
             )
         )
-        slider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
-                span.widthPx = minW + (range * p / 100f).toInt()
-                val t = etContent.text
-                val st = t.getSpanStart(span)
-                if (st >= 0) {
-                    t.setSpan(span, st, st + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                etContent.invalidate()
-                scheduleFloatRefresh(true)
+        Ratchet.attach(slider, 5, {
+            span.widthPx = minW + (range * slider.progress / 100f).toInt()
+            val t = etContent.text
+            val st = t.getSpanStart(span)
+            if (st >= 0) {
+                t.setSpan(span, st, st + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-
-            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
-                // 拖完才落库（拖动中每一像素都写库太浪费）。
-                // 顺带修掉一个旧 bug：以前改完图片宽度不保存，退出笔记尺寸就回退。
-                autoSave()
-            }
-        })
+            etContent.invalidate()
+            scheduleFloatRefresh(true)
+        }) {
+            // 拖完才落库（拖动中每一像素都写库太浪费）。
+            autoSave()
+        }
 
         // ── 排布方式 ──
         // 这几个值是「意图」，写在 span 上随笔记一起存下来。
@@ -1330,6 +1668,7 @@ class EditActivity : AppCompatActivity() {
     private fun holeSuck(preview: Boolean) {
         // 上一次吞噬还在等待回流：先把它落库，避免新动画和旧区间打架
         flushPendingHoleDelete()
+        etContent.stopHoleScrollTrack()
         holeEatToken++
         val h0 = etContent.hole
 
@@ -1361,10 +1700,11 @@ class EditActivity : AppCompatActivity() {
             h0.resetAll()
             val pos = etContent.selectionStart.coerceIn(0, (t.length - 1).coerceAtLeast(0))
             val line = lay.getLineForOffset(pos)
-            val px = (lay.getPrimaryHorizontal(pos) + padX0)
-                .coerceIn(dp(34f).toFloat(), (etContent.width - dp(34f)).coerceAtLeast(dp(34f)).toFloat())
-            val py = ((lay.getLineTop(line) + lay.getLineBottom(line)) / 2f + padY0)
-                .coerceIn(dp(34f).toFloat(), (etContent.height - dp(34f)).coerceAtLeast(dp(34f)).toFloat())
+            // ★ 先取内容坐标，再减滚动、最后夹到屏幕范围。
+            //   原顺序是先按“视口高度”夹内容坐标再减 scroll —— 选区靠下时会被夹到
+            //   视口底部，减掉 scroll 后跑到屏幕上方，预览洞就“消失”了。
+            val px = lay.getPrimaryHorizontal(pos) + padX0
+            val py = (lay.getLineTop(line) + lay.getLineBottom(line)) / 2f + padY0
             val loc = IntArray(2)
             etContent.getLocationOnScreen(loc)
             val left = (loc[0] + dp(34f)).toFloat()
@@ -1417,22 +1757,34 @@ class EditActivity : AppCompatActivity() {
         val padY = etContent.totalPaddingTop.toFloat()
         val lineTopPx = (lay.getLineTop(l1) + padY).toFloat()
         val lineBottomPx = (lay.getLineBottom(l2) + padY).toFloat()
+        // 选区在正文里的中心（内容坐标，不含滚动）
+        val midY = (lay.getLineTop(l1) + lay.getLineBottom(l2)) / 2f + padY
 
-        // ★ 选区不在可视区时先把编辑器滚到它：否则洞会被夹到可视区顶端，
-        //   看起来像“跑到文章最上面/屏幕外”。
-        if (lineTopPx < etContent.scrollY ||
-            lineBottomPx > etContent.scrollY + etContent.height
-        ) {
-            // ★ 目标必须夹在 0..maxScroll：否则会滚到内容底部之外的空白区，
-            //   洞看起来在页面顶端，屏幕里几乎没有字。
-            val contentBottom = lay.height + padY + etContent.totalPaddingBottom
-            val maxScroll = (contentBottom - etContent.height).toInt().coerceAtLeast(0)
-            val target = (lineTopPx - etContent.height / 3f).toInt().coerceIn(0, maxScroll)
-            etContent.scrollTo(etContent.scrollX, target)
+        // ★ 把选区放进「安全观看带」，而不是只在完全不可见时才滚。
+        //   键盘收起后高度会变，选区常常正好贴着底边；洞虽然放在选区中心，
+        //   但一半在屏幕外，看起来就像“字瞬间没了、要滑一下才找到洞”。
+        //   目标固定夹在 0..maxScroll，避免滚到内容底部之外的空白区。
+        if (etContent.height > 0) {
+            val viewH = etContent.height.toFloat()
+            val safeTop = viewH * 0.18f
+            val safeBottom = viewH * 0.78f
+            val midOnScreen = midY - etContent.scrollY
+            if (midOnScreen < safeTop || midOnScreen > safeBottom) {
+                val contentBottom = lay.height + padY + etContent.totalPaddingBottom
+                val maxScroll = (contentBottom - etContent.height).toInt().coerceAtLeast(0)
+                val target = (midY - viewH * 0.42f).toInt().coerceIn(0, maxScroll)
+                etContent.scrollTo(etContent.scrollX, target)
+            }
         }
 
         // 洞：放在这段文字的右侧、垂直居中 —— 字往右飞进去
         val h = etContent.hole
+        val style = Settings.bhStyle()
+        if (h.style != style) {
+            h.style = style
+            h.setSkin(loadHoleSkin(this, style), 3.4f)
+        }
+        h.ringSpin = style != "lotus"
         h.cVoid = Settings.bhColor(Palette.Slot.VOID)
         h.cRing = Settings.bhColor(Palette.Slot.RING)
         h.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
@@ -1442,7 +1794,8 @@ class EditActivity : AppCompatActivity() {
         val hostH = if (etContent.height > 0) etContent.height else resources.displayMetrics.heightPixels
         val smallR = maxOf(hostH * 0.030f, dp(14f).toFloat())
         h.setRadius(smallR)
-        h.radiusMax = maxOf(hostH * 0.105f, smallR * 2f)
+        // 最大黑洞面积比旧版大 25%（面积 ×1.25 ⇒ 半径 ×√1.25≈1.118）
+        h.radiusMax = maxOf(hostH * 0.105f, smallR * 2f) * 1.118f
         h.diskOuter = 2.4f
 
         // ★ 洞放在**选区包围盒的中心**，不是 selectionStart 那个光标点。
@@ -1454,7 +1807,6 @@ class EditActivity : AppCompatActivity() {
         } else {
             (padX + (etContent.width - etContent.totalPaddingRight)) / 2f
         }
-        val midY = (lay.getLineTop(l1) + lay.getLineBottom(l2)) / 2f + padY
 
         // 真正吞噬：先收起预览层，再用编辑器内那颗会吃字的洞
         holePreview.hideHole()
@@ -1479,6 +1831,8 @@ class EditActivity : AppCompatActivity() {
             etContent.textSize, etContent.typeface,
             padX - etContent.scrollX, padY - etContent.scrollY
         )
+        // 动画期间正文若因键盘/布局变化滚动，洞和飞行的字跟着一起滚
+        etContent.startHoleScrollTrack()
 
         // ★ 延迟删除：先给选区套一层透明字色，字号/布局都还在，后面的行不会立刻上移；
         //   等洞把字吃完再 delete()，这时才回流。
@@ -1497,12 +1851,27 @@ class EditActivity : AppCompatActivity() {
         pendingHoleDelete = job
         etContent.postDelayed(job, delay)
         etContent.invalidate()
+
+        // 键盘收起/布局稳定有时比 260ms 更晚；等这一帧结束再看一眼，
+        // 如果选区又被挤到屏幕外，就再滚回安全观看带（洞和字会随滚动一起挪）。
+        etContent.post {
+            if (pendingHoleDelete == null || etContent.height <= 0) return@post
+            val viewH = etContent.height.toFloat()
+            val yNow = midY - etContent.scrollY
+            if (yNow < viewH * 0.12f || yNow > viewH * 0.88f) {
+                val contentBottom = lay.height + padY + etContent.totalPaddingBottom
+                val maxScroll = (contentBottom - etContent.height).toInt().coerceAtLeast(0)
+                val target = (midY - viewH * 0.42f).toInt().coerceIn(0, maxScroll)
+                etContent.scrollTo(etContent.scrollX, target)
+            }
+        }
     }
 
     /** 动画结束（或页面要离开）时真正删除；透明标记先摘掉 */
     private fun finishPendingHoleDelete() {
         val job = pendingHoleDelete ?: return
         pendingHoleDelete = null
+        etContent.stopHoleScrollTrack()
         try {
             etContent.removeCallbacks(job)
         } catch (t: Throwable) {
@@ -1534,12 +1903,16 @@ class EditActivity : AppCompatActivity() {
         rebuildFolds()
         autoSave()
         etContent.invalidate()
+        // 动画结束：洞收起，避免隐形洞继续占着触摸/光标
+        etContent.hole.alwaysVisible = false
+        etContent.hole.hideAfterSuck = false
         Toast.makeText(this, "已吞噬", Toast.LENGTH_SHORT).show()
     }
 
     /** 离开页面/开始新的吞噬前，先把待删的文本落库，绝不让透明字留在正文里 */
     private fun flushPendingHoleDelete() {
         holeEatToken++
+        etContent.stopHoleScrollTrack()
         val job = pendingHoleDelete ?: return
         try {
             etContent.removeCallbacks(job)
@@ -1727,6 +2100,7 @@ class EditActivity : AppCompatActivity() {
                 // 先把“删除碰到引用边界”处理掉：guardFolds 可能再改文本，
                 // 那会触发新的 beforeTextChanged 清空 quotesToDrop。
                 if (!suppress) dropQuoteOnBoundaryDelete()
+                if (!suppress) inheritTextColor()
                 guardFolds()
                 if (!suppress) inheritParagraphSize()
                 applyParagraphGaps()
@@ -1854,21 +2228,16 @@ class EditActivity : AppCompatActivity() {
             setPadding(0, dp(2f), 0, 0)
         }
         wrap.addView(hint)
-        slider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
-                val v = (p + 10).coerceIn(10, 100)
-                Settings.setParaGap(v)
-                label.text = "段落间距：" + v
-                applyParagraphGaps()
-                scheduleFloatRefresh(true)
-                etContent.invalidate()
-            }
-
-            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
-                autoSave()
-            }
-        })
+        Ratchet.attach(slider, 5, {
+            val v = (slider.progress + 10).coerceIn(10, 100)
+            Settings.setParaGap(v)
+            label.text = "段落间距：" + v
+            applyParagraphGaps()
+            scheduleFloatRefresh(true)
+            etContent.invalidate()
+        }) {
+            autoSave()
+        }
         val dlg = AlertDialog.Builder(this)
             .setTitle("回车空行的高度")
             .setView(wrap)
@@ -2016,11 +2385,15 @@ class ShadowSpan : CharacterStyle() {
     }
 }
 
-/** 加强版加粗：真·粗体字面 + 仿粗体叠加，笔笔更厚、"加深"明显 */
-class BoldSpan : CharacterStyle() {
+/** 线条加粗：保持原字面宽度，只加描边厚度；weight 约 1.0–1.6。 */
+class BoldSpan(var weight: Float = 1f) : CharacterStyle() {
     override fun updateDrawState(tp: TextPaint) {
-        tp.typeface = Typeface.create(tp.typeface ?: Typeface.DEFAULT, Typeface.BOLD)
-        tp.isFakeBoldText = true
+        // ★ 不换 BOLD 字面：BOLD 会把字面变宽、整体面积变大。
+        //   这里保留原字面，只把笔画描粗。
+        tp.isFakeBoldText = false
+        tp.style = android.graphics.Paint.Style.FILL_AND_STROKE
+        tp.strokeWidth = (tp.textSize * (0.045f + 0.030f * weight.coerceIn(0f, 1.8f)))
+            .coerceAtLeast(0.4f)
     }
 }
 

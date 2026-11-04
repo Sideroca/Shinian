@@ -77,8 +77,30 @@ class NoteEditText @JvmOverloads constructor(
 
     /** 黑洞吞噬特效（和燃烧并存，互不干扰） */
     val hole = HoleFx(resources.displayMetrics.density).apply {
-        setSkin(loadHoleSkin(context))
-        diskOuter = 3.6f          // 皮肤的跨度 = 3.6 × 核半径（clampInto / 抓取范围都用它）
+        val style = Settings.bhStyle()
+        this.style = style
+        setSkin(loadHoleSkin(context, style), 3.4f)
+        ringSpin = style != "lotus"
+        diskOuter = 3.6f          // 皮肤的跨度 = 3.4 × 核半径（clampInto / 抓取范围都用它）
+    }
+
+    /** 吞噬动画期间：正文滚动时，洞和飞行中的字要一起跟着滚，不能留在旧视口位置 */
+    private var holeTrackScroll = false
+
+    fun startHoleScrollTrack() {
+        holeTrackScroll = true
+    }
+
+    fun stopHoleScrollTrack() {
+        holeTrackScroll = false
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (holeTrackScroll && oldt != t) {
+            // scrollY 变大 = 内容往上走 = 洞在视图里要往下挪
+            hole.shiftBy(0f, (oldt - t).toFloat())
+        }
     }
 
     private val d = resources.displayMetrics.density
@@ -246,13 +268,17 @@ class NoteEditText @JvmOverloads constructor(
                 // ★ **洞优先** —— 它是"召唤出来的"，用户此刻要操作的就是它。
                 //   按住它拖：每帧只更新「目标」，由 HoleFx.followStep 慢慢走（慢 20%）。
                 val h = hole
-                val hdx = event.x - h.cx
-                val hdy = event.y - h.cy
-                val grab = (h.radius * 2.4f).coerceAtLeast(22f * resources.displayMetrics.density)
-                if (hdx * hdx + hdy * hdy <= grab * grab) {
-                    holdingHole = true
-                    h.setTarget(event.x, event.y)
-                    return true
+                // 只有洞真的显示着才让它抢触摸；吞噬结束后洞已隐藏，
+                // 不能再让一个看不见的洞把光标/选字触摸吃掉。
+                if (h.alwaysVisible) {
+                    val hdx = event.x - h.cx
+                    val hdy = event.y - h.cy
+                    val grab = (h.radius * 2.4f).coerceAtLeast(22f * resources.displayMetrics.density)
+                    if (hdx * hdx + hdy * hdy <= grab * grab) {
+                        holdingHole = true
+                        h.setTarget(event.x, event.y)
+                        return true
+                    }
                 }
                 val t = text
                 if (t != null) {

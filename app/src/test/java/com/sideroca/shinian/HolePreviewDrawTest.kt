@@ -20,6 +20,7 @@ class HolePreviewDrawTest {
     fun previewHoleActuallyDrawsPixels() {
         val ctx = RuntimeEnvironment.getApplication()
         Settings.init(ctx)
+        Settings.setBhStyle("legacy")
         val v = HolePreviewView(ctx)
         v.measure(
             View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
@@ -45,6 +46,7 @@ class HolePreviewDrawTest {
     fun previewCloseChipIsClickable() {
         val ctx = RuntimeEnvironment.getApplication()
         Settings.init(ctx)
+        Settings.setBhStyle("legacy")
         val v = HolePreviewView(ctx)
         v.measure(
             View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),

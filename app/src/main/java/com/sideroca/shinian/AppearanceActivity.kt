@@ -56,14 +56,10 @@ class AppearanceActivity : AppCompatActivity() {
         }
 
         val slider = findViewById<SeekBar>(R.id.scrimBar)
-        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                findViewById<TextView>(R.id.scrimVal).text = p.toString() + "%"
-                Settings.setScrim(target, p)
-            }
-
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        Ratchet.attach(slider, 5, {
+            val p = slider.progress
+            findViewById<TextView>(R.id.scrimVal).text = p.toString() + "%"
+            Settings.setScrim(target, p)
         })
 
         refresh()

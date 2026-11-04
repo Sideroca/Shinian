@@ -26,12 +26,14 @@ class HolePreviewView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     val hole = HoleFx(resources.displayMetrics.density).apply {
-        setSkin(loadHoleSkin(context))
+        val style = Settings.bhStyle()
+        this.style = style
+        setSkin(loadHoleSkin(context, style), 3.4f)
         diskOuter = 2.4f
         drift = false
         dormant = 0f
         alwaysVisible = false
-        ringSpin = true
+        ringSpin = style != "lotus"
     }
 
     private val d = resources.displayMetrics.density
@@ -83,6 +85,12 @@ class HolePreviewView @JvmOverloads constructor(
     }
 
     fun showAt(screenX: Float, screenY: Float, radius: Float, target: View) {
+        val style = Settings.bhStyle()
+        if (hole.style != style) {
+            hole.style = style
+            hole.setSkin(loadHoleSkin(context, style), 3.4f)
+        }
+        hole.ringSpin = style != "lotus"
         hole.cVoid = Settings.bhColor(Palette.Slot.VOID)
         hole.cRing = Settings.bhColor(Palette.Slot.RING)
         hole.cIn = Settings.bhColor(Palette.Slot.DISK_IN)
@@ -125,6 +133,9 @@ class HolePreviewView @JvmOverloads constructor(
             val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             try {
                 root.draw(Canvas(bmp))
+                // ★ ✕ 不是 root 的子 View，是预览层自己画的；先把它烘进快照，
+                //   这样黑洞靠近右上角时，引力透镜也会弯折这个圆钮。
+                drawClose(Canvas(bmp))
             } finally {
                 visibility = was
             }
@@ -230,7 +241,31 @@ class HolePreviewView @JvmOverloads constructor(
 
     private fun closeHit(x: Float, y: Float): Boolean {
         if (width <= 0) return false
-        return abs(x - closeCx()) <= dp(24f) && abs(y - closeCy()) <= dp(24f)
+        val (cx, cy) = if (warpBitmap != null && meshVerts != null) {
+            warpPoint(closeCx(), closeCy())
+        } else {
+            closeCx() to closeCy()
+        }
+        return abs(x - cx) <= dp(24f) && abs(y - cy) <= dp(24f)
+    }
+
+    /** 和 drawWarp 同一套透镜公式：用来算被弯折后的 ✕ 中心，保证点得到 */
+    private fun warpPoint(px: Float, py: Float): Pair<Float, Float> {
+        val cx = hole.visualCx()
+        val cy = hole.visualCy()
+        val R = (hole.radius * 2.4f * 3.15f * lensScale)
+            .coerceAtLeast(150f * d)
+        val dx = px - cx
+        val dy = py - cy
+        val r = kotlin.math.sqrt(dx * dx + dy * dy)
+        if (r > R || r < 0.001f) return px to py
+        val q = r / R
+        val fall = 1f - q
+        val strength = R * 0.30f * (if (lensMode == 1) -1f else 1f)
+        val pull = strength * fall * fall
+        val ang = kotlin.math.atan2(dy, dx) + (if (lensMode == 1) 0.46f else 0.34f) * fall * fall
+        val rr = (r + pull).coerceIn(0.5f, R * 1.35f)
+        return (cx + kotlin.math.cos(ang) * rr) to (cy + kotlin.math.sin(ang) * rr)
     }
 
     /** 9sp 小符号 + 48dp 判定；纸色半透明底，任何壁纸上都看得见 */
@@ -284,7 +319,8 @@ class HolePreviewView @JvmOverloads constructor(
         hasDrawn = true
         drawWarp(canvas)
         if (hole.draw(canvas)) postInvalidateOnAnimation()
-        drawClose(canvas)
+        // 快照里已经烘进 ✕；没有快照时才画实时按钮，避免叠出两个
+        if (warpBitmap == null || meshVerts == null) drawClose(canvas)
     }
 
     private fun drawWarp(canvas: Canvas) {
@@ -295,10 +331,11 @@ class HolePreviewView @JvmOverloads constructor(
         if (w <= 1f || h <= 1f) return
         val cx = hole.visualCx()
         val cy = hole.visualCy()
-        // 笔记内的影响范围比首页更积极：基础 4.0×核半径，再乘设置里的倍数
-        val R = (hole.radius * 4.0f * lensScale)
-            .coerceAtLeast(120f * d)
-        val strength = R * 0.28f * (if (lensMode == 1) -1f else 1f)
+        // 和首页同一套引力半径：2.4（盘的跨度）× 3.15 = 7.56 × 核半径。
+        // 之前这里只有 4.0×，所以预览洞大小和首页差不多、周围弯折却明显更弱。
+        val R = (hole.radius * 2.4f * 3.15f * lensScale)
+            .coerceAtLeast(150f * d)
+        val strength = R * 0.30f * (if (lensMode == 1) -1f else 1f)
         val swirl = if (lensMode == 1) 0.46f else 0.34f
         var k = 0
         for (row in 0..meshRows) {

@@ -28,6 +28,16 @@ class CanvasView @JvmOverloads constructor(
     var onTransformChanged: (() -> Unit)? = null
     var onDoubleTap: (() -> Unit)? = null
 
+    /**
+     * 宿主注入：双指缩放（ScaleGestureDetector）是否正在进行。
+     *
+     * ⚠️ 这不是可有可无的提示。Android 的 split-motion 会把「第一根手指」继续作为
+     * 单指事件发给本 View：于是画布一边被 ScaleGestureDetector 缩放，一边被这根手指
+     * 平移，两者抢同一个 tx/ty，表现就是「缩放时位置来回闪」。
+     * v1.2.1 把平移搬进来时漏掉了旧版 `scaleDetector.isInProgress` 这道闸。
+     */
+    var isScaleInProgress: (() -> Boolean)? = null
+
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var panId = -1
     private var panLX = 0f
@@ -59,14 +69,56 @@ class CanvasView @JvmOverloads constructor(
         if (notify) onTransformChanged?.invoke()
     }
 
+    private fun scaling(): Boolean = isScaleInProgress?.invoke() == true
+
+    /**
+     * 让平移起点跟着手指当前位置走。
+     *
+     * 缩放期间本 View 不消费位移，但手指仍在动；如果 panLX/panLY 停在缩放开始那一刻，
+     * 缩放结束后第一帧会把「整段缩放期间的位移」一次性补进 tx/ty —— 那一下就是瞬跳。
+     */
+    private fun syncPanAnchor(e: MotionEvent) {
+        if (panId < 0) return
+        val i = idxOf(e, panId)
+        if (i >= 0) {
+            panLX = rawXOf(e, i)
+            panLY = rawYOf(e, i)
+        }
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        // 多指交给 Activity 的 ScaleGestureDetector；这里绝不参与平移
-        if (e.pointerCount > 1) {
-            panId = -1
+        val action = e.actionMasked
+
+        // ★ POINTER_UP 自带 pointerCount > 1，必须在「多指直接放行」之前处理：
+        //   抬起的是正在平移的手指时，把起点换成剩下那根，避免下一帧用旧起点算出巨大位移。
+        if (action == MotionEvent.ACTION_POINTER_UP) {
+            val lifted = e.getPointerId(e.actionIndex)
+            if (lifted == panId) {
+                panId = -1
+                if (e.pointerCount > 1) {
+                    val remain = if (e.actionIndex == 0) 1 else 0
+                    if (remain < e.pointerCount) {
+                        panId = e.getPointerId(remain)
+                        panLX = rawXOf(e, remain)
+                        panLY = rawYOf(e, remain)
+                    }
+                }
+            } else {
+                // 抬的不是平移那根：平移那根还在动，把起点对齐到它现在的位置
+                syncPanAnchor(e)
+            }
+            return false
+        }
+
+        // 多指 / 双指缩放进行中：本 View 绝不参与平移。
+        // 只同步起点，不消费位移 —— 否则会和 ScaleGestureDetector 抢 tx/ty，缩放时位置会闪。
+        if (e.pointerCount > 1 || scaling()) {
+            syncPanAnchor(e)
             moved = true
             return false
         }
-        when (e.actionMasked) {
+
+        when (action) {
             MotionEvent.ACTION_DOWN -> {
                 panId = e.getPointerId(0)
                 panLX = rawXOf(e, 0)

@@ -220,6 +220,10 @@ object Settings {
         sp.edit().putString("burn_sound", v).apply()
     }
 
+    /** 黑洞皮肤风格：cosmic = 星环/星尘（默认），lotus = 莲华（不旋转） */
+    fun bhStyle(): String = sp.getString("bh_style", "cosmic") ?: "cosmic"
+    fun setBhStyle(v: String) = sp.edit().putString("bh_style", v).apply()
+
     /** 首页那颗黑洞的位置（视图宽高的比例）。用户可以把它拖到别处，拖过就记住。 */
     fun bhPosX(): Float = sp.getFloat("bh_pos_x", 0.5f)
 

@@ -1,5 +1,7 @@
 package com.sideroca.shinian
 
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.SpannedString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,5 +57,19 @@ class EditorLogicTest {
         assertEquals("不是 JSON 的正文", RichText.plain("不是 JSON 的正文"))
         val broken = "{\"t\":\"坏 JSON 也要留下正文\""
         assertTrue(RichText.plain(broken).contains("坏 JSON"))
+    }
+
+    @Test
+    fun textColorSurvivesJsonRoundTrip() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val sb = SpannableStringBuilder("拾念")
+        val color = 0xFF942C00.toInt()
+        sb.setSpan(TextColorSpan(color), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val json = RichText.toJson(sb, 3f)
+        val out = RichText.fromJson(app, json, 3f)
+        assertEquals("拾念", out.toString())
+        val spans = (out as android.text.Spanned).getSpans(0, out.length, TextColorSpan::class.java)
+        assertEquals(1, spans.size)
+        assertEquals(color, spans[0].color)
     }
 }

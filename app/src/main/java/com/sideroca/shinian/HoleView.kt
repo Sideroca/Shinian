@@ -2,9 +2,11 @@ package com.sideroca.shinian
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
@@ -33,8 +35,11 @@ class HoleView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     val hole = HoleFx(resources.displayMetrics.density).apply {
-        setSkin(loadHoleSkin(context))
-        diskOuter = 3.6f          // 皮肤的跨度 = 3.6 × 核半径（clampInto / 抓取范围都用它）
+        val style = Settings.bhStyle()
+        this.style = style
+        setSkin(loadHoleSkin(context, style), 3.4f)
+        ringSpin = style != "lotus"   // 莲华不旋转；星环默认转
+        diskOuter = 3.6f          // 皮肤的跨度 = 3.4 × 核半径（clampInto / 抓取范围都用它）
     }
 
     /** 拖拽中 = 活起来（漂移 + 连续刷帧）；平时静着 */
@@ -274,7 +279,13 @@ class HoleView @JvmOverloads constructor(
     /** 休眠/苏醒过渡的真实时间基准（固定 1/60 在 120Hz 上会快一倍） */
     private var lastDormantNanos = 0L
 
-    private val matrix = Matrix()
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val trailRect = RectF()
+    private val camera = Camera()
+    private val cardMatrix = Matrix()
 
     init {
         // ★ 必须 clickable=true 才收得到触摸；但 onTouchEvent 里**只有点在洞上才吃**，
@@ -364,6 +375,7 @@ class HoleView @JvmOverloads constructor(
             eaten = null
             onEatenDone = null
         }
+        hole.ringSpeed = 1f
         active = false
         clearWarp()
     }
@@ -385,9 +397,15 @@ class HoleView @JvmOverloads constructor(
      * 把一个块交给黑洞吃掉。
      *
      * @param v      被吞的视图（会先被设为 INVISIBLE，由动画"代画"它）
+     * @param fromX/fromY 动画起点（HoleView 本地坐标）；NaN = 用原视图当前屏幕位置
      * @param onDone 吞完的回调 —— 由调用方决定这个块是**删掉**还是**复原**
      */
-    fun suck(v: View, onDone: () -> Unit) {
+    fun suck(
+        v: View,
+        fromX: Float = Float.NaN,
+        fromY: Float = Float.NaN,
+        onDone: () -> Unit
+    ) {
         // 投喂时只升到「移动黑洞」那档：不要因为 hot 的 1.16 倍flare再鼓成第三档
         hot = false
         eaten = v
@@ -402,16 +420,19 @@ class HoleView @JvmOverloads constructor(
         v.getLocationInWindow(a)
         val b = IntArray(2)
         getLocationInWindow(b)
-        val bx = (a[0] - b[0]) + eatenW / 2f
-        val by = (a[1] - b[1]) + eatenH / 2f
+        val bx = if (fromX.isFinite()) fromX else (a[0] - b[0]) + eatenW / 2f
+        val by = if (fromY.isFinite()) fromY else (a[1] - b[1]) + eatenH / 2f
         val dx = bx - hole.cx
         val dy = by - hole.cy
-        eatenR0 = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+        eatenR0 = sqrt(dx * dx + dy * dy)
+            .coerceAtLeast(hole.radius * 1.35f)
         eatenA0 = atan2(dy, dx)
 
         v.visibility = View.INVISIBLE
         lastNanos = 0L                 // 从 0 起算真实时间
         active = true
+        // 吞块时洞心保持稳定，只做尺寸/环速脉冲；drift 留给“拖洞”本身
+        hole.drift = false
         invalidate()
     }
 
@@ -420,7 +441,123 @@ class HoleView @JvmOverloads constructor(
         eaten?.visibility = View.VISIBLE
         eaten = null
         onEatenDone = null
+        hole.ringSpeed = 1f
         active = false
+    }
+
+    private data class SuckPose(
+        val r: Float,
+        val ang: Float,
+        val rot: Float,
+        val yaw: Float,
+        val pitch: Float,
+        val scale: Float,
+        val fade: Float,
+        val stretch: Float
+    )
+
+    private fun smooth01(x: Float): Float {
+        val t = x.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * 首页吞噬轨迹（参照视频）：
+     *  · 松手后先带一点角度滑到轨道，而不是直直插进去；
+     *  · 在约 3R 的轨道上绕 3 圈多，卡片跟着轨道转向；
+     *  · 最后螺旋收紧到洞心，缩到最小、淡出。
+     */
+    private fun suckPose(p0: Float): SuckPose {
+        val p = p0.coerceIn(0f, 1f)
+        // 水面漩涡：起始半径至少在外围，不贴着核；半径一路连续收紧到 0。
+        val startR = minOf(eatenR0, hole.radius * 4.8f)
+            .coerceAtLeast(hole.radius * 3.0f)
+        val e = p
+        // 基础 3.4 圈；后 45% 再补 1.8 圈——文件越小、越靠近洞心，转得越多。
+        val late = smooth01(((p - 0.55f) / 0.45f).coerceIn(0f, 1f))
+        val ang = eatenA0 + (VORTEX_TURNS + EXTRA_TURNS * late) * TWO_PI * e
+        // 半径在 98% 前收到 0；最后 2% 卡片就在洞心继续缩到 0
+        val radial = smooth01((p / 0.98f).coerceIn(0f, 1f))
+        val r = startR * (1f - radial).pow(0.50f)
+
+        // 从第 2% 起连续缩到 0：大 → 小 → 完全消失
+        val shrink = smooth01((p - 0.02f) / 0.98f)
+        val scale = (1f - shrink).coerceAtLeast(0f)
+        val fade = if (p < 0.82f) 1f else (1f - (p - 0.82f) / 0.18f).coerceIn(0f, 1f)
+
+        // ★ 对准是一个“贯穿全程”的过程，而不是第一圈就完成：
+        //   · 起始时卡片可以是竖直的（rot=0）；
+        //   · 之后每一帧都朝“顶边正对圆心”的径向姿态靠近；
+        //   · 到最后一刻 p=1 时，误差正好衰减到 0。
+        //   误差用最短有向角（±180° 内），所以不会一开头就转过头。
+        val base = ang - Math.PI.toFloat() / 2f
+        var offset = -(eatenA0 - Math.PI.toFloat() / 2f)
+        offset %= TWO_PI
+        if (offset > Math.PI.toFloat()) offset -= TWO_PI
+        if (offset < -Math.PI.toFloat()) offset += TWO_PI
+        val rot = base + offset * (1f - p)
+
+        // 3D 俯仰：约 28°，连续向屏幕内侧倒
+        val pitch = 28f * p
+        val stretch = 0f
+        return SuckPose(r, ang, rot, 0f, pitch, scale, fade, stretch)
+    }
+
+    private fun drawEatenAt(canvas: Canvas, v: View, pose: SuckPose, alphaMul: Float) {
+        // pose.r/pose.ang 是“文件顶边中点”的轨迹，不是卡片中心。
+        // 这样到最后 r=0 时，顶边中点和黑洞圆心重合，卡片再缩到 0 消失。
+        val outX = cos(pose.ang)
+        val outY = sin(pose.ang)
+        val anchorX = hole.visualCx() + outX * pose.r
+        val anchorY = hole.visualCy() + outY * pose.r
+        val halfH = (v.height / 2f) * eatenPs * pose.scale
+        val x = anchorX + outX * halfH
+        val y = anchorY + outY * halfH
+
+        canvas.save()
+        canvas.translate(x, y)
+        // ★ 平面朝向用 Canvas.rotate，方向确定（顺时针正角度）；
+        //   不再把 Z 旋转塞进 Camera，避免 Camera 的正负方向把“顶边朝圆心”转反。
+        canvas.rotate(Math.toDegrees(pose.rot.toDouble()).toFloat())
+        // 沿轨道方向轻微拉长：像被引力扯了一下，但文字还认得出
+        canvas.scale(
+            eatenPs * pose.scale * (1f + pose.stretch),
+            eatenPs * pose.scale * (1f - 0.35f * pose.stretch)
+        )
+        canvas.translate(-v.width / 2f, -v.height / 2f)
+
+        // 只把 X 俯仰 / Y 翻转交给 Camera（真正的 3D 透视）
+        camera.save()
+        camera.rotateX(pose.pitch)
+        camera.rotateY(pose.yaw)
+        camera.getMatrix(cardMatrix)
+        camera.restore()
+        cardMatrix.preTranslate(-v.width / 2f, 0f)
+        cardMatrix.postTranslate(v.width / 2f, 0f)
+        canvas.concat(cardMatrix)
+
+        v.alpha = (pose.fade * alphaMul).coerceIn(0f, 1f)
+        v.draw(canvas)
+        canvas.restore()
+    }
+
+    /** 轨道上的淡蓝色光弧（不是黑洞外环，是运动拖尾） */
+    private fun drawSuckTrail(canvas: Canvas, pose: SuckPose, p: Float) {
+        val alpha = (80f * sin(p.coerceIn(0f, 1f) * Math.PI.toFloat())).toInt().coerceIn(0, 110)
+        if (alpha <= 2) return
+        val r = pose.r.coerceAtLeast(hole.radius * 1.15f)
+        val hx = hole.visualCx()
+        val hy = hole.visualCy()
+        val start = Math.toDegrees(pose.ang.toDouble()).toFloat() - 58f
+        trailPaint.strokeWidth = (r * 0.012f).coerceAtLeast(resources.displayMetrics.density)
+        trailPaint.color = hole.cOut
+        trailPaint.alpha = alpha
+        trailRect.set(hx - r, hy - r, hx + r, hy + r)
+        canvas.drawArc(trailRect, start, 58f, false, trailPaint)
+        trailPaint.alpha = alpha / 2
+        val r2 = r * 1.12f
+        trailRect.set(hx - r2, hy - r2, hx + r2, hy + r2)
+        canvas.drawArc(trailRect, start + 6f, 42f, false, trailPaint)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -433,9 +570,9 @@ class HoleView @JvmOverloads constructor(
         }
 
         // ── 休眠 ⇄ 苏醒 的平滑过渡（约 0.45 秒）──
-        // 真实黑洞就是这样：**没有东西吃的时候，吸积盘会冷掉、暗掉**
-        // （人马座 A* 平时基本就是一个黑点加一圈极淡的环）。刚开始拖，它才醒过来。
-        val target = if (active) 0f else 1f
+        // ★ hot（拖块靠近）只让它醒来，不开启 drift；active（拖洞本身）才漂。
+        //   否则拖笔记经过洞口时，drift + settle 会把洞的位置真的挪走。
+        val target = if (active || hot) 0f else 1f
         var transitioning = false
         if (abs(hole.dormant - target) > 0.005f) {
             val nowD = System.nanoTime()
@@ -453,6 +590,8 @@ class HoleView @JvmOverloads constructor(
         }
 
         val e = eaten
+        var pose: SuckPose? = null
+        var suckP = 0f
         if (e != null) {
             // ★ 真实时间推进（帧率无关）—— 120Hz 屏上不会翻倍
             val now = System.nanoTime()
@@ -462,46 +601,18 @@ class HoleView @JvmOverloads constructor(
             eatenT += dt
 
             val p = (eatenT / EATEN_DUR).coerceIn(0f, 1f)
-            val rIn = hole.radius * SPIN_R          // ★ 只在视界到 3R 这一圈里绕
+            suckP = p
+            pose = suckPose(p)
 
-            // 半径：**先径向飞进来（几乎不转），到了 3R 才开始绕**
-            //   —— 原来是一路慢慢收，所以大部分圈数在很远的地方转（用户："在外围旋转，有点奇怪"）
-            val r: Float
-            val spinQ: Float
-            if (p < FLY) {
-                val q = p / FLY
-                r = eatenR0 + (rIn - eatenR0) * (q * q)     // 缓入：越飞越快地落下来
-                spinQ = 0f
-            } else {
-                val q = (p - FLY) / (1f - FLY)
-                r = rIn * (1f - q).pow(0.80f)
-                spinQ = q
-            }
-
-            // 角度：飞行段几乎不转，绕行段集中转 TURNS 圈（中段最快 = 开普勒的"内快外慢"）
-            val ang = eatenA0 + TURNS * TWO_PI * (spinQ * spinQ * (3f - 2f * spinQ))
-            val x = hole.cx + r * cos(ang)
-            val y = hole.cy + r * sin(ang)
-
-            // 大小：**飞进来时保持原大小**（还没碰到就不该变小），到 3R 之后才开始缩，且先慢后快
-            val sc = if (p < FLY) 1f else ((r / rIn).coerceIn(0.05f, 1f)).pow(0.55f)
-
-            // 透明度：只在最后 18% 淡出
-            val fade = if (p < 0.82f) 1f else (1f - (p - 0.82f) / 0.18f).coerceIn(0f, 1f)
-
-            canvas.save()
-            canvas.translate(x - eatenW / 2f, y - eatenH / 2f)
-            canvas.scale(eatenPs, eatenPs)
-            matrix.setScale(sc, sc, e.width.toFloat().coerceAtLeast(1f) / 2f, e.height.toFloat().coerceAtLeast(1f) / 2f)
-            canvas.concat(matrix)
-            e.alpha = fade
-            e.draw(canvas)                       // ★ 直接把真块画进来
-            canvas.restore()
-            e.alpha = 1f
+            // 洞本身：吞噬时稍微变大、环转更快（不改外环形状）
+            val pulse = sin(p * Math.PI.toFloat())
+            hole.flare = 1f + 0.10f * pulse
+            hole.ringSpeed = 1f + 2.2f * pulse
 
             if (p >= 1f) {
                 eaten = null
                 active = false
+                hole.ringSpeed = 1f
                 // 弹确认框不要在 onDraw 里直接 show（requestLayout during draw）；
                 // 这一帧画完再 post，界面不会抖。
                 val done = onEatenDone
@@ -510,7 +621,19 @@ class HoleView @JvmOverloads constructor(
             }
         }
 
+        // 运动光弧放在洞下层：只作为轨道拖尾，不盖黑核
+        if (e != null && pose != null) {
+            drawSuckTrail(canvas, pose, suckP)
+        }
+
         hole.draw(canvas)
+        if (e != null && pose != null) {
+            hole.drawSuckSpeedLines(canvas, hole.visualCx(), hole.visualCy(), hole.currentCoreRadius(), suckP)
+            // ★ 卡片画在洞的上面：飞进洞口时仍然看得见，
+            //   直到缩到最小/淡出；不能再被黑核直接盖掉。没有重影，只有这一张。
+            drawEatenAt(canvas, e, pose, 1f)
+            e.alpha = 1f
+        }
 
         // 洞移动时，实时把 MainContent 的引力透镜中心跟着挪
         updateLens()
@@ -526,24 +649,12 @@ class HoleView @JvmOverloads constructor(
     }
 
     private companion object {
-        /**
-         * 吞噬总时长。第一版 3.6s 用户觉得旋转略慢，收紧到 3.2s；
-         * 仍保留前 33% 纯飞行（约 1.05 秒）不旋转，起步不会“唰”地转。
-         */
-        const val EATEN_DUR = 3.2f
+        /** 吞噬总时长：3.4 圈 / 5 秒，匀速，不突然加速 */
+        const val EATEN_DUR = 5.0f
 
-        /** 绕行圈数：3.2 圈 / 约 2.1 秒 ≈ 1.5 圈/秒；圈数多，但不会慢到拖沓 */
-        const val TURNS = 3.2f
-
-        /**
-         * ★ 绕行的半径上限 = **3R**。
-         *   3 r_s 正是真实黑洞的 **ISCO（最内稳定圆轨道）** —— 物质在这个半径上才是"绕着转"的。
-         *   原来是"从原位置一路慢慢收到中心"，所以**大部分圈数在很远的地方转**（用户："在外围旋转"）。
-         */
-        const val SPIN_R = 3.0f
-
-        /** 前 33% 的时间只做一件事：**径向飞进来**（几乎不转）—— 约 1.05 秒 */
-        const val FLY = 0.33f
+        /** 水面漩涡：基础 3.4 圈，后段再补 1.8 圈 */
+        const val VORTEX_TURNS = 3.4f
+        const val EXTRA_TURNS = 1.8f
 
         const val TWO_PI = 6.2831855f
     }

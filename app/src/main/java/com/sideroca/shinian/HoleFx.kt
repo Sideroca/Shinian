@@ -20,19 +20,30 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * 载入黑洞皮肤位图（`assets/bh/skin.png`）。
- * 它**就是从她定案的那张蓝图裁下来的** —— 所以外形 100% 是原图，我们不用重画。
+ * 载入黑洞皮肤位图。
+ *
+ * 这里是**原图裁切/等比缩放**，不重画、不描边：
+ *  · cosmic = 第 2 张（星环/星尘），默认；
+ *  · lotus  = 第 1 张（莲华），可选、不旋转。
+ * 两张都保留原始构图，保留 2048 原图像素（屏幕实际约 600px，约 3 倍超采样），
+ * 只在最外圈做透明羽化，避免方形奶油底露在纸上。不重画、不描边。
  */
-fun loadHoleSkin(ctx: android.content.Context): Bitmap? = try {
-    // 外晕做过径向 alpha 羽化：中心/事件视界仍是实的，外圈逐渐透明，
-    // 这样拖动黑洞时边缘不会把周围文字整块盖死（只弯折、不吞掉）。
-    ctx.assets.open("bh/skin_soft.png").use { android.graphics.BitmapFactory.decodeStream(it) }
-} catch (t: Throwable) {
+fun loadHoleSkin(ctx: android.content.Context, style: String = "cosmic"): Bitmap? {
+    val asset = when (style) {
+        "lotus" -> "bh/skin_lotus.webp"
+        "legacy" -> "bh/skin_soft.png"   // 测试/兜底用，不在设置里暴露
+        else -> "bh/skin_cosmic.webp"
+    }
     try {
-        ctx.assets.open("bh/skin.png").use { android.graphics.BitmapFactory.decodeStream(it) }
-    } catch (t2: Throwable) {
-        Logs.e("HoleFx", t2, "黑洞皮肤载入失败（assets/bh/skin_soft.png）")
-        null
+        ctx.assets.open(asset).use { return android.graphics.BitmapFactory.decodeStream(it) }
+    } catch (t: Throwable) {
+        // 旧皮肤兜底：至少不能没有洞
+        try {
+            ctx.assets.open("bh/skin_soft.png").use { return android.graphics.BitmapFactory.decodeStream(it) }
+        } catch (t2: Throwable) {
+            Logs.e("HoleFx", t2, "黑洞皮肤载入失败（" + asset + " / bh/skin_soft.png）")
+            return null
+        }
     }
 }
 
@@ -116,11 +127,11 @@ class HoleFx(private val density: Float) {
     private var lastNanos = 0L
 
     /** 5 个语义槽的颜色（由调用方从 Palette/Settings 灌进来） */
-    var cVoid = 0xFF0A0A0C.toInt()
-    var cRing = 0xFFFFF6E4.toInt()
-    var cIn = 0xFFCFE0FF.toInt()
-    var cOut = 0xFFFF8A3C.toInt()
-    var cGlow = 0xFFFFB070.toInt()
+    var cVoid = 0xFF0A0A12.toInt()
+    var cRing = 0xFFE4F2FF.toInt()
+    var cIn = 0xFF96D2F0.toInt()
+    var cOut = 0xFF66CCFF.toInt()
+    var cGlow = 0xFF8C9BAF.toInt()
 
     /** 被吞文字的颜色（默认墨色；由编辑器传入 currentTextColor） */
     var glyphColor = 0xFF23201A.toInt()
@@ -171,6 +182,7 @@ class HoleFx(private val density: Float) {
         // 被吞时的轨道/自转参数
         var rot = 0f             // 自转角（弧度）
         var orbit = 0f           // 绕洞转角（弧度）
+        var lineA = 0f           // 排队后的目标角（共同轨道上的位置）
         var delay = 0f
         var life = 2.5f
         var dir = 1f
@@ -186,6 +198,22 @@ class HoleFx(private val density: Float) {
     private val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val solid = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    /** 每条环带上的移动高光：让“不同转速”真的看得出来 */
+    private val bandGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val bandGlowRect = RectF()
+    /** 吞噬时黑色核心里的蓝色速度线/箭头 */
+    private val speedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val speedClip = Path()
+    private val speedPath = Path()
+
+    /** 同心环转速倍数：吞噬时短暂加快 */
+    var ringSpeed = 1f
 
     /** 吸积盘：用**径向渐变**填一个压扁的圆盘（比纯色描边亮得多，也真得多） */
     private val bmpCache = HashMap<String, Bitmap>()
@@ -314,22 +342,24 @@ class HoleFx(private val density: Float) {
             g.used = true
             g.r0 = sqrt((x - cx0) * (x - cx0) + (y - cy0) * (y - cy0))
             g.a0 = atan2(y - cy0, x - cx0)
-            g.dir = if (Math.random() < 0.5) -1f else 1f
-            // 自转 1.2~2.2 圈；绕洞 1.1~2.0 圈，方向随机
-            g.rot = g.dir * (1.2f + Math.random().toFloat() * 1.0f) * TWO_PI
-            g.orbit = g.dir * (1.1f + Math.random().toFloat() * 0.9f) * TWO_PI
-            g.delay = (i * 0.012f).coerceAtMost(0.75f)
+            g.dir = 1f
+            // 统一顺时针；字按阅读顺序排到同一条轨道线上（lineA），不再各自乱飞
+            g.rot = 1.5f * TWO_PI
+            g.orbit = 2.8f * TWO_PI
+            g.lineA = -Math.PI.toFloat() / 2f + i * 0.045f
+            g.delay = (i * 0.012f).coerceAtMost(0.9f)
             glyphs.add(g)
             i++
         }
-        // 放慢：少量字约 2.6s，大量字最多 5.5s；给文字留下“绕洞 + 自转”的时间
-        suckDuration = (2.6f + n * 0.0025f).coerceIn(2.8f, 5.5f)
+        // 放慢：少量字约 4.2s，大量字最多 6s；给文字留下“绕洞 + 自转”的时间
+        suckDuration = (3.8f + n * 0.004f).coerceIn(4.2f, 6.0f)
         for (g in glyphs) g.life = suckDuration
         suckStartNs = System.nanoTime()
         lastNanos = 0L
         // ★ 最终大小只看**吞掉多少字**，不再看选区在屏幕上跨多远。
         //   十几个字只长大一点点；90 字以上才接近上限。
-        val growK = (n / 90f).coerceIn(0f, 1f)
+        // ★ 不要吞十几个字就接近最大：以 260 字左右为满档（旧版 90 字就满了）
+        val growK = (n / 260f).coerceIn(0f, 1f)
         sweepTargetR = radiusMin + (radiusMax - radiusMin) * growK
     }
 
@@ -348,6 +378,82 @@ class HoleFx(private val density: Float) {
     /** 给外部（首页删除判定）用的实际中心：必须和屏幕上画的那颗一致 */
     fun visualCx(): Float = cx + driftX
     fun visualCy(): Float = cy + driftY
+
+    /** 当前画出来的核半径（和 drawHole 的 rc 同口径） */
+    fun currentCoreRadius(): Float =
+        radius * flare * (1f - 0.26f * dormant.coerceIn(0f, 1f))
+
+    /**
+     * 吞噬时黑色核心里的蓝色速度线 + 向内箭头。
+     * 只在 cosmic 皮肤上画；莲华没有黑核，不画。
+     */
+    fun drawSuckSpeedLines(canvas: Canvas, cx0: Float, cy0: Float, rc: Float, p: Float) {
+        if (style == "lotus" || rc < 4f) return
+        val q = sin(p.coerceIn(0f, 1f) * Math.PI.toFloat())
+        if (q < 0.05f) return
+        val alpha = (165f * q).toInt().coerceIn(0, 255)
+        speedPaint.strokeWidth = (rc * 0.018f).coerceAtLeast(density * 0.9f)
+        canvas.save()
+        speedClip.reset()
+        speedClip.addCircle(cx0, cy0, rc * 0.97f, Path.Direction.CW)
+        canvas.clipPath(speedClip)
+        val arrows = 8
+        val spin = p * TWO_PI * 1.15f
+        val curve = 0.92f
+        for (i in 0 until arrows) {
+            val a = i * TWO_PI / arrows + spin
+            val r0 = rc * 0.90f
+            val r1 = rc * 0.22f
+            val a2 = a - curve
+            val ox = cx0 + cos(a) * r0
+            val oy = cy0 + sin(a) * r0
+            val ix = cx0 + cos(a2) * r1
+            val iy = cy0 + sin(a2) * r1
+            val mr = (r0 + r1) * 0.5f
+            val ma = a - curve * 0.5f
+            val qx = cx0 + cos(ma) * mr
+            val qy = cy0 + sin(ma) * mr
+
+            speedPaint.color = withA(if (i % 3 == 0) cRing else cOut, alpha)
+            speedPath.reset()
+            speedPath.moveTo(ox, oy)
+            speedPath.quadTo(qx, qy, ix, iy)
+            canvas.drawPath(speedPath, speedPaint)
+
+            // 内端箭头：沿曲线末端的切线画两条倒钩，指向洞心
+            val tan = atan2(iy - qy, ix - qx)
+            val ah = rc * 0.10f
+            val back = tan + Math.PI.toFloat()
+            canvas.drawLine(
+                ix, iy,
+                ix + cos(back + 0.34f) * ah, iy + sin(back + 0.34f) * ah,
+                speedPaint
+            )
+            canvas.drawLine(
+                ix, iy,
+                ix + cos(back - 0.34f) * ah, iy + sin(back - 0.34f) * ah,
+                speedPaint
+            )
+        }
+        canvas.restore()
+    }
+
+    /**
+     * 整颗洞 + 正在飞的字一起平移。
+     * 编辑页滚动时，洞和字的坐标都是「视图坐标」，必须跟着滚动量一起挪，
+     * 否则洞会留在旧位置（看起来就是“字没了、洞要滚一下才找得到”）。
+     */
+    fun shiftBy(dx: Float, dy: Float) {
+        if (!dx.isFinite() || !dy.isFinite()) return
+        cx += dx
+        cy += dy
+        if (tx.isFinite()) tx += dx
+        if (ty.isFinite()) ty += dy
+        for (g in glyphs) {
+            g.ox += dx
+            g.oy += dy
+        }
+    }
 
     /** 推进并绘制。返回 true = **还有东西在动**（宿主请再刷一帧）。 */
     fun draw(canvas: Canvas): Boolean {
@@ -373,14 +479,19 @@ class HoleFx(private val density: Float) {
             return false
         }
         lastPainted = true
-        if (ringSpin) ringPhase = (ringPhase + dt) % 3600f
+        if (ringSpin) ringPhase = (ringPhase + dt * ringSpeed) % 3600f
 
         // ★ 按「吞噬动画进度」长大，慢一点：smoothstep 前段几乎不涨，后段才张开
+        var suckP = 0f
         if (hasGlyphs && suckStartNs > 0L) {
             val elapsed = ((now - suckStartNs) / 1_000_000_000.0).toFloat().coerceAtLeast(0f)
             val p = (elapsed / suckDuration).coerceIn(0f, 1f)
+            suckP = p
             val ease = p * p * (3f - 2f * p)
             radius = radiusMin + (sweepTargetR - radiusMin) * ease
+            // 吞噬时洞稍微鼓一点、环转快一点
+            flare = 1f + 0.08f * sin(p * Math.PI.toFloat())
+            ringSpeed = 1f + 2.0f * sin(p * Math.PI.toFloat())
         }
 
         if (hasGlyphs || drift) {
@@ -393,9 +504,9 @@ class HoleFx(private val density: Float) {
 
         // ★ 字不再“站着等被盖住”：先飞到洞口附近的轨道，绕洞转、同时自转，
         //   再螺旋向内；最后被视界遮掉。角度由闭式公式算，帧率无关。
+        val hx0 = hx()
+        val hy0 = hy()
         if (hasGlyphs) {
-            val hx0 = hx()
-            val hy0 = hy()
             val elapsed = ((now - suckStartNs) / 1_000_000_000.0).toFloat().coerceAtLeast(0f)
             val it = glyphs.iterator()
             while (it.hasNext()) {
@@ -412,10 +523,15 @@ class HoleFx(private val density: Float) {
 
         // 洞最后画（视界压掉一切）
         drawHole(canvas)
+        if (hasGlyphs) {
+            drawSuckSpeedLines(canvas, hx0, hy0, currentCoreRadius(), suckP)
+        }
 
         if (glyphs.isEmpty() && hideAfterSuck) {
             alwaysVisible = false
             hideAfterSuck = false
+            ringSpeed = 1f
+            flare = 1f
         }
         return glyphs.isNotEmpty() || following || ringSpin
     }
@@ -429,25 +545,30 @@ class HoleFx(private val density: Float) {
     private fun drawOrbitingGlyph(canvas: Canvas, g: G, p: Float, hx0: Float, hy0: Float) {
         val bmp = glyphBitmap(g.ch, g.size, g.tf) ?: return
         val approach = 0.22f
-        val ringR = (radius * 2.55f).coerceAtLeast(g.size * 1.4f)
+        val ringR = (radius * 2.8f).coerceAtLeast(g.size * 1.4f)
         val rr: Float
         val ang: Float
         if (p < approach) {
             val q = p / approach
             val e = q * q * (3f - 2f * q)
             rr = g.r0 + (ringR - g.r0) * e
-            ang = g.a0
+            // 飞向同一条排队线，而不是各自的目标角
+            ang = g.a0 + (g.lineA - g.a0) * e
         } else {
             val q = (p - approach) / (1f - approach)
             val e = q * q * (3f - 2f * q)
             rr = ringR * (1f - e)
-            ang = g.a0 + g.orbit * e
+            // ★ 后段额外多绕一点：字越小、越靠近洞心，转得越多
+            val late = ((q - 0.55f) / 0.45f).coerceIn(0f, 1f)
+            val lateEase = late * late * (3f - 2f * late)
+            ang = g.lineA + g.orbit * (e + 0.55f * lateEase)
         }
         val x = hx0 + cos(ang) * rr
         val y = hy0 + sin(ang) * rr
-        val sc = (1f - 0.32f * p).coerceAtLeast(0.35f)
-        val alpha = if (p > 0.74f) {
-            (1f - (p - 0.74f) / 0.26f).coerceIn(0f, 1f)
+        // 一路缩到 0，不是留 35% 再淡出
+        val sc = (1f - p).coerceAtLeast(0f)
+        val alpha = if (p > 0.80f) {
+            (1f - (p - 0.80f) / 0.20f).coerceIn(0f, 1f)
         } else 1f
 
         drawPaint.colorFilter = null
@@ -472,8 +593,13 @@ class HoleFx(private val density: Float) {
     //
     // ⚠️ radius 的含义已改：**现在指「核半径 Rc」**（不再是原来的「视界半径」）。
     //   皮肤位图的半边跨度 = 3.6 × Rc（裁图时定死），外圈羽化到 3.0Rc。
+    /** 皮肤风格：cosmic（默认，星环/星尘）或 lotus（莲华，不旋转） */
+    var style = "cosmic"
+
+    /** 皮肤位图；2048 原图，half = 3.4 × 核半径 */
     private var skin: Bitmap? = null
-    private val skinSpan = 3.6f
+    /** 皮肤半边跨度（× 核半径）；2048 全图取 3.4（缩小整颗外圈）；旧 skin_soft 兜底同样 3.4 */
+    var skinSpan = 3.4f
     private val skinPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
     /** 收回：清掉所有被吞的字、半径回到初始 */
@@ -484,8 +610,9 @@ class HoleFx(private val density: Float) {
         lastNanos = 0L
     }
 
-    fun setSkin(b: Bitmap?) {
+    fun setSkin(b: Bitmap?, span: Float = skinSpan) {
         skin = b
+        skinSpan = span
     }
 
     // ───────────── 跟手：每帧只走「剩余距离的 20%」（用户：慢 20%）─────────────
@@ -525,6 +652,7 @@ class HoleFx(private val density: Float) {
         val b = skin
         if (b == null) {
             // 皮肤位图异常时，至少画一个实心事件视界
+            solid.style = Paint.Style.FILL
             solid.color = cVoid
             solid.alpha = ((1f - 0.35f * d) * 255f).toInt().coerceIn(0, 255)
             canvas.drawCircle(cx + driftX, cy + driftY, rc * 0.92f, solid)
@@ -543,31 +671,91 @@ class HoleFx(private val density: Float) {
             canvas.scale(k, k)
             canvas.drawBitmap(b, 0f, 0f, skinPaint)
             canvas.restore()
-            return
+        } else {
+            // ★ 同心环各自转，相邻环方向相反，而且速度差拉大：
+            //   新皮肤本身很径向对称，如果只切 4 段、速度又接近，看起来会像“一起转/没转”。
+            val bands = floatArrayOf(0f, 0.24f, 0.32f, 0.40f, 0.50f, 0.64f, 0.80f, 1f)
+            val speeds = floatArrayOf(-16f, 26f, -36f, 44f, -24f, 15f, -10f)   // 度/秒
+            for (i in 0 until bands.size - 1) {
+                val inner = bands[i] * half
+                var outer = bands[i + 1] * half
+                if (i < bands.size - 2) outer += 1.2f       // 轻微重叠，避免环缝
+                if (outer <= inner + 0.5f) continue
+
+                ringPath.reset()
+                ringPath.fillType = Path.FillType.EVEN_ODD
+                ringPath.addCircle(ccx, ccy, outer, Path.Direction.CW)
+                if (inner > 0.5f) ringPath.addCircle(ccx, ccy, inner, Path.Direction.CW)
+
+                canvas.save()
+                canvas.clipPath(ringPath)
+                canvas.rotate(ringPhase * speeds[i], ccx, ccy)
+                canvas.translate(ccx - half, ccy - half)
+                canvas.scale(k, k)
+                canvas.drawBitmap(b, 0f, 0f, skinPaint)
+                canvas.restore()
+            }
+
+            // 每段环带再叠一条很淡的移动高光：肉眼能看出各段转速不同。
+            // ★ 最外圈（0.80–1.0）不画高光：它正好落在半透明边界上，
+            //   会变成一条“蓝色不完整圆环”，看起来像多出来的东西。
+            for (i in 1 until bands.size - 2) {
+                val inner = bands[i] * half
+                val outer = bands[i + 1] * half
+                val mid = (inner + outer) / 2f
+                if (mid < rc * 0.9f) continue
+                val w = ((outer - inner) * 0.22f).coerceAtLeast(density * 0.7f)
+                bandGlow.strokeWidth = w
+                bandGlow.color = withA(if (i % 2 == 0) cRing else cOut, (48f * dim).toInt())
+                bandGlowRect.set(ccx - mid, ccy - mid, ccx + mid, ccy + mid)
+                val start = ringPhase * speeds[i] + i * 53f
+                canvas.drawArc(bandGlowRect, start, 68f, false, bandGlow)
+            }
         }
 
-        // ★ 同心环各自转，相邻环方向相反：内圈逆时针、下一圈顺时针…
-        val bands = floatArrayOf(0f, 0.28f, 0.56f, 0.82f, 1f)
-        val speeds = floatArrayOf(-9f, 14f, -18f, 7f)   // 度/秒
-        for (i in 0..3) {
-            val inner = bands[i] * half
-            var outer = bands[i + 1] * half
-            if (i < 3) outer += 1.2f                     // 轻微重叠，避免环缝
-            if (outer <= inner + 0.5f) continue
-
-            ringPath.reset()
-            ringPath.fillType = Path.FillType.EVEN_ODD
-            ringPath.addCircle(ccx, ccy, outer, Path.Direction.CW)
-            if (inner > 0.5f) ringPath.addCircle(ccx, ccy, inner, Path.Direction.CW)
-
-            canvas.save()
-            canvas.clipPath(ringPath)
-            canvas.rotate(ringPhase * speeds[i], ccx, ccy)
-            canvas.translate(ccx - half, ccy - half)
-            canvas.scale(k, k)
-            canvas.drawBitmap(b, 0f, 0f, skinPaint)
-            canvas.restore()
+        // ★ 事件视界不再是写死的纯黑：用当前色系里「视界」槽的颜色，
+        //   并在非默认配色下混入盘外色，得到同色系的深色核心。
+        //   默认「冰蓝」仍保持原来的近黑，避免把现有外观改脏。
+        //   莲华皮肤本身没有黑洞核心，不盖这层。
+        if (style != "lotus") {
+            solid.style = Paint.Style.FILL
+            solid.color = coreColor()
+            solid.alpha = (255 * dim).toInt().coerceIn(0, 255)
+            canvas.drawCircle(ccx, ccy, rc * 0.985f, solid)
         }
+    }
+
+    /** 默认配色下保持原来的近黑；换过色系后，核心换成该色系的深色。 */
+    private fun coreColor(): Int {
+        val p = Palette.PRESETS[0].colors
+        val isDefault =
+            cVoid == p[Palette.Slot.VOID] &&
+                cRing == p[Palette.Slot.RING] &&
+                cIn == p[Palette.Slot.DISK_IN] &&
+                cOut == p[Palette.Slot.DISK_OUT] &&
+                cGlow == p[Palette.Slot.GLOW]
+        if (isDefault) return cVoid
+        // 用户明确挑了一个不黑的「视界」色 → 尊重它；仍是近黑才自动配同色系深色
+        val lr = (cVoid shr 16) and 0xFF
+        val lg = (cVoid shr 8) and 0xFF
+        val lb = cVoid and 0xFF
+        val lum = (0.299f * lr + 0.587f * lg + 0.114f * lb) / 255f
+        if (lum > 0.075f) return cVoid
+        return blendArgb(cVoid, cOut, 0.35f)
+    }
+
+    private fun blendArgb(a: Int, b: Int, t: Float): Int {
+        val q = t.coerceIn(0f, 1f)
+        val ar = (a shr 16) and 0xFF
+        val ag = (a shr 8) and 0xFF
+        val ab = a and 0xFF
+        val br = (b shr 16) and 0xFF
+        val bg = (b shr 8) and 0xFF
+        val bb = b and 0xFF
+        val r = (ar + (br - ar) * q).toInt().coerceIn(0, 255)
+        val g = (ag + (bg - ag) * q).toInt().coerceIn(0, 255)
+        val bl = (ab + (bb - ab) * q).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
     }
 
 
