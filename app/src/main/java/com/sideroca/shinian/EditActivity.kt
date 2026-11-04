@@ -1743,12 +1743,30 @@ class EditActivity : AppCompatActivity() {
     }
 
     /** 键盘收起、布局稳定后，按当前 height/scroll 定位并开始吞噬 */
+    private data class PreviewHole(val x: Float, val y: Float, val radius: Float)
+
+    /** 预览洞在正文 View 里的坐标；没有预览就返回 null。 */
+    private fun previewHoleInContent(): PreviewHole? {
+        if (!holeSummoned || holePreview.visibility != View.VISIBLE) return null
+        val pl = IntArray(2)
+        holePreview.getLocationOnScreen(pl)
+        val el = IntArray(2)
+        etContent.getLocationOnScreen(el)
+        return PreviewHole(
+            pl[0] + holePreview.hole.visualCx() - el[0],
+            pl[1] + holePreview.hole.visualCy() - el[1],
+            holePreview.hole.radius
+        )
+    }
+
     private fun startHoleEat(a0: Int, b0: Int, token: Int) {
         if (token != holeEatToken || isFinishing) return
         val t = etContent.text ?: return
         val a = a0.coerceIn(0, t.length)
         val b = b0.coerceIn(a, t.length)
         if (b <= a) return
+        // ★ 如果是从预览进入吞噬，保留预览洞的位置和大小，不再把它搬到选区中心。
+        val previewAnchor = previewHoleInContent()
         val lay = etContent.layout ?: return
         etContent.isCursorVisible = false
         val l1 = lay.getLineForOffset(a)
@@ -1764,7 +1782,7 @@ class EditActivity : AppCompatActivity() {
         //   键盘收起后高度会变，选区常常正好贴着底边；洞虽然放在选区中心，
         //   但一半在屏幕外，看起来就像“字瞬间没了、要滑一下才找到洞”。
         //   目标固定夹在 0..maxScroll，避免滚到内容底部之外的空白区。
-        if (etContent.height > 0) {
+        if (previewAnchor == null && etContent.height > 0) {
             val viewH = etContent.height.toFloat()
             val safeTop = viewH * 0.18f
             val safeBottom = viewH * 0.78f

@@ -240,6 +240,8 @@ class CustomStyleActivity : AppCompatActivity() {
                 "影响范围只改透镜半径，不改洞本身；0.50×–1.50×，默认 1.00×。"
         ))
 
+        addEatTuning(body)
+
         body.addView(sectionLabel("黑洞配色"))
 
         // 预设
@@ -293,6 +295,70 @@ class CustomStyleActivity : AppCompatActivity() {
         ))
 
         refreshBh()
+    }
+
+    /**
+     * 首页吞噬动画的可调参数：总时长、基础/后段/末段圈数、末段起点、半径收紧指数。
+     */
+    private fun addEatTuning(body: LinearLayout) {
+        body.addView(sectionLabel("首页吞噬动画"))
+        body.addView(hint(
+            "基础圈数决定整体绕多少圈；后段/末段追加圈数让文件变小时多转；\n" +
+                "末段起点越早，最后加速来得越早；半径指数越大，越早往洞心收。"
+        ))
+
+        fun add(
+            title: String,
+            min: Float,
+            max: Float,
+            quantum: Float,
+            step: Int,
+            get: () -> Float,
+            set: (Float) -> Unit,
+            fmt: (Float) -> String
+        ) {
+            val maxProgress = ((max - min) / quantum).toInt().coerceAtLeast(1)
+            val label = TextView(this).apply {
+                text = title + "：" + fmt(get())
+                textSize = 13.5f
+                setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+                setPadding(0, dp(10f), 0, dp(1f))
+            }
+            val sb = android.widget.SeekBar(this).apply {
+                this.max = maxProgress
+                progress = ((get() - min) / quantum).toInt().coerceIn(0, maxProgress)
+                setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+            }
+            Ratchet.attach(sb, step, {
+                val v = (min + sb.progress * quantum).coerceIn(min, max)
+                label.text = title + "：" + fmt(v)
+                set(v)
+            })
+            body.addView(label)
+            body.addView(sb, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+
+        add("总时长", 3f, 10f, 0.1f, 2,
+            { Settings.bhEatDuration() }, { Settings.setBhEatDuration(it) },
+            { String.format(Locale.CHINA, "%.1f 秒", it) })
+        add("基础圈数", 0.5f, 8f, 0.1f, 2,
+            { Settings.bhEatBaseTurns() }, { Settings.setBhEatBaseTurns(it) },
+            { String.format(Locale.CHINA, "%.1f 圈", it) })
+        add("后段追加圈数", 0f, 6f, 0.1f, 2,
+            { Settings.bhEatExtraTurns() }, { Settings.setBhEatExtraTurns(it) },
+            { String.format(Locale.CHINA, "%.1f 圈", it) })
+        add("末段追加圈数", 0f, 6f, 0.1f, 2,
+            { Settings.bhEatFinalTurns() }, { Settings.setBhEatFinalTurns(it) },
+            { String.format(Locale.CHINA, "%.1f 圈", it) })
+        add("末段开始", 60f, 95f, 1f, 1,
+            { Settings.bhEatFinalStart() * 100f }, { Settings.setBhEatFinalStart(it / 100f) },
+            { String.format(Locale.CHINA, "%.0f%%", it) })
+        add("半径收紧指数", 0.30f, 1.20f, 0.05f, 1,
+            { Settings.bhEatRadiusPow() }, { Settings.setBhEatRadiusPow(it) },
+            { String.format(Locale.CHINA, "%.2f", it) })
     }
 
     private fun slotRow(def: Palette.SlotDef): LinearLayout {

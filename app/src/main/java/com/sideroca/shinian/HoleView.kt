@@ -269,6 +269,13 @@ class HoleView @JvmOverloads constructor(
     private var eatenH = 1
     /** 被吞块在画布上的缩放（rowsBox.scaleX）；用来让动画起点/大小和拖拽时看到的完全一致 */
     private var eatenPs = 1f
+    // 首页吞噬动画参数（设置页可调；每次 suck 时从 Settings 读取）
+    private var eatDurationSec = 5.0f
+    private var eatBaseTurns = 3.4f
+    private var eatExtraTurns = 1.8f
+    private var eatFinalTurns = 1.8f
+    private var eatFinalStart = 0.84f
+    private var eatRadiusPow = 0.50f
     private var onEatenDone: (() -> Unit)? = null
 
     /**
@@ -411,6 +418,13 @@ class HoleView @JvmOverloads constructor(
         eaten = v
         onEatenDone = onDone
         eatenT = 0f
+        // 设置页的动画参数：每次开始吞噬时读取一次，动画过程中不再反复读 prefs
+        eatDurationSec = Settings.bhEatDuration()
+        eatBaseTurns = Settings.bhEatBaseTurns()
+        eatExtraTurns = Settings.bhEatExtraTurns()
+        eatFinalTurns = Settings.bhEatFinalTurns()
+        eatFinalStart = Settings.bhEatFinalStart()
+        eatRadiusPow = Settings.bhEatRadiusPow()
         // 块在 rowsBox 里被画布缩放过；吞的时候也要按同样的视觉大小起飞，不能突然变回 1×
         eatenPs = ((v.parent as? View)?.scaleX ?: 1f).coerceIn(0.05f, 4f)
         eatenW = (v.width * eatenPs).toInt().coerceAtLeast(1)
@@ -473,12 +487,16 @@ class HoleView @JvmOverloads constructor(
         val startR = minOf(eatenR0, hole.radius * 4.8f)
             .coerceAtLeast(hole.radius * 3.0f)
         val e = p
-        // 基础 3.4 圈；后 45% 再补 1.8 圈——文件越小、越靠近洞心，转得越多。
+        // 圈数、末段起点、半径收紧指数都由设置页控制
         val late = smooth01(((p - 0.55f) / 0.45f).coerceIn(0f, 1f))
-        val ang = eatenA0 + (VORTEX_TURNS + EXTRA_TURNS * late) * TWO_PI * e
+        val finalSpan = (1f - eatFinalStart).coerceAtLeast(0.05f)
+        val finalLate = smooth01(((p - eatFinalStart) / finalSpan).coerceIn(0f, 1f))
+        val ang = eatenA0 + eatBaseTurns * TWO_PI * e +
+            eatExtraTurns * TWO_PI * late * e +
+            eatFinalTurns * TWO_PI * finalLate
         // 半径在 98% 前收到 0；最后 2% 卡片就在洞心继续缩到 0
         val radial = smooth01((p / 0.98f).coerceIn(0f, 1f))
-        val r = startR * (1f - radial).pow(0.50f)
+        val r = startR * (1f - radial).pow(eatRadiusPow)
 
         // 从第 2% 起连续缩到 0：大 → 小 → 完全消失
         val shrink = smooth01((p - 0.02f) / 0.98f)
@@ -600,7 +618,7 @@ class HoleView @JvmOverloads constructor(
             lastNanos = now
             eatenT += dt
 
-            val p = (eatenT / EATEN_DUR).coerceIn(0f, 1f)
+            val p = (eatenT / eatDurationSec).coerceIn(0f, 1f)
             suckP = p
             pose = suckPose(p)
 
@@ -649,13 +667,6 @@ class HoleView @JvmOverloads constructor(
     }
 
     private companion object {
-        /** 吞噬总时长：3.4 圈 / 5 秒，匀速，不突然加速 */
-        const val EATEN_DUR = 5.0f
-
-        /** 水面漩涡：基础 3.4 圈，后段再补 1.8 圈 */
-        const val VORTEX_TURNS = 3.4f
-        const val EXTRA_TURNS = 1.8f
-
         const val TWO_PI = 6.2831855f
     }
 }

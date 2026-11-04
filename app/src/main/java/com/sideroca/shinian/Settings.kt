@@ -224,6 +224,25 @@ object Settings {
     fun bhStyle(): String = sp.getString("bh_style", "cosmic") ?: "cosmic"
     fun setBhStyle(v: String) = sp.edit().putString("bh_style", v).apply()
 
+    // ===== 首页「吞噬动画」参数（设置页可调）=====
+    fun bhEatDuration(): Float = sp.getFloat("bh_eat_duration", 5.0f).coerceIn(3f, 10f)
+    fun setBhEatDuration(v: Float) = sp.edit().putFloat("bh_eat_duration", v.coerceIn(3f, 10f)).apply()
+
+    fun bhEatBaseTurns(): Float = sp.getFloat("bh_eat_base_turns", 3.4f).coerceIn(0.5f, 8f)
+    fun setBhEatBaseTurns(v: Float) = sp.edit().putFloat("bh_eat_base_turns", v.coerceIn(0.5f, 8f)).apply()
+
+    fun bhEatExtraTurns(): Float = sp.getFloat("bh_eat_extra_turns", 1.8f).coerceIn(0f, 6f)
+    fun setBhEatExtraTurns(v: Float) = sp.edit().putFloat("bh_eat_extra_turns", v.coerceIn(0f, 6f)).apply()
+
+    fun bhEatFinalTurns(): Float = sp.getFloat("bh_eat_final_turns", 1.8f).coerceIn(0f, 6f)
+    fun setBhEatFinalTurns(v: Float) = sp.edit().putFloat("bh_eat_final_turns", v.coerceIn(0f, 6f)).apply()
+
+    fun bhEatFinalStart(): Float = sp.getFloat("bh_eat_final_start", 0.84f).coerceIn(0.60f, 0.95f)
+    fun setBhEatFinalStart(v: Float) = sp.edit().putFloat("bh_eat_final_start", v.coerceIn(0.60f, 0.95f)).apply()
+
+    fun bhEatRadiusPow(): Float = sp.getFloat("bh_eat_radius_pow", 0.50f).coerceIn(0.30f, 1.20f)
+    fun setBhEatRadiusPow(v: Float) = sp.edit().putFloat("bh_eat_radius_pow", v.coerceIn(0.30f, 1.20f)).apply()
+
     /** 首页那颗黑洞的位置（视图宽高的比例）。用户可以把它拖到别处，拖过就记住。 */
     fun bhPosX(): Float = sp.getFloat("bh_pos_x", 0.5f)
 
