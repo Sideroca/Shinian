@@ -3,6 +3,23 @@
 自用笔记应用（Android · Kotlin）。设计原型在本地工作区 `拾念/`，本仓库是正式 App 的代码。
 
 ## 当前版本
+**v1.7.0**：粘贴纯文本 + 清理面板（Gemini 行首 >）；自定义 RGB/Hex 字色；B 长按 1.5 秒小滑条；全局笔画粗细；黑洞大小/影响强度 + 说明重写。
+- **粘贴**：`NoteEditText.onTextContextMenuItem` 拦截系统粘贴，统一取 `coerceToText().toString()` 按**纯文本**插入，并在插入期间关闭自动空格/音效。AI 文本里的 HTML span 不会带进来；`AutoSpaceFilter` 对长度 >12 或含换行的批量插入直接跳过，不再把粘贴文本里的数字/感叹号全加空格。
+- **清理面板**（格式栏「清理」，只作用于当前笔记）：
+  - **AI 粘贴清理**：去 Gemini 行首 `>`（含 `>>`/`> >`）、不换行空格/NBSP/全角空格、零宽字符、行尾空格、连续空格；
+  - 单独「去行首 >」「清特殊空格/零宽」「去 Markdown 标记」「去行首列表符号」；
+  - 自定义查找替换（留空 = 删除），可勾选正则；执行前显示命中数量，`commit()` 留撤销点，删除折叠占位符会触发原文回填。
+  - 纯逻辑在 `Cleanup.kt`，已有 3 组单测；`Cleanup.geminiQuote()` 用 `(?m)^[ \t]*(?:>[ \t]?)+`。
+- **字色**：内置色上方新增 8 个真正分得开的「常用」色；新增「自定义颜色（RGB / Hex）」：RGB 三滑条、`#RRGGBB`/`#AARRGGBB` 输入、实时预览、最近使用 12 色。`TextColorSpan` 仍存 ARGB，笔记格式不变。
+- **B 加粗**：轻点按上次力度切换；长按 1.5 秒（松手时）弹出 188dp 小滑条「加粗程度」，实时预览；上次力度写入 `Settings.boldWeight()`。`Touch.press` 新增 `holdMs/onHold`，长按后吞掉 click。
+- **全局笔画**：外观 → 正文字体下方新增「正文笔画粗细 0–8%」；`EditActivity.applyBodyStroke()` 直接改 `etContent.paint` 的 FILL_AND_STROKE，不写进笔记格式。B 仍在局部叠加上去。
+- **黑洞设置**：
+  - 重写说明：星环/莲华、向外推开/向内吸引、影响范围、影响强度、首页吞噬动画全部改成白话；
+  - 新增「首页黑洞大小」2.5%–6.0% 屏高（默认 4.0%，旧版一致）；
+  - 新增「影响强度」0–2×（默认 1×），只乘透镜偏折力度 `lensStrength`，**不改影响半径、不改洞大小**；首页 `HoleView` 与编辑页 `HolePreviewView` 共用；
+  - `Settings.bhSizePct/bhLensStrength`；`HoleView/HolePreviewView` 新增 `lensStrength`。
+- v1.6.0 的 HyperOS 3 选区抢存、系统细线光标、字号延续、图旁排、数据自救全部保留。
+
 **v1.6.0**：HyperOS 3 选区/下划线修复；光标改系统细线；字号延续；图旁排文收口；数据自救。
 - **长按选中后点 U/B/I 没反应（HyperOS 3 / Android 16）**：系统会在手指按到格式栏时提前收掉 EditText 选区。现在格式栏在最外层 `dispatchTouchEvent` 的 ACTION_DOWN 抢存选区，按钮本身也不抢焦点；U/B/I/字色/引用都作用回原选区。真没有选区时会提示「先选中要修改的文字」，不再静默。
 - **光标位置**：默认光标改为「系统细线」（位置由系统 Editor 负责）；旧默认「火把」一次性迁移为细线，仍可在 外观 → 自定义外观 切回。自绘火把/导入图时按系统 Editor 的 `getPrimaryHorizontal` + 行内 clamp 对齐，行尾空白不再把光标算到字中间；系统光标改成 0 宽，避免 ROM 强制染色出现第二条光标。

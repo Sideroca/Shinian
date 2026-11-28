@@ -136,7 +136,7 @@ class CustomStyleActivity : AppCompatActivity() {
                 )
             }
         }
-        listOf("星环（默认）" to "cosmic", "莲华（不旋转）" to "lotus").forEach { (label, id) ->
+        listOf("星环 · 蓝色星尘" to "cosmic", "莲华 · 水彩莲花" to "lotus").forEach { (label, id) ->
             val chip = TextView(this).apply {
                 text = label
                 textSize = 13f
@@ -160,9 +160,13 @@ class CustomStyleActivity : AppCompatActivity() {
         }
         body.addView(styleRow)
         refreshStyle()
-        body.addView(hint("星环 = 第 2 张（星尘/光环，默认，会缓慢自转）；莲华 = 第 1 张（水彩莲花，不旋转）。都是原图等比缩放，不重画。"))
+        body.addView(hint(
+            "只换外观，不影响笔记内容。\n" +
+                "星环：深色底上有蓝色星尘光环，会慢慢转，默认。\n" +
+                "莲华：水彩莲花，中心没有黑核，不旋转；适合浅色纸。"
+        ))
 
-        body.addView(sectionLabel("黑洞形态"))
+        body.addView(sectionLabel("黑洞大小 / 拖动时的效果"))
 
         // 方向：外扩 / 内拉
         val modeRow = LinearLayout(this).apply {
@@ -185,7 +189,7 @@ class CustomStyleActivity : AppCompatActivity() {
                 )
             }
         }
-        listOf("外扩 · 透镜" to 0, "内拉 · 吸引" to 1).forEach { (label, mode) ->
+        listOf("向外推开 · 凸透镜" to 0, "向内吸引 · 漩涡" to 1).forEach { (label, mode) ->
             val chip = TextView(this).apply {
                 text = label
                 textSize = 13f
@@ -236,9 +240,58 @@ class CustomStyleActivity : AppCompatActivity() {
             ).apply { topMargin = dp(2f) }
         )
         body.addView(hint(
-            "拖动黑洞时生效。外扩 = 内容被推离洞；内拉 = 内容向洞心收。\n" +
-                "影响范围只改透镜半径，不改洞本身；0.50×–1.50×，默认 1.00×。"
+            "拖动黑洞时，周围文字怎么弯：\n" +
+                "向外推开 = 文字被洞推远（像凸透镜）；向内吸引 = 文字朝洞心收（像漩涡）。\n" +
+                "影响范围 = 半径多大；下面还有影响强度 = 同一半径内力度多大。"
         ))
+
+        // 黑洞大小：只改核半径，不改影响范围
+        val sizeLabel = TextView(this).apply {
+            text = "首页黑洞大小 · 核半径 " + String.format(Locale.CHINA, "%.1f", Settings.bhSizePct()) + "% 屏高"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+            setPadding(0, dp(14f), 0, dp(2f))
+        }
+        body.addView(sizeLabel)
+        val sizeBar = android.widget.SeekBar(this).apply {
+            max = 35
+            progress = Math.round((Settings.bhSizePct() - 2.5f) / 0.1f).coerceIn(0, 35)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        Ratchet.attach(sizeBar, 1, {
+            val v = 2.5f + sizeBar.progress * 0.1f
+            sizeLabel.text = "首页黑洞大小 · 核半径 " + String.format(Locale.CHINA, "%.1f", v) + "% 屏高"
+            Settings.setBhSizePct(v)
+        })
+        body.addView(sizeBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(2f) })
+        body.addView(hint("只改首页那颗洞本身大小；2.5%–6.0%，默认 4.0%（和旧版一样）。不影响周围文字的影响范围。"))
+
+        // 影响强度：只改同一半径内的力度
+        val strengthLabel = TextView(this).apply {
+            text = "影响强度 ×" + String.format(Locale.CHINA, "%.2f", Settings.bhLensStrength())
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+            setPadding(0, dp(14f), 0, dp(2f))
+        }
+        body.addView(strengthLabel)
+        val strengthBar = android.widget.SeekBar(this).apply {
+            max = 20
+            progress = Math.round(Settings.bhLensStrength() / 0.1f).coerceIn(0, 20)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        Ratchet.attach(strengthBar, 1, {
+            val v = strengthBar.progress * 0.1f
+            strengthLabel.text = "影响强度 ×" + String.format(Locale.CHINA, "%.2f", v)
+            Settings.setBhLensStrength(v)
+        })
+        body.addView(strengthBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(2f) })
+        body.addView(hint("0 = 几乎看不出，1 = 默认，2 = 强烈。只改力度，不改半径、不改洞大小。"))
 
         addEatTuning(body)
 
@@ -289,9 +342,9 @@ class CustomStyleActivity : AppCompatActivity() {
         }
 
         body.addView(hint(
-            "黑洞由 5 个部件组成。物理上颜色来自「温度」，但你不该去调温度 —— " +
-                "直接换这 5 个槽就行：默认那套是物理正确的黑体色，「我们的九色」直接用你自己的颜色。\n" +
-                "点任意一行换色。以后所有特效（燃烧 / 黑洞 / 粒子）都可以共用这套槽。"
+            "黑洞由 5 层颜色组成：中心黑圆、紧贴它的亮环、内圈光、外圈光、最外光晕。\n" +
+                "点上面对应的预设可以一键换整套；也可以点下面任意一行，只改那一层。\n" +
+                "默认「冰蓝」就是现在看到的观感，不改也不会变。"
         ))
 
         refreshBh()
@@ -301,10 +354,10 @@ class CustomStyleActivity : AppCompatActivity() {
      * 首页吞噬动画的可调参数：总时长、基础/后段/末段圈数、末段起点、半径收紧指数。
      */
     private fun addEatTuning(body: LinearLayout) {
-        body.addView(sectionLabel("首页吞噬动画"))
+        body.addView(sectionLabel("首页吞噬动画 · 高级"))
         body.addView(hint(
-            "基础圈数决定整体绕多少圈；后段/末段追加圈数让文件变小时多转；\n" +
-                "末段起点越早，最后加速来得越早；半径指数越大，越早往洞心收。"
+            "这些只影响首页把文件/文件夹拖进黑洞时的动画，不影响笔记内容。\n" +
+                "一般不用改；想更慢、更戏剧化再动。默认值就是现在的观感。"
         ))
 
         fun add(
@@ -341,22 +394,22 @@ class CustomStyleActivity : AppCompatActivity() {
             ))
         }
 
-        add("总时长", 3f, 10f, 0.1f, 2,
+        add("动画总时长", 3f, 10f, 0.1f, 2,
             { Settings.bhEatDuration() }, { Settings.setBhEatDuration(it) },
             { String.format(Locale.CHINA, "%.1f 秒", it) })
-        add("基础圈数", 0.5f, 8f, 0.1f, 2,
+        add("基础绕圈数", 0.5f, 8f, 0.1f, 2,
             { Settings.bhEatBaseTurns() }, { Settings.setBhEatBaseTurns(it) },
             { String.format(Locale.CHINA, "%.1f 圈", it) })
-        add("后段追加圈数", 0f, 6f, 0.1f, 2,
+        add("后半段多转", 0f, 6f, 0.1f, 2,
             { Settings.bhEatExtraTurns() }, { Settings.setBhEatExtraTurns(it) },
             { String.format(Locale.CHINA, "%.1f 圈", it) })
-        add("末段追加圈数", 0f, 6f, 0.1f, 2,
+        add("最后阶段多转", 0f, 6f, 0.1f, 2,
             { Settings.bhEatFinalTurns() }, { Settings.setBhEatFinalTurns(it) },
             { String.format(Locale.CHINA, "%.1f 圈", it) })
-        add("末段开始", 60f, 95f, 1f, 1,
+        add("最后加速从哪开始", 60f, 95f, 1f, 1,
             { Settings.bhEatFinalStart() * 100f }, { Settings.setBhEatFinalStart(it / 100f) },
             { String.format(Locale.CHINA, "%.0f%%", it) })
-        add("半径收紧指数", 0.30f, 1.20f, 0.05f, 1,
+        add("往洞心收紧的快慢", 0.30f, 1.20f, 0.05f, 1,
             { Settings.bhEatRadiusPow() }, { Settings.setBhEatRadiusPow(it) },
             { String.format(Locale.CHINA, "%.2f", it) })
     }

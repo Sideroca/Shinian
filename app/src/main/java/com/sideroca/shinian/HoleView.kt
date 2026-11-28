@@ -62,6 +62,8 @@ class HoleView @JvmOverloads constructor(
     var lensMode = 1
     /** 拖动透镜半径倍数（只影响影响范围，不改洞本身） */
     var lensScale = 1f
+    /** 同一半径内的弯折力度；1 = 默认，0 = 几乎看不出，2 = 强烈 */
+    var lensStrength = 1f
 
     /** 黑洞周围的内容（文字/卡片）——引力透镜作用在它上面，洞本体不参与 */
     var lensTarget: View? = null
@@ -171,8 +173,10 @@ class HoleView @JvmOverloads constructor(
         val R = (baseR * lensScale)
             .coerceAtLeast(150f * resources.displayMetrics.density)
         // 正号 = 外扩（背景被推离洞）；负号 = 内拉（内容朝洞心收）
-        val strength = R * 0.30f * (if (lensMode == 1) -1f else 1f)
-        val swirl = if (lensMode == 1) 0.46f else 0.34f
+        val strength = R * 0.30f * lensStrength.coerceIn(0f, 2f) *
+            (if (lensMode == 1) -1f else 1f)
+        val swirl = (if (lensMode == 1) 0.46f else 0.34f) *
+            lensStrength.coerceIn(0f, 2f)
         var k = 0
         for (row in 0..meshRows) {
             val sy = h * row / meshRows
@@ -227,7 +231,11 @@ class HoleView @JvmOverloads constructor(
         val cy = hy + (loc[1] - tloc[1])
         val r = (hole.radius * hole.diskOuter * 2.75f)
             .coerceAtLeast(104f * resources.displayMetrics.density)
-        lens.update(cx, cy, r, strength = 0.68f, swirl = 0.20f)
+        lens.update(
+            cx, cy, r,
+            strength = 0.68f * lensStrength.coerceIn(0f, 2f),
+            swirl = 0.20f * lensStrength.coerceIn(0f, 2f)
+        )
     }
 
     private fun stopLens() {

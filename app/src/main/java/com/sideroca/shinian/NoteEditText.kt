@@ -47,6 +47,9 @@ class NoteEditText @JvmOverloads constructor(
     /** 回车/换行时也响一下（复用删除音效，用户点名要的） */
     var onNewline: (() -> Unit)? = null
 
+    /** 按纯文本粘贴后回调（用来提示“检测到 Gemini 行首 >”等） */
+    var onPlainPaste: ((String) -> Unit)? = null
+
     /** 最近一次真实选区（用户选中文字后，点顶部按钮时 EditText 可能收掉选区） */
     private var lastSelA = -1
     private var lastSelB = -1
@@ -167,6 +170,50 @@ class NoteEditText @JvmOverloads constructor(
             }
         }
         prevText = text?.toString()
+    }
+
+    /**
+     * 粘贴统一按**纯文本**进入笔记。
+     *
+     * 为什么不用系统默认粘贴：
+     *  · 网页/聊天客户端会把 HTML 的加粗、颜色、字号、链接一起塞进剪贴板，
+     *    这些 span 拾念并不认识，粘进来会“看起来一个样、保存后又一个样”；
+     *  · 系统粘贴还会经过 [AutoSpaceFilter]，把 AI 文本里的数字/感叹号全加空格。
+     *
+     * 这里直接取 `coerceToText().toString()`，并在替换期间关掉自动空格/音效。
+     * 需要保留格式时，仍然可以在拾念内部复制富文本（那是另一条路径）。
+     */
+    override fun onTextContextMenuItem(id: Int): Boolean {
+        if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
+            try {
+                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as? android.content.ClipboardManager
+                val clip = cm?.primaryClip
+                if (clip != null && clip.itemCount > 0) {
+                    val txt = clip.getItemAt(0).coerceToText(context)?.toString() ?: ""
+                    if (txt.isNotEmpty()) {
+                        val a = min(selectionStart, selectionEnd).coerceIn(0, text.length)
+                        val b = max(selectionStart, selectionEnd).coerceIn(a, text.length)
+                        val oldAuto = autoSpaceEnabled
+                        val oldFx = suppressFx
+                        autoSpaceEnabled = false
+                        suppressFx = true
+                        try {
+                            text.replace(a, b, txt)
+                        } finally {
+                            autoSpaceEnabled = oldAuto
+                            suppressFx = oldFx
+                        }
+                        setSelection((a + txt.length).coerceIn(0, text.length))
+                        onPlainPaste?.invoke(txt)
+                        return true
+                    }
+                }
+            } catch (t: Throwable) {
+                // 剪贴板服务异常时退回系统默认粘贴，不吞掉用户操作
+            }
+        }
+        return super.onTextContextMenuItem(id)
     }
 
     override fun onDraw(canvas: Canvas) {

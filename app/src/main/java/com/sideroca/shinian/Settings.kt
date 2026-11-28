@@ -216,6 +216,35 @@ object Settings {
         sp.edit().putInt("para_gap", v.coerceIn(10, 100)).apply()
     }
 
+    // ===== 自定义字色（最近使用）=====
+    fun customTextColors(): List<Int> {
+        val raw = sp.getString("custom_text_colors", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split(',').mapNotNull { it.toIntOrNull() }.take(12)
+    }
+
+    fun addCustomTextColor(color: Int) {
+        val list = customTextColors().toMutableList()
+        list.remove(color)
+        list.add(0, color)
+        val out = list.take(12).joinToString(",")
+        sp.edit().putString("custom_text_colors", out).apply()
+    }
+
+    // ===== 全局正文笔画粗细（百分比，0 = 原样）=====
+    fun bodyStroke(): Int = sp.getInt("body_stroke", 0).coerceIn(0, 8)
+
+    fun setBodyStroke(v: Int) {
+        sp.edit().putInt("body_stroke", v.coerceIn(0, 8)).apply()
+    }
+
+    // ===== B 按钮上次使用的加粗力度（0..1.6）=====
+    fun boldWeight(): Float = sp.getFloat("bold_weight", 1f).coerceIn(0f, 1.6f)
+
+    fun setBoldWeight(v: Float) {
+        sp.edit().putFloat("bold_weight", v.coerceIn(0f, 1.6f)).apply()
+    }
+
     // ===== 自定义外观：光标 / 删除音效 =====
     // 默认用系统细线：位置由系统负责，最稳。想要火把/导入图再去「自定义外观」选。
     fun cursorStyle(): String = sp.getString("cursor_style", "default") ?: "default"
@@ -267,6 +296,19 @@ object Settings {
     fun bhLensScale(): Float = sp.getFloat("bh_lens_scale", 1f).coerceIn(0.5f, 1.5f)
     fun setBhLensScale(v: Float) =
         sp.edit().putFloat("bh_lens_scale", v.coerceIn(0.5f, 1.5f)).apply()
+
+    /**
+     * 黑洞拖动时的「影响强度」：同一影响半径内，弯折/吸引的力度。
+     * 1 = 现在的默认；0 = 几乎看不出；2 = 强烈。不改半径、不改洞大小。
+     */
+    fun bhLensStrength(): Float = sp.getFloat("bh_lens_strength", 1f).coerceIn(0f, 2f)
+    fun setBhLensStrength(v: Float) =
+        sp.edit().putFloat("bh_lens_strength", v.coerceIn(0f, 2f)).apply()
+
+    /** 首页黑洞核半径 = 画面高 × size%。默认 4.0（和旧版完全一样）。 */
+    fun bhSizePct(): Float = sp.getFloat("bh_size_pct", 4.0f).coerceIn(2.5f, 6.0f)
+    fun setBhSizePct(v: Float) =
+        sp.edit().putFloat("bh_size_pct", v.coerceIn(2.5f, 6.0f)).apply()
 
     fun setBhPos(x: Float, y: Float) {
         sp.edit().putFloat("bh_pos_x", x).putFloat("bh_pos_y", y).apply()

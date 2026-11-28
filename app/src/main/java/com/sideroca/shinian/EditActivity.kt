@@ -183,6 +183,16 @@ class EditActivity : AppCompatActivity() {
         etContent.onImageTap = { span -> showImageViewer(span) }
         etContent.onImageLongPress = { span -> showImageSizeDialog(span) }
         etContent.onFoldTap = { span -> expandFold(span) }
+        etContent.onPlainPaste = { txt ->
+            // Gemini 诗歌复制后每行带 >；提示用户「清理」里有一键去掉
+            if (Cleanup.geminiQuote().regex.containsMatchIn(txt)) {
+                Toast.makeText(
+                    this,
+                    "已按纯文本粘贴 · 检测到行首 >，可用格式栏「清理」一键去掉",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
         // 触摸策略：单击 = 浏览/放光标（不弹键盘）；双击 = 唤出键盘；外观栏打开时点一下 = 收起
         installTouch(etTitle)
         installTouch(etContent)
@@ -191,6 +201,7 @@ class EditActivity : AppCompatActivity() {
         val tfBody = Fonts.typeface(this, Settings.editorFont())
         etTitle.typeface = tfBody
         etContent.typeface = tfBody
+        applyBodyStroke()
 
         // 燃烧特效（闪译同款，编辑框内自绘）＋ 轻微噼啪声
         BurnSound.warmUp(this)
@@ -263,7 +274,8 @@ class EditActivity : AppCompatActivity() {
         scheduleFloatRefresh()
         etContent.postDelayed({ scheduleFloatRefresh() }, 220)
 
-        btnBold = fmtButton("B", Fmt.BOLD) { toggleBold(); showBoldPanel(btnBold) }
+        // 轻点 = 按上次力度加粗/取消；长按 1.5 秒 = 开小滑条（见 fmtButton）
+        btnBold = fmtButton("B", Fmt.BOLD) { toggleBold() }
         btnItalic = fmtButton("I", Fmt.ITALIC) { toggleItalic(); showItalicPanel(btnItalic) }
         fmtButton("U", Fmt.UNDER) { toggleSimple(UnderlineGapSpan::class.java) { UnderlineGapSpan() } }
         fmtButton("S", Fmt.STRIKE) { toggleSimple(StrikethroughSpan::class.java) { StrikethroughSpan() } }
@@ -275,6 +287,7 @@ class EditActivity : AppCompatActivity() {
         fmtButton("❝") { toggleQuote() }
         fmtButton("—") { insertDivider() }
         fmtButton("段距") { showParaGapDialog() }
+        fmtButton("清理") { showCleanupDialog() }
         fmtButton("插图") { imageResult.launch("image/*") }
         // 长按「插图」= 行内插图：图会嵌在句子中间，而不是独占一行
         findViewById<LinearLayout>(R.id.fmtRow).let { row ->
@@ -468,8 +481,18 @@ class EditActivity : AppCompatActivity() {
         )
         lp.marginEnd = dp(8f)
         row.addView(b, lp)
-        // ACTION_DOWN 时抢先记住选区；onClick 时系统可能已经把选区收掉了
-        Touch.press(b, 0.95f) { captureToolbarSelection() }
+        // ACTION_DOWN 时抢先记住选区；onClick 时系统可能已经把选区收掉了。
+        // B 额外支持「按住 1.5 秒」开力度小滑条。
+        if (fmt == Fmt.BOLD) {
+            Touch.press(
+                b, 0.95f,
+                onDown = { captureToolbarSelection() },
+                holdMs = 1500L,
+                onHold = { showBoldPanel(b) }
+            )
+        } else {
+            Touch.press(b, 0.95f) { captureToolbarSelection() }
+        }
         return b
     }
 
@@ -528,7 +551,7 @@ class EditActivity : AppCompatActivity() {
             custom.forEach { t.removeSpan(it) }
             legacy.forEach { t.removeSpan(it) }
         } else {
-            t.setSpan(BoldSpan(1f), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            t.setSpan(BoldSpan(Settings.boldWeight()), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
@@ -568,12 +591,12 @@ class EditActivity : AppCompatActivity() {
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_card)
-            setPadding(dp(16f), dp(12f), dp(16f), dp(6f))
+            setPadding(dp(10f), dp(7f), dp(10f), dp(3f))
             elevation = dp(10f).toFloat()
         }
         val label = TextView(this).apply {
             text = title + "：" + value
-            textSize = 14f
+            textSize = 11.5f
             setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
         }
         val seek = android.widget.SeekBar(this).apply {
@@ -582,7 +605,7 @@ class EditActivity : AppCompatActivity() {
         }
         val arrow = TextView(this).apply {
             text = "▾"
-            textSize = 15f
+            textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
         }
@@ -604,7 +627,7 @@ class EditActivity : AppCompatActivity() {
         }
         val popup = PopupWindow(
             wrap,
-            dp(238f),
+            dp(188f),
             LinearLayout.LayoutParams.WRAP_CONTENT,
             true
         ).apply {
@@ -615,11 +638,11 @@ class EditActivity : AppCompatActivity() {
         }
         wrap.post {
             wrap.measure(
-                View.MeasureSpec.makeMeasureSpec(dp(238f), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dp(188f), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             )
-            val dy = -wrap.measuredHeight - dp(8f)
-            popup.showAsDropDown(a, (a.width - dp(238f)) / 2, dy)
+            val dy = -wrap.measuredHeight - dp(6f)
+            popup.showAsDropDown(a, (a.width - dp(188f)) / 2, dy)
         }
     }
 
@@ -631,11 +654,13 @@ class EditActivity : AppCompatActivity() {
         val weight = when {
             custom.isNotEmpty() -> custom.maxOf { it.weight }
             legacy -> 1f
-            else -> 0f
+            else -> Settings.boldWeight()
         }
         val value = ((weight.coerceIn(0f, 1.6f) / 1.6f) * 100f).toInt()
         showFmtPanel(anchor, "加粗程度", 0, 100, value) { p ->
-            applyBoldRange(t, a, b, (p / 100f) * 1.6f)
+            val w = (p / 100f) * 1.6f
+            applyBoldRange(t, a, b, w)
+            if (w > 0.02f) Settings.setBoldWeight(w)
         }
     }
 
@@ -884,6 +909,48 @@ class EditActivity : AppCompatActivity() {
             ).apply { topMargin = dp(2f); bottomMargin = dp(6f) }
         )
 
+        // 「常用」：只放 8 个真正分得开的色相，先解决“看不出区别”
+        wrap.addView(TextView(this).apply {
+            text = "常用"
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setPadding(0, dp(6f), 0, 0)
+        })
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(2f), 0, dp(6f))
+        }
+        TextPalette.DISTINCT.forEach { name ->
+            val pair = TextPalette.COLORS.firstOrNull { it.first == name } ?: return@forEach
+            val color = pair.second
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                isClickable = true
+                setPadding(dp(1f), dp(3f), dp(1f), dp(3f))
+                setOnClickListener {
+                    applyTextColor(color, name)
+                    dlg.dismiss()
+                }
+                addView(colorSwatch(color, 30f))
+                addView(TextView(this@EditActivity).apply {
+                    text = name
+                    textSize = 8.5f
+                    maxLines = 1
+                    gravity = Gravity.CENTER
+                    setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                })
+            }
+            quickRow.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        wrap.addView(quickRow)
+
+        wrap.addView(TextView(this).apply {
+            text = "更多传统色"
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setPadding(0, dp(2f), 0, 0)
+        })
         val perRow = 5
         var row: LinearLayout? = null
         TextPalette.COLORS.forEachIndexed { i, item ->
@@ -919,6 +986,213 @@ class EditActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
         }
+
+        // 内置色再多也不可能覆盖所有喜好 → 给一个真正的 RGB / Hex 入口
+        val custom = TextView(this).apply {
+            text = "自定义颜色（RGB / Hex）…"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.accent))
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener {
+                showCustomColorDialog(dlg)
+            }
+        }
+        wrap.addView(
+            custom,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8f) }
+        )
+        dlg.show()
+    }
+
+    /** 把 #RGB / #RRGGBB / #AARRGGBB 解析成 ARGB；失败返回 null */
+    private fun parseColorHex(s: String): Int? {
+        var h = s.trim().removePrefix("#").removePrefix("＃")
+        if (h.length == 3) h = h.map { "$it$it" }.joinToString("")
+        if (h.length == 6) h = "FF" + h
+        if (h.length != 8) return null
+        return h.toLongOrNull(16)?.toInt()
+    }
+
+    private fun hexOf(color: Int): String =
+        String.format("#%08X", color)
+
+    /**
+     * 自定义字色：RGB 滑条 + Hex 输入 + 实时预览 + 最近使用。
+     * 真正的颜色仍然写进 [TextColorSpan]，所以不需要改笔记格式。
+     */
+    private fun showCustomColorDialog(parent: AlertDialog?) {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(8f), dp(18f), dp(4f))
+        }
+        val preview = TextView(this).apply {
+            text = "拾念 · 示例文字"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setPadding(dp(12f), dp(14f), dp(12f), dp(14f))
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+        }
+        wrap.addView(preview)
+
+        val hex = EditText(this).apply {
+            hint = "#RRGGBB 或 #AARRGGBB"
+            textSize = 14f
+            setSingleLine(true)
+            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        wrap.addView(
+            hex,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8f) }
+        )
+
+        // RGB 滑条
+        val sr = android.widget.SeekBar(this).apply { max = 255 }
+        val sg = android.widget.SeekBar(this).apply { max = 255 }
+        val sb = android.widget.SeekBar(this).apply { max = 255 }
+        fun rgbRow(name: String, bar: android.widget.SeekBar): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(TextView(this).apply {
+                text = name
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(20f), LinearLayout.LayoutParams.WRAP_CONTENT))
+            row.addView(bar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = "0"
+                textSize = 11f
+                gravity = Gravity.END
+                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                tag = name + "_value"
+            }, LinearLayout.LayoutParams(dp(36f), LinearLayout.LayoutParams.WRAP_CONTENT))
+            return row
+        }
+        val rr = rgbRow("R", sr)
+        val rg = rgbRow("G", sg)
+        val rb = rgbRow("B", sb)
+        wrap.addView(rr)
+        wrap.addView(rg)
+        wrap.addView(rb)
+
+        var color = 0xFF23201A.toInt()
+        var syncing = false
+
+        fun valueText(row: LinearLayout, v: Int) {
+            (row.getChildAt(2) as? TextView)?.text = v.toString()
+        }
+
+        fun setColor(c: Int, updateHex: Boolean = true, updateBars: Boolean = true) {
+            color = c
+            preview.setTextColor(c)
+            if (updateBars) {
+                syncing = true
+                sr.progress = (c shr 16) and 0xFF
+                sg.progress = (c shr 8) and 0xFF
+                sb.progress = c and 0xFF
+                valueText(rr, sr.progress)
+                valueText(rg, sg.progress)
+                valueText(rb, sb.progress)
+                syncing = false
+            }
+            if (updateHex) {
+                syncing = true
+                hex.setText(hexOf(c))
+                hex.setSelection(hex.text.length)
+                syncing = false
+            }
+        }
+
+        val listener = object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (syncing) return
+                color = (0xFF shl 24) or
+                    (sr.progress shl 16) or (sg.progress shl 8) or sb.progress
+                setColor(color, updateHex = true, updateBars = false)
+                valueText(rr, sr.progress)
+                valueText(rg, sg.progress)
+                valueText(rb, sb.progress)
+            }
+
+            override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(bar: android.widget.SeekBar?) {}
+        }
+        sr.setOnSeekBarChangeListener(listener)
+        sg.setOnSeekBarChangeListener(listener)
+        sb.setOnSeekBarChangeListener(listener)
+
+        hex.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (syncing) return
+                val c = parseColorHex(s?.toString() ?: "") ?: return
+                setColor(c, updateHex = false, updateBars = true)
+            }
+        })
+
+        // 最近使用的自定义色
+        val recents = Settings.customTextColors()
+        if (recents.isNotEmpty()) {
+            wrap.addView(TextView(this).apply {
+                text = "最近使用"
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                setPadding(0, dp(8f), 0, dp(2f))
+            })
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            recents.forEach { c ->
+                val chip = View(this).apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(7f).toFloat()
+                        setColor(c)
+                        setStroke(dp(1f), 0x33000000)
+                    }
+                    isClickable = true
+                    setOnClickListener { setColor(c, updateHex = true, updateBars = true) }
+                }
+                row.addView(
+                    chip,
+                    LinearLayout.LayoutParams(dp(30f), dp(30f)).apply { marginEnd = dp(7f) }
+                )
+            }
+            wrap.addView(row)
+        }
+
+        setColor(if (selectedForColor() != null) {
+            etContent.text.getSpans(
+                selectedForColor()!!.first, selectedForColor()!!.second,
+                TextColorSpan::class.java
+            ).firstOrNull()?.color ?: 0xFF23201A.toInt()
+        } else {
+            if (curTextColor != 0) curTextColor else 0xFF23201A.toInt()
+        })
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("自定义字色")
+            .setView(android.widget.ScrollView(this).apply { addView(wrap) })
+            .setPositiveButton("应用") { _, _ ->
+                applyTextColor(color, String.format("#%08X", color))
+                Settings.addCustomTextColor(color)
+                parent?.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .create()
         dlg.show()
     }
 
@@ -1001,6 +1275,215 @@ class EditActivity : AppCompatActivity() {
             setColor(color)
             setStroke(dp(1f), 0x33000000)
         }
+    }
+
+    // ───────────────────────── 清理与查找替换（只作用于当前笔记） ─────────────────────────
+
+    /** 把一条规则应用到当前 Editable；返回改了多少处 */
+    private fun applyCleanRule(t: Editable, rule: CleanTextRule): Int {
+        val matches = rule.regex.findAll(t.toString()).toList()
+        if (matches.isEmpty()) return 0
+        var n = 0
+        for (m in matches.asReversed()) {
+            val s = m.range.first
+            val e = m.range.last + 1
+            if (s < 0 || e <= s || e > t.length) continue
+            t.replace(s, e, rule.replacement)
+            n++
+        }
+        return n
+    }
+
+    /** 一次执行多条规则；整体只记一次撤销、只落一次库 */
+    private fun applyCleanRules(rules: List<CleanTextRule>): Int {
+        val t = etContent.text ?: return 0
+        if (rules.isEmpty()) return 0
+        commit()
+        var total = 0
+        suppress = true
+        try {
+            for (r in rules) total += applyCleanRule(t, r)
+        } catch (e: Exception) {
+            Logs.e("EditActivity", e, "批量清理失败")
+        } finally {
+            suppress = false
+        }
+        // 清理可能删到折叠占位符：先让 guardFolds 用**清理前**的登记表对账，
+        // 把藏起来的原文放回去，再重建登记表。顺序反了就会静默丢折叠内容。
+        guardFolds()
+        rebuildFolds()
+        applyParagraphGaps()
+        scheduleFloatRefresh(true)
+        etContent.invalidate()
+        if (total > 0) autoSave()
+        return total
+    }
+
+    private fun confirmCleanup(label: String, rules: List<CleanTextRule>) {
+        val t = etContent.text ?: return
+        val n = Cleanup.count(t.toString(), rules)
+        if (n <= 0) {
+            Toast.makeText(this, "没有找到需要清理的内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(label)
+            .setMessage("将修改约 " + n + " 处。\n只作用于当前笔记，执行后可撤销。")
+            .setPositiveButton("执行") { _, _ ->
+                val done = applyCleanRules(rules)
+                Toast.makeText(this, "已清理 " + done + " 处", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /**
+     * 「清理」面板：
+     *  · AI 粘贴清理（Gemini 行首 >、特殊空格、零宽、连续空格）；
+     *  · 单独去 > / 去 Markdown / 去列表符号；
+     *  · 自定义查找替换（替换为空 = 删除）。
+     *
+     * 所有操作只作用于当前笔记，执行前 commit()，随时可撤销。
+     */
+    private fun showCleanupDialog() {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(6f), dp(18f), dp(4f))
+        }
+        fun hint(s: String) {
+            wrap.addView(TextView(this).apply {
+                text = s
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                setPadding(0, dp(2f), 0, dp(6f))
+            })
+        }
+        fun action(label: String, run: () -> Unit) {
+            wrap.addView(TextView(this).apply {
+                text = label
+                textSize = 13.5f
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+                background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+                isClickable = true
+                setOnClickListener { run() }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6f) })
+        }
+
+        hint("全部只作用于当前笔记；执行前会自动留撤销点。")
+        action("AI 粘贴清理 · 去 Gemini 行首 > / 特殊空格 / 多余空格") {
+            confirmCleanup("AI 粘贴清理", Cleanup.aiPaste())
+        }
+        action("只去掉每行开头的 >（Gemini 诗歌）") {
+            confirmCleanup("去掉行首 >", listOf(Cleanup.geminiQuote()))
+        }
+        action("只清特殊空格 / 零宽字符") {
+            confirmCleanup("清理特殊空格", Cleanup.spacesOnly())
+        }
+        action("去掉 Markdown 标记（** / __ / # / `）") {
+            confirmCleanup("去 Markdown 标记", Cleanup.markdown())
+        }
+        action("去掉行首列表符号（- / * / +）") {
+            confirmCleanup("去行首列表符号", listOf(Cleanup.listBullets()))
+        }
+
+        // 自定义查找替换
+        wrap.addView(TextView(this).apply {
+            text = "自定义查找替换"
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setPadding(0, dp(10f), 0, dp(4f))
+        })
+        val find = EditText(this).apply {
+            hint = "查找文字或符号"
+            textSize = 14f
+            setSingleLine(true)
+            setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+        }
+        val replace = EditText(this).apply {
+            hint = "替换为（留空 = 删除）"
+            textSize = 14f
+            setSingleLine(true)
+            setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+        }
+        val regex = android.widget.CheckBox(this).apply {
+            text = "按正则表达式查找"
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+        }
+        val countLabel = TextView(this).apply {
+            text = "找到 0 处"
+            textSize = 11.5f
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setPadding(0, dp(2f), 0, dp(4f))
+        }
+        fun updateCount() {
+            val rule = Cleanup.custom(find.text.toString(), replace.text.toString(), regex.isChecked)
+            val n = if (rule == null) 0 else rule.regex.findAll(etContent.text.toString()).count()
+            countLabel.text = "找到 " + n + " 处"
+        }
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = updateCount()
+        }
+        find.addTextChangedListener(watcher)
+        regex.setOnCheckedChangeListener { _, _ -> updateCount() }
+        wrap.addView(find, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        wrap.addView(replace, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        wrap.addView(regex)
+        wrap.addView(countLabel)
+        val runCustom = TextView(this).apply {
+            text = "全部替换 / 删除"
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.accent))
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener {
+                val rule = Cleanup.custom(find.text.toString(), replace.text.toString(), regex.isChecked)
+                if (rule == null) {
+                    Toast.makeText(this@EditActivity, "请先输入要查找的文字；正则需要有效", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val n = rule.regex.findAll(etContent.text.toString()).count()
+                if (n <= 0) {
+                    Toast.makeText(this@EditActivity, "没有找到", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                AlertDialog.Builder(this@EditActivity)
+                    .setTitle("查找替换")
+                    .setMessage(
+                        "将修改 " + n + " 处。\n" +
+                            (if (replace.text.isEmpty()) "替换内容为空：这些文字会被删除。" else "替换为：" + replace.text)
+                    )
+                    .setPositiveButton("执行") { _, _ ->
+                        val done = applyCleanRules(listOf(rule))
+                        Toast.makeText(this@EditActivity, "已修改 " + done + " 处", Toast.LENGTH_SHORT).show()
+                        updateCount()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }
+        wrap.addView(runCustom, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(2f) })
+
+        AlertDialog.Builder(this)
+            .setTitle("清理 · 当前笔记")
+            .setView(android.widget.ScrollView(this).apply { addView(wrap) })
+            .setNegativeButton("关闭", null)
+            .show()
     }
 
     /**
@@ -2482,6 +2965,26 @@ class EditActivity : AppCompatActivity() {
         super.onResume()
         Diagnostics.attach(this)
         applyLook()
+        if (::etContent.isInitialized) applyBodyStroke()
+    }
+
+    /**
+     * 全局正文笔画粗细：0 = 字体原样；2~4% 会有明显的“重墨”感。
+     * 这是画在 TextView 的基础 TextPaint 上，不写进笔记格式；
+     * 局部的 B 仍然由 BoldSpan 在这之上再加粗。
+     */
+    private fun applyBodyStroke() {
+        val ratio = Settings.bodyStroke() / 100f
+        val p = etContent.paint
+        if (ratio <= 0.0001f) {
+            p.style = Paint.Style.FILL
+            p.strokeWidth = 0f
+        } else {
+            p.style = Paint.Style.FILL_AND_STROKE
+            p.strokeJoin = Paint.Join.ROUND
+            p.strokeWidth = (etContent.textSize * ratio).coerceIn(0.2f, 12f)
+        }
+        etContent.invalidate()
     }
 
     override fun onDestroy() {

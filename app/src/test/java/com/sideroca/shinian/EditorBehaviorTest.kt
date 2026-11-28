@@ -43,6 +43,13 @@ class EditorBehaviorTest {
     }
 
     @Test
+    fun longPasteIsNotAutoSpaced() {
+        // 粘贴 AI 文本时不应该套用“数字两边加空格”
+        val long = "2026年3月14日，版本1.5.4"
+        assertEquals(long, filterAt("", long))
+    }
+
+    @Test
     fun dividerThreeClicksFillExactlyOneScreen() {
         val cols = 30
         assertEquals(10, DividerMath.unit(cols))
@@ -119,6 +126,30 @@ class EditorBehaviorTest {
         assertTrue(json.contains("\"U\""))
         val out = RichText.fromJson(ctx, json, 2f) as Spanned
         assertEquals(1, out.getSpans(0, 3, UnderlineGapSpan::class.java).size)
+    }
+
+    @Test
+    fun geminiBlockquoteMarkersAreRemovedPerLine() {
+        val src = "> 第一句\n> 第二句\n>> 嵌套\n普通一行"
+        val out = Cleanup.applyToString(src, listOf(Cleanup.geminiQuote()))
+        assertEquals("第一句\n第二句\n嵌套\n普通一行", out)
+    }
+
+    @Test
+    fun aiCleanupNormalizesInvisibleSpacesAndMarkdown() {
+        val src = "> 2026\u00A0年\u200B， **重点**\n> 下一行   "
+        val out = Cleanup.applyToString(src, Cleanup.aiPaste())
+        assertEquals("2026 年， **重点**\n下一行", out)
+        // Markdown 是单独一组规则，不能和 AI 清理混在一起误删代码
+        val md = Cleanup.applyToString("## 标题\n**粗** `code`", Cleanup.markdown())
+        assertEquals("标题\n粗 code", md)
+    }
+
+    @Test
+    fun cleanupCountMatchesActualChanges() {
+        val src = "> 一\n> 二\n> 三"
+        assertEquals(3, Cleanup.count(src, listOf(Cleanup.geminiQuote())))
+        assertEquals(0, Cleanup.count("没有引用", listOf(Cleanup.geminiQuote())))
     }
 
     @Test

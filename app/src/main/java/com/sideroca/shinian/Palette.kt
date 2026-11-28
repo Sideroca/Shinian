@@ -44,11 +44,11 @@ object Palette {
     data class SlotDef(val key: String, val label: String, val hint: String)
 
     val SLOTS: List<SlotDef> = listOf(
-        SlotDef(Slot.VOID, "视界", "中间那个圆 · 物理上是「光没回来」"),
-        SlotDef(Slot.RING, "光子环", "最细最亮的一圈"),
-        SlotDef(Slot.DISK_IN, "盘内", "靠近洞的一侧 · 最热"),
-        SlotDef(Slot.DISK_OUT, "盘外", "远离洞的一侧 · 较冷"),
-        SlotDef(Slot.GLOW, "辉光", "外围的泛光")
+        SlotDef(Slot.VOID, "中心黑圆", "洞的最中间；通常保持近黑，不建议调亮"),
+        SlotDef(Slot.RING, "亮环", "紧贴黑圆的一圈亮线，最显眼"),
+        SlotDef(Slot.DISK_IN, "内圈光", "靠近洞口的那层光"),
+        SlotDef(Slot.DISK_OUT, "外圈光", "离洞口远一点的那层光"),
+        SlotDef(Slot.GLOW, "最外光晕", "最外面淡淡的一圈")
     )
 
     /** 一套预设 = 5 个槽各给一个值 */

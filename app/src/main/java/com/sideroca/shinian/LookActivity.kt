@@ -126,6 +126,7 @@ class LookActivity : AppCompatActivity() {
             startActivity(Intent(this, CustomStyleActivity::class.java))
         })
         body.addView(fontEntry())
+        body.addView(strokeEntry())
         body.addView(entry("备份与恢复", R.color.ink) { backupDialog() })
         body.addView(entry("回收站", R.color.ink) {
             startActivity(Intent(this, TrashActivity::class.java))
@@ -217,6 +218,59 @@ class LookActivity : AppCompatActivity() {
 
     private fun updateFontLabel() {
         fontLabel?.text = "正文字体 · " + Fonts.label(Settings.editorFont())
+    }
+
+    // ───────────────────────── 正文笔画粗细 ─────────────────────────
+
+    private var strokeLabel: TextView? = null
+
+    private fun strokeEntry(): TextView {
+        val tv = entry("", R.color.ink) { strokeDialog() }
+        strokeLabel = tv
+        updateStrokeLabel()
+        return tv
+    }
+
+    private fun updateStrokeLabel() {
+        strokeLabel?.text = "正文笔画粗细 · " + Settings.bodyStroke() + "%"
+    }
+
+    private fun strokeDialog() {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22f), dp(10f), dp(22f), 0)
+        }
+        val label = TextView(this).apply {
+            text = "笔画粗细：" + Settings.bodyStroke() + "%"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@LookActivity, R.color.ink))
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = 8
+            progress = Settings.bodyStroke()
+        }
+        wrap.addView(label)
+        wrap.addView(seek)
+        wrap.addView(TextView(this).apply {
+            text = "0% = 字体原样；2–4% 有轻微重墨感；过高会糊住小字。"
+            textSize = 11.5f
+            setTextColor(ContextCompat.getColor(this@LookActivity, R.color.sub))
+            setPadding(0, dp(2f), 0, 0)
+        })
+        Ratchet.attach(seek, 1, {
+            val v = seek.progress.coerceIn(0, 8)
+            Settings.setBodyStroke(v)
+            label.text = "笔画粗细：" + v + "%"
+        }) {
+            updateStrokeLabel()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("正文笔画粗细")
+            .setView(wrap)
+            .setPositiveButton("完成") { _, _ -> updateStrokeLabel() }
+            .setNegativeButton("取消", null)
+            .create()
+            .show()
     }
 
     // ───────────────────────── 备份与恢复 ─────────────────────────

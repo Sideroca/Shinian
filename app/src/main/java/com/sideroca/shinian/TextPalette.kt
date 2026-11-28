@@ -7,6 +7,11 @@ package com.sideroca.shinian
  * 避免选完像没变色。名称沿用文件夹色库里已经出现过的叫法，保持同一套语言。
  */
 object TextPalette {
+    /** 先给 8 个真正分得开的颜色；剩下的传统色放在「更多」里，避免一眼看过去全一样。 */
+    val DISTINCT: List<String> = listOf(
+        "墨", "朱砂", "赭石", "赤金", "竹青", "天水碧", "石青", "黛"
+    )
+
     val COLORS: List<Pair<String, Int>> = listOf(
         "朱砂" to 0xFF942C00.toInt(),
         "胭脂" to 0xFF944343.toInt(),

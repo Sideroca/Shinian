@@ -192,6 +192,10 @@ class AutoSpaceFilter(private val enabled: () -> Boolean = { true }) : InputFilt
         if (source == null || dest == null || end <= start) return null
         val raw = source.subSequence(start, end)
         if (raw.isEmpty()) return null
+        // ★ 粘贴/批量插入不套用「打字小习惯」。
+        //   旧实现连粘贴也跑数字/感叹号规则，会把 AI 文本里的每个数字两边都塞空格，
+        //   看起来就是“奇怪的空格”。这里按长度/换行判断：正常单字输入不受影响。
+        if (raw.length > 12 || raw.indexOf('\n') >= 0) return null
         // 输入法拼写中（有 composing span）：只跳过**含拉丁字母**的拼音串，
         // 不要把空格习惯也一起跳掉。Gboard / HyperOS 输入法给数字、感叹号
         // 也可能带 composing span，旧写法会让「3」「!」完全不补空格。

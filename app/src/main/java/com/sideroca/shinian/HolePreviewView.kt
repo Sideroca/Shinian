@@ -48,6 +48,7 @@ class HolePreviewView @JvmOverloads constructor(
     /** 预览透镜方向：0 = 外扩，1 = 内拉；与首页共用设置 */
     var lensMode = 1
     var lensScale = 1f
+    var lensStrength = 1f
 
     private var warpBitmap: Bitmap? = null
     private var meshVerts: FloatArray? = null
@@ -98,6 +99,7 @@ class HolePreviewView @JvmOverloads constructor(
         hole.cGlow = Settings.bhColor(Palette.Slot.GLOW)
         lensMode = Settings.bhLensMode()
         lensScale = Settings.bhLensScale()
+        lensStrength = Settings.bhLensStrength()
         hole.setRadius(radius)
         hole.radiusMax = radius
         hole.alwaysVisible = true
@@ -261,9 +263,11 @@ class HolePreviewView @JvmOverloads constructor(
         if (r > R || r < 0.001f) return px to py
         val q = r / R
         val fall = 1f - q
-        val strength = R * 0.30f * (if (lensMode == 1) -1f else 1f)
+        val strength = R * 0.30f * lensStrength.coerceIn(0f, 2f) *
+            (if (lensMode == 1) -1f else 1f)
         val pull = strength * fall * fall
-        val ang = kotlin.math.atan2(dy, dx) + (if (lensMode == 1) 0.46f else 0.34f) * fall * fall
+        val ang = kotlin.math.atan2(dy, dx) +
+            (if (lensMode == 1) 0.46f else 0.34f) * lensStrength.coerceIn(0f, 2f) * fall * fall
         val rr = (r + pull).coerceIn(0.5f, R * 1.35f)
         return (cx + kotlin.math.cos(ang) * rr) to (cy + kotlin.math.sin(ang) * rr)
     }
@@ -335,8 +339,10 @@ class HolePreviewView @JvmOverloads constructor(
         // 之前这里只有 4.0×，所以预览洞大小和首页差不多、周围弯折却明显更弱。
         val R = (hole.radius * 2.4f * 3.15f * lensScale)
             .coerceAtLeast(150f * d)
-        val strength = R * 0.30f * (if (lensMode == 1) -1f else 1f)
-        val swirl = if (lensMode == 1) 0.46f else 0.34f
+        val strength = R * 0.30f * lensStrength.coerceIn(0f, 2f) *
+            (if (lensMode == 1) -1f else 1f)
+        val swirl = (if (lensMode == 1) 0.46f else 0.34f) *
+            lensStrength.coerceIn(0f, 2f)
         var k = 0
         for (row in 0..meshRows) {
             val sy = h * row / meshRows

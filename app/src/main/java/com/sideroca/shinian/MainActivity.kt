@@ -1807,11 +1807,12 @@ class MainActivity : AppCompatActivity() {
         hole.cGlow = Settings.bhColor(Palette.Slot.GLOW)
         holeView.lensMode = Settings.bhLensMode()
         holeView.lensScale = Settings.bhLensScale()
-        // ★ 视界大小按**宿主高**算（实测规格：直径 = 宿主高 × 2.5%~12.3%）
-        //   ⚠️ 踩过一次 2 倍错：初始写成 0.030（= 直径 6%）已经是声明区间的上限了。
-        // radius 现在指「核半径 Rc」；核直径 = 画面高 × 8% ⇒ Rc = 高 × 4%
-        hole.setRadius((h * 0.040f).coerceAtLeast(dp(9f).toFloat()))
-        hole.radiusMax = (h * 0.0625f).coerceAtLeast(dp(14f).toFloat())
+        holeView.lensStrength = Settings.bhLensStrength()
+        // ★ 黑洞核半径 = 画面高 × size%；默认 4.0 = 旧版完全一样。
+        //   size 可在「自定义外观 → 黑洞大小」里调；radiusMax 保持原来的 1.5625 倍关系。
+        val sizePct = Settings.bhSizePct()
+        hole.setRadius((h * sizePct / 100f).coerceAtLeast(dp(9f).toFloat()))
+        hole.radiusMax = (h * sizePct * 1.5625f / 100f).coerceAtLeast(dp(14f).toFloat())
         hole.diskOuter = 2.4f
         // ★ 默认位置：**画布区域**的底部居中，离画布底 20dp。
         //   原来按整屏算（h - 64dp）→ 正好落在分页条 / 搜索条 / 加号上，和底部 UI 糊成一团（用户实测）。
