@@ -99,6 +99,15 @@ object Repo {
         }
     }
 
+    /** 开库失败自救用：关掉可能半开的 Room 实例，允许重试一次 */
+    fun resetForRecovery() {
+        try {
+            db?.close()
+        } catch (t: Throwable) {
+        }
+        db = null
+    }
+
     private fun d(): AppDb = db ?: throw IllegalStateException("Repo 未初始化")
 
     /** 让一组写操作要么全成、要么全回滚（备份导入用） */

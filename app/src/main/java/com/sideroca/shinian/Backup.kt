@@ -328,6 +328,54 @@ object Backup {
         }
     }
 
+    /**
+     * 开库失败（迁移异常/数据库损坏）时的最后一道自救：
+     * 把最近一份「升级前原样快照」复制回数据库位置，再让上层重试一次。
+     *
+     * 这一步只在 [Repo.init] 抛异常时调用，正常启动永远不会覆盖现有数据库。
+     */
+    /** 所有「升级前原样快照」，新的在前 */
+    fun listPreopen(ctx: Context): List<File> {
+        val dir = File(ctx.filesDir, "autobackup/preopen")
+        return (dir.listFiles()?.filter { it.isFile && it.name.endsWith(".db") } ?: emptyList())
+            .sortedByDescending { it.lastModified() }
+    }
+
+    /** 把指定的一份 preopen 快照复制回数据库位置（含 -wal/-shm） */
+    fun restorePreopen(ctx: Context, snapshot: File): Boolean {
+        return try {
+            val dir = snapshot.parentFile ?: return false
+            val target = ctx.getDatabasePath("shinian.db")
+            target.parentFile?.mkdirs()
+            // 先清掉旧的 -wal/-shm，避免它们和新 db 对不上
+            listOf("", "-wal", "-shm").forEach { suffix ->
+                try {
+                    File(target.path + suffix).delete()
+                } catch (t: Throwable) {
+                }
+            }
+            snapshot.copyTo(target, overwrite = true)
+            val base = snapshot.name.removeSuffix(".db")
+            listOf("-wal", "-shm").forEach { suffix ->
+                val src = File(dir, base + ".db" + suffix)
+                if (src.exists()) {
+                    try {
+                        src.copyTo(File(target.path + suffix), overwrite = true)
+                    } catch (t: Throwable) {
+                    }
+                }
+            }
+            Logs.w("Backup", "开库失败 → 已恢复到升级前快照 " + snapshot.name)
+            true
+        } catch (t: Throwable) {
+            Logs.e("Backup", t, "恢复升级前快照失败：" + snapshot.name)
+            false
+        }
+    }
+
+    fun restoreLatestPreopen(ctx: Context): Boolean =
+        listPreopen(ctx).firstOrNull()?.let { restorePreopen(ctx, it) } ?: false
+
     // ───────────────────────── 自动快照 ─────────────────────────
 
     /** 每次版本变化 / 每天首次启动，在私有目录留一份自动快照；失败静默，不影响使用。 */

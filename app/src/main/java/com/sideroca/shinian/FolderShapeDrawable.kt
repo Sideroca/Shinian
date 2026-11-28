@@ -278,6 +278,19 @@ object FolderStyle {
     }
 
     /**
+     * 最后一道保险：字号缩到 6px 仍放不下（超长标题 / 极窄块）时，
+     * 用水平压缩把**整个标题**塞进去，而不是让它被 View 裁掉。
+     *
+     * 返回值直接赋给 TextView.textScaleX；正常标题返回 1f，完全不影响观感。
+     */
+    fun fitTextScale(text: String, px: Float, maxW: Int): Float {
+        if (maxW <= 0 || text.isEmpty()) return 1f
+        val measured = measureText(text, px)
+        if (measured <= maxW || measured <= 0) return 1f
+        return (maxW.toFloat() / measured).coerceIn(0.55f, 1f)
+    }
+
+    /**
      * 自定义形状（圆 / 方 / 菱形…）的占位：
      * 形状本身统一放进一个**正方形**（不再让 rect/pill 的宽高比把图标拉成不同大小），
      * 名字放到下方一行，所以长名字也能完整显示。

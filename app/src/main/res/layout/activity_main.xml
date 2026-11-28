@@ -268,7 +268,7 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_search_pill"
                 android:gravity="center_vertical"
-                android:hint="搜索全部笔记"
+                android:hint="搜索笔记内容"
                 android:importantForAutofill="no"
                 android:paddingStart="18dp"
                 android:paddingEnd="18dp"

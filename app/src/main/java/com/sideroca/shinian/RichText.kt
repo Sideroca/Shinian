@@ -83,7 +83,10 @@ object RichText {
                     is ShadowSpan -> arr.put(entry("SH", st, en, 0f))
                     is RelativeSizeSpan -> arr.put(entry("SZ", st, en, s.sizeChange))
                     is TextColorSpan -> arr.put(colorEntry("C", st, en, s.color))
+                    // QuoteTextSpan 是 QuoteBarSpan 的「颜色搭档」，只写一条 Q；
+                    // 否则读回来会变成两层引用。
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
+                    is ParagraphSizeHintSpan -> arr.put(entry("PS", st, en, s.size))
                     is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
                     is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density)))
                 }
@@ -210,7 +213,19 @@ object RichText {
                     }
                     "Q" -> {
                         sb.setSpan(QuoteBarSpan((4 * density).toInt(), QUOTE_BAR), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        sb.setSpan(ForegroundColorSpan(QUOTE_TEXT), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        // 高优先级：确保引用灰盖过正文自定义字色（小米笔记的引用就是灰的）
+                        val priority = 0xFF shl 16
+                        sb.setSpan(
+                            QuoteTextSpan(), st, en,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or priority
+                        )
+                    }
+                    "PS" -> {
+                        val v = e.optDouble(3, 1.0).toFloat().coerceIn(0.5f, 3f)
+                        sb.setSpan(
+                            ParagraphSizeHintSpan(v), st, en,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
                     }
                     "IMG" -> {
                         val w = e.optInt(3, 0)
@@ -262,9 +277,9 @@ object RichText {
         }
     }
 
-    /** 引用的文字颜色：灰，不是橙。 */
-    val QUOTE_TEXT = 0xFF8C8C8C.toInt()
-    val QUOTE_BAR = 0xFFC9C9C9.toInt()
+    /** 引用的文字颜色：中性灰，不是橙；竖条比正文再浅一档。 */
+    val QUOTE_TEXT = 0xFF8A8A8A.toInt()
+    val QUOTE_BAR = 0xFFC2C2C2.toInt()
 
     // ───────────────────────── 透传（★ 写新格式的前置条件）─────────────────────────
 

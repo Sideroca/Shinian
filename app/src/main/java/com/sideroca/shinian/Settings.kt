@@ -136,6 +136,15 @@ object Settings {
             }
             ed.putBoolean("wall_retire_snow", true).apply()
         }
+
+        // 光标默认值从「火把」改为「系统细线」：位置由系统 Editor 负责，最稳。
+        // 只迁移旧默认值；用户之后仍可在「自定义外观 → 光标」里切回火把/导入图。
+        if (!sp.getBoolean("cursor_default_migrated", false)) {
+            if (sp.getString("cursor_style", null) == "torch") {
+                sp.edit().putString("cursor_style", "default").apply()
+            }
+            sp.edit().putBoolean("cursor_default_migrated", true).apply()
+        }
     }
 
     fun wall(target: String): String = sp.getString("wall_" + target, "none") ?: "none"
@@ -208,7 +217,8 @@ object Settings {
     }
 
     // ===== 自定义外观：光标 / 删除音效 =====
-    fun cursorStyle(): String = sp.getString("cursor_style", "torch") ?: "torch"
+    // 默认用系统细线：位置由系统负责，最稳。想要火把/导入图再去「自定义外观」选。
+    fun cursorStyle(): String = sp.getString("cursor_style", "default") ?: "default"
 
     fun setCursorStyle(v: String) {
         sp.edit().putString("cursor_style", v).apply()

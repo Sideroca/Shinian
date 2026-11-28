@@ -1,12 +1,17 @@
 package com.sideroca.shinian
 
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.text.InputFilter
+import android.text.Layout
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.CharacterStyle
+import android.text.style.LeadingMarginSpan
 import android.text.style.LineHeightSpan
+import android.text.style.ParagraphStyle
 import android.view.inputmethod.BaseInputConnection
 
 /**
@@ -30,6 +35,102 @@ class UnderlineGapSpan : CharacterStyle() {
 class TextColorSpan(val color: Int) : CharacterStyle() {
     override fun updateDrawState(tp: TextPaint) {
         tp.color = color
+    }
+}
+
+/**
+ * 引用文字色。单独一种 span，不跟 [TextColorSpan] 抢同一层：
+ * 引用是「段落样式」，无论正文原本选了什么字色，引用时都应该是灰色；
+ * 去掉引用后，原来的 [TextColorSpan] 还在，字色会自己回来。
+ */
+class QuoteTextSpan : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        tp.color = RichText.QUOTE_TEXT
+    }
+}
+
+/**
+ * 「段落字号」的输入提示：只记录**这一段最后一次用的字号**，不参与排版/绘制。
+ *
+ * 为什么不用 RelativeSizeSpan 挂在换行符上：
+ *  · 两条 RelativeSizeSpan 在同一位置会相乘，字号会突然跳大；
+ *  · 换行符是下一段的开始边界，INCLUSIVE/EXCLUSIVE 很容易把下一段也带上。
+ * 这个 span 只在用户继续输入时被读出来，然后**只给新插入的字**挂 RelativeSizeSpan。
+ *
+ * 它会被 RichText 序列化成 "PS"，旧版本读到不认识的条目会跳过（正文不受影响）。
+ */
+class ParagraphSizeHintSpan(var size: Float = 1f) : ParagraphStyle
+
+/**
+ * 格式栏容器：在**任何子按钮**收到 ACTION_DOWN 之前先回调一次。
+ *
+ * 用途：HyperOS 3 会在手指按到格式栏时先收掉 EditText 选区；按钮自己的
+ * OnTouchListener 有时来不及跑。这里在 dispatchTouchEvent 的最外层抢存，
+ * 保证「长按选中 → 点 U/B/I/字色」一定作用在原来的选区上。
+ */
+class FormatRow @JvmOverloads constructor(
+    context: android.content.Context,
+    attrs: android.util.AttributeSet? = null
+) : android.widget.LinearLayout(context, attrs) {
+    var onAnyDown: (() -> Unit)? = null
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            onAnyDown?.invoke()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+}
+
+/**
+ * 长横线（「—」按钮）的纯数学：第一下 1/3 屏、第二下续接、第三下补满。
+ * 抽出来是为了单元测试能直接验证「两下相接 / 三下满屏 / 不超屏」。
+ */
+object DividerMath {
+    /** 一屏能放多少个横线字符（至少 6 个，避免极窄屏算成 0） */
+    fun fullCols(contentWidthPx: Float, dashWidthPx: Float): Int =
+        (contentWidthPx / dashWidthPx.coerceAtLeast(0.01f)).toInt().coerceAtLeast(6)
+
+    /** 单次新增的「约 1/3 屏」 */
+    fun unit(fullCols: Int): Int = (fullCols / 3).coerceAtLeast(4)
+
+    /**
+     * 已有 [have] 个横线时，这一次该加多少个。
+     * 返回 0 = 已经铺满，不再增长。
+     */
+    fun addCount(have: Int, fullCols: Int): Int {
+        if (have >= fullCols) return 0
+        val u = unit(fullCols)
+        val remain = fullCols - have
+        // 第三下（剩下不到 1.5 个 unit）直接把右边补完
+        return if (remain <= u + 2) remain else minOf(u, remain)
+    }
+}
+
+/** 引用左侧的竖条 + 一点点留白；颜色固定灰，不跟随字色。 */
+class QuoteBarSpan(private val widthPx: Int, private val color: Int) : LeadingMarginSpan {
+    override fun getLeadingMargin(first: Boolean): Int = widthPx * 4
+    override fun drawLeadingMargin(
+        c: Canvas?, p: Paint?, x: Int, dir: Int, top: Int, baseline: Int,
+        bottom: Int, text: CharSequence?, start: Int, end: Int, first: Boolean, layout: Layout?
+    ) {
+        if (first && c != null && p != null) {
+            val oldStyle = p.style
+            val oldColor = p.color
+            val oldStroke = p.strokeWidth
+            p.style = Paint.Style.FILL
+            p.color = color
+            // 圆角竖条：比直角更接近小米笔记的引用块
+            val r = widthPx / 2f
+            c.drawRoundRect(
+                x.toFloat(), top.toFloat() + 1f,
+                (x + widthPx).toFloat(), bottom.toFloat() - 1f,
+                r, r, p
+            )
+            p.style = oldStyle
+            p.color = oldColor
+            p.strokeWidth = oldStroke
+        }
     }
 }
 
@@ -89,16 +190,23 @@ class AutoSpaceFilter(private val enabled: () -> Boolean = { true }) : InputFilt
     ): CharSequence? {
         if (!enabled()) return null
         if (source == null || dest == null || end <= start) return null
-        // 中文输入法拼写中（有 composing span）先别动，否则会把拼音拆坏
+        val raw = source.subSequence(start, end)
+        if (raw.isEmpty()) return null
+        // 输入法拼写中（有 composing span）：只跳过**含拉丁字母**的拼音串，
+        // 不要把空格习惯也一起跳掉。Gboard / HyperOS 输入法给数字、感叹号
+        // 也可能带 composing span，旧写法会让「3」「!」完全不补空格。
         if (source is Spanned) {
             val comp = (source as? Spannable)?.let {
                 BaseInputConnection.getComposingSpanStart(it)
             } ?: -1
-            if (comp >= 0) return null
+            if (comp >= 0) {
+                val hasLatin = raw.any { c ->
+                    c.isLetter() && c.code !in 0x3040..0x30FF &&
+                        c.code !in 0x3400..0x9FFF && c.code !in 0xAC00..0xD7AF
+                }
+                if (hasLatin) return null
+            }
         }
-
-        val raw = source.subSequence(start, end)
-        if (raw.isEmpty()) return null
 
         val out = SpannableStringBuilder(raw)
         var changed = false

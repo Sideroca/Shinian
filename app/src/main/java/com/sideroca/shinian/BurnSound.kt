@@ -44,6 +44,15 @@ object BurnSound {
         return c.filesDir.listFiles()?.firstOrNull { it.name.startsWith("burn_custom.") && it.length() > 200 }
     }
 
+    /** 提前把音频池和默认音效加载好：第一次按回车/删字就不会“没声音”。 */
+    fun warmUp(c: Context) {
+        try {
+            val sp = pool(c)
+            if (defSnd == 0) defSnd = sp.load(c.applicationContext, R.raw.burn_crackle, 1)
+        } catch (e: Exception) {
+        }
+    }
+
     fun play(c: Context, force: Boolean = false) {
         try {
             val now = System.currentTimeMillis()

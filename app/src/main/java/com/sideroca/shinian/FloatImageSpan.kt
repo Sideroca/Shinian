@@ -71,6 +71,35 @@ class FloatImageSpan(
  * 注意：计算目标高度时必须把已经加上的 [extra] 扣掉（自然行高），
  * 否则「加 padding → 行变高 → 不需要 padding → 去掉 → 行变矮」会来回抖。
  */
+/**
+ * 图旁排文的「装得下几行」纯数学：第一行必须保留；后续行只要自然下沿
+ * 不超过图片下沿（+1px 容差）就继续留在右列。
+ */
+object FloatFit {
+    fun lastFitLine(
+        firstLine: Int,
+        lineCount: Int,
+        imgTop: Float,
+        imgHeight: Float,
+        bottomOf: (Int) -> Float
+    ): Int {
+        if (lineCount <= 0) return firstLine
+        val imgBottom = imgTop + imgHeight
+        var last = firstLine.coerceIn(0, lineCount - 1)
+        var line = last
+        while (line + 1 < lineCount) {
+            val nb = bottomOf(line + 1)
+            if (nb <= imgBottom + 1f) {
+                last = line + 1
+                line++
+            } else {
+                break
+            }
+        }
+        return last
+    }
+}
+
 class FloatPadSpan(var extra: Int) : LineHeightSpan {
     override fun chooseHeight(
         text: CharSequence?, start: Int, end: Int, spanstartv: Int, v: Int, fm: Paint.FontMetricsInt

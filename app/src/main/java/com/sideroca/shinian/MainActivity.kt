@@ -78,6 +78,8 @@ class MainActivity : AppCompatActivity() {
         get() = canvasView.state.ty
         set(v) { canvasView.state = canvasView.state.copy(ty = v) }
     private lateinit var canvasView: CanvasView
+    /** 数据库是否已经安全打开；失败时 onResume 不再碰 Repo，避免二次崩溃 */
+    private var repoReady = false
 
     /**
      * 「纸」有多大（局部坐标允许的范围 = 这个倍数 × 一屏）。
@@ -90,6 +92,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scaleDetector: android.view.ScaleGestureDetector
     /** ScaleGestureDetector 的真实进行状态；不用 isInProgress 直接判断，避免复杂交互后残留 true */
     private var scaleGestureActive = false
+    /** 这一次双指缩放开始时的比例：结束时判断这次是放大还是缩小 */
+    private var scaleAtGestureBegin = 1f
 
     // ===== 首页内搜索模式 =====
     private var searchMode = false
@@ -99,7 +103,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Settings.init(this)
-        Repo.init(this)
+        if (!initRepoWithRecovery()) return
         // ★ 数据保险：版本升级 / 每天首次启动，在后台留一份完整快照（不阻塞开屏）
         Thread {
             try {
@@ -206,11 +210,14 @@ class MainActivity : AppCompatActivity() {
         scaleDetector = android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(d: android.view.ScaleGestureDetector): Boolean {
                 scaleGestureActive = true
+                scaleAtGestureBegin = canvasScale
                 return true
             }
 
             override fun onScaleEnd(d: android.view.ScaleGestureDetector) {
                 scaleGestureActive = false
+                // 以「缩小」结束的手势，再兜一次底：手指最后几帧可能没走 onScale
+                if (canvasScale < scaleAtGestureBegin - 0.001f) revealContentIfFits()
             }
 
             override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
@@ -240,6 +247,9 @@ class MainActivity : AppCompatActivity() {
                 canvasTx = st.tx
                 canvasTy = st.ty
                 applyCanvas()
+                // 缩小到「内容已经装得下」时，顺手把视角收进来，
+                // 避免最右/最下的卡片被屏幕边缘切掉。
+                if (ns < old) revealContentIfFits()
                 return true
             }
         })
@@ -256,8 +266,56 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 打开数据库；如果升级迁移/旧库损坏导致失败，先用「升级前原样快照」
+     * 自动恢复一次，再重试。
+     *
+     * 用户最在意的事：更新不能把已经写下的内容弄丢。原先虽然会在开库前
+     * 复制一份 .db，但迁移失败时 App 直接起不来，那份快照用户拿不到。
+     * 现在把它接成自动自救：能恢复就恢复，恢复不了才弹窗说明。
+     */
+    private fun initRepoWithRecovery(): Boolean {
+        try {
+            Repo.init(this)
+            repoReady = true
+            return true
+        } catch (t: Throwable) {
+            Logs.e("MainActivity", t, "数据库打开失败，尝试恢复升级前快照")
+            Repo.resetForRecovery()
+            // 从新到旧逐份试：最新那份可能正是坏库的副本，不能只试一份
+            for (snap in Backup.listPreopen(this).take(8)) {
+                Repo.resetForRecovery()
+                if (!Backup.restorePreopen(this, snap)) continue
+                try {
+                    Repo.init(this)
+                    repoReady = true
+                    Toast.makeText(
+                        this,
+                        "检测到升级异常，已自动恢复到：" + snap.name,
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return true
+                } catch (t2: Throwable) {
+                    Logs.e("MainActivity", t2, "恢复快照后仍无法打开数据库：" + snap.name)
+                }
+            }
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("数据库打不开")
+                .setMessage(
+                    "拾念没能打开本地数据库。\n\n" +
+                        "升级前的原样快照保存在 App 私有目录 autobackup/preopen，没有删除。\n" +
+                        "请把这段文字和「运行日志」发给开发者，不要卸载 App（卸载会清掉数据）。"
+                )
+                .setPositiveButton("退出") { _, _ -> finish() }
+                .setCancelable(false)
+                .show()
+            return false
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (!repoReady) return
         applyLook()
         if (this::holeView.isInitialized) holeView.cancelTransient()
         Diagnostics.attach(this)
@@ -548,6 +606,38 @@ class MainActivity : AppCompatActivity() {
         clampCanvas()
         canvasView.applyTransform()
         Diagnostics.canvas(canvasScale, canvasTx, canvasTy)
+    }
+
+    /**
+     * 缩小画布时，如果所有内容已经能装进一屏，就把视角平移一下，让最右/最下
+     * 的卡片也完整露出来。
+     *
+     * 用户实测：从更高处俯视时，最右边那张笔记会被屏幕边缘切掉一半。
+     * 这不是缩放比例不对，而是缩放焦点/平移量还停在放大时的位置。只要内容
+     * 包围盒（乘上当前 scale）已经装得下，就不该再让它有一部分在屏幕外。
+     *
+     * 只在「缩小」时调用；放大时用户可能正在看某个角落，不能强行拉回。
+     */
+    private fun revealContentIfFits() {
+        val box = findViewById<FrameLayout>(R.id.rowsBox) ?: return
+        if (box.width <= 0 || box.height <= 0) return
+        val b = contentBoundsCanvas() ?: return
+        val viewW = box.width.toFloat()
+        val viewH = canvasH(box).toFloat()
+        if (viewW <= 0f || viewH <= 0f) return
+        val sw = b.width * canvasScale
+        val sh = b.height * canvasScale
+        if (sw <= viewW && sw > 0f) {
+            val minTx = -b.left * canvasScale
+            val maxTx = viewW - b.right * canvasScale
+            if (minTx <= maxTx) canvasTx = canvasTx.coerceIn(minTx, maxTx)
+        }
+        if (sh <= viewH && sh > 0f) {
+            val minTy = -b.top * canvasScale
+            val maxTy = viewH - b.bottom * canvasScale
+            if (minTy <= maxTy) canvasTy = canvasTy.coerceIn(minTy, maxTy)
+        }
+        applyCanvas()
     }
 
     // ===== 文件夹摆放（网格位 + 自定义坐标）=====
@@ -1427,14 +1517,16 @@ class MainActivity : AppCompatActivity() {
             val maxTextW = (widthPx - dp(S * FolderStyle.BAR_PAD_L) - dp(S * FolderStyle.BAR_PAD_R) - countPx)
                 .coerceAtLeast(dp(24f))
             val baseFont = FolderStyle.fontPx(basePx, "bar", name)
+            val namePx = FolderStyle.fitTextPx(name, baseFont, maxTextW)
             val nameView = TextView(this).apply {
                 text = name
                 setTextColor(nameColor)
-                setTextSize(
-                    android.util.TypedValue.COMPLEX_UNIT_PX,
-                    FolderStyle.fitTextPx(name, baseFont, maxTextW)
-                )
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, namePx)
+                // 字号缩到下限仍放不下 → 水平轻压，保证完整标题，不裁切
+                textScaleX = FolderStyle.fitTextScale(name, namePx, maxTextW)
                 maxLines = 1
+                ellipsize = null
+                includeFontPadding = false
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             }
             val countView = TextView(this).apply {
@@ -1469,18 +1561,21 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(iconSide, iconSide)
             )
 
+            // 名字允许折两行；按「两行总宽」估算，最后再用 textScaleX 兜底。
+            val labelTextW = labelW * 2
+            val namePx = FolderStyle.fitTextPx(name, labelPx, labelTextW)
             val nameView = TextView(this).apply {
                 text = name
                 gravity = Gravity.CENTER
                 maxLines = 2
+                ellipsize = null
+                includeFontPadding = false
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
                 // ★ 名字在形状**下方**的纸面上，不能用形状内部的自动字色
                 //   （绿底会算成白字，白字落在米白纸上 = 看起来标题消失）
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-                setTextSize(
-                    android.util.TypedValue.COMPLEX_UNIT_PX,
-                    FolderStyle.fitTextPx(name, labelPx, labelW)
-                )
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, namePx)
+                textScaleX = FolderStyle.fitTextScale(name, namePx, labelTextW)
                 setLineSpacing(0f, 0.95f)
             }
             val labelH = (labelPx * 2.55f).toInt()

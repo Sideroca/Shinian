@@ -69,6 +69,14 @@ class NoteEditText @JvmOverloads constructor(
     /** 自定义光标图案；null = 细线光标 */
     var caretDrawable: Drawable? = null
 
+    /**
+     * 光标图案的「热点」：0 = 图案左边缘对准插入点，1 = 右边缘，0.5 = 图案中心。
+     *
+     * 系统光标是**左边缘**对准插入点；火把的杆在图案中心，所以要 0.5。
+     * 这个值由 [Cursors] 按样式设置，避免“火把看起来跑到字中间”。
+     */
+    var caretHotspot = 0.5f
+
     /** 是否由本控件自己画光标（API 29+ 才接管；旧系统仍用系统光标） */
     var drawCaretHere = false
 
@@ -175,7 +183,8 @@ class NoteEditText @JvmOverloads constructor(
 
     private val underlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.15f * resources.displayMetrics.density
+        strokeWidth = 1.05f * resources.displayMetrics.density
+        strokeCap = Paint.Cap.ROUND
     }
 
     private fun drawGapUnderlines(canvas: Canvas) {
@@ -205,7 +214,8 @@ class NoteEditText @JvmOverloads constructor(
                 if (realEnd <= a) continue
                 val x1 = lay.getPrimaryHorizontal(a)
                 val x2 = lay.getPrimaryHorizontal(realEnd)
-                val y = lay.getLineBaseline(line).toFloat() + 2.6f * d
+                // 3.2dp：离开基线/降部一点，但不会飘到下一行
+                val y = lay.getLineBaseline(line).toFloat() + 3.2f * d
                 canvas.drawLine(min(x1, x2), y, max(x1, x2), y, underlinePaint)
             }
         }
@@ -220,15 +230,25 @@ class NoteEditText @JvmOverloads constructor(
 
     private fun drawCaret(canvas: Canvas) {
         if (!drawCaretHere) return
-        if (!isFocused || !isCursorVisible) return
+        if (!hasFocus() || !isCursorVisible) return
         if (selectionStart < 0 || selectionStart != selectionEnd) return
         val lay = layout ?: return
+        if (lay.lineCount <= 0) return
         val off = selectionStart.coerceIn(0, text?.length ?: 0)
-        val line = lay.getLineForOffset(off)
-        val x = lay.getPrimaryHorizontal(off) + totalPaddingLeft - scrollX
+        val line = lay.getLineForOffset(off).coerceIn(0, lay.lineCount - 1)
+        // ★ 行尾/最后一行：系统 Editor 会把水平位置夹在行内（shouldClampCursor），
+        //   否则 getPrimaryHorizontal 可能算到行尾空白甚至布局宽度之外，看起来
+        //   像“光标飘到字中间/屏幕外”。这里用公开 API 做同样的事。
+        val rawX = lay.getPrimaryHorizontal(off)
+        val lineL = lay.getLineLeft(line)
+        val lineR = lay.getLineRight(line)
+        val x = rawX.coerceIn(min(lineL, lineR), max(lineL, lineR)) +
+            totalPaddingLeft - scrollX
+        // ★ 用 includeLineSpacing=false：光标/火把高度贴着这一行字，
+        //   不会把 6dp 的行间距也拉进来，看起来像“光标比字高一截”。
         val top = lay.getLineTop(line) + totalPaddingTop - scrollY
-        val bottom = lay.getLineBottom(line) + totalPaddingTop - scrollY
-        if (x < -dp(4f) || x > width + dp(4f)) return
+        val bottom = lay.getLineBottom(line, false) + totalPaddingTop - scrollY
+        if (x < -dp(24f) || x > width + dp(24f)) return
         // 闪烁：500ms 一亮一灭；只安排到下一个半周期，避免无意义的 120ms 连刷
         val phase = android.os.SystemClock.uptimeMillis() % 500L
         val on = phase < 250L
@@ -238,21 +258,30 @@ class NoteEditText @JvmOverloads constructor(
                 val h = (bottom - top).coerceAtLeast(dp(12f)).toFloat()
                 val scale = h / cd.intrinsicHeight
                 val w = (cd.intrinsicWidth * scale).coerceAtLeast(dp(1.2f).toFloat())
-                val half = w / 2f
+                // 图案按热点对准插入点，再把整体夹回正文区域：
+                // 行首/行尾不会画到 padding 里，看上去永远在字的交界处。
+                var left = x - w * caretHotspot.coerceIn(0f, 1f)
+                val minLeft = totalPaddingLeft.toFloat()
+                val maxLeft = (width - totalPaddingRight - w).coerceAtLeast(minLeft)
+                left = left.coerceIn(minLeft, maxLeft)
                 cd.setBounds(
-                    (x - half).toInt(),
+                    left.toInt(),
                     top.toInt(),
-                    (x + half).toInt(),
+                    (left + w).toInt(),
                     bottom.toInt()
                 )
                 cd.alpha = 235
                 cd.draw(canvas)
             } else {
                 caretPaint.color = currentTextColor
-                val half = 0.85f * d
+                val half = 0.9f * d
+                val cx = x.coerceIn(
+                    totalPaddingLeft + half,
+                    (width - totalPaddingRight - half).coerceAtLeast(totalPaddingLeft + half)
+                )
                 canvas.drawRoundRect(
-                    x - half, top + dp(2f).toFloat(),
-                    x + half, bottom - dp(1f).toFloat(),
+                    cx - half, top + dp(2f).toFloat(),
+                    cx + half, bottom - dp(1f).toFloat(),
                     half, half, caretPaint
                 )
             }

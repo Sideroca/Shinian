@@ -127,9 +127,14 @@ class EditActivity : AppCompatActivity() {
      * 让 targetHeight ≈ 一行正文的高度。再加一个 10dp 的触摸下限。
      */
     private fun imgMinW(maxW: Int, bmp: Bitmap): Int {
-        val lineH = etContent.lineHeight.toFloat().coerceAtLeast(1f)
-        val byLine = lineH * bmp.width / bmp.height
-        return maxOf(byLine.toInt(), dp(IMG_MIN_W_DP)).coerceIn(1, (maxW - 1).coerceAtLeast(1))
+        // 用「当前真实的一行高度」反推宽度；ceil 一点点，保证缩到最小时
+        // 图高至少有一行字，旁排时第一行不会被挤到图片下沿之外。
+        val layoutH = etContent.layout?.let { l ->
+            if (l.lineCount > 0) (l.getLineBottom(0) - l.getLineTop(0)).toFloat() else 0f
+        } ?: 0f
+        val lineH = maxOf(layoutH, etContent.lineHeight.toFloat()).coerceAtLeast(1f) + 1f
+        val byLine = kotlin.math.ceil(lineH * bmp.width / bmp.height).toInt()
+        return maxOf(byLine, dp(IMG_MIN_W_DP)).coerceIn(1, (maxW - 1).coerceAtLeast(1))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -188,9 +193,11 @@ class EditActivity : AppCompatActivity() {
         etContent.typeface = tfBody
 
         // 燃烧特效（闪译同款，编辑框内自绘）＋ 轻微噼啪声
+        BurnSound.warmUp(this)
         etContent.onBurn = { BurnSound.play(this) }
-        // 回车也响一下：用户点名要「删除文字的那种声音」
-        etContent.onNewline = { BurnSound.play(this) }
+        // 回车也响一下：用户点名要「删除文字的那种声音」。
+        // force=true 绕过 140ms 节流 —— 连续回车时每一行都该有回执。
+        etContent.onNewline = { BurnSound.play(this, force = true) }
         // 光标样式（系统默认 / 火把 / 自定义导入）——「外观 → 自定义外观」里可换
         Cursors.apply(this, etContent)
         // 段落间距（挂在换行符上；不影响段内行距）
@@ -226,6 +233,9 @@ class EditActivity : AppCompatActivity() {
 
         lookInner = findViewById(R.id.lookInner)
         fmtScroll = findViewById(R.id.fmtScroll)
+        // 格式栏最外层抢存选区：比每个按钮自己的 ACTION_DOWN 更早，
+        // 系统来不及在触摸分发给子 View 之前把选区收掉。
+        findViewById<FormatRow>(R.id.fmtRow)?.onAnyDown = { captureToolbarSelection() }
         lookBar = LookBar(this, { noteWall }, { v -> noteWall = v; autoSave() }, "note", { File(filesDir, "wallnote_" + noteId + ".jpg") }, { applyLook() }, { pickWall.launch("image/*") }, showPreview = false)
         lookBar.attach(lookInner)
         findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }
@@ -290,9 +300,56 @@ class EditActivity : AppCompatActivity() {
 
     /** 当前输入字号（A+ / A- 的档位；之后继续输入的文字会延续它） */
     private var curSize = 1f
+    /** 最近一次改字号所在的段落：之后在这一段末尾继续输入时，新字沿用新字号 */
+    private var typingSizeParaStart = -1
+    private var typingSizePos = -1
+    private var typingSizeValue = 1f
 
     /** 当前输入字色；0 = 跟随主题默认。选完颜色后，接着打的字也用它。 */
     private var curTextColor = 0
+
+    /**
+     * 点顶部格式按钮前**抢存**的选区。
+     *
+     * HyperOS 3 / Android 16 上，手指按到格式栏时系统会先把 EditText 的选区收掉，
+     * 有时连 `lastRealSelection` 都来不及记录。按钮 ACTION_DOWN 比 onClick 早，
+     * 在这里把选区抄下来，后续 U / B / I / 字色 / 引用都还能作用到用户真正选中的字。
+     */
+    private var toolbarSelA = -1
+    private var toolbarSelB = -1
+
+    private fun captureToolbarSelection() {
+        val s = etContent.selectionStart
+        val e = etContent.selectionEnd
+        if (s >= 0 && e > s) {
+            toolbarSelA = s
+            toolbarSelB = e
+            Logs.i("EditActivity", "格式栏抢存选区 " + s + ".." + e)
+        } else {
+            etContent.lastRealSelection()?.let {
+                toolbarSelA = it.first
+                toolbarSelB = it.second
+                Logs.i("EditActivity", "格式栏退回最近选区 " + it.first + ".." + it.second)
+            }
+        }
+    }
+
+    private fun clearToolbarSelection() {
+        toolbarSelA = -1
+        toolbarSelB = -1
+    }
+
+    /** 当前真正要作用的选区：系统选区 → 按钮按下前抢存 → 最近一次真实选区 */
+    private fun effectiveSelection(): Pair<Int, Int>? {
+        val s = etContent.selectionStart
+        val e = etContent.selectionEnd
+        if (s >= 0 && e > s) return minOf(s, e) to maxOf(s, e)
+        val len = etContent.text?.length ?: 0
+        if (toolbarSelA >= 0 && toolbarSelB > toolbarSelA && toolbarSelB <= len) {
+            return toolbarSelA to toolbarSelB
+        }
+        return etContent.lastRealSelection()
+    }
     private var btnTextColor: TextView? = null
     private var btnBold: TextView? = null
     private var btnItalic: TextView? = null
@@ -306,6 +363,8 @@ class EditActivity : AppCompatActivity() {
             } else {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        // 手指回到正文：之前给格式栏抢存的旧选区作废
+                        if (et === etContent) clearToolbarSelection()
                         tapDownX = e.rawX
                         tapDownY = e.rawY
                         false
@@ -315,6 +374,11 @@ class EditActivity : AppCompatActivity() {
                         val dy = e.rawY - tapDownY
                         val slop = dp(10f)
                         if (dx * dx + dy * dy < (slop * slop).toFloat()) countTap(et)
+                        // 长按选字后手指抬起：系统可能不会回调 onSelectionChanged
+                        // （HyperOS 3 的 SPAN_INTERMEDIATE 路径），这里主动补记一次。
+                        if (et === etContent) {
+                            etContent.postDelayed({ captureToolbarSelection() }, 60)
+                        }
                         false
                     }
                     else -> false
@@ -356,7 +420,12 @@ class EditActivity : AppCompatActivity() {
         val row = findViewById<LinearLayout>(R.id.fmtRow)
         val single = label.length == 1
         // 「S」用一个自绘的标签：系统那条删除线太细太短（下面有 StrikeLabel 的说明）
-        val b: TextView = if (fmt == Fmt.STRIKE) StrikeLabel(this) else TextView(this)
+        // 单字符 B/I/U 用墨迹居中标签，修「斜杠 I 看起来偏左/偏右」
+        val b: TextView = when {
+            fmt == Fmt.STRIKE -> StrikeLabel(this)
+            single -> CenteredGlyphLabel(this)
+            else -> TextView(this)
+        }
         b.apply {
             text = label
             textSize = (if (single) 17f else 13f) * scale
@@ -369,6 +438,9 @@ class EditActivity : AppCompatActivity() {
             else setPadding(dp(14f), 0, dp(14f), 0)
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
+            // 格式栏不该抢焦点：抢焦点会让 EditText 收掉选区（HyperOS 3 更明显）
+            isFocusable = false
+            isFocusableInTouchMode = false
             setOnClickListener { action(); autoSave() }
         }
         when (fmt) {
@@ -396,20 +468,17 @@ class EditActivity : AppCompatActivity() {
         )
         lp.marginEnd = dp(8f)
         row.addView(b, lp)
-        Touch.press(b, 0.95f)
+        // ACTION_DOWN 时抢先记住选区；onClick 时系统可能已经把选区收掉了
+        Touch.press(b, 0.95f) { captureToolbarSelection() }
         return b
     }
 
     /** 选中了就作用于选中段；没选中就只作用于「光标所在段落」（不再改全篇） */
     private fun selRange(): Pair<Int, Int> {
-        val s = etContent.selectionStart
-        val e = etContent.selectionEnd
-        if (s < 0 || e < 0 || s == e) {
-            // 点顶部格式按钮时，有些 ROM 会把正文选区收掉；优先用刚才真正选中的范围
-            etContent.lastRealSelection()?.let { return it }
-            return paraRange()
-        }
-        return minOf(s, e) to maxOf(s, e)
+        // 点顶部格式按钮时，有些 ROM（尤其 HyperOS 3）会把正文选区收掉；
+        // 先用按钮按下前抢存的范围，再退回「最近一次真实选区」。
+        effectiveSelection()?.let { return it }
+        return paraRange()
     }
 
     private fun paraRange(): Pair<Int, Int> {
@@ -435,15 +504,24 @@ class EditActivity : AppCompatActivity() {
         commit()
         val t = etContent.text
         val (a, b) = selRange()
+        if (b <= a) {
+            Toast.makeText(this, "先选中要修改的文字", Toast.LENGTH_SHORT).show()
+            return
+        }
         val spans = t.getSpans(a, b, clazz)
         if (spans.isNotEmpty()) spans.forEach { t.removeSpan(it) }
         else t.setSpan(factory(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        etContent.invalidate()
     }
 
     private fun toggleBold() {
         commit()
         val t = etContent.text
         val (a, b) = selRange()
+        if (b <= a) {
+            Toast.makeText(this, "先选中要修改的文字", Toast.LENGTH_SHORT).show()
+            return
+        }
         val custom = t.getSpans(a, b, BoldSpan::class.java)
         val legacy = t.getSpans(a, b, StyleSpan::class.java).filter { it.style == Typeface.BOLD }
         if (custom.isNotEmpty() || legacy.isNotEmpty()) {
@@ -458,6 +536,10 @@ class EditActivity : AppCompatActivity() {
         commit()
         val t = etContent.text
         val (a, b) = selRange()
+        if (b <= a) {
+            Toast.makeText(this, "先选中要修改的文字", Toast.LENGTH_SHORT).show()
+            return
+        }
         val custom = t.getSpans(a, b, ItalicSpan::class.java)
         val legacy = t.getSpans(a, b, StyleSpan::class.java).filter { it.style == Typeface.ITALIC }
         if (custom.isNotEmpty() || legacy.isNotEmpty()) {
@@ -620,9 +702,14 @@ class EditActivity : AppCompatActivity() {
         val t = etContent.text
         val (a, b) = selRange()
         if (a >= b) return
-        // ★ 基准字号 = **选区起点那个字实际用的字号**（原实现取"最早开始的 span" ✗ 多段时会取错）
+        // ★ 基准字号 = **选区起点那个字实际用的字号**（多个 span 同时覆盖时按渲染规则相乘）。
+        //   空段落（a==b）没有字可读，才用 curSize 连续加减档。
         val atA = t.getSpans(a, (a + 1).coerceAtMost(t.length), RelativeSizeSpan::class.java)
-        val base = atA.minByOrNull { t.getSpanStart(it) }?.sizeChange ?: curSize
+        val base = if (atA.isEmpty()) {
+            if (a == b) curSize else 1f
+        } else {
+            atA.fold(1f) { acc, s -> acc * s.sizeChange }
+        }
 
         // ★★ **切开**，不**扩张**。
         //   原实现会把 lo/hi 扩到覆盖已有 span —— 而段里往往有一条"覆盖整段"的旧标记，
@@ -642,8 +729,77 @@ class EditActivity : AppCompatActivity() {
         // 选区末尾用 INCLUSIVE：改完字号后接着写，新字沿用新字号
         putSize(t, a, b, next, startInclusive = false, endInclusive = true)
         curSize = if (next <= 0.99f || next >= 1.01f) next else 1f
+        rememberTypingSize(t, a, next)
         scheduleFloatRefresh(true)
         autoSave()
+    }
+
+    /**
+     * 记住「这一段最后一次改成的字号」。
+     *
+     * 注意：**不把整段剩余文字改掉** —— 用户可能只选了半行调字号。
+     * 这里只在段尾的换行符上放一条不参与绘制的 [ParagraphSizeHintSpan]，
+     * 之后在段尾继续输入时，由 [applyTypingSize] 只给新插入的字挂字号。
+     */
+    private fun rememberTypingSize(t: Editable, at: Int, size: Float) {
+        val pos = at.coerceIn(0, t.length)
+        var pStart = pos
+        while (pStart > 0 && t[pStart - 1] != '\n') pStart--
+        var pEnd = pos
+        while (pEnd < t.length && t[pEnd] != '\n') pEnd++
+        typingSizeParaStart = pStart
+        typingSizePos = pEnd
+        typingSizeValue = size
+        // 清掉这段旧的提示；跨段的旧提示也一并清（它只对一段有效）
+        t.getSpans(pStart, (pEnd + 1).coerceAtMost(t.length), ParagraphSizeHintSpan::class.java)
+            .forEach { t.removeSpan(it) }
+        if (pEnd < t.length) {
+            t.setSpan(
+                ParagraphSizeHintSpan(size), pEnd, pEnd + 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
+    /**
+     * 用户改完字号后，在同一段**段尾**继续写字：新字用刚改的字号。
+     *
+     * 这是用户点名的边界情况：前半行缩小、后半行还是旧字号，
+     * 在行末接着写时不能又回到旧字号。只作用于「新插入的范围」，
+     * 不回头改已经存在的后半行。
+     */
+    private fun applyTypingSize() {
+        if (editStart < 0 || editCount <= 0) return
+        val t = etContent.text ?: return
+        val a = editStart.coerceIn(0, t.length)
+        val b = (editStart + editCount).coerceIn(a, t.length)
+        if (b <= a) return
+        // 回车/粘贴多行交给 inheritParagraphSize
+        if (t.subSequence(a, b).indexOf('\n') >= 0) return
+
+        var pStart = a
+        while (pStart > 0 && t[pStart - 1] != '\n') pStart--
+        var pEnd = a
+        while (pEnd < t.length && t[pEnd] != '\n') pEnd++
+
+        // 只有「在段尾继续写」才继承新字号；在段首/段中插字不强行改
+        val nearEnd = a >= pEnd - editCount.coerceAtLeast(1)
+        val hint = if (pEnd < t.length && nearEnd) {
+            t.getSpans(pEnd, pEnd + 1, ParagraphSizeHintSpan::class.java).firstOrNull()
+        } else {
+            // 文末没有换行符：用本次会话里记住的位置
+            null
+        }
+        val size = hint?.size ?: run {
+            if (pStart == typingSizeParaStart && typingSizePos >= 0 && nearEnd && a >= typingSizePos - 1) {
+                typingSizeValue
+            } else {
+                return
+            }
+        }
+        if (size <= 0.99f || size >= 1.01f) {
+            putSize(t, a, b, size, startInclusive = true, endInclusive = true)
+        }
     }
 
     /** 挂一档字号；等于 1.0（默认）就不挂 —— 免得 span 越积越多 */
@@ -676,24 +832,25 @@ class EditActivity : AppCompatActivity() {
         val spans = t.getSpans(a, b, QuoteBarSpan::class.java)
         if (spans.isNotEmpty()) {
             spans.forEach { t.removeSpan(it) }
+            // 去掉引用灰；正文原来的自定义字色（TextColorSpan）没动，会自己回来
+            t.getSpans(a, b, QuoteTextSpan::class.java).forEach { t.removeSpan(it) }
             t.getSpans(a, b, ForegroundColorSpan::class.java)
                 .filter { it.foregroundColor == RichText.QUOTE_TEXT }
                 .forEach { t.removeSpan(it) }
         } else {
             t.setSpan(QuoteBarSpan(dp(4f), RichText.QUOTE_BAR), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            t.setSpan(ForegroundColorSpan(RichText.QUOTE_TEXT), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val priority = 0xFF shl 16
+            t.setSpan(
+                QuoteTextSpan(), a, b,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or priority
+            )
         }
     }
 
     // ───────────────────────── 正文自定义字色（中国传统色）─────────────────────────
 
     /** 只认真正的选区；没有选区就提示，不把整段偷偷染色。 */
-    private fun selectedForColor(): Pair<Int, Int>? {
-        val s = etContent.selectionStart
-        val e = etContent.selectionEnd
-        if (s >= 0 && e > s) return minOf(s, e) to maxOf(s, e)
-        return etContent.lastRealSelection()
-    }
+    private fun selectedForColor(): Pair<Int, Int>? = effectiveSelection()
 
     private fun showTextColorDialog() {
         val wrap = LinearLayout(this).apply {
@@ -871,21 +1028,17 @@ class EditActivity : AppCompatActivity() {
         val dashW = etContent.paint.measureText("─").coerceAtLeast(1f)
         val contentW = (etContent.width - etContent.totalPaddingLeft - etContent.totalPaddingRight)
             .coerceAtLeast(dp(80f))
-        val fullCols = (contentW / dashW).toInt().coerceAtLeast(6)
-        val unit = (fullCols / 3).coerceAtLeast(4)
+        val fullCols = DividerMath.fullCols(contentW.toFloat(), dashW)
+        val unit = DividerMath.unit(fullCols)
 
         if (line.isNotEmpty() && line.all { it == '─' }) {
             // 光标站在一条分割线上：往右续接，最多铺满一行
             val have = line.length
-            if (have >= fullCols) {
+            val addN = DividerMath.addCount(have, fullCols)
+            if (addN <= 0) {
                 Toast.makeText(this, "这一行已经铺满了", Toast.LENGTH_SHORT).show()
                 etContent.setSelection((a + have).coerceIn(0, t.length))
                 return
-            }
-            val addN = if (have + unit >= fullCols - 2) {
-                (fullCols - have).coerceAtLeast(1)
-            } else {
-                minOf(unit, fullCols - have)
             }
             val add = "─".repeat(addN)
             // 插在行尾（不在光标处，避免用户点在中间时把线截断）
@@ -1009,15 +1162,17 @@ class EditActivity : AppCompatActivity() {
             // 行内图（"这是一股 [图] 暗潮汹涌的局势。"）：图前面不是换行
             // → 它就是"一个超大的字"，**不参与旁排**。
             val startsParagraph = imageStartsParagraph(t, p)
-            // 新独立图记 LEFT；旧数据没有这个区分，用「图后是否换行」兜底：
-            // 旧独立图是 `\n图\n`，旧行内图是「…图文字…」——后者不能浮起来。
-            val oldIndependent = s.mode == Doc.FloatMode.INLINE &&
-                (p + 1 >= t.length || t[p + 1] == '\n')
-            val canFloat = s.mode == Doc.FloatMode.LEFT || oldIndependent
-            // 图片连一行文字的高度都不到（字号后来被放大）→ 不参与旁排，
-            // 否则会出现「每打一个字就浮动/取消」的闪烁。
+            // 只要图和句首对齐，就允许旁排：
+            //  · LEFT = 正常「插图」；
+            //  · INLINE 但位于段首（用户长按插成了“行内”，或旧数据 \n图\n）——
+            //    它在段首时不可能真的是“句子中间的超大字符”，浮动才是对的。
+            // 句中的 INLINE 仍保持行内，不会被拆成两列。
+            val canFloat = s.mode == Doc.FloatMode.LEFT || s.mode == Doc.FloatMode.INLINE
+            // 图片哪怕比一行字略矮，也应该参与旁排：它至少能和第一行文字并排，
+            // 后续文字再从图片下沿回到整行。旧实现要求 ≥0.75 行，把「缩到最小」
+            // 的竖图直接踢回行内模式 —— 那正是文字第一行落在图片中间的根因。
             val tallEnough =
-                s.widthPx.toFloat() * s.bmp.height / s.bmp.width >= etContent.lineHeight * 0.75f
+                s.widthPx.toFloat() * s.bmp.height / s.bmp.width >= etContent.lineHeight * 0.30f
             // 编辑器只会「左浮」：显式要求右浮/居中的交给版式层，这里不插手
             val editorCanFloat =
                 s.mode != Doc.FloatMode.RIGHT && s.mode != Doc.FloatMode.CENTER
@@ -1132,26 +1287,13 @@ class EditActivity : AppCompatActivity() {
             val imgH = f.targetHeight()
             val imgBottom = imgTop + imgH
 
-            // 连第一行都比图片高（用户后来把字号放大了）→ 不强行旁排，
-            // 让图回到独立一行、文字落到图下方，至少不会互相压住。
-            if (naturalLineBottom(t, lay, firstLine) > imgBottom + 1) {
-                val img = t.getSpans(p, p + 1, RichImageSpan::class.java).firstOrNull()
-                img?.collapsed = false
-                t.removeSpan(f)
-                continue
-            }
-
-            var lastFit = firstLine
-            var line = firstLine
-            while (line + 1 < lay.lineCount) {
-                val nb = naturalLineBottom(t, lay, line + 1)
-                if (nb <= imgBottom + 1) {
-                    lastFit = line + 1
-                    line++
-                } else {
-                    break
-                }
-            }
+            // 第一行比图片高（字被放大）：仍然保持旁排！
+            // 图片顶端与第一行顶端对齐，第一行文字只是比图片略低一点伸出去；
+            // 下一行会从图片下沿回到整行宽度。绝不能因为“这一行比图高”就退回
+            // 行内模式 —— 那会让文字第一行垂直居中到图片中间（用户报的 bug）。
+            val lastFit = FloatFit.lastFitLine(
+                firstLine, lay.lineCount, imgTop.toFloat(), imgH.toFloat()
+            ) { ln -> naturalLineBottom(t, lay, ln).toFloat() }
 
             var qNew = lay.getLineEnd(lastFit).coerceAtMost(q)
             while (qNew > p + 1 && (t[qNew - 1] == '\n' || t[qNew - 1] == '\r')) qNew--
@@ -2092,6 +2234,8 @@ class EditActivity : AppCompatActivity() {
                     // 段首退格 / 删到段尾 / 把整段选中删掉 → 取消引用
                     if ((delB >= st && start <= st) || (start <= en && delB >= en)) {
                         quotesToDrop.add(q)
+                        s.getSpans(st, en, QuoteTextSpan::class.java)
+                            .forEach { quotesToDrop.add(it) }
                         s.getSpans(st, en, ForegroundColorSpan::class.java)
                             .filter { it.foregroundColor == RichText.QUOTE_TEXT }
                             .forEach { quotesToDrop.add(it) }
@@ -2108,6 +2252,8 @@ class EditActivity : AppCompatActivity() {
         }
 
         override fun afterTextChanged(s: Editable?) {
+            // 真正改了字 → 之前给格式栏抢存的选区已经失效
+            if (editCount > 0) clearToolbarSelection()
             // 吞噬动画还在等回流时用户又改了字：先把待删区间落库，避免索引错位
             if (pendingHoleDelete != null) {
                 flushPendingHoleDelete()
@@ -2121,6 +2267,7 @@ class EditActivity : AppCompatActivity() {
                 if (!suppress) inheritTextColor()
                 guardFolds()
                 if (!suppress) inheritParagraphSize()
+                if (!suppress) applyTypingSize()
                 applyParagraphGaps()
                 scheduleFloatRefresh()
             }
@@ -2150,7 +2297,7 @@ class EditActivity : AppCompatActivity() {
         val t = etContent.text ?: return
         for (span in quotesToDrop) {
             when (span) {
-                is QuoteBarSpan, is ForegroundColorSpan -> t.removeSpan(span)
+                is QuoteBarSpan, is QuoteTextSpan, is ForegroundColorSpan -> t.removeSpan(span)
             }
         }
         Logs.i("EditActivity", "引用标记被退格删除 → 已取消 " + quotesToDrop.count { it is QuoteBarSpan } + " 段引用")
@@ -2213,7 +2360,10 @@ class EditActivity : AppCompatActivity() {
         val t = etContent.text ?: return
         t.getSpans(0, t.length, ParagraphGapSpan::class.java).forEach { t.removeSpan(it) }
         val v = Settings.paraGap()
-        val extra = (((v - 50) / 50f) * dp(8f).toFloat()).toInt()
+        // 以「当前正文一行的高度」为尺度：10 = 压掉约 0.50 行，100 = 多出约 0.50 行。
+        // 旧实现固定 ±8dp 太轻，滑条从 10 到 100 几乎看不出区别。
+        val unit = etContent.lineHeight.toFloat().coerceAtLeast(etContent.textSize * 1.4f)
+        val extra = (((v - 50) / 50f) * unit * 0.50f).toInt()
         if (extra == 0) return
         for (i in 0 until t.length) {
             if (t[i] == '\n') {
@@ -2415,20 +2565,36 @@ class BoldSpan(var weight: Float = 1f) : CharacterStyle() {
     }
 }
 
-class QuoteBarSpan(private val widthPx: Int, private val color: Int) : LeadingMarginSpan {    override fun getLeadingMargin(first: Boolean): Int = widthPx * 3
-    override fun drawLeadingMargin(
-        c: Canvas?, p: Paint?, x: Int, dir: Int, top: Int, baseline: Int,
-        bottom: Int, text: CharSequence?, start: Int, end: Int, first: Boolean, layout: Layout?
-    ) {
-        if (first && c != null && p != null) {
-            val oldStyle = p.style
-            val oldColor = p.color
-            p.style = Paint.Style.FILL
-            p.color = color
-            c.drawRect(x.toFloat(), top.toFloat(), (x + widthPx).toFloat(), bottom.toFloat(), p)
-            p.style = oldStyle
-            p.color = oldColor
+/**
+ * 单字符格式按钮（B / I / U）的「光学居中」标签。
+ *
+ * TextView 的 gravity=CENTER 居中的是**字体行宽**，不是墨迹；斜体 I 的字面
+ * 还会向右斜，于是看起来像一根偏左/偏右的斜杠。这里直接按 [Paint.getTextBounds]
+ * 的墨迹框居中，斜体、描边（B）都能稳稳落在方形按钮的正中间。
+ */
+class CenteredGlyphLabel @JvmOverloads constructor(
+    context: android.content.Context,
+    attrs: android.util.AttributeSet? = null
+) : androidx.appcompat.widget.AppCompatTextView(context, attrs) {
+
+    private val glyphBounds = android.graphics.Rect()
+
+    override fun onDraw(canvas: Canvas) {
+        val s = text?.toString() ?: return
+        if (s.isEmpty()) return
+        val p = paint
+        p.getTextBounds(s, 0, s.length, glyphBounds)
+        val pad = if (p.style == Paint.Style.FILL_AND_STROKE || p.style == Paint.Style.STROKE) {
+            p.strokeWidth / 2f
+        } else {
+            0f
         }
+        // 描边的墨迹会向外多出 strokeWidth/2，把它一起算进居中框
+        val inkW = glyphBounds.width() + pad * 2f
+        val inkH = glyphBounds.height() + pad * 2f
+        val x = (width - inkW) / 2f - glyphBounds.left + pad
+        val y = (height - inkH) / 2f - glyphBounds.top + pad
+        canvas.drawText(s, x, y, p)
     }
 }
 
