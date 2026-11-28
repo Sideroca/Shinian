@@ -91,7 +91,7 @@ class NoteEditText @JvmOverloads constructor(
         val style = Settings.bhStyle()
         this.style = style
         setSkin(loadHoleSkin(context, style), 3.4f)
-        ringSpin = style != "lotus"
+        ringSpin = style == "cosmic"
         diskOuter = 3.6f          // 皮肤的跨度 = 3.4 × 核半径（clampInto / 抓取范围都用它）
     }
 

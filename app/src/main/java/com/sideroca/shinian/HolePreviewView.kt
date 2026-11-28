@@ -33,7 +33,7 @@ class HolePreviewView @JvmOverloads constructor(
         drift = false
         dormant = 0f
         alwaysVisible = false
-        ringSpin = style != "lotus"
+        ringSpin = style == "cosmic"
     }
 
     private val d = resources.displayMetrics.density
@@ -91,7 +91,7 @@ class HolePreviewView @JvmOverloads constructor(
             hole.style = style
             hole.setSkin(loadHoleSkin(context, style), 3.4f)
         }
-        hole.ringSpin = style != "lotus"
+        hole.ringSpin = style == "cosmic"
         hole.cVoid = Settings.bhColor(Palette.Slot.VOID)
         hole.cRing = Settings.bhColor(Palette.Slot.RING)
         hole.cIn = Settings.bhColor(Palette.Slot.DISK_IN)

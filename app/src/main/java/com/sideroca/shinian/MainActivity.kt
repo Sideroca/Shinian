@@ -1799,7 +1799,7 @@ class MainActivity : AppCompatActivity() {
             hole.style = style
             hole.setSkin(loadHoleSkin(this, style), 3.4f)
         }
-        hole.ringSpin = style != "lotus"
+        hole.ringSpin = style == "cosmic"
         hole.cVoid = Settings.bhColor(Palette.Slot.VOID)
         hole.cRing = Settings.bhColor(Palette.Slot.RING)
         hole.cIn = Settings.bhColor(Palette.Slot.DISK_IN)

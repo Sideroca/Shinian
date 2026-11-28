@@ -2427,7 +2427,7 @@ class EditActivity : AppCompatActivity() {
             h.style = style
             h.setSkin(loadHoleSkin(this, style), 3.4f)
         }
-        h.ringSpin = style != "lotus"
+        h.ringSpin = style == "cosmic"
         h.cVoid = Settings.bhColor(Palette.Slot.VOID)
         h.cRing = Settings.bhColor(Palette.Slot.RING)
         h.cIn = Settings.bhColor(Palette.Slot.DISK_IN)

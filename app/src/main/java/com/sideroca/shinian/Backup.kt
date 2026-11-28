@@ -142,7 +142,7 @@ object Backup {
 
     private fun isUserFile(name: String): Boolean =
         name.startsWith("image_") || name.startsWith("wallnote_") || name.startsWith("wall_") ||
-            name == "cursor_custom.png"
+            name == "cursor_custom.png" || name == "bh_custom.png" || name == "bh_custom_orig.png"
 
     /** 导入备份；返回导入的笔记条数。同 ID 覆盖、新 ID 追加。 */
     fun importAll(ctx: Context, uri: Uri): Int {

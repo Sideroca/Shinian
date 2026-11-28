@@ -29,6 +29,17 @@ import kotlin.math.sqrt
  * 只在最外圈做透明羽化，避免方形奶油底露在纸上。不重画、不描边。
  */
 fun loadHoleSkin(ctx: android.content.Context, style: String = "cosmic"): Bitmap? {
+    // 自定义图片：用户导入/圆形截取后的成品（PNG 带透明通道）
+    if (style == "custom") {
+        try {
+            val f = java.io.File(ctx.filesDir, "bh_custom.png")
+            if (f.exists() && f.length() > 200) {
+                android.graphics.BitmapFactory.decodeFile(f.absolutePath)?.let { return it }
+            }
+        } catch (t: Throwable) {
+            Logs.e("HoleFx", t, "自定义黑洞图片读取失败，回退内置")
+        }
+    }
     val asset = when (style) {
         "lotus" -> "bh/skin_lotus.webp"
         "legacy" -> "bh/skin_soft.png"   // 测试/兜底用，不在设置里暴露
@@ -388,7 +399,7 @@ class HoleFx(private val density: Float) {
      * 只在 cosmic 皮肤上画；莲华没有黑核，不画。
      */
     fun drawSuckSpeedLines(canvas: Canvas, cx0: Float, cy0: Float, rc: Float, p: Float) {
-        if (style == "lotus" || rc < 4f) return
+        if (style == "lotus" || style == "custom" || rc < 4f) return
         val q = sin(p.coerceIn(0f, 1f) * Math.PI.toFloat())
         if (q < 0.05f) return
         val alpha = (165f * q).toInt().coerceIn(0, 255)
@@ -717,7 +728,7 @@ class HoleFx(private val density: Float) {
         //   并在非默认配色下混入盘外色，得到同色系的深色核心。
         //   默认「冰蓝」仍保持原来的近黑，避免把现有外观改脏。
         //   莲华皮肤本身没有黑洞核心，不盖这层。
-        if (style != "lotus") {
+        if (style != "lotus" && style != "custom") {
             solid.style = Paint.Style.FILL
             solid.color = coreColor()
             solid.alpha = (255 * dim).toInt().coerceIn(0, 255)

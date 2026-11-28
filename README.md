@@ -3,6 +3,15 @@
 自用笔记应用（Android · Kotlin）。设计原型在本地工作区 `拾念/`，本仓库是正式 App 的代码。
 
 ## 当前版本
+**v1.7.1**：自定义黑洞图片（圆形截取/原图）+ 备份；v1.7.0 全部保留。
+- **自定义黑洞**：外观 → 自定义外观 → 黑洞样式新增「自定义图片」。
+  - 「圆形截取并导入」：选图 → 1:1 圆形取景 → 输出 `bh_custom.png`（PNG，边缘透明羽化），不会露出方形底图；原图保留 `bh_custom_orig.png`，可之后重裁（CropActivity 新增 `shape=circle`、`outPath`、`deleteSrc=false`）。
+  - 「原图不裁切」：直接使用原图（非正方形会按正方形拉伸；带透明通道的 PNG 效果最好）。
+  - 「恢复内置黑洞（星环）」：一键回默认；自定义文件缺失时自动回退星环，界面如实显示。
+  - `loadHoleSkin(ctx, "custom")` 优先读 `filesDir/bh_custom.png`；自定义样式不旋转、不盖黑核、不画吞噬速度线，尽量保留原图。
+  - 备份 zip 的 `files/` 会带上 `bh_custom.png` / `bh_custom_orig.png`，换机/重装可恢复。
+- **模块化说明**：这一轮涉 10+ 文件，是因为黑洞样式同时被首页 `HoleView`、编辑页预览 `HolePreviewView`、编辑器 `NoteEditText`、`HoleFx`、设置页、备份、裁剪页共用；不是单点改动。后续按 `BlackHoleConfig/Renderer` 收口，详见对话里的模块化评估。
+
 **v1.7.0**：粘贴纯文本 + 清理面板（Gemini 行首 >）；自定义 RGB/Hex 字色；B 长按 1.5 秒小滑条；全局笔画粗细；黑洞大小/影响强度 + 说明重写。
 - **粘贴**：`NoteEditText.onTextContextMenuItem` 拦截系统粘贴，统一取 `coerceToText().toString()` 按**纯文本**插入，并在插入期间关闭自动空格/音效。AI 文本里的 HTML span 不会带进来；`AutoSpaceFilter` 对长度 >12 或含换行的批量插入直接跳过，不再把粘贴文本里的数字/感叹号全加空格。
 - **清理面板**（格式栏「清理」，只作用于当前笔记）：

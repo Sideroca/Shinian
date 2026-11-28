@@ -6,7 +6,11 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Bundle
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -19,6 +23,7 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 class CropActivity : AppCompatActivity() {
 
@@ -27,6 +32,8 @@ class CropActivity : AppCompatActivity() {
     private var bmp: Bitmap? = null
     private var target = "page"
     private var srcPath = ""
+    /** rect = 现有矩形取景；circle = 1:1 + 圆形遮罩（黑洞自定义图片） */
+    private var cropShape = "rect"
 
     private var s = 1f
     private var tx = 0f
@@ -55,8 +62,10 @@ class CropActivity : AppCompatActivity() {
         setContentView(R.layout.activity_crop)
         target = intent.getStringExtra("target") ?: "page"
         srcPath = intent.getStringExtra("src") ?: ""
+        cropShape = intent.getStringExtra("shape") ?: "rect"
         img = findViewById(R.id.cropImg)
         overlay = findViewById(R.id.cropOverlay)
+        overlay.circle = cropShape == "circle"
 
         val loaded = if (srcPath.isNotEmpty()) loadUpright(srcPath) else null
         if (loaded == null) {
@@ -115,8 +124,14 @@ class CropActivity : AppCompatActivity() {
         }
         val W = img.width.toFloat()
         val H = img.height.toFloat()
-        fh = H * 0.78f
-        fw = fh * (W / H)
+        if (cropShape == "circle") {
+            // 黑洞图片：1:1 取景，圆形遮罩
+            fh = minOf(H * 0.78f, W * 0.78f)
+            fw = fh
+        } else {
+            fh = H * 0.78f
+            fw = fh * (W / H)
+        }
         fx = (W - fw) / 2f
         fy = (H - fh) / 2f + dp(10f)
         sMin = max(fw / b.width, fh / b.height)
@@ -232,19 +247,47 @@ class CropActivity : AppCompatActivity() {
         val ih = (fh / s).toInt().coerceIn(1, b.height - iy)
         val cropped = Bitmap.createBitmap(b, ix, iy, iw, ih)
         val outW = 1080
-        val outH = max(1, (outW * (fh / fw)).toInt())
+        val outH = if (cropShape == "circle") 1080 else max(1, (outW * (fh / fw)).toInt())
         val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
+        val baked = if (cropShape == "circle") circleMask(scaled) else scaled
         try {
-            val outFile = intent.getStringExtra("outPath")?.let { File(it) } ?: Settings.customFile(this, target)
+            val outFile = intent.getStringExtra("outPath")?.let { File(it) }
+                ?: Settings.customFile(this, target)
+            outFile.parentFile?.mkdirs()
+            val png = cropShape == "circle" || outFile.name.endsWith(".png", true)
             outFile.outputStream().use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                if (png) {
+                    baked.compress(Bitmap.CompressFormat.PNG, 100, out)
+                } else {
+                    baked.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
             }
-            File(srcPath).delete()
+            // 黑洞自定义图：原图要留着以后重裁，不能在这里删掉
+            if (intent.getBooleanExtra("deleteSrc", true)) File(srcPath).delete()
             setResult(RESULT_OK)
             finish()
         } catch (e: Exception) {
             Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** 圆形遮罩 + 边缘羽化：自定义黑洞不会露出方形底图 */
+    private fun circleMask(src: Bitmap): Bitmap {
+        val s = minOf(src.width, src.height).coerceAtLeast(1)
+        val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawBitmap(src, 0f, 0f, null)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        val r = s / 2f
+        p.shader = RadialGradient(
+            r, r, r,
+            intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0x00FFFFFF),
+            floatArrayOf(0f, 0.93f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawCircle(r, r, r, p)
+        return out
     }
 }
 
@@ -254,6 +297,7 @@ class CropOverlayView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     var frame: RectF? = null
+    var circle = false
 
     private val dim = Paint().apply { color = 0x99000000.toInt() }
     private val border = Paint().apply {
@@ -267,10 +311,22 @@ class CropOverlayView @JvmOverloads constructor(
         val f = frame ?: return
         val w = width.toFloat()
         val h = height.toFloat()
-        canvas.drawRect(0f, 0f, w, f.top, dim)
-        canvas.drawRect(0f, f.bottom, w, h, dim)
-        canvas.drawRect(0f, f.top, f.left, f.bottom, dim)
-        canvas.drawRect(f.right, f.top, w, f.bottom, dim)
-        canvas.drawRect(f, border)
+        if (circle) {
+            // 先铺一层压暗，再把圆内“擦亮”：框外仍然暗，框内是最终效果
+            val layer = canvas.saveLayer(0f, 0f, w, h, null)
+            canvas.drawColor(dim.color)
+            val clear = Paint(Paint.ANTI_ALIAS_FLAG)
+            clear.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+            val r = minOf(f.width(), f.height()) / 2f
+            canvas.drawCircle(f.centerX(), f.centerY(), r, clear)
+            canvas.restoreToCount(layer)
+            canvas.drawCircle(f.centerX(), f.centerY(), r, border)
+        } else {
+            canvas.drawRect(0f, 0f, w, f.top, dim)
+            canvas.drawRect(0f, f.bottom, w, h, dim)
+            canvas.drawRect(0f, f.top, f.left, f.bottom, dim)
+            canvas.drawRect(f.right, f.top, w, f.bottom, dim)
+            canvas.drawRect(f, border)
+        }
     }
 }

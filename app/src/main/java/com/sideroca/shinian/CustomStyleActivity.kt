@@ -29,6 +29,24 @@ class CustomStyleActivity : AppCompatActivity() {
 
     private val bhSwatch = HashMap<String, View>()
     private val bhValue = HashMap<String, TextView>()
+    private var bhStyleRefresh: (() -> Unit)? = null
+    private var bhCustomState: TextView? = null
+
+    /** 选一张图 → 1:1 圆形取景 → bh_custom.png（PNG 带透明羽化） */
+    private val pickBhCircle = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) importBhOriginal(uri, circle = true)
+    }
+    private val pickBhOriginal = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) importBhOriginal(uri, circle = false)
+    }
+    private val bhCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            Settings.setBhStyle("custom")
+            bhStyleRefresh?.invoke()
+            updateBhCustomState()
+            Toast.makeText(this, "已应用自定义黑洞", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private val pickCursor = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -113,6 +131,49 @@ class CustomStyleActivity : AppCompatActivity() {
 
     // ───────────────────────── 黑洞配色 ─────────────────────────
 
+    private fun bhCustomFile() = java.io.File(filesDir, "bh_custom.png")
+    private fun bhOriginalFile() = java.io.File(filesDir, "bh_custom_orig.png")
+
+    private fun importBhOriginal(uri: Uri, circle: Boolean) {
+        try {
+            val orig = bhOriginalFile()
+            contentResolver.openInputStream(uri)?.use { input ->
+                orig.outputStream().use { out -> input.copyTo(out) }
+            } ?: throw IllegalStateException("无法读取图片")
+            if (circle) {
+                // 非破坏性：原图保留在 bh_custom_orig，之后可以重新取景
+                bhCropResult.launch(
+                    android.content.Intent(this, CropActivity::class.java)
+                        .putExtra("src", orig.absolutePath)
+                        .putExtra("target", "bh")
+                        .putExtra("shape", "circle")
+                        .putExtra("outPath", bhCustomFile().absolutePath)
+                        .putExtra("deleteSrc", false)
+                )
+            } else {
+                // 不裁切：直接用原图；若原图不是正方形，显示时会按正方形拉伸
+                orig.copyTo(bhCustomFile(), overwrite = true)
+                Settings.setBhStyle("custom")
+                bhStyleRefresh?.invoke()
+                updateBhCustomState()
+                Toast.makeText(this, "已应用原图（未裁切）", Toast.LENGTH_SHORT).show()
+            }
+        } catch (t: Throwable) {
+            Logs.e("CustomStyleActivity", t, "导入自定义黑洞失败")
+            Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun updateBhCustomState() {
+        val tv = bhCustomState ?: return
+        val f = bhCustomFile()
+        tv.text = when {
+            Settings.bhStyle() != "custom" -> "当前：内置样式（想用自己的图，点下面的导入）"
+            f.exists() && f.length() > 200 -> "当前：自定义图片 · " + (f.length() / 1024) + " KB"
+            else -> "当前：自定义文件缺失，已回退星环"
+        }
+    }
+
     private fun buildBlackHoleSection(body: LinearLayout) {
         body.addView(sectionLabel("黑洞样式"))
 
@@ -136,7 +197,11 @@ class CustomStyleActivity : AppCompatActivity() {
                 )
             }
         }
-        listOf("星环 · 蓝色星尘" to "cosmic", "莲华 · 水彩莲花" to "lotus").forEach { (label, id) ->
+        listOf(
+            "星环 · 蓝色星尘" to "cosmic",
+            "莲华 · 水彩莲花" to "lotus",
+            "自定义图片" to "custom"
+        ).forEach { (label, id) ->
             val chip = TextView(this).apply {
                 text = label
                 textSize = 13f
@@ -159,12 +224,56 @@ class CustomStyleActivity : AppCompatActivity() {
             )
         }
         body.addView(styleRow)
+        bhStyleRefresh = { refreshStyle() }
         refreshStyle()
         body.addView(hint(
             "只换外观，不影响笔记内容。\n" +
                 "星环：深色底上有蓝色星尘光环，会慢慢转，默认。\n" +
-                "莲华：水彩莲花，中心没有黑核，不旋转；适合浅色纸。"
+                "莲华：水彩莲花，中心没有黑核，不旋转；适合浅色纸。\n" +
+                "自定义：用你自己的图片。圆形截取会做透明羽化，不会露出方形底图。"
         ))
+        bhCustomState = TextView(this).apply {
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.sub))
+            setPadding(0, dp(8f), 0, dp(2f))
+        }
+        body.addView(bhCustomState)
+        val customRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(2f), 0, dp(2f))
+        }
+        fun customButton(label: String, run: () -> Unit): TextView {
+            val b = TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
+                setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+                background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
+                isClickable = true
+                setOnClickListener { run() }
+            }
+            Touch.press(b, 0.95f)
+            return b
+        }
+        customRow.addView(
+            customButton("圆形截取并导入") { pickBhCircle.launch("image/*") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6f) }
+        )
+        customRow.addView(
+            customButton("原图不裁切") { pickBhOriginal.launch("image/*") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        body.addView(customRow)
+        body.addView(customButton("恢复内置黑洞（星环）") {
+            Settings.setBhStyle("cosmic")
+            bhStyleRefresh?.invoke()
+            updateBhCustomState()
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6f) })
+        updateBhCustomState()
 
         body.addView(sectionLabel("黑洞大小 / 拖动时的效果"))
 
