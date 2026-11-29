@@ -38,6 +38,11 @@ class SmokeTest {
     }
 
     @Test
+    fun openGlowLab() {
+        Robolectric.buildActivity(GlowLabActivity::class.java).setup()
+    }
+
+    @Test
     fun openEditor() {
         val app = RuntimeEnvironment.getApplication()
         Repo.init(app)

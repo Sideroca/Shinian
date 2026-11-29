@@ -135,6 +135,9 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("运行日志 · 复制给 AI", R.color.ink) {
             startActivity(Intent(this, LogActivity::class.java))
         })
+        body.addView(entry("✨ 发光实验室 · 正文效果预览", R.color.accent) {
+            startActivity(Intent(this, GlowLabActivity::class.java))
+        })
         body.addView(entry("🧪 试验田 · 物理实验", R.color.accent) {
             startActivity(Intent(this, ExperimentActivity::class.java))
         })
