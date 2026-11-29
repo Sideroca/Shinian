@@ -626,7 +626,7 @@ class FolderActivity : AppCompatActivity() {
             findViewById<View>(R.id.bgBase),
             findViewById<View>(R.id.bgScrim)
         )
-        Settings.applyStatusBar(this, wallKey)
+        Settings.applyStatusBarFlat(this, wallKey)
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()

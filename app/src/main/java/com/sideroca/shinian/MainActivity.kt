@@ -2365,7 +2365,8 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.bgBase),
             findViewById<View>(R.id.bgScrim)
         )
-        Settings.applyStatusBar(this, "page")
+        // 首页已有全屏 bgImage：状态栏只用纸色，避免同一张壁纸画两遍产生重影
+        Settings.applyStatusBarFlat(this, "page")
         val w = Settings.wall("page")
         val deco = w == "none" || w == "0"
         findViewById<View>(R.id.markView).visibility = if (deco) View.VISIBLE else View.GONE

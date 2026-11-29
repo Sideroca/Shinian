@@ -446,6 +446,26 @@ object Settings {
         }
     }
 
+    /**
+     * 已有「全屏 bgImage」的页面（首页 / 文件夹页）专用：
+     * 状态栏用**纯纸色**，不再把同一张壁纸铺到 window 背景上。
+     *
+     * 旧实现 window 背景 = 壁纸，页面里又有一张 bgImage = 壁纸；两层的
+     * centerCrop 基准不同（一个含状态栏、一个不含），于是同一张龙娘图会被
+     * 画两遍、错开一个状态栏高度 —— 看起来就是“4 个龙角”的重影。
+     *
+     * 这里让壁纸只由 bgImage 画一次；状态栏是干净的纸色。
+     * 设置页没有 bgImage，仍用 [applyStatusBar] 的壁纸背景。
+     */
+    fun applyStatusBarFlat(activity: android.app.Activity, target: String) {
+        try {
+            activity.window.statusBarColor = android.graphics.Color.TRANSPARENT
+            activity.window.setBackgroundDrawable(ColorDrawable(baseColor(target)))
+        } catch (t: Throwable) {
+            Logs.e("Settings", t, "状态栏改纯色失败")
+        }
+    }
+
     fun applyLook(c: Context, target: String, image: ImageView, base: View, scrimView: View) {
         val w = wall(target)
         val f = customFile(c, target)

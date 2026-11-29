@@ -387,28 +387,39 @@ class LookBar(
         }
         val holder = FrameLayout(activity)
         holder.layoutParams = LinearLayout.LayoutParams(dp(92f), dp(164f))
-        // 「相册」永远是「＋」入口，不拿当前自定义壁纸当预览图。
-        // 用户要的是“打开相册”的动作，不是“再看一眼当前星空图”。
-        holder.background = Settings.boxDrawable(0, sel, d)
-        val plus = TextView(activity).apply {
-            text = "＋"
-            textSize = 34f
-            gravity = Gravity.CENTER
-            setTextColor(
-                ContextCompat.getColor(
-                    activity,
-                    if (sel) R.color.accent else R.color.sub
-                )
-            )
+        val f = customProvider()
+        if (f.exists()) {
+            // 相册入口显示上一次使用的自定义图；没有自定义图时才显示「＋」
+            holder.clipToOutline = true
+            holder.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) {
+                    o.setRoundRect(0, 0, v.width, v.height, 16 * d)
+                }
+            }
+            val im = ImageView(activity)
+            im.scaleType = ImageView.ScaleType.CENTER_CROP
+            im.setImageBitmap(Settings.decode(f.absolutePath, 512))
+            holder.addView(im, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            holder.addView(ringView(sel, d), FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        } else {
+            holder.background = Settings.boxDrawable(0, sel, d)
+            val plus = TextView(activity).apply {
+                text = "＋"
+                textSize = 26f
+                gravity = Gravity.CENTER
+                setTextColor(ContextCompat.getColor(activity, R.color.sub))
+            }
+            holder.addView(plus, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
         }
-        holder.addView(plus, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-        holder.addView(ringView(sel, d), FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
         val lab = TextView(activity).apply {
             text = "相册"
             textSize = 10f
