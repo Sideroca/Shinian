@@ -989,7 +989,7 @@ class EditActivity : AppCompatActivity() {
 
         // 内置色再多也不可能覆盖所有喜好 → 给一个真正的 RGB / Hex 入口
         val custom = TextView(this).apply {
-            text = "自定义颜色（RGB / Hex）…"
+            text = "自定义颜色"
             textSize = 13f
             gravity = Gravity.CENTER
             setPadding(dp(12f), dp(11f), dp(12f), dp(11f))

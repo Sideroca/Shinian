@@ -69,7 +69,7 @@ class GlowLabActivity : AppCompatActivity() {
             setTextColor(ContextCompat.getColor(this@GlowLabActivity, R.color.ink))
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val bgBtn = TextView(this).apply {
-            text = "深色"
+            text = "纸色"   // 实验室默认深色：字更清楚
             textSize = 12f
             setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
             setTextColor(ContextCompat.getColor(this@GlowLabActivity, R.color.accent))
@@ -251,24 +251,31 @@ data class GlowStyle(
     val name: String,
     val fill: Int,
     val layers: List<Pair<Int, Float>>,
-    val gradient: IntArray? = null
+    val gradient: IntArray? = null,
+    /** 浅色纸面上的填充色：必须够深，否则会“朦胧” */
+    val paperFill: Int = 0xFF2A241C.toInt(),
+    val paperGradient: IntArray? = null
 ) {
     companion object {
         val RED = GlowStyle(
             "赤焰", 0xFFFFE0A8.toInt(),
-            listOf(0xFFFF3B00.toInt() to 9f, 0xFFFF8A00.toInt() to 18f, 0xFFFFD36A.toInt() to 30f)
+            listOf(0xFFFF3B00.toInt() to 9f, 0xFFFF8A00.toInt() to 18f, 0xFFFFD36A.toInt() to 30f),
+            paperFill = 0xFF6A2400.toInt()
         )
         val THUNDER = GlowStyle(
             "雷霆", 0xFFE8F7FF.toInt(),
-            listOf(0xFF3FA9FF.toInt() to 7f, 0xFFB7E9FF.toInt() to 16f, 0xFFFFFFFF.toInt() to 26f)
+            listOf(0xFF3FA9FF.toInt() to 7f, 0xFFB7E9FF.toInt() to 16f, 0xFFFFFFFF.toInt() to 26f),
+            paperFill = 0xFF0A3F63.toInt()
         )
         val HOLY = GlowStyle(
             "圣光", 0xFFFFF6D8.toInt(),
-            listOf(0xFFFFD36A.toInt() to 11f, 0xFFFFF3B0.toInt() to 24f)
+            listOf(0xFFFFD36A.toInt() to 11f, 0xFFFFF3B0.toInt() to 24f),
+            paperFill = 0xFF6A5310.toInt()
         )
         val POISON = GlowStyle(
             "毒雾", 0xFFDFFFE8.toInt(),
-            listOf(0xFF35E06A.toInt() to 8f, 0xFF8A4DFF.toInt() to 20f)
+            listOf(0xFF35E06A.toInt() to 8f, 0xFF8A4DFF.toInt() to 20f),
+            paperFill = 0xFF0A4A28.toInt()
         )
         val IDV = GlowStyle(
             "第5人格", 0xFFFFFFFF.toInt(),
@@ -276,11 +283,17 @@ data class GlowStyle(
             gradient = intArrayOf(
                 0xFFFF6B9A.toInt(), 0xFFFFD36A.toInt(), 0xFF66E0FF.toInt(),
                 0xFF9B7BFF.toInt(), 0xFFFF6B9A.toInt()
+            ),
+            paperFill = 0xFF3A2A4A.toInt(),
+            paperGradient = intArrayOf(
+                0xFF8A3A5A.toInt(), 0xFF8A6A1A.toInt(), 0xFF1A6A7A.toInt(),
+                0xFF4A3A8A.toInt(), 0xFF8A3A5A.toInt()
             )
         )
         val INK = GlowStyle(
             "墨光", 0xFF23201A.toInt(),
-            listOf(0xFFFFFFFF.toInt() to 10f, 0xFF8C9BAF.toInt() to 22f)
+            listOf(0xFFFFFFFF.toInt() to 10f, 0xFF8C9BAF.toInt() to 22f),
+            paperFill = 0xFF23201A.toInt()
         )
         val ALL = listOf(RED, THUNDER, HOLY, POISON, IDV, INK)
     }
@@ -289,19 +302,27 @@ data class GlowStyle(
 class GlowLabSpan(
     private val style: GlowStyle,
     private val width: Int,
-    private val matrix: Matrix
+    private val matrix: Matrix,
+    private val shimmer: Boolean = false,
+    private val dark: Boolean = true
 ) : CharacterStyle(), UpdateAppearance {
     private var shader: Shader? = null
     private var lastWidth = -1
 
     override fun updateDrawState(tp: TextPaint) {
-        tp.color = style.fill
+        tp.color = if (dark) style.fill else style.paperFill
         tp.style = Paint.Style.FILL
-        if (style.gradient != null) {
+        val baseColors = if (dark) style.gradient else style.paperGradient
+        val colors = baseColors ?: if (shimmer) {
+            intArrayOf(tp.color, 0xFFFFFFFF.toInt(), tp.color)
+        } else {
+            null
+        }
+        if (colors != null) {
             if (shader == null || lastWidth != width) {
                 val w = width.coerceAtLeast(1).toFloat()
                 shader = LinearGradient(
-                    0f, 0f, w, 0f, style.gradient, null, Shader.TileMode.CLAMP
+                    0f, 0f, w, 0f, colors, null, Shader.TileMode.CLAMP
                 )
                 lastWidth = width
             }
@@ -317,7 +338,7 @@ class GlowLabView(context: Context) : View(context) {
 
     var onSelectionChanged: ((Int, Int) -> Unit)? = null
     var onFps: ((Int) -> Unit)? = null
-    var isDark = false
+    var isDark = true
         private set
 
     private val d = resources.displayMetrics.density
@@ -337,17 +358,17 @@ class GlowLabView(context: Context) : View(context) {
     private val base = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 17f * resources.displayMetrics.scaledDensity
         typeface = Typeface.create("serif", Typeface.NORMAL)
-        color = 0xFF23201A.toInt()
+        color = 0xFFF4EEDF.toInt()   // 默认深色底，用浅色正文
     }
     private val glowPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = base.textSize
         typeface = base.typeface
     }
     private var layout: StaticLayout? = null
-    private var glowLayout: StaticLayout? = null
 
     private var selStart = -1
     private var selEnd = -1
+    private var showSelection = false
     private var effectStart = -1
     private var effectEnd = -1
     private var style = GlowStyle.RED
@@ -385,11 +406,33 @@ class GlowLabView(context: Context) : View(context) {
         isDark = !isDark
         base.color = if (isDark) 0xFFF4EEDF.toInt() else 0xFF23201A.toInt()
         setBackgroundColor(if (isDark) 0xFF14161C.toInt() else 0xFFF6F2E8.toInt())
+        // 填充色随底色换：纸面用深色填充，深色底用亮色填充
+        if (effectStart >= 0 && effectEnd > effectStart) {
+            text.getSpans(0, text.length, GlowLabSpan::class.java).forEach { text.removeSpan(it) }
+            text.setSpan(
+                GlowLabSpan(
+                    style, width.coerceAtLeast(1), matrix,
+                    shimmer = mode == GlowMode.SHIMMER, dark = isDark
+                ),
+                effectStart, effectEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
         invalidate()
     }
 
     fun setMode(m: GlowMode) {
         mode = m
+        matrix.reset()
+        if (effectStart >= 0 && effectEnd > effectStart) {
+            text.getSpans(0, text.length, GlowLabSpan::class.java).forEach { text.removeSpan(it) }
+            text.setSpan(
+                GlowLabSpan(
+                    style, width.coerceAtLeast(1), matrix,
+                    shimmer = m == GlowMode.SHIMMER, dark = isDark
+                ),
+                effectStart, effectEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
         lastNs = 0L
         invalidate()
     }
@@ -420,7 +463,12 @@ class GlowLabView(context: Context) : View(context) {
         mode = m
         effectStart = a
         effectEnd = b
-        val span = GlowLabSpan(s, width.coerceAtLeast(1), matrix)
+        showSelection = false
+        matrix.reset()
+        val span = GlowLabSpan(
+            s, width.coerceAtLeast(1), matrix,
+            shimmer = m == GlowMode.SHIMMER, dark = isDark
+        )
         text.setSpan(span, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         phase = 0f
         lastNs = 0L
@@ -431,6 +479,7 @@ class GlowLabView(context: Context) : View(context) {
         text.getSpans(0, text.length, GlowLabSpan::class.java).forEach { text.removeSpan(it) }
         effectStart = -1
         effectEnd = -1
+        showSelection = true
         invalidate()
     }
 
@@ -456,13 +505,13 @@ class GlowLabView(context: Context) : View(context) {
         layout = StaticLayout.Builder.obtain(text, 0, text.length, base, w)
             .setLineSpacing(dp(7f).toFloat(), 1f)
             .build()
-        glowLayout = StaticLayout.Builder.obtain(text.toString(), 0, text.length, glowPaint, w)
-            .setLineSpacing(dp(7f).toFloat(), 1f)
-            .build()
         text.getSpans(0, text.length, GlowLabSpan::class.java).forEach { text.removeSpan(it) }
         if (effectStart >= 0 && effectEnd > effectStart) {
             text.setSpan(
-                GlowLabSpan(style, w, matrix),
+                GlowLabSpan(
+                    style, w, matrix,
+                    shimmer = mode == GlowMode.SHIMMER, dark = isDark
+                ),
                 effectStart, effectEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
         }
@@ -490,8 +539,8 @@ class GlowLabView(context: Context) : View(context) {
         canvas.save()
         canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
 
-        // 选区
-        if (selStart >= 0 && selEnd > selStart) {
+        // 选区（应用效果后自动隐藏，避免蓝色矩形看起来像“光源的方框”）
+        if (showSelection && selStart >= 0 && selEnd > selStart) {
             selectionPath.reset()
             lay.getSelectionPath(selStart, selEnd, selectionPath)
             canvas.drawPath(selectionPath, selectionPaint)
@@ -514,65 +563,73 @@ class GlowLabView(context: Context) : View(context) {
     }
 
     private fun drawGlow(canvas: Canvas, lay: StaticLayout) {
-        val path = Path()
-        lay.getSelectionPath(effectStart, effectEnd, path)
-        path.computeBounds(bounds, true)
+        if (effectStart < 0 || effectEnd <= effectStart) return
         val inten = intensity
-        val breath = if (mode == GlowMode.BREATH) 0.78f + 0.22f * sin(phase * 3.2f) else 1f
-        val maxR = style.layers.maxOfOrNull { it.second } ?: 12f
-        val pulse = inten * breath
-        val gl = glowLayout ?: return
+        // 呼吸要看得出来：0.35 → 1.05，而不是只抖 0.2
+        val breath = if (mode == GlowMode.BREATH) {
+            (0.70f + 0.35f * sin(phase * 2.2f)).coerceIn(0.35f, 1.05f)
+        } else 1f
+        val pulse = (inten * breath).coerceIn(0.15f, 1.2f)
+        val first = lay.getLineForOffset(effectStart)
+        val last = lay.getLineForOffset((effectEnd - 1).coerceIn(0, lay.text.length - 1))
 
-        // 旋转光弧 / 粒子：只给传奇模式
-        if (mode == GlowMode.LEGEND) drawRays(canvas, bounds, pulse)
+        for (line in first..last) {
+            val lineStart = lay.getLineStart(line)
+            val lineEnd = lay.getLineEnd(line)
+            val a = max(effectStart, lineStart)
+            val b = minOf(effectEnd, lineEnd)
+            if (b <= a) continue
+            val x = lay.getPrimaryHorizontal(a)
+            val baseline = lay.getLineBaseline(line).toFloat()
 
-        val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-        for ((color, radius) in style.layers) {
-            glowPaint.color = color
-            glowPaint.alpha = (150 * pulse).toInt().coerceIn(10, 220)
-            glowPaint.setShadowLayer(radius * d * pulse, 0f, 0f, color)
-            gl.draw(canvas)
+            // 传奇：先在每个字的中心画旋转光弧；再画字的光
+            if (mode == GlowMode.LEGEND) {
+                for (i in a until b) {
+                    if (text[i] == '\n') continue
+                    val cx0 = lay.getPrimaryHorizontal(i)
+                    val cx1 = if (i + 1 < text.length) lay.getPrimaryHorizontal(i + 1) else cx0 + base.textSize * 0.5f
+                    val cx = (cx0 + cx1) / 2f
+                    val cy = baseline - base.textSize * 0.34f
+                    drawGlyphRays(canvas, cx, cy, base.textSize * 0.62f, i, pulse)
+                }
+            }
+
+            for ((color, radius) in style.layers) {
+                glowPaint.color = color
+                glowPaint.alpha = (235 * pulse).toInt().coerceIn(30, 255)
+                glowPaint.setShadowLayer(radius * d * pulse, 0f, 0f, color)
+                canvas.drawText(text, a, b, x, baseline, glowPaint)
+            }
         }
-        // 用“加粗的选区路径”做蒙版，保留选区外的光晕
-        maskPaint.style = Paint.Style.FILL_AND_STROKE
-        maskPaint.strokeWidth = maxR * d * 2f
-        maskPaint.color = Color.WHITE
-        maskPaint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
-        maskPaint.isAntiAlias = true
-        canvas.drawPath(path, maskPaint)
-        maskPaint.xfermode = null
-        canvas.restoreToCount(layer)
     }
 
-    private fun drawRays(canvas: Canvas, b: RectF, pulse: Float) {
-        val cx = b.centerX()
-        val cy = b.centerY()
-        val r = max(b.width(), b.height()) * 0.72f
-        if (r < 10f) return
-        rayPaint.strokeWidth = 2f * d
-        for (i in 0 until 8) {
-            val a = phase * 0.55f + i * Math.PI.toFloat() / 4f
-            rayPaint.color = style.layers[i % style.layers.size].first
-            rayPaint.alpha = (55 * pulse).toInt().coerceIn(10, 120)
-            val inner = r * 0.55f
-            val outer = r * (0.92f + 0.10f * sin(phase * 2f + i))
+    /** 每个字自己的旋转光弧，中心 = 这个字的墨迹中心 */
+    private fun drawGlyphRays(canvas: Canvas, cx: Float, cy: Float, r: Float, index: Int, pulse: Float) {
+        if (r < 4f) return
+        rayPaint.strokeWidth = (1.15f * d).coerceAtLeast(1f)
+        val spin = phase * 2.1f + index * 0.65f
+        val n = 5
+        for (k in 0 until n) {
+            val ang = spin + k * (Math.PI.toFloat() * 2f / n)
+            val inner = r * 0.38f
+            val outer = r * (0.88f + 0.12f * sin(phase * 3f + k + index))
+            rayPaint.color = style.layers[k % style.layers.size].first
+            rayPaint.alpha = (120 * pulse).toInt().coerceIn(20, 200)
             canvas.drawLine(
-                cx + cos(a) * inner, cy + sin(a) * inner,
-                cx + cos(a) * outer, cy + sin(a) * outer,
+                cx + cos(ang) * inner, cy + sin(ang) * inner,
+                cx + cos(ang) * outer, cy + sin(ang) * outer,
                 rayPaint
             )
         }
         particlePaint.style = Paint.Style.FILL
-        for (i in 0 until 14) {
-            val a = phase * 0.7f + i * 2.399f
-            val rr = r * (0.65f + 0.35f * ((i * 37) % 100) / 100f)
-            particlePaint.color = style.layers[i % style.layers.size].first
-            particlePaint.alpha = (70 * pulse).toInt().coerceIn(10, 160)
+        for (k in 0 until 2) {
+            val ang = spin * 1.4f + index + k * 3.1f
+            val rr = r * (0.75f + 0.2f * sin(phase * 2.2f + index))
+            particlePaint.color = style.layers[(index + k) % style.layers.size].first
+            particlePaint.alpha = (110 * pulse).toInt().coerceIn(20, 180)
             canvas.drawCircle(
-                cx + cos(a) * rr,
-                cy + sin(a) * rr,
-                (1.2f + (i % 3) * 0.8f) * d,
-                particlePaint
+                cx + cos(ang) * rr, cy + sin(ang) * rr,
+                (0.8f + k * 0.5f) * d, particlePaint
             )
         }
     }
@@ -585,6 +642,8 @@ class GlowLabView(context: Context) : View(context) {
                 downY = event.y
                 anchor = offsetAt(event.x, event.y)
                 dragging = false
+                showSelection = true
+                invalidate()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
