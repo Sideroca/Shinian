@@ -81,9 +81,11 @@ class FolderActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         Settings.init(this)
         Repo.init(this)
         setContentView(R.layout.activity_folder)
+        applyEdgeInsets()
 
         folder = intent.getStringExtra("name") ?: "剧情"
         findViewById<TextView>(R.id.tvFolderName).text = folder
@@ -617,6 +619,19 @@ class FolderActivity : AppCompatActivity() {
         } catch (e: Exception) {
             Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** 和首页同一套 edge-to-edge：壁纸铺到状态栏，内容让开系统栏 */
+    private fun applyEdgeInsets() {
+        val content = findViewById<View>(R.id.folderContent)
+        val baseTop = content.paddingTop
+        val baseBottom = content.paddingBottom
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
+            val sys = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(v.paddingLeft, baseTop + sys.top, v.paddingRight, baseBottom + sys.bottom)
+            insets
+        }
+        content.requestApplyInsets()
     }
 
     private fun applyLook() {

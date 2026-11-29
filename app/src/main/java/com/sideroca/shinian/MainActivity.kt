@@ -102,6 +102,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 首页壁纸要铺到状态栏后面：单层 bgImage 画满整窗，状态栏透明。
+        // 这是“状态栏继续显示壁纸、又不出现两层错位重影”的正解。
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         Settings.init(this)
         if (!initRepoWithRecovery()) return
         // ★ 数据保险：版本升级 / 每天首次启动，在后台留一份完整快照（不阻塞开屏）
@@ -114,6 +117,7 @@ class MainActivity : AppCompatActivity() {
         }.start()
         Logs.i("App", "拾念启动 v" + BuildConfig.VERSION_NAME + " · 笔记 " + Repo.allNotes().size + " 条")
         setContentView(R.layout.activity_main)
+        applyEdgeInsets()
         canvasView = findViewById(R.id.rowsBox)
         canvasView.onTransformChanged = { applyCanvas() }
         canvasView.onDoubleTap = { fitCanvas(canvasView) }
@@ -2356,6 +2360,55 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("取消") { _, _ -> restore?.visibility = View.VISIBLE }
             .setOnCancelListener { restore?.visibility = View.VISIBLE }
             .show()
+    }
+
+    /**
+     * edge-to-edge：壁纸铺到状态栏后面，但**内容**仍要让开状态栏/导航栏。
+     * 只加 padding，不动任何布局结构；状态栏透明后看到的就是同一张 bgImage，
+     * 不会再出现“状态栏一层、内容一层”的双壁纸。
+     */
+    private fun applyEdgeInsets() {
+        val main = findViewById<View>(R.id.mainContent)
+        val mainTop = main.paddingTop
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(main) { v, insets ->
+            val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            v.setPadding(v.paddingLeft, mainTop + top, v.paddingRight, v.paddingBottom)
+            insets
+        }
+
+        val search = findViewById<View>(R.id.searchLayer)
+        val sTop = search.paddingTop
+        val sBottom = search.paddingBottom
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(search) { v, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            v.setPadding(v.paddingLeft, sTop + bars, v.paddingRight, sBottom + ime)
+            insets
+        }
+
+        val bottom = findViewById<View>(R.id.bottomBar)
+        val bBottom = bottom.paddingBottom
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(bottom) { v, insets ->
+            val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, bBottom + nav)
+            insets
+        }
+
+        val page = findViewById<View>(R.id.pageBar)
+        val pageLp = page.layoutParams as android.view.ViewGroup.MarginLayoutParams
+        val pageMargin = pageLp.bottomMargin
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(page) { v, insets ->
+            val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+            val lp = v.layoutParams as android.view.ViewGroup.MarginLayoutParams
+            lp.bottomMargin = pageMargin + nav
+            v.layoutParams = lp
+            insets
+        }
+
+        main.requestApplyInsets()
+        search.requestApplyInsets()
+        bottom.requestApplyInsets()
+        page.requestApplyInsets()
     }
 
     private fun applyLook() {
