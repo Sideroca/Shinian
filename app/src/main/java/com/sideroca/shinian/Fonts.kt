@@ -16,6 +16,8 @@ object Fonts {
             "wenkai" -> ResourcesCompat.getFont(c, R.font.wenkai) ?: fallback
             "xingshu" -> ResourcesCompat.getFont(c, R.font.xingshu) ?: fallback
             "xiaowei" -> ResourcesCompat.getFont(c, R.font.xiaowei) ?: fallback
+            // 得意黑（Smiley Sans, OFL）：展示/标题向，官方不建议做正文
+            "smiley" -> ResourcesCompat.getFont(c, R.font.smiley) ?: fallback
             else -> fallback
         }
     }
@@ -26,6 +28,7 @@ object Fonts {
         "wenkai" -> "文楷"
         "xingshu" -> "行书"
         "xiaowei" -> "小薇宋"
+        "smiley" -> "得意黑（展示）"
         else -> "宋体（默认）"
     }
 }

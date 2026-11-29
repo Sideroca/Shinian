@@ -201,11 +201,11 @@ class LookActivity : AppCompatActivity() {
     private var fontLabel: TextView? = null
 
     private fun fontDialog() {
-        val values = arrayOf("serif", "sans", "wenkai", "xingshu", "xiaowei", "mono")
+        val values = arrayOf("serif", "sans", "wenkai", "xingshu", "xiaowei", "smiley", "mono")
         val options = values.map { Fonts.label(it) }.toTypedArray()
         val cur = values.indexOf(Settings.editorFont()).coerceAtLeast(0)
         AlertDialog.Builder(this)
-            .setTitle("正文字体")
+            .setTitle("正文字体（得意黑偏展示，正文短句更合适）")
             .setSingleChoiceItems(options, cur) { dlg, which ->
                 Settings.setEditorFont(values[which])
                 updateFontLabel()
