@@ -16,6 +16,12 @@
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
+    <TextureView
+        android:id="@+id/bgVideo"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <View
         android:id="@+id/bgScrim"
         android:layout_width="match_parent"

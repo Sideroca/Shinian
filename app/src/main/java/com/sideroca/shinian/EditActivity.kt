@@ -94,9 +94,62 @@ class EditActivity : AppCompatActivity() {
     private var fmtBarHeight = 0
     private val paperBackdropButtons = ArrayList<TextView>()
     private lateinit var mathRenderer: MathRenderer
+    private var animatedWall: android.graphics.drawable.AnimatedImageDrawable? = null
+    private var wallPlayer: android.media.MediaPlayer? = null
+    private var wallVideoPath: String? = null
+    private var wallVideoW = 0
+    private var wallVideoH = 0
 
-    private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) startCropFor(uri)
+    /** 系统相册页（图片+视频合一）：图片裁剪，GIF/动态图/视频作为本笔记动态壁纸 */
+    private val pickWall = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) handlePickedWall(uri)
+    }
+
+    private fun looksAnimatedWall(uri: Uri): Boolean {
+        val mime = contentResolver.getType(uri) ?: ""
+        if (mime.contains("gif", ignoreCase = true)) return true
+        return try {
+            contentResolver.openInputStream(uri)?.use { ins ->
+                val buf = ByteArray(64 * 1024)
+                val n = ins.read(buf)
+                if (n <= 0) return@use false
+                val head = String(buf, 0, minOf(n, 12), Charsets.ISO_8859_1)
+                if (head.startsWith("GIF8")) return@use true
+                val body = String(buf, 0, n, Charsets.ISO_8859_1)
+                if (body.contains("WEBP") && (body.contains("ANIM") || body.contains("ANMF"))) return@use true
+                if (body.contains("PNG") && body.contains("acTL")) return@use true
+                false
+            } ?: false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun handlePickedWall(uri: Uri) {
+        val mime = contentResolver.getType(uri) ?: ""
+        when {
+            mime.startsWith("video/") -> setNoteDynamicWall(uri, "video")
+            looksAnimatedWall(uri) -> setNoteDynamicWall(uri, "gif")
+            else -> startCropFor(uri)
+        }
+    }
+
+    private fun setNoteDynamicWall(uri: Uri, kind: String) {
+        val w = DynamicWall.wallValue(kind)
+        val dest = DynamicWall.noteFile(filesDir, w, noteId)
+        if (!DynamicWall.copyUri(this, uri, dest)) {
+            Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show()
+            return
+        }
+        noteWall = w
+        autoSave()
+        if (::lookBar.isInitialized) lookBar.rebuild()
+        applyLook()
+        Toast.makeText(
+            this,
+            if (kind == "video") "已设置本笔记视频壁纸（静音循环）" else "已设置本笔记动态图壁纸",
+            Toast.LENGTH_SHORT
+        ).show()
     }
     /** 长按「插图」时置位：下一次插图按「行内」插（图 = 一个超大的字，嵌在句子中间） */
     private var pendingInline = false
@@ -272,7 +325,14 @@ class EditActivity : AppCompatActivity() {
         findViewById<FormatRow>(R.id.fmtRow)?.onAnyDown = { captureToolbarSelection() }
         lookBar = LookBar(
             this, { noteWall }, { v -> noteWall = v; autoSave() }, "note",
-            { File(filesDir, "wallnote_" + noteId + ".jpg") }, { applyLook() }, { pickWall.launch("image/*") },
+            { File(filesDir, "wallnote_" + noteId + ".jpg") }, { applyLook() },
+            {
+                pickWall.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                    )
+                )
+            },
             showPreview = false,
             scrimGet = { Settings.noteScrim(noteId) },
             scrimSet = { Settings.setNoteScrim(noteId, it) },
@@ -286,6 +346,7 @@ class EditActivity : AppCompatActivity() {
             thumbScrimSet = { Settings.setNoteCardScrim(noteId, it) }
         )
         lookBar.attach(lookInner)
+        setupDynamicWallVideo()
         findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }
         findViewById<ImageView>(R.id.tvRedo).setOnClickListener { redo() }
         val editIconTint = Themes.color(this, R.attr.cInk)
@@ -4810,6 +4871,11 @@ class EditActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        DynamicWall.stopAnimated(animatedWall)
+        try {
+            if (wallPlayer?.isPlaying == true) wallPlayer?.pause()
+        } catch (_: Throwable) {
+        }
         flushPendingHoleDelete()
         holeEatToken++
         super.onPause()
@@ -4855,6 +4921,9 @@ class EditActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        DynamicWall.stopAnimated(animatedWall)
+        animatedWall = null
+        releaseEditPlayer()
         if (::mathRenderer.isInitialized) mathRenderer.destroy()
         fmtDrawerAnimator?.cancel()
         fmtDrawerAnimator = null
@@ -4881,34 +4950,194 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun applyLook() {
-        // 这条笔记自己的壁纸，挂到「窗口背景」：键盘弹出时窗口不缩放，壁纸不跟着动
+        val paper = Settings.paperColor("note")
+        val scrimPct = Settings.noteScrim(noteId)
+        val bgImage = findViewById<ImageView>(R.id.bgImage)
+        val bgVideo = findViewById<android.view.TextureView>(R.id.bgVideo)
+        val bgScrim = findViewById<View>(R.id.bgScrim)
+        val bgBase = findViewById<View>(R.id.bgBase)
+        val dyn = DynamicWall.kind(noteWall)
+        val dynFile = DynamicWall.noteFile(filesDir, noteWall, noteId)
+        val base: android.graphics.drawable.Drawable
+        if (dyn.isNotEmpty() && dynFile.exists() && dynFile.length() > 0) {
+            // 本笔记动态壁纸（GIF/动态图/视频）：用根布局里的图层铺满正文区
+            base = Settings.presetDrawable(0, "note")
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(paper))
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            Themes.applyTransparentNav(this)
+            bgBase.visibility = View.GONE
+            bgScrim.setBackgroundColor(paper)
+            bgScrim.alpha = scrimPct / 100f
+            bgScrim.visibility = View.VISIBLE
+            if (dyn == "gif") {
+                stopEditVideo(bgVideo, hide = true)
+                val d = DynamicWall.decodeDrawable(dynFile)
+                animatedWall = d as? android.graphics.drawable.AnimatedImageDrawable
+                animatedWall?.let {
+                    it.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
+                    it.start()
+                }
+                bgImage.scaleType = ImageView.ScaleType.CENTER_CROP
+                bgImage.visibility = View.VISIBLE
+                bgImage.setImageDrawable(d)
+            } else {
+                DynamicWall.stopAnimated(animatedWall)
+                animatedWall = null
+                bgImage.visibility = View.GONE
+                bgImage.setImageDrawable(null)
+                bindEditVideo(bgVideo, dynFile)
+            }
+            applyEditorTextColors()
+            if (::etContent.isInitialized) {
+                etContent.paperWallpaper = null
+                etContent.paperBaseColor = paper
+                etContent.paperScrimPct = scrimPct
+                etContent.paperAuto = false
+                etContent.invalidate()
+                if (::etTitle.isInitialized) {
+                    etTitle.paperWallpaper = null
+                    etTitle.paperBaseColor = paper
+                    etTitle.paperScrimPct = scrimPct
+                    etTitle.paperAuto = false
+                    etTitle.invalidate()
+                }
+            }
+            return
+        }
+        // 静态壁纸：这条笔记自己的壁纸挂到「窗口背景」：键盘弹出时窗口不缩放，壁纸不跟着动
+        DynamicWall.stopAnimated(animatedWall)
+        animatedWall = null
+        stopEditVideo(bgVideo, hide = true)
+        bgImage.setImageDrawable(null)
+        bgVideo.visibility = View.GONE
         val custom = File(filesDir, "wallnote_" + noteId + ".jpg")
-        val base = Settings.drawableFor(this, noteWall, custom, "note")
-        val scrimLayer = android.graphics.drawable.ColorDrawable(Settings.paperColor("note"))
-        scrimLayer.alpha = Settings.noteScrim(noteId) * 255 / 100
+        base = Settings.drawableFor(this, noteWall, custom, "note")
+        val scrimLayer = android.graphics.drawable.ColorDrawable(paper)
+        scrimLayer.alpha = scrimPct * 255 / 100
         window.setBackgroundDrawable(android.graphics.drawable.LayerDrawable(arrayOf(base, scrimLayer)))
-        // 状态栏透明：直接露出同一条笔记壁纸，不再固定米黄；导航栏也铺同一条壁纸
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         Themes.applyTransparentNav(this)
-        findViewById<View>(R.id.bgBase).visibility = View.GONE
-        findViewById<View>(R.id.bgImage).visibility = View.GONE
-        findViewById<View>(R.id.bgScrim).visibility = View.GONE
+        bgBase.visibility = View.GONE
+        bgImage.visibility = View.GONE
+        bgVideo.visibility = View.GONE
+        bgScrim.visibility = View.GONE
         applyEditorTextColors()
         if (::etContent.isInitialized) {
             val bmp = (base as? WallDrawable)?.bmp
             etContent.paperWallpaper = bmp
-            etContent.paperBaseColor = Settings.paperColor("note")
-            etContent.paperScrimPct = Settings.noteScrim(noteId)
+            etContent.paperBaseColor = paper
+            etContent.paperScrimPct = scrimPct
             etContent.paperAuto = Settings.notePaperBackdrop(noteId) && bmp != null
             etContent.invalidate()
             if (::etTitle.isInitialized) {
                 etTitle.paperWallpaper = bmp
-                etTitle.paperBaseColor = Settings.paperColor("note")
-                etTitle.paperScrimPct = Settings.noteScrim(noteId)
+                etTitle.paperBaseColor = paper
+                etTitle.paperScrimPct = scrimPct
                 etTitle.paperAuto = Settings.notePaperBackdrop(noteId) && bmp != null
                 etTitle.invalidate()
             }
         }
+    }
+
+    // ───────────────────────── 笔记动态壁纸（TextureView 视频）─────────────────────────
+
+    private fun setupDynamicWallVideo() {
+        val video = findViewById<android.view.TextureView>(R.id.bgVideo)
+        video.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                if (wallVideoPath != null && wallPlayer == null) prepareEditVideo()
+            }
+            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                applyEditVideoMatrix()
+            }
+            override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                releaseEditPlayer()
+                return true
+            }
+            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+        }
+        video.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyEditVideoMatrix() }
+    }
+
+    private fun bindEditVideo(video: android.view.TextureView, file: File) {
+        val path = file.absolutePath
+        if (wallVideoPath == path && wallPlayer != null) {
+            video.visibility = View.VISIBLE
+            try {
+                if (wallPlayer?.isPlaying == false) wallPlayer?.start()
+            } catch (_: Throwable) {
+            }
+            applyEditVideoMatrix()
+            return
+        }
+        wallVideoPath = path
+        video.visibility = View.VISIBLE
+        if (video.isAvailable) prepareEditVideo()
+    }
+
+    private fun prepareEditVideo() {
+        val video = findViewById<android.view.TextureView>(R.id.bgVideo)
+        val st = video.surfaceTexture ?: return
+        val path = wallVideoPath ?: return
+        releaseEditPlayer()
+        try {
+            val mp = android.media.MediaPlayer()
+            mp.setDataSource(path)
+            mp.isLooping = true
+            mp.setVolume(0f, 0f)
+            mp.setSurface(android.view.Surface(st))
+            mp.setOnVideoSizeChangedListener { _, w, h ->
+                wallVideoW = w
+                wallVideoH = h
+                applyEditVideoMatrix()
+            }
+            mp.setOnPreparedListener { p ->
+                applyEditVideoMatrix()
+                try {
+                    if (!isFinishing && !isDestroyed) p.start()
+                } catch (_: Throwable) {
+                }
+            }
+            mp.setOnErrorListener { _, _, _ -> true }
+            mp.prepareAsync()
+            wallPlayer = mp
+        } catch (t: Throwable) {
+            Logs.e("EditActivity", t, "笔记视频壁纸启动失败")
+            wallVideoPath = null
+            video.visibility = View.GONE
+        }
+    }
+
+    private fun applyEditVideoMatrix() {
+        val video = findViewById<android.view.TextureView>(R.id.bgVideo)
+        val vw = video.width
+        val vh = video.height
+        if (vw <= 0 || vh <= 0 || wallVideoW <= 0 || wallVideoH <= 0) return
+        val s = maxOf(vw.toFloat() / wallVideoW, vh.toFloat() / wallVideoH)
+        val m = android.graphics.Matrix()
+        m.setScale(s, s, vw / 2f, vh / 2f)
+        video.setTransform(m)
+    }
+
+    private fun releaseEditPlayer() {
+        val p = wallPlayer
+        wallPlayer = null
+        if (p != null) {
+            try {
+                if (p.isPlaying) p.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                p.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun stopEditVideo(video: android.view.TextureView, hide: Boolean) {
+        releaseEditPlayer()
+        wallVideoPath = null
+        if (hide) video.visibility = View.GONE
     }
 
     /** 纸底参数/开关变化后，让标题和正文一起即时重绘（不改壁纸与颜色，开销很小） */

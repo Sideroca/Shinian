@@ -35,48 +35,51 @@ class LookActivity : AppCompatActivity() {
     private fun dp(v: Float) = (v * d).toInt()
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
-    private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) startCropFor(uri)
+    /** 系统相册选择页：同时展示图片和视频；图片走裁剪，GIF/动态图/视频走动态壁纸 */
+    private val pickMedia = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) handlePickedMedia(uri)
     }
 
-    private val pickDynGif = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) setDynamicFromUri(uri, "gif")
+    private fun looksAnimated(uri: Uri): Boolean {
+        val mime = contentResolver.getType(uri) ?: ""
+        if (mime.contains("gif", ignoreCase = true)) return true
+        return try {
+            contentResolver.openInputStream(uri)?.use { ins ->
+                val buf = ByteArray(64 * 1024)
+                val n = ins.read(buf)
+                if (n <= 0) return@use false
+                val head = String(buf, 0, minOf(n, 12), Charsets.ISO_8859_1)
+                if (head.startsWith("GIF8")) return@use true
+                val body = String(buf, 0, n, Charsets.ISO_8859_1)
+                if (body.contains("WEBP") && (body.contains("ANIM") || body.contains("ANMF"))) return@use true
+                if (body.contains("PNG") && body.contains("acTL")) return@use true
+                false
+            } ?: false
+        } catch (_: Throwable) {
+            false
+        }
     }
-    private val pickDynVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) setDynamicFromUri(uri, "video")
+
+    private fun handlePickedMedia(uri: Uri) {
+        val mime = contentResolver.getType(uri) ?: ""
+        when {
+            mime.startsWith("video/") -> setDynamicFromUri(uri, "video")
+            looksAnimated(uri) -> setDynamicFromUri(uri, "gif")
+            else -> startCropFor(uri)
+        }
     }
 
     private fun setDynamicFromUri(uri: Uri, kind: String) {
         val w = DynamicWall.wallValue(kind)
         val dest = DynamicWall.pageFile(filesDir, w)
         if (!DynamicWall.copyUri(this, uri, dest)) {
-            toast("动态壁纸读取失败")
+            toast("壁纸读取失败")
             return
         }
         Settings.setWall("page", w)
         Settings.applyStatusBar(this, "page")
         lookBar.rebuild()
         toast(if (kind == "video") "已设置视频壁纸（静音循环）" else "已设置动态图壁纸")
-    }
-
-    private fun askDynamicWall() {
-        val items = arrayOf("GIF / 动态图（WebP / APNG）", "视频（MP4 / WebM 等，静音循环）", "清除动态壁纸")
-        AlertDialog.Builder(this)
-            .setTitle("动态壁纸 · 首页")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> pickDynGif.launch("image/*")
-                    1 -> pickDynVideo.launch("video/*")
-                    else -> {
-                        Settings.setWall("page", "0")
-                        Settings.applyStatusBar(this, "page")
-                        lookBar.rebuild()
-                        toast("已清除动态壁纸")
-                    }
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
     }
 
     private val cropResult =
@@ -159,9 +162,14 @@ class LookActivity : AppCompatActivity() {
             "page",
             { Settings.customFile(this, "page") },
             { Settings.applyStatusBar(this, "page") },
-            { pickWall.launch("image/*") },
-            cardOpTarget = "page",
-            onPickDynamic = { askDynamicWall() }
+            {
+                pickMedia.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                    )
+                )
+            },
+            cardOpTarget = "page"
         )
         lookBar.attach(inner)
         body.addView(wallPanSpeedEntry())

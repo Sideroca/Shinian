@@ -30,6 +30,11 @@ object DynamicWall {
         return File(filesDir, if (k == "video") "dyn_page.mp4" else "dyn_page.gif")
     }
 
+    fun noteFile(filesDir: File, wall: String, noteId: Long): File {
+        val k = kind(wall)
+        return File(filesDir, if (k == "video") "dynnote_$noteId.mp4" else "dynnote_$noteId.gif")
+    }
+
     fun copyUri(activity: Activity, uri: Uri, dest: File): Boolean {
         return try {
             activity.contentResolver.openInputStream(uri)?.use { input ->
