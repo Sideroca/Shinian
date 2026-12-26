@@ -158,6 +158,8 @@ class MainActivity : AppCompatActivity() {
     private var wallPlayer: android.media.MediaPlayer? = null
     private var wallVideoPath: String? = null
     private var wallVideoKey: String? = null
+    /** 当前绑定的壁纸视频属于哪一页（切换页面时 curPage 先变，布局回调不能拿新页取景套旧视频） */
+    private var wallVideoTarget = "page"
     private var wallVideoW = 0
     private var wallVideoH = 0
     private var wallHoldCandidate = false
@@ -1188,15 +1190,20 @@ class MainActivity : AppCompatActivity() {
         row.removeAllViews()
         val pages = Repo.pages()
         val accent = Themes.color(this, R.attr.cAccent)
-        // 在强调色底上自动选对比度更高的文字色（白 vs 深墨），浅色/深色主题都清楚
-        val onAccent = run {
-            val lum = PaperBackdropPainter.lumOf(accent)
-            val white = PaperBackdropPainter.contrastLum(1f, lum)
-            val dark = PaperBackdropPainter.contrastLum(
-                PaperBackdropPainter.lumOf(0xFF1F2329.toInt()), lum
-            )
-            if (white >= dark) 0xFFFFFFFF.toInt() else 0xFF1F2329.toInt()
+        val cardColor = Themes.color(this, R.attr.cCard)
+        val inkColor = Themes.color(this, R.attr.cInk)
+        // 选中态不用整块深强调色：把强调色只按少量比例混进卡片色，形成浅色/暗色都柔和的胶囊底，
+        // 再加一圈强调色描边 + 粗体墨色字——既一眼看出选中，又不会比卡片深一大截。
+        val darkCard = PaperBackdropPainter.lumOf(cardColor) < 0.42f
+        val tintRatio = if (darkCard) 0.26f else 0.16f
+        fun mix(base: Int, tint: Int, ratio: Float): Int {
+            fun ch(c: Int, shift: Int) = (c shr shift) and 0xFF
+            val r = (ch(base, 16) + (ch(tint, 16) - ch(base, 16)) * ratio).toInt().coerceIn(0, 255)
+            val g = (ch(base, 8) + (ch(tint, 8) - ch(base, 8)) * ratio).toInt().coerceIn(0, 255)
+            val b = (ch(base, 0) + (ch(tint, 0) - ch(base, 0)) * ratio).toInt().coerceIn(0, 255)
+            return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
+        val selectedFill = mix(cardColor, accent, tintRatio)
         for (p in pages) {
             val active = p.id == curPage
             val chip = TextView(this).apply {
@@ -1207,12 +1214,17 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
                 isClickable = true
                 setTag(R.id.ui_edit_key, "page_chip_" + p.id)
-                setTextColor(if (active) onAccent else Themes.color(this@MainActivity, R.attr.cSub))
-                background = ContextCompat.getDrawable(
-                    this@MainActivity,
-                    if (active) R.drawable.bg_page_chip_on else R.drawable.bg_page_chip
-                )?.mutate()
-                elevation = dp(if (active) 3f else 1.5f).toFloat()
+                setTextColor(if (active) inkColor else Themes.color(this@MainActivity, R.attr.cSub))
+                background = if (active) {
+                    android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(14f).toFloat()
+                        setColor(selectedFill)
+                        setStroke(dp(1.5f), accent)
+                    }
+                } else {
+                    ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_page_chip)?.mutate()
+                }
+                elevation = dp(if (active) 2.5f else 1.5f).toFloat()
                 if (active) setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
             val lp = LinearLayout.LayoutParams(
@@ -3438,7 +3450,7 @@ class MainActivity : AppCompatActivity() {
                 animatedWall = null
                 bg.visibility = View.GONE
                 bg.setImageDrawable(null)
-                bindWallVideo(video, dynFile)
+                bindWallVideo(video, dynFile, target)
             }
         } else {
             DynamicWall.stopAnimated(animatedWall)
@@ -3612,9 +3624,10 @@ class MainActivity : AppCompatActivity() {
         video.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyWallVideoMatrix() }
     }
 
-    private fun bindWallVideo(video: android.view.TextureView, file: java.io.File) {
+    private fun bindWallVideo(video: android.view.TextureView, file: java.io.File, target: String) {
         val path = file.absolutePath
         val key = DynamicWall.sourceKey(file)
+        wallVideoTarget = target
         if (wallVideoPath == path && wallVideoKey == key && wallPlayer != null) {
             video.visibility = View.VISIBLE
             try {
@@ -3628,6 +3641,8 @@ class MainActivity : AppCompatActivity() {
         releaseWallPlayer()
         wallVideoPath = path
         wallVideoKey = key
+        wallVideoW = 0
+        wallVideoH = 0
         video.visibility = View.VISIBLE
         if (video.isAvailable) prepareWallVideo()
     }
@@ -3674,7 +3689,7 @@ class MainActivity : AppCompatActivity() {
         val vw = video.width
         val vh = video.height
         if (vw <= 0 || vh <= 0 || wallVideoW <= 0 || wallVideoH <= 0) return
-        val target = curPageTarget()
+        val target = wallVideoTarget
         video.setTransform(
             DynamicWall.videoMatrix(
                 vw, vh, wallVideoW, wallVideoH,
@@ -3702,6 +3717,9 @@ class MainActivity : AppCompatActivity() {
         releaseWallPlayer()
         wallVideoPath = null
         wallVideoKey = null
+        wallVideoTarget = "page"
+        wallVideoW = 0
+        wallVideoH = 0
         if (hide) video.visibility = View.GONE
     }
 
