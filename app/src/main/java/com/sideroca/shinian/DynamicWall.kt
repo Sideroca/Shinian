@@ -25,9 +25,12 @@ object DynamicWall {
 
     fun wallValue(kind: String): String = if (kind == "video") PAGE_VIDEO else PAGE_GIF
 
-    fun pageFile(filesDir: File, wall: String): File {
+    fun pageFile(filesDir: File, wall: String, target: String = "page"): File {
         val k = kind(wall)
-        return File(filesDir, if (k == "video") "dyn_page.mp4" else "dyn_page.gif")
+        val ext = if (k == "video") "mp4" else "gif"
+        if (target == "page") return File(filesDir, "dyn_page.$ext")
+        val safe = target.replace(':', '_').replace('/', '_')
+        return File(filesDir, "dyn_$safe.$ext")
     }
 
     fun noteFile(filesDir: File, wall: String, noteId: Long): File {

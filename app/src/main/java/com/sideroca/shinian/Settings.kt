@@ -151,9 +151,36 @@ object Settings {
 
     fun wall(target: String): String = sp.getString("wall_" + target, "none") ?: "none"
 
+    /** 首页每个页面独立的皮肤 target（page:<id>；无页面时退回旧的 page） */
+    fun pageTarget(pageId: Long): String = if (pageId > 0) "page:$pageId" else "page"
+
+    /**
+     * 首次访问某个页面时，把旧版全局 "page" 皮肤复制一份到该页面自己的 key。
+     * 之后在该页面外观页改壁纸/遮罩/浓度/取景，只写 page:<id>，不会影响其它页面。
+     */
+    fun ensurePageProfile(c: Context, pageId: Long) {
+        if (pageId <= 0) return
+        val t = pageTarget(pageId)
+        if (sp.contains("wall_$t")) return
+        sp.edit()
+            .putString("wall_$t", wall("page"))
+            .putInt("scrim_$t", scrim("page"))
+            .putInt("cardop_$t", cardOpacity("page"))
+            .putFloat("wall_pan_pos_$t", wallPanPos("page"))
+            .apply()
+        try {
+            val legacy = customFile(c, "page")
+            val dest = customFile(c, t)
+            if (legacy.exists() && !dest.exists()) legacy.copyTo(dest, overwrite = true)
+        } catch (t2: Throwable) {
+            Logs.e("Settings", t2, "迁移旧页面壁纸失败")
+        }
+    }
+
     fun setWall(target: String, v: String) {
         val e = sp.edit().putString("wall_" + target, v)
         if (target == "page") e.putFloat("wall_pan_pos", 0.5f)
+        else e.putFloat("wall_pan_pos_$target", 0.5f)
         e.apply()
     }
 
@@ -185,11 +212,15 @@ object Settings {
         sp.edit().putInt("wall_pan_slider_ms", v.coerceIn(500, 6000)).apply()
     }
 
-    /** 壁纸取景横向位置：0=最左，0.5=居中，1=最右 */
-    fun wallPanPos(): Float = sp.getFloat("wall_pan_pos", 0.5f).coerceIn(0f, 1f)
+    /** 壁纸取景横向位置：0=最左，0.5=居中，1=最右（按页面 target 独立） */
+    fun wallPanPos(target: String = "page"): Float {
+        val key = if (target == "page") "wall_pan_pos" else "wall_pan_pos_$target"
+        return sp.getFloat(key, sp.getFloat("wall_pan_pos", 0.5f)).coerceIn(0f, 1f)
+    }
 
-    fun setWallPanPos(v: Float) {
-        sp.edit().putFloat("wall_pan_pos", v.coerceIn(0f, 1f)).apply()
+    fun setWallPanPos(v: Float, target: String = "page") {
+        val key = if (target == "page") "wall_pan_pos" else "wall_pan_pos_$target"
+        sp.edit().putFloat(key, v.coerceIn(0f, 1f)).apply()
     }
 
     fun scrim(target: String): Int = sp.getInt("scrim_" + target, 0)

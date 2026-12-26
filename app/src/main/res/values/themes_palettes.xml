@@ -3,18 +3,18 @@
     <!-- 深海蓝 · 现代经典 · 浅色 -->
     <style name="Theme.Shinian.P_deepseek" parent="Theme.Shinian">
         <item name="cBg">#F7F8FA</item>
-        <item name="cCard">#FFFFFF</item>
+        <item name="cCard">#F3F5FF</item>
         <item name="cAccent">#4D6BFE</item>
         <item name="cInk">#1F2329</item>
         <item name="cSub">#828A9B</item>
         <item name="cLine">#E3E7EF</item>
-        <item name="cPanel">#FFFFFF</item>
+        <item name="cPanel">#F3F5FF</item>
         <item name="cNoteInk">#1F2329</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F7F8FA</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F7F8FA</item>
-        <item name="colorBackgroundFloating">#FFFFFF</item>
+        <item name="colorBackgroundFloating">#F3F5FF</item>
         <item name="colorAccent">#4D6BFE</item>
         <item name="colorPrimary">#4D6BFE</item>
         <item name="android:textColorPrimary">#1F2329</item>
@@ -26,18 +26,18 @@
     <!-- iOS 经典 · 现代经典 · 浅色 -->
     <style name="Theme.Shinian.P_ios" parent="Theme.Shinian">
         <item name="cBg">#F2F2F7</item>
-        <item name="cCard">#FFFFFF</item>
+        <item name="cCard">#EDF6FF</item>
         <item name="cAccent">#007AFF</item>
         <item name="cInk">#000000</item>
         <item name="cSub">#8E8E93</item>
         <item name="cLine">#C6C6C8</item>
-        <item name="cPanel">#FFFFFF</item>
+        <item name="cPanel">#EDF6FF</item>
         <item name="cNoteInk">#000000</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F2F2F7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F2F2F7</item>
-        <item name="colorBackgroundFloating">#FFFFFF</item>
+        <item name="colorBackgroundFloating">#EDF6FF</item>
         <item name="colorAccent">#007AFF</item>
         <item name="colorPrimary">#007AFF</item>
         <item name="android:textColorPrimary">#000000</item>
@@ -49,18 +49,18 @@
     <!-- 月白紫 · 现代经典 · 浅色 -->
     <style name="Theme.Shinian.P_kimi" parent="Theme.Shinian">
         <item name="cBg">#FFFFFF</item>
-        <item name="cCard">#F7F9FC</item>
+        <item name="cCard">#E6F0FC</item>
         <item name="cAccent">#007CFF</item>
         <item name="cInk">#002F5B</item>
         <item name="cSub">#8A99AC</item>
         <item name="cLine">#E3E9F4</item>
-        <item name="cPanel">#FFFFFF</item>
+        <item name="cPanel">#EDF6FF</item>
         <item name="cNoteInk">#002F5B</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#FFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#FFFFFF</item>
-        <item name="colorBackgroundFloating">#F7F9FC</item>
+        <item name="colorBackgroundFloating">#E6F0FC</item>
         <item name="colorAccent">#007CFF</item>
         <item name="colorPrimary">#007CFF</item>
         <item name="android:textColorPrimary">#002F5B</item>
@@ -72,18 +72,18 @@
     <!-- QQ 经典蓝 · 现代经典 · 浅色 -->
     <style name="Theme.Shinian.P_qq" parent="Theme.Shinian">
         <item name="cBg">#F0F4F8</item>
-        <item name="cCard">#FFFFFF</item>
+        <item name="cCard">#EEFAFE</item>
         <item name="cAccent">#12B7F5</item>
         <item name="cInk">#1A1A1A</item>
         <item name="cSub">#86909C</item>
         <item name="cLine">#E1E8F0</item>
-        <item name="cPanel">#FFFFFF</item>
+        <item name="cPanel">#EEFAFE</item>
         <item name="cNoteInk">#1A1A1A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F0F4F8</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F0F4F8</item>
-        <item name="colorBackgroundFloating">#FFFFFF</item>
+        <item name="colorBackgroundFloating">#EEFAFE</item>
         <item name="colorAccent">#12B7F5</item>
         <item name="colorPrimary">#12B7F5</item>
         <item name="android:textColorPrimary">#1A1A1A</item>
@@ -95,18 +95,18 @@
     <!-- Notion 极简 · 现代经典 · 浅色 -->
     <style name="Theme.Shinian.P_notion" parent="Theme.Shinian">
         <item name="cBg">#FFFFFF</item>
-        <item name="cCard">#F7F6F3</item>
+        <item name="cCard">#E9F1F1</item>
         <item name="cAccent">#2EAADC</item>
         <item name="cInk">#37352F</item>
         <item name="cSub">#9B9A97</item>
         <item name="cLine">#E9E7E1</item>
-        <item name="cPanel">#FFFFFF</item>
+        <item name="cPanel">#F0F9FD</item>
         <item name="cNoteInk">#37352F</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#FFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#FFFFFF</item>
-        <item name="colorBackgroundFloating">#F7F6F3</item>
+        <item name="colorBackgroundFloating">#E9F1F1</item>
         <item name="colorAccent">#2EAADC</item>
         <item name="colorPrimary">#2EAADC</item>
         <item name="android:textColorPrimary">#37352F</item>
@@ -118,18 +118,18 @@
     <!-- ChatGPT 极简 · 现代经典 · 浅色 -->
     <style name="Theme.Shinian.P_chatgpt" parent="Theme.Shinian">
         <item name="cBg">#FFFFFF</item>
-        <item name="cCard">#F7F7F8</item>
+        <item name="cCard">#E7F1F0</item>
         <item name="cAccent">#10A37F</item>
         <item name="cInk">#0D0D0D</item>
         <item name="cSub">#8E8EA0</item>
         <item name="cLine">#ECECF1</item>
-        <item name="cPanel">#FFFFFF</item>
+        <item name="cPanel">#EEF9F6</item>
         <item name="cNoteInk">#0D0D0D</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#FFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#FFFFFF</item>
-        <item name="colorBackgroundFloating">#F7F7F8</item>
+        <item name="colorBackgroundFloating">#E7F1F0</item>
         <item name="colorAccent">#10A37F</item>
         <item name="colorPrimary">#10A37F</item>
         <item name="android:textColorPrimary">#0D0D0D</item>
@@ -141,18 +141,18 @@
     <!-- Claude 米橙 · 现代经典 · 浅色 -->
     <style name="Theme.Shinian.P_claude" parent="Theme.Shinian">
         <item name="cBg">#FAF9F5</item>
-        <item name="cCard">#F0EEE6</item>
+        <item name="cCard">#EEE6DC</item>
         <item name="cAccent">#D97757</item>
         <item name="cInk">#3D3929</item>
         <item name="cSub">#919086</item>
         <item name="cLine">#E5E1D6</item>
-        <item name="cPanel">#FAF9F5</item>
+        <item name="cPanel">#F8F0EA</item>
         <item name="cNoteInk">#3D3929</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#FAF9F5</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#FAF9F5</item>
-        <item name="colorBackgroundFloating">#F0EEE6</item>
+        <item name="colorBackgroundFloating">#EEE6DC</item>
         <item name="colorAccent">#D97757</item>
         <item name="colorPrimary">#D97757</item>
         <item name="android:textColorPrimary">#3D3929</item>
@@ -164,18 +164,18 @@
     <!-- Perplexity 青 · 现代经典 · 浅色 -->
     <style name="Theme.Shinian.P_perplexity" parent="Theme.Shinian">
         <item name="cBg">#F3F3EE</item>
-        <item name="cCard">#FCFCF9</item>
+        <item name="cCard">#EDF3F1</item>
         <item name="cAccent">#20808D</item>
         <item name="cInk">#13343B</item>
         <item name="cSub">#7A8B8F</item>
         <item name="cLine">#E4E4DC</item>
-        <item name="cPanel">#FCFCF9</item>
+        <item name="cPanel">#EDF3F1</item>
         <item name="cNoteInk">#13343B</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F3F3EE</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F3F3EE</item>
-        <item name="colorBackgroundFloating">#FCFCF9</item>
+        <item name="colorBackgroundFloating">#EDF3F1</item>
         <item name="colorAccent">#20808D</item>
         <item name="colorPrimary">#20808D</item>
         <item name="android:textColorPrimary">#13343B</item>
@@ -187,18 +187,18 @@
     <!-- Catppuccin 拿铁 · 现代经典 · 浅色 -->
     <style name="Theme.Shinian.P_cat_latte" parent="Theme.Shinian">
         <item name="cBg">#EFF1F5</item>
-        <item name="cCard">#E6E9EF</item>
+        <item name="cCard">#D8E0EF</item>
         <item name="cAccent">#1E66F5</item>
         <item name="cInk">#4C4F69</item>
         <item name="cSub">#7C7F93</item>
         <item name="cLine">#BCC0CC</item>
-        <item name="cPanel">#FFFFFF</item>
+        <item name="cPanel">#EFF4FE</item>
         <item name="cNoteInk">#4C4F69</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#EFF1F5</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#EFF1F5</item>
-        <item name="colorBackgroundFloating">#E6E9EF</item>
+        <item name="colorBackgroundFloating">#D8E0EF</item>
         <item name="colorAccent">#1E66F5</item>
         <item name="colorPrimary">#1E66F5</item>
         <item name="android:textColorPrimary">#4C4F69</item>
@@ -210,18 +210,18 @@
     <!-- GitHub 夜 · 现代经典 · 暗色 -->
     <style name="Theme.Shinian.P_github" parent="Theme.Shinian">
         <item name="cBg">#0D1117</item>
-        <item name="cCard">#161B22</item>
+        <item name="cCard">#182537</item>
         <item name="cAccent">#2F81F7</item>
         <item name="cInk">#E6EDF3</item>
         <item name="cSub">#8B949E</item>
         <item name="cLine">#30363D</item>
-        <item name="cPanel">#161B22</item>
+        <item name="cPanel">#182537</item>
         <item name="cNoteInk">#E6EDF3</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#0D1117</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#0D1117</item>
-        <item name="colorBackgroundFloating">#161B22</item>
+        <item name="colorBackgroundFloating">#182537</item>
         <item name="colorAccent">#2F81F7</item>
         <item name="colorPrimary">#2F81F7</item>
         <item name="android:textColorPrimary">#E6EDF3</item>
@@ -233,18 +233,18 @@
     <!-- Discord 夜 · 现代经典 · 暗色 -->
     <style name="Theme.Shinian.P_discord" parent="Theme.Shinian">
         <item name="cBg">#313338</item>
-        <item name="cCard">#2B2D31</item>
+        <item name="cCard">#303344</item>
         <item name="cAccent">#5865F2</item>
         <item name="cInk">#DBDEE1</item>
         <item name="cSub">#949BA4</item>
         <item name="cLine">#3F4147</item>
-        <item name="cPanel">#2B2D31</item>
+        <item name="cPanel">#303344</item>
         <item name="cNoteInk">#DBDEE1</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#313338</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#313338</item>
-        <item name="colorBackgroundFloating">#2B2D31</item>
+        <item name="colorBackgroundFloating">#303344</item>
         <item name="colorAccent">#5865F2</item>
         <item name="colorPrimary">#5865F2</item>
         <item name="android:textColorPrimary">#DBDEE1</item>
@@ -256,18 +256,18 @@
     <!-- 赛博 2077 · 现代经典 · 暗色 -->
     <style name="Theme.Shinian.P_cyber" parent="Theme.Shinian">
         <item name="cBg">#0D0D10</item>
-        <item name="cCard">#16161A</item>
+        <item name="cCard">#2D2C18</item>
         <item name="cAccent">#FCEE0A</item>
         <item name="cInk">#F2F2EE</item>
         <item name="cSub">#9A9A8F</item>
         <item name="cLine">#33321E</item>
-        <item name="cPanel">#101014</item>
+        <item name="cPanel">#282613</item>
         <item name="cNoteInk">#F2F2EE</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#0D0D10</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#0D0D10</item>
-        <item name="colorBackgroundFloating">#16161A</item>
+        <item name="colorBackgroundFloating">#2D2C18</item>
         <item name="colorAccent">#FCEE0A</item>
         <item name="colorPrimary">#FCEE0A</item>
         <item name="android:textColorPrimary">#F2F2EE</item>
@@ -279,18 +279,18 @@
     <!-- 紫电夜 · 现代经典 · 暗色 -->
     <style name="Theme.Shinian.P_violet" parent="Theme.Shinian">
         <item name="cBg">#170F2B</item>
-        <item name="cCard">#221742</item>
+        <item name="cCard">#2E1E55</item>
         <item name="cAccent">#9C5CFF</item>
         <item name="cInk">#F1EAFE</item>
         <item name="cSub">#9E90C4</item>
         <item name="cLine">#33265A</item>
-        <item name="cPanel">#221742</item>
+        <item name="cPanel">#2E1E55</item>
         <item name="cNoteInk">#F1EAFE</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#170F2B</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#170F2B</item>
-        <item name="colorBackgroundFloating">#221742</item>
+        <item name="colorBackgroundFloating">#2E1E55</item>
         <item name="colorAccent">#9C5CFF</item>
         <item name="colorPrimary">#9C5CFF</item>
         <item name="android:textColorPrimary">#F1EAFE</item>
@@ -302,18 +302,18 @@
     <!-- Catppuccin 摩卡 · 现代经典 · 暗色 -->
     <style name="Theme.Shinian.P_cat_mocha" parent="Theme.Shinian">
         <item name="cBg">#1E1E2E</item>
-        <item name="cCard">#313244</item>
+        <item name="cCard">#3A3F56</item>
         <item name="cAccent">#89B4FA</item>
         <item name="cInk">#CDD6F4</item>
         <item name="cSub">#A6ADC8</item>
         <item name="cLine">#45475A</item>
-        <item name="cPanel">#181825</item>
+        <item name="cPanel">#23283A</item>
         <item name="cNoteInk">#CDD6F4</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#1E1E2E</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#1E1E2E</item>
-        <item name="colorBackgroundFloating">#313244</item>
+        <item name="colorBackgroundFloating">#3A3F56</item>
         <item name="colorAccent">#89B4FA</item>
         <item name="colorPrimary">#89B4FA</item>
         <item name="android:textColorPrimary">#CDD6F4</item>
@@ -325,18 +325,18 @@
     <!-- Nord 北欧 · 现代经典 · 暗色 -->
     <style name="Theme.Shinian.P_nord" parent="Theme.Shinian">
         <item name="cBg">#2E3440</item>
-        <item name="cCard">#3B4252</item>
+        <item name="cCard">#434F5F</item>
         <item name="cAccent">#88C0D0</item>
         <item name="cInk">#ECEFF4</item>
         <item name="cSub">#D8DEE9</item>
         <item name="cLine">#4C566A</item>
-        <item name="cPanel">#2E3440</item>
+        <item name="cPanel">#37424E</item>
         <item name="cNoteInk">#ECEFF4</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2E3440</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2E3440</item>
-        <item name="colorBackgroundFloating">#3B4252</item>
+        <item name="colorBackgroundFloating">#434F5F</item>
         <item name="colorAccent">#88C0D0</item>
         <item name="colorPrimary">#88C0D0</item>
         <item name="android:textColorPrimary">#ECEFF4</item>
@@ -348,18 +348,18 @@
     <!-- Dracula 霓虹 · 现代经典 · 暗色 -->
     <style name="Theme.Shinian.P_dracula" parent="Theme.Shinian">
         <item name="cBg">#282A36</item>
-        <item name="cCard">#44475A</item>
+        <item name="cCard">#504F6A</item>
         <item name="cAccent">#BD93F9</item>
         <item name="cInk">#F8F8F2</item>
         <item name="cSub">#9AA0C0</item>
         <item name="cLine">#6272A4</item>
-        <item name="cPanel">#21222C</item>
+        <item name="cPanel">#312D40</item>
         <item name="cNoteInk">#F8F8F2</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#282A36</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#282A36</item>
-        <item name="colorBackgroundFloating">#44475A</item>
+        <item name="colorBackgroundFloating">#504F6A</item>
         <item name="colorAccent">#BD93F9</item>
         <item name="colorPrimary">#BD93F9</item>
         <item name="android:textColorPrimary">#F8F8F2</item>
@@ -371,18 +371,18 @@
     <!-- Tokyo Night · 现代经典 · 暗色 -->
     <style name="Theme.Shinian.P_tokyo" parent="Theme.Shinian">
         <item name="cBg">#1A1B26</item>
-        <item name="cCard">#24283B</item>
+        <item name="cCard">#2D344E</item>
         <item name="cAccent">#7AA2F7</item>
         <item name="cInk">#C0CAF5</item>
         <item name="cSub">#7982A9</item>
         <item name="cLine">#292E42</item>
-        <item name="cPanel">#16161E</item>
+        <item name="cPanel">#202434</item>
         <item name="cNoteInk">#C0CAF5</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#1A1B26</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#1A1B26</item>
-        <item name="colorBackgroundFloating">#24283B</item>
+        <item name="colorBackgroundFloating">#2D344E</item>
         <item name="colorAccent">#7AA2F7</item>
         <item name="colorPrimary">#7AA2F7</item>
         <item name="android:textColorPrimary">#C0CAF5</item>
@@ -394,18 +394,18 @@
     <!-- 死亡搁浅 · 冷蓝 · 现代经典 · 暗色 -->
     <style name="Theme.Shinian.P_ds" parent="Theme.Shinian">
         <item name="cBg">#1E262E</item>
-        <item name="cCard">#262F38</item>
+        <item name="cCard">#2F3C48</item>
         <item name="cAccent">#7FB4D9</item>
         <item name="cInk">#C8D4DC</item>
         <item name="cSub">#7A8A96</item>
         <item name="cLine">#3A465E</item>
-        <item name="cPanel">#222B33</item>
+        <item name="cPanel">#2B3944</item>
         <item name="cNoteInk">#C8D4DC</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#1E262E</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#1E262E</item>
-        <item name="colorBackgroundFloating">#262F38</item>
+        <item name="colorBackgroundFloating">#2F3C48</item>
         <item name="colorAccent">#7FB4D9</item>
         <item name="colorPrimary">#7FB4D9</item>
         <item name="android:textColorPrimary">#C8D4DC</item>
@@ -417,18 +417,18 @@
     <!-- 宋代美学 · 天水碧 · 中国传统色 · 早期两套 -->
     <style name="Theme.Shinian.P_song" parent="Theme.Shinian">
         <item name="cBg">#D6ECF0</item>
-        <item name="cCard">#FFFFFF</item>
+        <item name="cCard">#F3F9F9</item>
         <item name="cAccent">#5AA4AE</item>
         <item name="cInk">#33454F</item>
         <item name="cSub">#758A99</item>
         <item name="cLine">#9FBFBF</item>
-        <item name="cPanel">#FFFFFF</item>
+        <item name="cPanel">#F3F9F9</item>
         <item name="cNoteInk">#33454F</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#D6ECF0</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#D6ECF0</item>
-        <item name="colorBackgroundFloating">#FFFFFF</item>
+        <item name="colorBackgroundFloating">#F3F9F9</item>
         <item name="colorAccent">#5AA4AE</item>
         <item name="colorPrimary">#5AA4AE</item>
         <item name="android:textColorPrimary">#33454F</item>
@@ -440,18 +440,18 @@
     <!-- 茶文化 · 竹青 · 中国传统色 · 早期两套 -->
     <style name="Theme.Shinian.P_tea" parent="Theme.Shinian">
         <item name="cBg">#EFF3EA</item>
-        <item name="cCard">#FFFFFF</item>
+        <item name="cCard">#F6F7F4</item>
         <item name="cAccent">#789262</item>
         <item name="cInk">#3B4634</item>
         <item name="cSub">#9E8368</item>
         <item name="cLine">#C5D1BC</item>
-        <item name="cPanel">#FFFFFF</item>
+        <item name="cPanel">#F6F7F4</item>
         <item name="cNoteInk">#3B4634</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#EFF3EA</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#EFF3EA</item>
-        <item name="colorBackgroundFloating">#FFFFFF</item>
+        <item name="colorBackgroundFloating">#F6F7F4</item>
         <item name="colorAccent">#789262</item>
         <item name="colorPrimary">#789262</item>
         <item name="android:textColorPrimary">#3B4634</item>
@@ -463,18 +463,18 @@
     <!-- 天青釉 · 汝窑 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_ruyao_tianqing" parent="Theme.Shinian">
         <item name="cBg">#C7F2F9</item>
-        <item name="cCard">#F4FDFE</item>
+        <item name="cCard">#E8F5F7</item>
         <item name="cAccent">#438894</item>
         <item name="cInk">#1A2526</item>
         <item name="cSub">#4B676B</item>
         <item name="cLine">#A4D3DB</item>
-        <item name="cPanel">#F4FDFE</item>
+        <item name="cPanel">#E8F5F7</item>
         <item name="cNoteInk">#1A2526</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#C7F2F9</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#C7F2F9</item>
-        <item name="colorBackgroundFloating">#F4FDFE</item>
+        <item name="colorBackgroundFloating">#E8F5F7</item>
         <item name="colorAccent">#438894</item>
         <item name="colorPrimary">#438894</item>
         <item name="android:textColorPrimary">#1A2526</item>
@@ -486,18 +486,18 @@
     <!-- 粉青釉 · 龙泉 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_longquan_fenqing" parent="Theme.Shinian">
         <item name="cBg">#DBF9E9</item>
-        <item name="cCard">#F5FEF9</item>
+        <item name="cCard">#E9F7EF</item>
         <item name="cAccent">#439467</item>
         <item name="cInk">#1A261F</item>
         <item name="cSub">#4B6B59</item>
         <item name="cLine">#C0DBCC</item>
-        <item name="cPanel">#F5FEF9</item>
+        <item name="cPanel">#E9F7EF</item>
         <item name="cNoteInk">#1A261F</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#DBF9E9</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#DBF9E9</item>
-        <item name="colorBackgroundFloating">#F5FEF9</item>
+        <item name="colorBackgroundFloating">#E9F7EF</item>
         <item name="colorAccent">#439467</item>
         <item name="colorPrimary">#439467</item>
         <item name="android:textColorPrimary">#1A261F</item>
@@ -509,18 +509,18 @@
     <!-- 梅子青 · 龙泉 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_longquan_meiziqing" parent="Theme.Shinian">
         <item name="cBg">#C7F9D8</item>
-        <item name="cCard">#F4FEF8</item>
+        <item name="cCard">#E8F7ED</item>
         <item name="cAccent">#43945E</item>
         <item name="cInk">#1A261E</item>
         <item name="cSub">#4B6B56</item>
         <item name="cLine">#A2DBB6</item>
-        <item name="cPanel">#F4FEF8</item>
+        <item name="cPanel">#E8F7ED</item>
         <item name="cNoteInk">#1A261E</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#C7F9D8</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#C7F9D8</item>
-        <item name="colorBackgroundFloating">#F4FEF8</item>
+        <item name="colorBackgroundFloating">#E8F7ED</item>
         <item name="colorAccent">#43945E</item>
         <item name="colorPrimary">#43945E</item>
         <item name="android:textColorPrimary">#1A261E</item>
@@ -532,18 +532,18 @@
     <!-- 影青 · 宋 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_song_yingqing" parent="Theme.Shinian">
         <item name="cBg">#F9EDED</item>
-        <item name="cCard">#FEFAFA</item>
+        <item name="cCard">#ECECF3</item>
         <item name="cAccent">#023291</item>
         <item name="cInk">#241F1F</item>
         <item name="cSub">#6B5C5C</item>
         <item name="cLine">#D9C5C5</item>
-        <item name="cPanel">#FEFAFA</item>
+        <item name="cPanel">#ECECF3</item>
         <item name="cNoteInk">#241F1F</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9EDED</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9EDED</item>
-        <item name="colorBackgroundFloating">#FEFAFA</item>
+        <item name="colorBackgroundFloating">#ECECF3</item>
         <item name="colorAccent">#023291</item>
         <item name="colorPrimary">#023291</item>
         <item name="android:textColorPrimary">#241F1F</item>
@@ -555,18 +555,18 @@
     <!-- 牙白 · 定窑 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_dingyao_yabai" parent="Theme.Shinian">
         <item name="cBg">#F9EDED</item>
-        <item name="cCard">#FEFAFA</item>
+        <item name="cCard">#F6F0EC</item>
         <item name="cAccent">#916D37</item>
         <item name="cInk">#241F1F</item>
         <item name="cSub">#6B5C5C</item>
         <item name="cLine">#D9C5C5</item>
-        <item name="cPanel">#FEFAFA</item>
+        <item name="cPanel">#F6F0EC</item>
         <item name="cNoteInk">#241F1F</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9EDED</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9EDED</item>
-        <item name="colorBackgroundFloating">#FEFAFA</item>
+        <item name="colorBackgroundFloating">#F6F0EC</item>
         <item name="colorAccent">#916D37</item>
         <item name="colorPrimary">#916D37</item>
         <item name="android:textColorPrimary">#241F1F</item>
@@ -578,18 +578,18 @@
     <!-- 乌金釉 · 建盏 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_jianzhan_wujin" parent="Theme.Shinian">
         <item name="cBg">#291F10</item>
-        <item name="cCard">#3A3022</item>
+        <item name="cCard">#463B2D</item>
         <item name="cAccent">#B1A28E</item>
         <item name="cInk">#F7F3EC</item>
         <item name="cSub">#AB9C87</item>
         <item name="cLine">#50432F</item>
-        <item name="cPanel">#3A3022</item>
+        <item name="cPanel">#463B2D</item>
         <item name="cNoteInk">#F7F3EC</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#291F10</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#291F10</item>
-        <item name="colorBackgroundFloating">#3A3022</item>
+        <item name="colorBackgroundFloating">#463B2D</item>
         <item name="colorAccent">#B1A28E</item>
         <item name="colorPrimary">#B1A28E</item>
         <item name="android:textColorPrimary">#F7F3EC</item>
@@ -601,18 +601,18 @@
     <!-- 钧窑天蓝 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_jun_tianlan" parent="Theme.Shinian">
         <item name="cBg">#C7DEF9</item>
-        <item name="cCard">#F4F9FE</item>
+        <item name="cCard">#E8EFF7</item>
         <item name="cAccent">#436894</item>
         <item name="cInk">#1A2026</item>
         <item name="cSub">#4B5A6B</item>
         <item name="cLine">#A2BDDB</item>
-        <item name="cPanel">#F4F9FE</item>
+        <item name="cPanel">#E8EFF7</item>
         <item name="cNoteInk">#1A2026</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#C7DEF9</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#C7DEF9</item>
-        <item name="colorBackgroundFloating">#F4F9FE</item>
+        <item name="colorBackgroundFloating">#E8EFF7</item>
         <item name="colorAccent">#436894</item>
         <item name="colorPrimary">#436894</item>
         <item name="android:textColorPrimary">#1A2026</item>
@@ -624,18 +624,18 @@
     <!-- 钧窑紫红 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_jun_zihong" parent="Theme.Shinian">
         <item name="cBg">#2D1A1F</item>
-        <item name="cCard">#3E2C30</item>
+        <item name="cCard">#47333B</item>
         <item name="cAccent">#96719E</item>
         <item name="cInk">#FAF1F2</item>
         <item name="cSub">#B2969C</item>
         <item name="cLine">#563D43</item>
-        <item name="cPanel">#3E2C30</item>
+        <item name="cPanel">#47333B</item>
         <item name="cNoteInk">#FAF1F2</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1A1F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1A1F</item>
-        <item name="colorBackgroundFloating">#3E2C30</item>
+        <item name="colorBackgroundFloating">#47333B</item>
         <item name="colorAccent">#96719E</item>
         <item name="colorPrimary">#96719E</item>
         <item name="android:textColorPrimary">#FAF1F2</item>
@@ -647,18 +647,18 @@
     <!-- 郎窑红 · 清 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_langyao_hong" parent="Theme.Shinian">
         <item name="cBg">#2D1B1A</item>
-        <item name="cCard">#3F2C2B</item>
+        <item name="cCard">#4A342E</item>
         <item name="cAccent">#A97C46</item>
         <item name="cInk">#FAF1F0</item>
         <item name="cSub">#B39794</item>
         <item name="cLine">#573E3C</item>
-        <item name="cPanel">#3F2C2B</item>
+        <item name="cPanel">#4A342E</item>
         <item name="cNoteInk">#FAF1F0</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1B1A</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1B1A</item>
-        <item name="colorBackgroundFloating">#3F2C2B</item>
+        <item name="colorBackgroundFloating">#4A342E</item>
         <item name="colorAccent">#A97C46</item>
         <item name="colorPrimary">#A97C46</item>
         <item name="android:textColorPrimary">#FAF1F0</item>
@@ -670,18 +670,18 @@
     <!-- 豇豆红 · 清 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_jiangdou_hong" parent="Theme.Shinian">
         <item name="cBg">#F9C7CC</item>
-        <item name="cCard">#FEF4F5</item>
+        <item name="cCard">#F7E5E7</item>
         <item name="cAccent">#942430</item>
         <item name="cInk">#261A1B</item>
         <item name="cSub">#6B4B4E</item>
         <item name="cLine">#DBA2A8</item>
-        <item name="cPanel">#FEF4F5</item>
+        <item name="cPanel">#F7E5E7</item>
         <item name="cNoteInk">#261A1B</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9C7CC</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9C7CC</item>
-        <item name="colorBackgroundFloating">#FEF4F5</item>
+        <item name="colorBackgroundFloating">#F7E5E7</item>
         <item name="colorAccent">#942430</item>
         <item name="colorPrimary">#942430</item>
         <item name="android:textColorPrimary">#261A1B</item>
@@ -693,18 +693,18 @@
     <!-- 胭脂水 · 清 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_yanzhi_shui" parent="Theme.Shinian">
         <item name="cBg">#F9C7C7</item>
-        <item name="cCard">#FEF4F4</item>
+        <item name="cCard">#F7E8E8</item>
         <item name="cAccent">#944343</item>
         <item name="cInk">#261A1A</item>
         <item name="cSub">#6B4B4B</item>
         <item name="cLine">#DBA4A4</item>
-        <item name="cPanel">#FEF4F4</item>
+        <item name="cPanel">#F7E8E8</item>
         <item name="cNoteInk">#261A1A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9C7C7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9C7C7</item>
-        <item name="colorBackgroundFloating">#FEF4F4</item>
+        <item name="colorBackgroundFloating">#F7E8E8</item>
         <item name="colorAccent">#944343</item>
         <item name="colorPrimary">#944343</item>
         <item name="android:textColorPrimary">#261A1A</item>
@@ -716,18 +716,18 @@
     <!-- 甜白 · 明 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_ming_tianbai" parent="Theme.Shinian">
         <item name="cBg">#F9EDED</item>
-        <item name="cCard">#FEFAFA</item>
+        <item name="cCard">#ECEDF3</item>
         <item name="cAccent">#013F91</item>
         <item name="cInk">#241F1F</item>
         <item name="cSub">#6B5C5C</item>
         <item name="cLine">#D9C5C5</item>
-        <item name="cPanel">#FEFAFA</item>
+        <item name="cPanel">#ECEDF3</item>
         <item name="cNoteInk">#241F1F</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9EDED</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9EDED</item>
-        <item name="colorBackgroundFloating">#FEFAFA</item>
+        <item name="colorBackgroundFloating">#ECEDF3</item>
         <item name="colorAccent">#013F91</item>
         <item name="colorPrimary">#013F91</item>
         <item name="android:textColorPrimary">#241F1F</item>
@@ -739,18 +739,18 @@
     <!-- 霁蓝 · 明 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_ming_jilan" parent="Theme.Shinian">
         <item name="cBg">#17212F</item>
-        <item name="cCard">#283240</item>
+        <item name="cCard">#2E3E53</item>
         <item name="cAccent">#60A7FF</item>
         <item name="cInk">#EFF4FA</item>
         <item name="cSub">#91A0B4</item>
         <item name="cLine">#384658</item>
-        <item name="cPanel">#283240</item>
+        <item name="cPanel">#2E3E53</item>
         <item name="cNoteInk">#EFF4FA</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#17212F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#17212F</item>
-        <item name="colorBackgroundFloating">#283240</item>
+        <item name="colorBackgroundFloating">#2E3E53</item>
         <item name="colorAccent">#60A7FF</item>
         <item name="colorPrimary">#60A7FF</item>
         <item name="android:textColorPrimary">#EFF4FA</item>
@@ -762,18 +762,18 @@
     <!-- 茶叶末 · 清 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_qing_chayemo" parent="Theme.Shinian">
         <item name="cBg">#271F0F</item>
-        <item name="cCard">#383121</item>
+        <item name="cCard">#443C2A</item>
         <item name="cAccent">#B4A37E</item>
         <item name="cInk">#F6F3EC</item>
         <item name="cSub">#A89D87</item>
         <item name="cLine">#4E442F</item>
-        <item name="cPanel">#383121</item>
+        <item name="cPanel">#443C2A</item>
         <item name="cNoteInk">#F6F3EC</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#271F0F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#271F0F</item>
-        <item name="colorBackgroundFloating">#383121</item>
+        <item name="colorBackgroundFloating">#443C2A</item>
         <item name="colorAccent">#B4A37E</item>
         <item name="colorPrimary">#B4A37E</item>
         <item name="android:textColorPrimary">#F6F3EC</item>
@@ -785,18 +785,18 @@
     <!-- 孔雀绿 · 明 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_ming_kongque" parent="Theme.Shinian">
         <item name="cBg">#10251F</item>
-        <item name="cCard">#233630</item>
+        <item name="cCard">#20443B</item>
         <item name="cAccent">#00C09B</item>
         <item name="cInk">#EDF6F3</item>
         <item name="cSub">#8AA69C</item>
         <item name="cLine">#314B43</item>
-        <item name="cPanel">#233630</item>
+        <item name="cPanel">#20443B</item>
         <item name="cNoteInk">#EDF6F3</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#10251F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#10251F</item>
-        <item name="colorBackgroundFloating">#233630</item>
+        <item name="colorBackgroundFloating">#20443B</item>
         <item name="colorAccent">#00C09B</item>
         <item name="colorPrimary">#00C09B</item>
         <item name="android:textColorPrimary">#EDF6F3</item>
@@ -808,18 +808,18 @@
     <!-- 矾红 · 明 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_ming_fanhong" parent="Theme.Shinian">
         <item name="cBg">#2D1B19</item>
-        <item name="cCard">#3F2C2A</item>
+        <item name="cCard">#48342D</item>
         <item name="cAccent">#997B4B</item>
         <item name="cInk">#FAF1F0</item>
         <item name="cSub">#B39794</item>
         <item name="cLine">#573E3B</item>
-        <item name="cPanel">#3F2C2A</item>
+        <item name="cPanel">#48342D</item>
         <item name="cNoteInk">#FAF1F0</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1B19</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1B19</item>
-        <item name="colorBackgroundFloating">#3F2C2A</item>
+        <item name="colorBackgroundFloating">#48342D</item>
         <item name="colorAccent">#997B4B</item>
         <item name="colorPrimary">#997B4B</item>
         <item name="android:textColorPrimary">#FAF1F0</item>
@@ -831,18 +831,18 @@
     <!-- 青花钴蓝 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_qinghua_lan" parent="Theme.Shinian">
         <item name="cBg">#19202F</item>
-        <item name="cCard">#2B3140</item>
+        <item name="cCard">#333C53</item>
         <item name="cAccent">#78A1FF</item>
         <item name="cInk">#F0F3FA</item>
         <item name="cSub">#949FB4</item>
         <item name="cLine">#3C4559</item>
-        <item name="cPanel">#2B3140</item>
+        <item name="cPanel">#333C53</item>
         <item name="cNoteInk">#F0F3FA</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#19202F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#19202F</item>
-        <item name="colorBackgroundFloating">#2B3140</item>
+        <item name="colorBackgroundFloating">#333C53</item>
         <item name="colorAccent">#78A1FF</item>
         <item name="colorPrimary">#78A1FF</item>
         <item name="android:textColorPrimary">#F0F3FA</item>
@@ -854,18 +854,18 @@
     <!-- 鳝鱼黄 · 清 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_qing_shanyuhuang" parent="Theme.Shinian">
         <item name="cBg">#F9E6C7</item>
-        <item name="cCard">#FEFBF4</item>
+        <item name="cCard">#F7F1E7</item>
         <item name="cAccent">#94723C</item>
         <item name="cInk">#26221A</item>
         <item name="cSub">#6B5F4B</item>
         <item name="cLine">#DBC5A2</item>
-        <item name="cPanel">#FEFBF4</item>
+        <item name="cPanel">#F7F1E7</item>
         <item name="cNoteInk">#26221A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9E6C7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9E6C7</item>
-        <item name="colorBackgroundFloating">#FEFBF4</item>
+        <item name="colorBackgroundFloating">#F7F1E7</item>
         <item name="colorAccent">#94723C</item>
         <item name="colorPrimary">#94723C</item>
         <item name="android:textColorPrimary">#26221A</item>
@@ -877,18 +877,18 @@
     <!-- 玄色 · 秦 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_qin_xuans_" parent="Theme.Shinian">
         <item name="cBg">#1F1E2E</item>
-        <item name="cCard">#30303F</item>
+        <item name="cCard">#3C3C4B</item>
         <item name="cAccent">#A3A3B4</item>
         <item name="cInk">#F2F3FA</item>
         <item name="cSub">#9C9CB3</item>
         <item name="cLine">#434258</item>
-        <item name="cPanel">#30303F</item>
+        <item name="cPanel">#3C3C4B</item>
         <item name="cNoteInk">#F2F3FA</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#1F1E2E</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#1F1E2E</item>
-        <item name="colorBackgroundFloating">#30303F</item>
+        <item name="colorBackgroundFloating">#3C3C4B</item>
         <item name="colorAccent">#A3A3B4</item>
         <item name="colorPrimary">#A3A3B4</item>
         <item name="android:textColorPrimary">#F2F3FA</item>
@@ -900,18 +900,18 @@
     <!-- 石榴红 · 唐 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_tang_shiliu" parent="Theme.Shinian">
         <item name="cBg">#2D1B19</item>
-        <item name="cCard">#3F2C2A</item>
+        <item name="cCard">#4A342D</item>
         <item name="cAccent">#A87C4C</item>
         <item name="cInk">#FAF1F0</item>
         <item name="cSub">#B39793</item>
         <item name="cLine">#573E3B</item>
-        <item name="cPanel">#3F2C2A</item>
+        <item name="cPanel">#4A342D</item>
         <item name="cNoteInk">#FAF1F0</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1B19</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1B19</item>
-        <item name="colorBackgroundFloating">#3F2C2A</item>
+        <item name="colorBackgroundFloating">#4A342D</item>
         <item name="colorAccent">#A87C4C</item>
         <item name="colorPrimary">#A87C4C</item>
         <item name="android:textColorPrimary">#FAF1F0</item>
@@ -923,18 +923,18 @@
     <!-- 绯红 · 唐 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_tang_feihong" parent="Theme.Shinian">
         <item name="cBg">#2D1B18</item>
-        <item name="cCard">#3F2C2A</item>
+        <item name="cCard">#49342E</item>
         <item name="cAccent">#A47E4E</item>
         <item name="cInk">#FAF1F0</item>
         <item name="cSub">#B39793</item>
         <item name="cLine">#573E3A</item>
-        <item name="cPanel">#3F2C2A</item>
+        <item name="cPanel">#49342E</item>
         <item name="cNoteInk">#FAF1F0</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1B18</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1B18</item>
-        <item name="colorBackgroundFloating">#3F2C2A</item>
+        <item name="colorBackgroundFloating">#49342E</item>
         <item name="colorAccent">#A47E4E</item>
         <item name="colorPrimary">#A47E4E</item>
         <item name="android:textColorPrimary">#FAF1F0</item>
@@ -946,18 +946,18 @@
     <!-- 柘黄 · 唐 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_tang_zhehuang" parent="Theme.Shinian">
         <item name="cBg">#F9E9C7</item>
-        <item name="cCard">#FEFBF4</item>
+        <item name="cCard">#F7F0E3</item>
         <item name="cAccent">#946503</item>
         <item name="cInk">#26221A</item>
         <item name="cSub">#6B614B</item>
         <item name="cLine">#DBC9A2</item>
-        <item name="cPanel">#FEFBF4</item>
+        <item name="cPanel">#F7F0E3</item>
         <item name="cNoteInk">#26221A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9E9C7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9E9C7</item>
-        <item name="colorBackgroundFloating">#FEFBF4</item>
+        <item name="colorBackgroundFloating">#F7F0E3</item>
         <item name="colorAccent">#946503</item>
         <item name="colorPrimary">#946503</item>
         <item name="android:textColorPrimary">#26221A</item>
@@ -969,18 +969,18 @@
     <!-- 故宫红墙 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_gugong_hongqiang" parent="Theme.Shinian">
         <item name="cBg">#2D1B1A</item>
-        <item name="cCard">#3F2C2B</item>
+        <item name="cCard">#48342D</item>
         <item name="cAccent">#9E7943</item>
         <item name="cInk">#FAF1F0</item>
         <item name="cSub">#B39795</item>
         <item name="cLine">#573E3C</item>
-        <item name="cPanel">#3F2C2B</item>
+        <item name="cPanel">#48342D</item>
         <item name="cNoteInk">#FAF1F0</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1B1A</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1B1A</item>
-        <item name="colorBackgroundFloating">#3F2C2B</item>
+        <item name="colorBackgroundFloating">#48342D</item>
         <item name="colorAccent">#9E7943</item>
         <item name="colorPrimary">#9E7943</item>
         <item name="android:textColorPrimary">#FAF1F0</item>
@@ -992,18 +992,18 @@
     <!-- 月白 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_yuebai" parent="Theme.Shinian">
         <item name="cBg">#F9EDED</item>
-        <item name="cCard">#FEFAFA</item>
+        <item name="cCard">#F1EFF3</item>
         <item name="cAccent">#416091</item>
         <item name="cInk">#241F1F</item>
         <item name="cSub">#6B5C5C</item>
         <item name="cLine">#D9C5C5</item>
-        <item name="cPanel">#FEFAFA</item>
+        <item name="cPanel">#F1EFF3</item>
         <item name="cNoteInk">#241F1F</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9EDED</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9EDED</item>
-        <item name="colorBackgroundFloating">#FEFAFA</item>
+        <item name="colorBackgroundFloating">#F1EFF3</item>
         <item name="colorAccent">#416091</item>
         <item name="colorPrimary">#416091</item>
         <item name="android:textColorPrimary">#241F1F</item>
@@ -1015,18 +1015,18 @@
     <!-- 石绿 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_shilv" parent="Theme.Shinian">
         <item name="cBg">#C7F9F9</item>
-        <item name="cCard">#F4FEFE</item>
+        <item name="cCard">#E5F7F7</item>
         <item name="cAccent">#219493</item>
         <item name="cInk">#1A2626</item>
         <item name="cSub">#4B6B6B</item>
         <item name="cLine">#A2DBDB</item>
-        <item name="cPanel">#F4FEFE</item>
+        <item name="cPanel">#E5F7F7</item>
         <item name="cNoteInk">#1A2626</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#C7F9F9</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#C7F9F9</item>
-        <item name="colorBackgroundFloating">#F4FEFE</item>
+        <item name="colorBackgroundFloating">#E5F7F7</item>
         <item name="colorAccent">#219493</item>
         <item name="colorPrimary">#219493</item>
         <item name="android:textColorPrimary">#1A2626</item>
@@ -1038,18 +1038,18 @@
     <!-- 石青 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_shiqing" parent="Theme.Shinian">
         <item name="cBg">#10232B</item>
-        <item name="cCard">#22353C</item>
+        <item name="cCard">#1F424D</item>
         <item name="cAccent">#00B5E7</item>
         <item name="cInk">#EDF5F9</item>
         <item name="cSub">#89A3AF</item>
         <item name="cLine">#304954</item>
-        <item name="cPanel">#22353C</item>
+        <item name="cPanel">#1F424D</item>
         <item name="cNoteInk">#EDF5F9</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#10232B</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#10232B</item>
-        <item name="colorBackgroundFloating">#22353C</item>
+        <item name="colorBackgroundFloating">#1F424D</item>
         <item name="colorAccent">#00B5E7</item>
         <item name="colorPrimary">#00B5E7</item>
         <item name="android:textColorPrimary">#EDF5F9</item>
@@ -1061,18 +1061,18 @@
     <!-- 黛蓝 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_dailan" parent="Theme.Shinian">
         <item name="cBg">#18212F</item>
-        <item name="cCard">#293240</item>
+        <item name="cCard">#333E4E</item>
         <item name="cAccent">#8BA6D1</item>
         <item name="cInk">#EFF4FA</item>
         <item name="cSub">#929FB4</item>
         <item name="cLine">#3A4659</item>
-        <item name="cPanel">#293240</item>
+        <item name="cPanel">#333E4E</item>
         <item name="cNoteInk">#EFF4FA</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#18212F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#18212F</item>
-        <item name="colorBackgroundFloating">#293240</item>
+        <item name="colorBackgroundFloating">#333E4E</item>
         <item name="colorAccent">#8BA6D1</item>
         <item name="colorPrimary">#8BA6D1</item>
         <item name="android:textColorPrimary">#EFF4FA</item>
@@ -1084,18 +1084,18 @@
     <!-- 鸦青 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_yaqing" parent="Theme.Shinian">
         <item name="cBg">#0F242B</item>
-        <item name="cCard">#22353C</item>
+        <item name="cCard">#2E4048</item>
         <item name="cAccent">#95A8B0</item>
         <item name="cInk">#EDF5F8</item>
         <item name="cSub">#88A3AE</item>
         <item name="cLine">#2F4953</item>
-        <item name="cPanel">#22353C</item>
+        <item name="cPanel">#2E4048</item>
         <item name="cNoteInk">#EDF5F8</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#0F242B</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#0F242B</item>
-        <item name="colorBackgroundFloating">#22353C</item>
+        <item name="colorBackgroundFloating">#2E4048</item>
         <item name="colorAccent">#95A8B0</item>
         <item name="colorPrimary">#95A8B0</item>
         <item name="android:textColorPrimary">#EDF5F8</item>
@@ -1107,18 +1107,18 @@
     <!-- 玄青 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_xuanqing" parent="Theme.Shinian">
         <item name="cBg">#201E2E</item>
-        <item name="cCard">#312F3F</item>
+        <item name="cCard">#3C3A4D</item>
         <item name="cAccent">#A39FC7</item>
         <item name="cInk">#F3F2FA</item>
         <item name="cSub">#9D9BB3</item>
         <item name="cLine">#444257</item>
-        <item name="cPanel">#312F3F</item>
+        <item name="cPanel">#3C3A4D</item>
         <item name="cNoteInk">#F3F2FA</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#201E2E</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#201E2E</item>
-        <item name="colorBackgroundFloating">#312F3F</item>
+        <item name="colorBackgroundFloating">#3C3A4D</item>
         <item name="colorAccent">#A39FC7</item>
         <item name="colorPrimary">#A39FC7</item>
         <item name="android:textColorPrimary">#F3F2FA</item>
@@ -1130,18 +1130,18 @@
     <!-- 绛紫 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_jiangzi" parent="Theme.Shinian">
         <item name="cBg">#2D1A1E</item>
-        <item name="cCard">#3E2C30</item>
+        <item name="cCard">#47333B</item>
         <item name="cAccent">#9675A0</item>
         <item name="cInk">#FAF1F2</item>
         <item name="cSub">#B2969B</item>
         <item name="cLine">#563D42</item>
-        <item name="cPanel">#3E2C30</item>
+        <item name="cPanel">#47333B</item>
         <item name="cNoteInk">#FAF1F2</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1A1E</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1A1E</item>
-        <item name="colorBackgroundFloating">#3E2C30</item>
+        <item name="colorBackgroundFloating">#47333B</item>
         <item name="colorAccent">#9675A0</item>
         <item name="colorPrimary">#9675A0</item>
         <item name="android:textColorPrimary">#FAF1F2</item>
@@ -1153,18 +1153,18 @@
     <!-- 藕荷 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_ouhe" parent="Theme.Shinian">
         <item name="cBg">#F9EDED</item>
-        <item name="cCard">#FEFAFA</item>
+        <item name="cCard">#F6EBED</item>
         <item name="cAccent">#912340</item>
         <item name="cInk">#241F1F</item>
         <item name="cSub">#6B5C5C</item>
         <item name="cLine">#D9C5C5</item>
-        <item name="cPanel">#FEFAFA</item>
+        <item name="cPanel">#F6EBED</item>
         <item name="cNoteInk">#241F1F</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9EDED</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9EDED</item>
-        <item name="colorBackgroundFloating">#FEFAFA</item>
+        <item name="colorBackgroundFloating">#F6EBED</item>
         <item name="colorAccent">#912340</item>
         <item name="colorPrimary">#912340</item>
         <item name="android:textColorPrimary">#241F1F</item>
@@ -1176,18 +1176,18 @@
     <!-- 桃红 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_taohong" parent="Theme.Shinian">
         <item name="cBg">#F9C7D3</item>
-        <item name="cCard">#FEF4F7</item>
+        <item name="cCard">#F7E8EC</item>
         <item name="cAccent">#944356</item>
         <item name="cInk">#261A1D</item>
         <item name="cSub">#6B4B52</item>
         <item name="cLine">#DBA2B0</item>
-        <item name="cPanel">#FEF4F7</item>
+        <item name="cPanel">#F7E8EC</item>
         <item name="cNoteInk">#261A1D</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9C7D3</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9C7D3</item>
-        <item name="colorBackgroundFloating">#FEF4F7</item>
+        <item name="colorBackgroundFloating">#F7E8EC</item>
         <item name="colorAccent">#944356</item>
         <item name="colorPrimary">#944356</item>
         <item name="android:textColorPrimary">#261A1D</item>
@@ -1199,18 +1199,18 @@
     <!-- 海棠红 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_haitang_hong" parent="Theme.Shinian">
         <item name="cBg">#F9C7CE</item>
-        <item name="cCard">#FEF4F6</item>
+        <item name="cCard">#F7E5E8</item>
         <item name="cAccent">#941A2A</item>
         <item name="cInk">#261A1C</item>
         <item name="cSub">#6B4B4F</item>
         <item name="cLine">#DBA2AA</item>
-        <item name="cPanel">#FEF4F6</item>
+        <item name="cPanel">#F7E5E8</item>
         <item name="cNoteInk">#261A1C</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9C7CE</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9C7CE</item>
-        <item name="colorBackgroundFloating">#FEF4F6</item>
+        <item name="colorBackgroundFloating">#F7E5E8</item>
         <item name="colorAccent">#941A2A</item>
         <item name="colorPrimary">#941A2A</item>
         <item name="android:textColorPrimary">#261A1C</item>
@@ -1222,18 +1222,18 @@
     <!-- 朱砂 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_zhusha" parent="Theme.Shinian">
         <item name="cBg">#F9D6C7</item>
-        <item name="cCard">#FEF7F4</item>
+        <item name="cCard">#F7E9E3</item>
         <item name="cAccent">#942C00</item>
         <item name="cInk">#261E1A</item>
         <item name="cSub">#6B554B</item>
         <item name="cLine">#DBB3A2</item>
-        <item name="cPanel">#FEF7F4</item>
+        <item name="cPanel">#F7E9E3</item>
         <item name="cNoteInk">#261E1A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9D6C7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9D6C7</item>
-        <item name="colorBackgroundFloating">#FEF7F4</item>
+        <item name="colorBackgroundFloating">#F7E9E3</item>
         <item name="colorAccent">#942C00</item>
         <item name="colorPrimary">#942C00</item>
         <item name="android:textColorPrimary">#261E1A</item>
@@ -1245,18 +1245,18 @@
     <!-- 缃色 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_xiangse" parent="Theme.Shinian">
         <item name="cBg">#F9EDC7</item>
-        <item name="cCard">#FEFCF4</item>
+        <item name="cCard">#F7F2E3</item>
         <item name="cAccent">#946F00</item>
         <item name="cInk">#26231A</item>
         <item name="cSub">#6B634B</item>
         <item name="cLine">#DBCDA2</item>
-        <item name="cPanel">#FEFCF4</item>
+        <item name="cPanel">#F7F2E3</item>
         <item name="cNoteInk">#26231A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9EDC7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9EDC7</item>
-        <item name="colorBackgroundFloating">#FEFCF4</item>
+        <item name="colorBackgroundFloating">#F7F2E3</item>
         <item name="colorAccent">#946F00</item>
         <item name="colorPrimary">#946F00</item>
         <item name="android:textColorPrimary">#26231A</item>
@@ -1268,18 +1268,18 @@
     <!-- 赤金 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_chijin" parent="Theme.Shinian">
         <item name="cBg">#F9EAC7</item>
-        <item name="cCard">#FEFBF4</item>
+        <item name="cCard">#F7F1E3</item>
         <item name="cAccent">#946700</item>
         <item name="cInk">#26231A</item>
         <item name="cSub">#6B614B</item>
         <item name="cLine">#DBCAA2</item>
-        <item name="cPanel">#FEFBF4</item>
+        <item name="cPanel">#F7F1E3</item>
         <item name="cNoteInk">#26231A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9EAC7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9EAC7</item>
-        <item name="colorBackgroundFloating">#FEFBF4</item>
+        <item name="colorBackgroundFloating">#F7F1E3</item>
         <item name="colorAccent">#946700</item>
         <item name="colorPrimary">#946700</item>
         <item name="android:textColorPrimary">#26231A</item>
@@ -1291,18 +1291,18 @@
     <!-- 赭石 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_zheshi" parent="Theme.Shinian">
         <item name="cBg">#2D1C15</item>
-        <item name="cCard">#3E2D26</item>
+        <item name="cCard">#4D372E</item>
         <item name="cAccent">#D1947A</item>
         <item name="cInk">#FAF1EE</item>
         <item name="cSub">#B2988E</item>
         <item name="cLine">#563F35</item>
-        <item name="cPanel">#3E2D26</item>
+        <item name="cPanel">#4D372E</item>
         <item name="cNoteInk">#FAF1EE</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1C15</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1C15</item>
-        <item name="colorBackgroundFloating">#3E2D26</item>
+        <item name="colorBackgroundFloating">#4D372E</item>
         <item name="colorAccent">#D1947A</item>
         <item name="colorPrimary">#D1947A</item>
         <item name="android:textColorPrimary">#FAF1EE</item>
@@ -1314,18 +1314,18 @@
     <!-- 檀 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_tanse" parent="Theme.Shinian">
         <item name="cBg">#F9CFC7</item>
-        <item name="cCard">#FEF6F4</item>
+        <item name="cCard">#F7E9E7</item>
         <item name="cAccent">#944335</item>
         <item name="cInk">#261C1A</item>
         <item name="cSub">#6B504B</item>
         <item name="cLine">#DBABA2</item>
-        <item name="cPanel">#FEF6F4</item>
+        <item name="cPanel">#F7E9E7</item>
         <item name="cNoteInk">#261C1A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9CFC7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9CFC7</item>
-        <item name="colorBackgroundFloating">#FEF6F4</item>
+        <item name="colorBackgroundFloating">#F7E9E7</item>
         <item name="colorAccent">#944335</item>
         <item name="colorPrimary">#944335</item>
         <item name="android:textColorPrimary">#261C1A</item>
@@ -1337,18 +1337,18 @@
     <!-- 绾 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_wanse" parent="Theme.Shinian">
         <item name="cBg">#F9D3C7</item>
-        <item name="cCard">#FEF7F4</item>
+        <item name="cCard">#F7ECE8</item>
         <item name="cAccent">#945543</item>
         <item name="cInk">#261D1A</item>
         <item name="cSub">#6B524B</item>
         <item name="cLine">#DBAFA2</item>
-        <item name="cPanel">#FEF7F4</item>
+        <item name="cPanel">#F7ECE8</item>
         <item name="cNoteInk">#261D1A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9D3C7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9D3C7</item>
-        <item name="colorBackgroundFloating">#FEF7F4</item>
+        <item name="colorBackgroundFloating">#F7ECE8</item>
         <item name="colorAccent">#945543</item>
         <item name="colorPrimary">#945543</item>
         <item name="android:textColorPrimary">#261D1A</item>
@@ -1360,18 +1360,18 @@
     <!-- 琥珀 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_hupo" parent="Theme.Shinian">
         <item name="cBg">#F9DCC7</item>
-        <item name="cCard">#FEF9F4</item>
+        <item name="cCard">#F7ECE3</item>
         <item name="cAccent">#943D00</item>
         <item name="cInk">#261F1A</item>
         <item name="cSub">#6B584B</item>
         <item name="cLine">#DBBAA2</item>
-        <item name="cPanel">#FEF9F4</item>
+        <item name="cPanel">#F7ECE3</item>
         <item name="cNoteInk">#261F1A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9DCC7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9DCC7</item>
-        <item name="colorBackgroundFloating">#FEF9F4</item>
+        <item name="colorBackgroundFloating">#F7ECE3</item>
         <item name="colorAccent">#943D00</item>
         <item name="colorPrimary">#943D00</item>
         <item name="android:textColorPrimary">#261F1A</item>
@@ -1383,18 +1383,18 @@
     <!-- 烟霞 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_yanxia" parent="Theme.Shinian">
         <item name="cBg">#F9CFD7</item>
-        <item name="cCard">#FEF4F6</item>
+        <item name="cCard">#F7E8EB</item>
         <item name="cAccent">#944353</item>
         <item name="cInk">#261A1D</item>
         <item name="cSub">#6B4B52</item>
         <item name="cLine">#DBAFB8</item>
-        <item name="cPanel">#FEF4F6</item>
+        <item name="cPanel">#F7E8EB</item>
         <item name="cNoteInk">#261A1D</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#F9CFD7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#F9CFD7</item>
-        <item name="colorBackgroundFloating">#FEF4F6</item>
+        <item name="colorBackgroundFloating">#F7E8EB</item>
         <item name="colorAccent">#944353</item>
         <item name="colorPrimary">#944353</item>
         <item name="android:textColorPrimary">#261A1D</item>
@@ -1406,18 +1406,18 @@
     <!-- 艾绿 · 中国传统色 · 42 套精修 -->
     <style name="Theme.Shinian.P_ailv" parent="Theme.Shinian">
         <item name="cBg">#E3F9DB</item>
-        <item name="cCard">#F7FEF4</item>
+        <item name="cCard">#ECF7E8</item>
         <item name="cAccent">#589443</item>
         <item name="cInk">#1D261A</item>
         <item name="cSub">#536B4B</item>
         <item name="cLine">#C4DBBB</item>
-        <item name="cPanel">#F7FEF4</item>
+        <item name="cPanel">#ECF7E8</item>
         <item name="cNoteInk">#1D261A</item>
         <item name="cRed">#B03A2E</item>
         <item name="android:windowBackground">#E3F9DB</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorBackground">#E3F9DB</item>
-        <item name="colorBackgroundFloating">#F7FEF4</item>
+        <item name="colorBackgroundFloating">#ECF7E8</item>
         <item name="colorAccent">#589443</item>
         <item name="colorPrimary">#589443</item>
         <item name="android:textColorPrimary">#1D261A</item>
@@ -1429,18 +1429,18 @@
     <!-- 水墨 · 朱砂 · 中国传统色 · 水墨与国潮 -->
     <style name="Theme.Shinian.P_ink" parent="Theme.Shinian">
         <item name="cBg">#2D1C15</item>
-        <item name="cCard">#3E2D26</item>
+        <item name="cCard">#4D372E</item>
         <item name="cAccent">#D1947B</item>
         <item name="cInk">#FAF1EE</item>
         <item name="cSub">#B2988E</item>
         <item name="cLine">#563F36</item>
-        <item name="cPanel">#3E2D26</item>
+        <item name="cPanel">#4D372E</item>
         <item name="cNoteInk">#FAF1EE</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1C15</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1C15</item>
-        <item name="colorBackgroundFloating">#3E2D26</item>
+        <item name="colorBackgroundFloating">#4D372E</item>
         <item name="colorAccent">#D1947B</item>
         <item name="colorPrimary">#D1947B</item>
         <item name="android:textColorPrimary">#FAF1EE</item>
@@ -1452,18 +1452,18 @@
     <!-- 国潮 · 描金 · 中国传统色 · 水墨与国潮 -->
     <style name="Theme.Shinian.P_guochao" parent="Theme.Shinian">
         <item name="cBg">#2D1C14</item>
-        <item name="cCard">#3E2D26</item>
+        <item name="cCard">#4D372E</item>
         <item name="cAccent">#D09579</item>
         <item name="cInk">#FAF2EE</item>
         <item name="cSub">#B1988D</item>
         <item name="cLine">#563F35</item>
-        <item name="cPanel">#3E2D26</item>
+        <item name="cPanel">#4D372E</item>
         <item name="cNoteInk">#FAF2EE</item>
         <item name="cRed">#E0523F</item>
         <item name="android:windowBackground">#2D1C14</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorBackground">#2D1C14</item>
-        <item name="colorBackgroundFloating">#3E2D26</item>
+        <item name="colorBackgroundFloating">#4D372E</item>
         <item name="colorAccent">#D09579</item>
         <item name="colorPrimary">#D09579</item>
         <item name="android:textColorPrimary">#FAF2EE</item>

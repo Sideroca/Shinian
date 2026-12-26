@@ -126,6 +126,14 @@ object Themes {
         }
     }
 
+    private fun blend(base: Int, tint: Int, ratio: Float): Int {
+        fun ch(c: Int, shift: Int) = (c shr shift) and 0xFF
+        val r = (ch(base, 16) + (ch(tint, 16) - ch(base, 16)) * ratio).toInt().coerceIn(0, 255)
+        val g = (ch(base, 8) + (ch(tint, 8) - ch(base, 8)) * ratio).toInt().coerceIn(0, 255)
+        val b = (ch(base, 0) + (ch(tint, 0) - ch(base, 0)) * ratio).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
     /** 选中一套主题并写入持久化颜色槽；传空字符串 = 恢复拾念原纸色。 */
     fun select(ctx: Context, id: String) {
         if (id.isEmpty()) {
@@ -134,15 +142,19 @@ object Themes {
             return
         }
         val p = byId(ctx, id) ?: return
+        val accent = p.color("accent", 0xFFB08D4F.toInt())
+        val ratio = if (p.isDark) 0.10f else 0.07f
+        val card = blend(p.color("card", 0xFFFFFDF7.toInt()), accent, ratio)
+        val panel = blend(p.color("panelBg", p.color("card", 0xFFFBF8F0.toInt())), accent, ratio)
         Settings.setThemePalette(
             id = p.id,
             bg = p.color("bg", 0xFFF6F2E8.toInt()),
-            card = p.color("card", 0xFFFFFDF7.toInt()),
-            accent = p.color("accent", 0xFFB08D4F.toInt()),
+            card = card,
+            accent = accent,
             ink = p.color("text", 0xFF23201A.toInt()),
             sub = p.color("subText", 0xFF8D8370.toInt()),
             line = p.color("cardStroke", 0xFFE6DDC6.toInt()),
-            panel = p.color("panelBg", p.color("card", 0xFFFBF8F0.toInt()))
+            panel = panel
         )
         version++
     }

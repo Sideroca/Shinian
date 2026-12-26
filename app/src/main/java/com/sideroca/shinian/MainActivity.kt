@@ -237,7 +237,7 @@ class MainActivity : AppCompatActivity() {
             val now = android.os.SystemClock.uptimeMillis()
             if (now - lastAppearTap < 600L) return@setOnClickListener
             lastAppearTap = now
-            startActivity(Intent(this, LookActivity::class.java))
+            startActivity(Intent(this, LookActivity::class.java).putExtra("pageId", curPage))
         }
         Touch.press(findViewById(R.id.btnAppear), 0.95f)
 
@@ -702,7 +702,7 @@ class MainActivity : AppCompatActivity() {
         anim.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 if (wallPanAnimator === animation) wallPanAnimator = null
-                Settings.setWallPanPos(wallPanX)
+                Settings.setWallPanPos(wallPanX, Settings.pageTarget(curPage))
             }
         })
         wallPanAnimator = anim
@@ -712,7 +712,7 @@ class MainActivity : AppCompatActivity() {
     private fun stopWallPan() {
         wallPanAnimator?.cancel()
         wallPanAnimator = null
-        Settings.setWallPanPos(wallPanX)
+        Settings.setWallPanPos(wallPanX, Settings.pageTarget(curPage))
     }
 
     // ── 壁纸边缘长按后临时出现的底部快捷滑条（细、半透明、自动消失） ──
@@ -763,7 +763,7 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onStopTrackingTouch(s: android.widget.SeekBar?) {
                     wallSliderDragging = false
-                    Settings.setWallPanPos(wallPanX)
+                    Settings.setWallPanPos(wallPanX, Settings.pageTarget(curPage))
                     scheduleWallSliderHide()
                 }
             })
@@ -1161,6 +1161,8 @@ class MainActivity : AppCompatActivity() {
                     Settings.setCurrentPage(curPage)
                     val box = findViewById<FrameLayout>(R.id.rowsBox)
                     box.animate().alpha(0f).setDuration(90).withEndAction {
+                        // 每个页面有独立底图：切换页面后重新应用该页的壁纸/视频/遮罩/取景
+                        applyLook()
                         renderFolders()
                         buildPageBar()
                         box.animate().alpha(1f).setDuration(170).start()
@@ -1641,19 +1643,8 @@ class MainActivity : AppCompatActivity() {
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                 ))
             }
-            // 视频卡不再整张压 45% 黑（画面会太阴暗）；改成上下渐变暗角：
-            // 顶部托住标题、底部托住日期/摘要，中间保持视频原亮度
-            val scrim = View(this)
-            // 只留很轻的上下渐变暗角（顶部 15% → 中间 0% → 底部 35%），中间保持视频原亮度；
-            // 文字可读性交给文字阴影，不再把整张封面压暗
-            val grad = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x26000000, 0x00000000, 0x59000000)
-            )
-            scrim.background = grad
-            block.addView(scrim, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-            ))
+            // 视频卡不再整张压暗，也不加渐变暗角：视频保持 100% 原亮度
+            // 文字可读性只靠紧贴字形的细阴影（见下方 setShadowLayer），不形成灰色“纸底”
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1667,7 +1658,9 @@ class MainActivity : AppCompatActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             if (cardMedia != null) {
-                setShadowLayer(dp(4.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0xE0000000.toInt())
+                // 注意 setShadowLayer 的半径是像素，不是 dp；之前传 dp(4.5)=16px 形成大片灰晕像灰纸底。
+                // 现在只用 ~1dp 紧贴字形的暗边，既清楚又不发灰。
+                setShadowLayer(dp(1.0f).toFloat(), 0f, dp(0.4f).toFloat(), 0xE0000000.toInt())
             }
         }
         content.addView(nameView)
@@ -1681,7 +1674,9 @@ class MainActivity : AppCompatActivity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setLineSpacing(dp(1.5f).toFloat(), 1f)
                 if (cardMedia != null) {
-                    setShadowLayer(dp(4.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0xE0000000.toInt())
+                    // 注意 setShadowLayer 的半径是像素，不是 dp；之前传 dp(4.5)=16px 形成大片灰晕像灰纸底。
+                // 现在只用 ~1dp 紧贴字形的暗边，既清楚又不发灰。
+                setShadowLayer(dp(1.0f).toFloat(), 0f, dp(0.4f).toFloat(), 0xE0000000.toInt())
                 }
             }
             val lpEx = LinearLayout.LayoutParams(
@@ -1702,7 +1697,9 @@ class MainActivity : AppCompatActivity() {
             textSize = 11f
             letterSpacing = 0.08f
             if (cardMedia != null) {
-                setShadowLayer(dp(4.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0xE0000000.toInt())
+                // 注意 setShadowLayer 的半径是像素，不是 dp；之前传 dp(4.5)=16px 形成大片灰晕像灰纸底。
+                // 现在只用 ~1dp 紧贴字形的暗边，既清楚又不发灰。
+                setShadowLayer(dp(1.0f).toFloat(), 0f, dp(0.4f).toFloat(), 0xE0000000.toInt())
             }
         }
         val lp2 = FrameLayout.LayoutParams(
@@ -3344,14 +3341,16 @@ class MainActivity : AppCompatActivity() {
         val bgBase = findViewById<View>(R.id.bgBase)
         val bgScrim = findViewById<View>(R.id.bgScrim)
         val video = findViewById<android.view.TextureView>(R.id.bgVideo)
-        val w = Settings.wall("page")
+        if (curPage > 0) Settings.ensurePageProfile(this, curPage)
+        val target = Settings.pageTarget(curPage)
+        val w = Settings.wall(target)
         val dyn = DynamicWall.kind(w)
-        val dynFile = DynamicWall.pageFile(filesDir, w)
+        val dynFile = DynamicWall.pageFile(filesDir, w, target)
         if (dyn.isNotEmpty() && dynFile.exists() && dynFile.length() > 0) {
             // 动态壁纸：底层纸色 + 遮罩照常显示，壁纸层换成 GIF/视频
-            bgBase.background = Settings.presetDrawable(0, "page")
-            bgScrim.setBackgroundColor(Settings.paperColor("page"))
-            bgScrim.alpha = Settings.scrim("page") / 100f
+            bgBase.background = Settings.presetDrawable(0, target)
+            bgScrim.setBackgroundColor(Settings.paperColor(target))
+            bgScrim.alpha = Settings.scrim(target) / 100f
             wallExtraX = 0f
             if (dyn == "gif") {
                 stopWallVideo(video, hide = true)
@@ -3375,9 +3374,9 @@ class MainActivity : AppCompatActivity() {
             DynamicWall.stopAnimated(animatedWall)
             animatedWall = null
             stopWallVideo(video, hide = true)
-            Settings.applyLook(this, "page", bg, bgBase, bgScrim)
+            Settings.applyLook(this, target, bg, bgBase, bgScrim)
             if (bg.visibility == View.VISIBLE) {
-                wallPanX = Settings.wallPanPos()
+                wallPanX = Settings.wallPanPos(target)
                 bg.scaleType = ImageView.ScaleType.MATRIX
                 applyWallpaperPanMatrix()
                 bg.post { applyWallpaperPanMatrix() }
@@ -3386,7 +3385,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         // 首页已有全屏 bgImage/视频：状态栏只用纸色，避免同一张壁纸画两遍产生重影
-        Settings.applyStatusBarFlat(this, "page")
+        Settings.applyStatusBarFlat(this, target)
         val deco = w == "none" || w == "0"
         findViewById<View>(R.id.markView).visibility = if (deco) View.VISIBLE else View.GONE
         findViewById<View>(R.id.hairLine).visibility = if (deco) View.VISIBLE else View.GONE

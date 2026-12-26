@@ -30,6 +30,8 @@ class LookActivity : AppCompatActivity() {
     private lateinit var lookBar: LookBar
     private var themeVersion = -1
     private var panSpeedLabel: TextView? = null
+    private var pageId: Long = -1L
+    private var pageTarget = "page"
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
@@ -83,13 +85,13 @@ class LookActivity : AppCompatActivity() {
 
     private fun setDynamicFromUri(uri: Uri, kind: String) {
         val w = DynamicWall.wallValue(kind)
-        val dest = DynamicWall.pageFile(filesDir, w)
+        val dest = DynamicWall.pageFile(filesDir, w, pageTarget)
         if (!DynamicWall.copyUri(this, uri, dest)) {
             toast("壁纸读取失败")
             return
         }
-        Settings.setWall("page", w)
-        Settings.applyStatusBar(this, "page")
+        Settings.setWall(pageTarget, w)
+        Settings.applyStatusBar(this, pageTarget)
         lookBar.rebuild()
         toast(if (kind == "video") "已设置视频壁纸（静音循环）" else "已设置动态图壁纸")
         if (kind == "video") {
@@ -108,10 +110,10 @@ class LookActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             if (res.resultCode == RESULT_OK) {
                 val fx = res.data?.getFloatExtra("focusX", 0.5f) ?: 0.5f
-                Settings.setWall("page", "custom")
-                // 取景框中心在整张图上的位置 → 首页初始 pan 位置（滑条/边缘平移从这里开始）
-                Settings.setWallPanPos(fx.coerceIn(0f, 1f))
-                Settings.applyStatusBar(this, "page")
+                Settings.setWall(pageTarget, "custom")
+                // 取景框中心在整张图上的位置 → 该页面初始 pan 位置（滑条/边缘平移从这里开始）
+                Settings.setWallPanPos(fx.coerceIn(0f, 1f), pageTarget)
+                Settings.applyStatusBar(this, pageTarget)
                 lookBar.rebuild()
             }
         }
@@ -137,10 +139,13 @@ class LookActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Settings.init(this)
         Repo.init(this)
+        pageId = intent.getLongExtra("pageId", -1L)
+        Settings.ensurePageProfile(this, pageId)
+        pageTarget = Settings.pageTarget(pageId)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Settings.paperColor("page"))
+            setBackgroundColor(Settings.paperColor(pageTarget))
         }
 
         // ── 标题栏 ──
@@ -183,11 +188,11 @@ class LookActivity : AppCompatActivity() {
         body.addView(inner)
         lookBar = LookBar(
             this,
-            { Settings.wall("page") },
-            { Settings.setWall("page", it) },
-            "page",
-            { Settings.customFile(this, "page") },
-            { Settings.applyStatusBar(this, "page") },
+            { Settings.wall(pageTarget) },
+            { Settings.setWall(pageTarget, it) },
+            pageTarget,
+            { Settings.customFile(this, pageTarget) },
+            { Settings.applyStatusBar(this, pageTarget) },
             {
                 pickMedia.launch(
                     androidx.activity.result.PickVisualMediaRequest(
@@ -195,7 +200,7 @@ class LookActivity : AppCompatActivity() {
                     )
                 )
             },
-            cardOpTarget = "page"
+            cardOpTarget = pageTarget
         )
         lookBar.attach(inner)
         body.addView(wallPanSpeedEntry())
@@ -263,7 +268,7 @@ class LookActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         )
         setContentView(root)
-        Settings.applyStatusBar(this, "page")
+        Settings.applyStatusBar(this, pageTarget)
         findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }
     }
 
@@ -279,7 +284,7 @@ class LookActivity : AppCompatActivity() {
             recreate()
             return
         }
-        Settings.applyStatusBar(this, "page")
+        Settings.applyStatusBar(this, pageTarget)
         updateFontLabel()          // 从字体对话框回来时刷新标签
         updateSizeLabel()
         updatePanSpeedLabel()
@@ -608,6 +613,7 @@ class LookActivity : AppCompatActivity() {
                 Intent(this, CropActivity::class.java)
                     .putExtra("src", src.absolutePath)
                     .putExtra("target", "page")
+                    .putExtra("outPath", Settings.customFile(this, pageTarget).absolutePath)
             )
         } catch (e: Exception) {
             Logs.e("LookActivity", e, "壁纸图片读取失败")
