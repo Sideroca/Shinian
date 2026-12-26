@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<link rel="stylesheet" href="katex.min.css">
+<script src="katex.min.js"></script>
+<script src="mhchem.min.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  #out { display: inline-block; padding: 4px; line-height: 1.15; }
+  .katex-display { margin: 0 !important; }
+</style>
+</head>
+<body>
+<div id="out"></div>
+<script>
+function renderMath(tex, display, color, fontSizePx) {
+  var el = document.getElementById('out');
+  el.style.color = color || '#222222';
+  el.style.fontSize = (fontSizePx || 16) + 'px';
+  el.innerHTML = '';
+  var err = false;
+  try {
+    katex.render(tex, el, {
+      displayMode: !!display,
+      throwOnError: false,
+      strict: 'ignore',
+      trust: false,
+      output: 'html'
+    });
+    var bad = el.querySelector('.katex-error');
+    if (bad) err = true;
+  } catch (e) {
+    el.textContent = '[公式错误] ' + (e && e.message ? e.message : 'LaTeX error');
+    err = true;
+  }
+  var k = el.querySelector('.katex') || el;
+  var r = k.getBoundingClientRect();
+  var er = el.getBoundingClientRect();
+  var w = Math.ceil(Math.max(r.width, er.width, el.scrollWidth));
+  var h = Math.ceil(Math.max(r.height, er.height, el.scrollHeight));
+  return JSON.stringify({ w: w, h: h, err: err });
+}
+</script>
+</body>
+</html>

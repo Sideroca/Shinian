@@ -528,6 +528,9 @@ object Settings {
     fun setFoldLabelStyle(v: Int) { sp.edit().putInt("fold_label_style", v.coerceIn(0, 2)).apply() }
     fun foldChipAlphaPct(): Int = sp.getInt("fold_chip_alpha", 100).coerceIn(30, 100)
     fun setFoldChipAlphaPct(v: Int) { sp.edit().putInt("fold_chip_alpha", v.coerceIn(30, 100)).apply() }
+    /** 折叠完成后是否立刻弹出标题输入框（默认开） */
+    fun foldAskTitle(): Boolean = sp.getBoolean("fold_ask_title", true)
+    fun setFoldAskTitle(v: Boolean) { sp.edit().putBoolean("fold_ask_title", v).apply() }
 
     // ===== 自定义外观：光标 / 删除音效 =====
     // 默认用系统细线：位置由系统负责，最稳。想要火把/导入图再去「自定义外观」选。

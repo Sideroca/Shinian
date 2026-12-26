@@ -17,6 +17,8 @@ object RichText {
 
     /** 折叠占位字符（Unicode 私有区，正常文字里不会出现）。渲染由 [FoldSpan] 接管。 */
     const val FOLD_MARK: Char = '\uE000'
+    /** 公式占位字符。渲染由 [MathSpan] 接管。 */
+    const val MATH_MARK: Char = '\uE001'
 
     fun fromPlain(text: String): String = toJson(SpannableStringBuilder(text), 1f)
 
@@ -44,6 +46,31 @@ object RichText {
         return t
     }
 
+    /** 摘要/预览用：折叠内容展开，公式占位符还原成 $...$ / $$...$$ 源码 */
+    fun expandedAll(rawText: String, spans: JSONArray?): String {
+        if (spans == null) return rawText
+        if (rawText.indexOf(FOLD_MARK) < 0 && rawText.indexOf(MATH_MARK) < 0) return rawText
+        val reps = ArrayList<Pair<Int, String>>()
+        for (i in 0 until spans.length()) {
+            val e = spans.optJSONArray(i) ?: continue
+            val st = e.optInt(1, -1)
+            if (st !in rawText.indices) continue
+            when (e.optString(0)) {
+                "FOLD" -> if (rawText[st] == FOLD_MARK) reps.add(st to foldTextOf(e))
+                "MATH" -> if (rawText[st] == MATH_MARK) {
+                    val tex = e.optString(3)
+                    val disp = e.optInt(4, 0) == 1
+                    reps.add(st to if (disp) " $$" + tex + "$$ " else " $" + tex + "$ ")
+                }
+            }
+        }
+        var t = rawText
+        reps.sortedByDescending { it.first }.forEach { (at, s) ->
+            if (at in t.indices) t = t.substring(0, at) + s + t.substring(at + 1)
+        }
+        return t
+    }
+
     /**
      * 纯文本（摘要 / 搜索片段 / 分享用）。**折叠的内容会被展开** —— 折叠只是"视图"，导出要完整。
      */
@@ -52,7 +79,7 @@ object RichText {
         if (json.isBlank()) return ""
         return try {
             val j = JSONObject(json)
-            expanded(j.optString("t", ""), j.optJSONArray("s")).replace("\uFFFC", "［图片］")
+            expandedAll(j.optString("t", ""), j.optJSONArray("s")).replace("\uFFFC", "［图片］")
         } catch (e: Exception) {
             // 摘要层也不能静默变空：至少退回原始文本，别让首页/搜索看起来“笔记没了”
             Logs.e("RichText", e, "plain() 解析失败，回退原始文本")
@@ -90,7 +117,8 @@ object RichText {
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
                     is ParagraphSizeHintSpan -> arr.put(entry("PS", st, en, s.size))
                     is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
-                    is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density)))
+                    is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density), s.title))
+                    is MathSpan -> arr.put(mathEntry(st, en, s.latex, s.display))
                 }
             }
         }
@@ -126,12 +154,25 @@ object RichText {
      *
      * 另外，原文也仍然**挂在 span 上**（FoldSpan.hidden），所以它跟着文字走、不会错位。
      */
-    private fun foldEntry(start: Int, end: Int, innerJson: String): JSONArray {
+    /** 公式条目：[ "MATH", start, end, latex, display(0/1) ] */
+    private fun mathEntry(start: Int, end: Int, latex: String, display: Boolean): JSONArray {
+        val a = JSONArray()
+        a.put("MATH")
+        a.put(start)
+        a.put(end)
+        a.put(latex)
+        a.put(if (display) 1 else 0)
+        return a
+    }
+
+    private fun foldEntry(start: Int, end: Int, innerJson: String, title: String): JSONArray {
         val a = JSONArray()
         a.put("FOLD")
         a.put(start)
         a.put(end)
         a.put(innerJson)
+        // 第 5 项：用户自定义折叠标题（旧数据没有 → 空串 = 自动显示隐藏内容首行）
+        if (title.isNotEmpty()) a.put(title) else a.put("")
         return a
     }
 
@@ -281,6 +322,15 @@ object RichText {
                             }
                         }
                     }
+                    "MATH" -> {
+                        val latex = e.optString(3, "")
+                        if (latex.isNotEmpty()) {
+                            sb.setSpan(
+                                MathSpan(latex, e.optInt(4, 0) == 1, density),
+                                st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                        }
+                    }
                     "FOLD" -> {
                         val raw = e.optString(3, "")
                         if (raw.isNotEmpty()) {
@@ -292,7 +342,7 @@ object RichText {
                             }
                             if (hid.isNotEmpty()) {
                                 sb.setSpan(
-                                    FoldSpan(hid, density),
+                                    FoldSpan(hid, density, e.optString(4, "")),
                                     st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                                 )
                             }

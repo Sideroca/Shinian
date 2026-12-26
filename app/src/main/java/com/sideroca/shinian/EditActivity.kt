@@ -93,6 +93,7 @@ class EditActivity : AppCompatActivity() {
     private var fmtDrawerAnimator: android.animation.ValueAnimator? = null
     private var fmtBarHeight = 0
     private val paperBackdropButtons = ArrayList<TextView>()
+    private lateinit var mathRenderer: MathRenderer
 
     private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) startCropFor(uri)
@@ -147,6 +148,7 @@ class EditActivity : AppCompatActivity() {
         Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_edit)
+        mathRenderer = MathRenderer(this)
         Settings.init(this)
         Repo.init(this)
         noteId = intent.getLongExtra("id", -1L)
@@ -197,6 +199,9 @@ class EditActivity : AppCompatActivity() {
         etContent.onImageTap = { span -> showImageViewer(span) }
         etContent.onImageLongPress = { span -> showImageSizeDialog(span) }
         etContent.onFoldTap = { span -> expandFold(span) }
+        etContent.onFoldLongPress = { span -> showFoldTitleDialog(span) }
+        etContent.onMathTap = { span -> showFormulaDialog(span) }
+        etContent.postDelayed({ scheduleMathRenders() }, 80)
         etContent.onPlainPaste = { txt ->
             // Gemini 诗歌复制后每行带 >；提示用户「清理」里有一键去掉
             if (Cleanup.geminiQuote().regex.containsMatchIn(txt)) {
@@ -313,10 +318,11 @@ class EditActivity : AppCompatActivity() {
         val dRow1 = findViewById<FormatRow>(R.id.fmtDrawerRow1)
         val dRow2 = findViewById<FormatRow>(R.id.fmtDrawerRow2)
         val dRow3 = findViewById<FormatRow>(R.id.fmtDrawerRow3)
+        val dRow4 = findViewById<FormatRow>(R.id.fmtDrawerRow4)
         fmtRow1.onAnyDown = { captureToolbarSelection() }
         fmtRow1.onPullUp = { openFmtDrawer() }
         fmtRow1.onPullDown = { closeFmtDrawer() }
-        for (row in listOf(dRow1, dRow2, dRow3)) {
+        for (row in listOf(dRow1, dRow2, dRow3, dRow4)) {
             row.onAnyDown = { captureToolbarSelection() }
             row.onPullDown = { closeFmtDrawer() }
         }
@@ -399,11 +405,20 @@ class EditActivity : AppCompatActivity() {
                 paperBackdropButtons.add(pb)
                 pb
             }
+            19 -> fmtButton("公式", targetRow = row, gridCell = grid, gridLast = last) {
+                showFormulaDialog(null)
+            }
             else -> error("unknown toolbar tool $idx")
         }
         fun addTools(row: LinearLayout, indexes: IntRange, grid: Boolean) {
-            for (idx in indexes) {
-                addTool(row, idx, grid, grid && idx == indexes.last)
+            val list = indexes.toList()
+            for ((pos, idx) in list.withIndex()) {
+                addTool(row, idx, grid, grid && pos == list.lastIndex)
+            }
+        }
+        fun addToolList(row: LinearLayout, indexes: List<Int>) {
+            for ((pos, idx) in indexes.withIndex()) {
+                addTool(row, idx, true, pos == indexes.lastIndex)
             }
         }
 
@@ -413,12 +428,14 @@ class EditActivity : AppCompatActivity() {
         addTools(fmtRow1, 2..6, grid = false)
         btnTextColor = fmtRow1.getChildAt(5) as TextView
         updateTextColorButton()
-        addTools(fmtRow1, 7..18, grid = false)
+        addTools(fmtRow1, 7..19, grid = false)
 
-        // 3 行完整操作面板
-        addTools(dRow1, 0..6, grid = true)
-        addTools(dRow2, 7..12, grid = true)
-        addTools(dRow3, 13..18, grid = true)
+        // 4 行完整操作面板（每行 5 键，按功能分组）：
+        // B I U S 阴影 | 字色 透明 A- A+ 缩进 | ❝ — 段距 纸底 清理 | 插图 折叠 黑洞·预览 黑洞·吞噬 公式
+        addToolList(dRow1, listOf(0, 1, 2, 3, 4))
+        addToolList(dRow2, listOf(5, 6, 7, 8, 17))
+        addToolList(dRow3, listOf(9, 10, 11, 18, 12))
+        addToolList(dRow4, listOf(13, 14, 15, 16, 19))
         updatePaperBackdropButtons()
     }
 
@@ -1053,11 +1070,11 @@ class EditActivity : AppCompatActivity() {
             // STRIKE 不用系统标志：StrikeLabel 自己画（更粗、更长）
             Fmt.STRIKE, Fmt.PLAIN -> {}
         }
-        // 高度统一 + 单字符做正方形；抽屉里则做成等宽 4 列的键盘按键
-        val h = if (gridCell) dp(40f) else dp(38f)
+        // 高度统一 + 单字符做正方形；面板里做成等宽 5 列（末行 4 列）的键盘按键，间距放松一些
+        val h = if (gridCell) dp(44f) else dp(38f)
         val lp = if (gridCell) {
             LinearLayout.LayoutParams(0, h, 1f).apply {
-                marginEnd = if (gridLast) 0 else dp(6f)
+                marginEnd = if (gridLast) 0 else dp(8f)
             }
         } else {
             LinearLayout.LayoutParams(
@@ -1967,10 +1984,16 @@ class EditActivity : AppCompatActivity() {
 
     private fun showFoldCard(anchor: TextView?) {
         showToolCard(anchor) { parent, dismiss ->
-            toolCardHeader(parent, "折叠样式", "折叠后的胶囊标记外观 · 已有折叠实时更新")
-            cardChoices(parent, "胶囊文案", listOf("▸ N 行", "… N 行", "折叠 N 行"), Settings.foldLabelStyle()) {
-                Settings.setFoldLabelStyle(it); etContent.invalidate()
+            toolCardHeader(parent, "折叠样式", "点气泡展开；长按气泡可输入/修改标题")
+            val cb = android.widget.CheckBox(this).apply {
+                text = "折叠完成后弹出标题输入（不填则显示内容首行）"
+                textSize = 12f
+                setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+                isChecked = Settings.foldAskTitle()
+                setPadding(0, dp(4f), 0, 0)
+                setOnCheckedChangeListener { _, on -> Settings.setFoldAskTitle(on) }
             }
+            parent.addView(cb)
             cardSlider(parent, "胶囊不透明度", Settings.foldChipAlphaPct(), 30, 100, 5, fmt = { "$it%" }) {
                 Settings.setFoldChipAlphaPct(it); etContent.invalidate()
             }
@@ -1986,6 +2009,195 @@ class EditActivity : AppCompatActivity() {
                 dismiss()
             }
         }
+    }
+
+    // ───────────────────────── 离线 KaTeX 公式 ─────────────────────────
+
+    private fun scheduleMathRenders() {
+        if (!::mathRenderer.isInitialized || !::etContent.isInitialized) return
+        val t = etContent.text ?: return
+        if (t.isEmpty()) return
+        val color = etContent.currentTextColor.takeIf { it != 0 }
+            ?: Themes.color(this, R.attr.cNoteInk)
+        val fs = etContent.textSize.takeIf { it > 0f } ?: (15f * d)
+        for (s in t.getSpans(0, t.length, MathSpan::class.java)) {
+            if (s.queued) continue
+            if (s.bitmap != null && s.renderedColor == color) continue
+            s.queued = true
+            mathRenderer.render(s.latex, s.display, color, fs) { bmp, err ->
+                s.queued = false
+                s.bitmap = bmp
+                s.error = err
+                s.renderedColor = color
+                if (::etContent.isInitialized) {
+                    etContent.requestLayout()
+                    etContent.invalidate()
+                    // 如果渲染期间主题/字色变了，再补一次
+                    etContent.post { scheduleMathRenders() }
+                }
+            }
+        }
+    }
+
+    private fun showFormulaDialog(editSpan: MathSpan?) {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(8f), dp(18f), dp(4f))
+        }
+        val input = EditText(this).apply {
+            hint = "输入 LaTeX，例如 \\frac{a}{b}、E=mc^2、\\ce{H2O}"
+            setText(editSpan?.latex ?: "")
+            setSelection(text.length)
+            textSize = 14f
+            minLines = 3
+            gravity = Gravity.TOP or Gravity.START
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@EditActivity, R.attr.cSub))
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        val displayCb = android.widget.CheckBox(this).apply {
+            text = "独立公式（居中独占一行）"
+            textSize = 12.5f
+            isChecked = editSpan?.display ?: false
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+            setPadding(0, dp(6f), 0, dp(2f))
+        }
+        val preview = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            maxHeight = dp(170f)
+            minimumHeight = dp(44f)
+            setPadding(0, dp(2f), 0, dp(2f))
+        }
+        val status = TextView(this).apply {
+            text = "预览会在输入停止约 0.3 秒后刷新 · 点正文里的公式可再次编辑"
+            textSize = 11f
+            setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
+            setPadding(0, dp(2f), 0, 0)
+        }
+        wrap.addView(input, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        wrap.addView(displayCb)
+        wrap.addView(preview, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        wrap.addView(status)
+
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var previewRunnable: Runnable? = null
+        var dlgRef: AlertDialog? = null
+        fun requestPreview() {
+            previewRunnable?.let { handler.removeCallbacks(it) }
+            val r = Runnable {
+                val tex = input.text.toString()
+                if (tex.isBlank()) {
+                    preview.setImageDrawable(null)
+                    status.text = "输入 LaTeX 后显示预览"
+                    return@Runnable
+                }
+                val color = Themes.color(this@EditActivity, R.attr.cNoteInk)
+                val fs = android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP, 15f, resources.displayMetrics
+                )
+                mathRenderer.render(tex, displayCb.isChecked, color, fs) { bmp, err ->
+                    if (dlgRef?.isShowing != true) return@render
+                    preview.setImageBitmap(bmp)
+                    status.text = when {
+                        err != null -> "⚠ " + err + "（仍可插入，会尽量显示）"
+                        else -> "预览 · 离线 KaTeX"
+                    }
+                }
+            }
+            previewRunnable = r
+            handler.postDelayed(r, 320L)
+        }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = requestPreview()
+        })
+        displayCb.setOnCheckedChangeListener { _, _ -> requestPreview() }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (editSpan == null) "插入公式" else "编辑公式")
+            .setView(android.widget.ScrollView(this).apply { addView(wrap) })
+            .setPositiveButton(if (editSpan == null) "插入" else "保存") { _, _ ->
+                val tex = input.text.toString().trim()
+                if (tex.isEmpty()) {
+                    Toast.makeText(this, "请先输入 LaTeX 公式", Toast.LENGTH_SHORT).show()
+                } else {
+                    applyFormula(editSpan, tex, displayCb.isChecked)
+                }
+            }
+            .setNegativeButton("取消", null)
+        if (editSpan != null) {
+            builder.setNeutralButton("删除") { _, _ -> deleteFormula(editSpan) }
+        }
+        val dlg = builder.create()
+        dlgRef = dlg
+        dlg.setOnDismissListener {
+            handler.removeCallbacksAndMessages(null)
+        }
+        dlg.setOnShowListener {
+            input.requestFocus()
+            dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            if (input.text.isNotEmpty()) requestPreview()
+        }
+        dlg.show()
+    }
+
+    private fun applyFormula(editSpan: MathSpan?, latex: String, display: Boolean) {
+        val t = etContent.text ?: return
+        commit()
+        if (editSpan != null) {
+            val st = t.getSpanStart(editSpan)
+            val en = t.getSpanEnd(editSpan)
+            if (st >= 0 && en > st) {
+                t.removeSpan(editSpan)
+                t.replace(st, en, RichText.MATH_MARK.toString())
+                val ns = MathSpan(latex, display, d)
+                t.setSpan(ns, st, st + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                etContent.setSelection((st + 1).coerceAtMost(t.length))
+            }
+        } else {
+            val sel = effectiveSelection()
+            val a = (sel?.first ?: etContent.selectionStart).coerceIn(0, t.length)
+            val b = (sel?.second ?: etContent.selectionStart).coerceIn(a, t.length)
+            val mark = RichText.MATH_MARK.toString()
+            val ins = when {
+                !display -> mark
+                a > 0 && t[a - 1] != '\n' -> "\n$mark\n"
+                else -> "$mark\n"
+            }
+            t.replace(a, b, ins)
+            val pos = a + ins.indexOf(RichText.MATH_MARK)
+            val ns = MathSpan(latex, display, d)
+            t.setSpan(ns, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            etContent.setSelection((pos + 1).coerceAtMost(t.length))
+        }
+        etContent.requestLayout()
+        etContent.invalidate()
+        scheduleMathRenders()
+        autoSave()
+    }
+
+    private fun deleteFormula(span: MathSpan) {
+        val t = etContent.text ?: return
+        val st = t.getSpanStart(span)
+        val en = t.getSpanEnd(span)
+        if (st < 0 || en <= st) return
+        commit()
+        t.removeSpan(span)
+        t.replace(st, en, "")
+        etContent.requestLayout()
+        etContent.invalidate()
+        autoSave()
     }
 
     private fun showIndentCard(anchor: TextView?) {
@@ -3874,6 +4086,7 @@ class EditActivity : AppCompatActivity() {
         suppress = false
         rebuildFolds()          // undo/redo 会整体换文本，登记表要跟着重建
         applyParagraphGaps()
+        scheduleMathRenders()
         scheduleFloatRefresh(true)
         prevSnap = snapshot()
         lastChangeAt = System.currentTimeMillis()
@@ -4222,9 +4435,55 @@ class EditActivity : AppCompatActivity() {
         autoSave()
         Toast.makeText(
             this,
-            "已折叠 " + span.lines() + " 行（首行保留）· 点它展开",
+            "已折叠 " + span.lines() + " 行（首行保留）· 点气泡展开，长按改标题",
             Toast.LENGTH_SHORT
         ).show()
+        if (Settings.foldAskTitle()) showFoldTitleDialog(span, isNew = true)
+    }
+
+    /** 修改折叠气泡里的标题（留空则自动显示被折叠内容的第一行） */
+    private fun showFoldTitleDialog(span: FoldSpan, isNew: Boolean = false) {
+        val input = EditText(this).apply {
+            setText(span.title)
+            hint = "折叠标题（留空则显示内容首行）"
+            isSingleLine = true
+            textSize = 15f
+            setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@EditActivity, R.attr.cSub))
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            setSelection(text.length)
+        }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(10f), dp(18f), dp(2f))
+            addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(TextView(this@EditActivity).apply {
+                text = "气泡内显示这段标题；不填则显示被折叠内容的第一行"
+                textSize = 11f
+                setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
+                setPadding(0, dp(6f), 0, 0)
+            })
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(if (isNew) "给折叠加个标题" else "修改折叠标题")
+            .setView(wrap)
+            .setPositiveButton("保存") { _, _ ->
+                span.title = input.text.toString().replace('\n', ' ').trim()
+                etContent.requestLayout()
+                etContent.invalidate()
+                autoSave()
+            }
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            input.requestFocus()
+            dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        }
+        dlg.show()
     }
 
     /** 展开：把藏起来的原文放回去，并删掉占位字符 */
@@ -4248,6 +4507,7 @@ class EditActivity : AppCompatActivity() {
             foldFixing = false
         }
         autoSave()
+        scheduleMathRenders()
     }
 
     /** 重新登记所有折叠标记（打开笔记后、undo/redo 之后都要调用） */
@@ -4595,6 +4855,7 @@ class EditActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::mathRenderer.isInitialized) mathRenderer.destroy()
         fmtDrawerAnimator?.cancel()
         fmtDrawerAnimator = null
         flushPendingHoleDelete()
@@ -4677,6 +4938,7 @@ class EditActivity : AppCompatActivity() {
         val alpha = Settings.noteTextAlpha(noteId).coerceIn(0, 100) / 100f
         etTitle.alpha = alpha
         etContent.alpha = alpha
+        if (::mathRenderer.isInitialized) etContent.post { scheduleMathRenders() }
     }
 
     private var lastLookTap = 0L

@@ -41,7 +41,16 @@ class NoteEditText @JvmOverloads constructor(
 
     /** 点中折叠标记时回调（用来展开它） */
     var onFoldTap: ((FoldSpan) -> Unit)? = null
+    /** 长按折叠胶囊时回调（用来修改气泡里的标题） */
+    var onFoldLongPress: ((FoldSpan) -> Unit)? = null
+    /** 点击公式时回调（用来重新编辑 LaTeX） */
+    var onMathTap: ((MathSpan) -> Unit)? = null
+    private var pendingMath: MathSpan? = null
     private var pendingFold: FoldSpan? = null
+    private var foldLongPress: Runnable? = null
+    private var foldLongPressed = false
+    private var foldDownX = 0f
+    private var foldDownY = 0f
 
     /** 删除引燃时回调（用于音效等） */
     var onBurn: (() -> Unit)? = null
@@ -506,10 +515,16 @@ class NoteEditText @JvmOverloads constructor(
                             beginImagePress(sp[0], event.x, event.y)
                             return true
                         }
-                        // 折叠标记：点它 = 展开
+                        // 折叠标记：点它 = 展开；长按 = 改气泡标题
                         val fd = t.getSpans(off, off, FoldSpan::class.java)
                         if (fd.isNotEmpty() && inside(event.x, off, chipWidth(fd[0], off))) {
-                            pendingFold = fd[0]
+                            beginFoldPress(fd[0], event.x, event.y)
+                            return true
+                        }
+                        // 公式：点它 = 重新编辑 LaTeX
+                        val ms = t.getSpans(off, off, MathSpan::class.java)
+                        if (ms.isNotEmpty()) {
+                            pendingMath = ms[0]
                             return true
                         }
                     }
@@ -522,6 +537,17 @@ class NoteEditText @JvmOverloads constructor(
                     return true
                 }
                 if (imageLongPressed) return true
+                if (pendingMath != null) {
+                    pendingMath = null
+                    return true
+                }
+                if (pendingFold != null) {
+                    val dx = event.x - foldDownX
+                    val dy = event.y - foldDownY
+                    val slop = 9f * resources.displayMetrics.density
+                    if (!foldLongPressed && dx * dx + dy * dy > slop * slop) cancelFoldPress()
+                    return true
+                }
                 if (pending != null) {
                     val dx = event.x - imageDownX
                     val dy = event.y - imageDownY
@@ -549,17 +575,25 @@ class NoteEditText @JvmOverloads constructor(
                     onImageTap?.invoke(sp)
                     return true
                 }
+                val ms = pendingMath
+                pendingMath = null
+                if (ms != null) {
+                    onMathTap?.invoke(ms)
+                    return true
+                }
                 val fd = pendingFold
-                pendingFold = null
+                val wasLong = foldLongPressed
+                cancelFoldPress()
                 if (fd != null) {
-                    onFoldTap?.invoke(fd)
+                    if (!wasLong) onFoldTap?.invoke(fd)
                     return true
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
                 holdingHole = false
                 cancelImagePress()
-                pendingFold = null
+                pendingMath = null
+                cancelFoldPress()
             }
         }
         return super.onTouchEvent(event)
@@ -591,8 +625,33 @@ class NoteEditText @JvmOverloads constructor(
         pending = null
     }
 
+    private fun beginFoldPress(span: FoldSpan, x: Float, y: Float) {
+        cancelFoldPress()
+        pendingFold = span
+        foldLongPressed = false
+        foldDownX = x
+        foldDownY = y
+        val r = Runnable {
+            if (pendingFold === span && isAttachedToWindow) {
+                foldLongPressed = true
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                onFoldLongPress?.invoke(span)
+            }
+        }
+        foldLongPress = r
+        imagePressHandler.postDelayed(r, 460)
+    }
+
+    private fun cancelFoldPress() {
+        foldLongPress?.let { imagePressHandler.removeCallbacks(it) }
+        foldLongPress = null
+        foldLongPressed = false
+        pendingFold = null
+    }
+
     override fun onDetachedFromWindow() {
         cancelImagePress()
+        cancelFoldPress()
         super.onDetachedFromWindow()
     }
 

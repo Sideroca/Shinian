@@ -39,6 +39,46 @@ class LookActivity : AppCompatActivity() {
         if (uri != null) startCropFor(uri)
     }
 
+    private val pickDynGif = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) setDynamicFromUri(uri, "gif")
+    }
+    private val pickDynVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) setDynamicFromUri(uri, "video")
+    }
+
+    private fun setDynamicFromUri(uri: Uri, kind: String) {
+        val w = DynamicWall.wallValue(kind)
+        val dest = DynamicWall.pageFile(filesDir, w)
+        if (!DynamicWall.copyUri(this, uri, dest)) {
+            toast("动态壁纸读取失败")
+            return
+        }
+        Settings.setWall("page", w)
+        Settings.applyStatusBar(this, "page")
+        lookBar.rebuild()
+        toast(if (kind == "video") "已设置视频壁纸（静音循环）" else "已设置动态图壁纸")
+    }
+
+    private fun askDynamicWall() {
+        val items = arrayOf("GIF / 动态图（WebP / APNG）", "视频（MP4 / WebM 等，静音循环）", "清除动态壁纸")
+        AlertDialog.Builder(this)
+            .setTitle("动态壁纸 · 首页")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> pickDynGif.launch("image/*")
+                    1 -> pickDynVideo.launch("video/*")
+                    else -> {
+                        Settings.setWall("page", "0")
+                        Settings.applyStatusBar(this, "page")
+                        lookBar.rebuild()
+                        toast("已清除动态壁纸")
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private val cropResult =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             if (res.resultCode == RESULT_OK) {
@@ -120,7 +160,8 @@ class LookActivity : AppCompatActivity() {
             { Settings.customFile(this, "page") },
             { Settings.applyStatusBar(this, "page") },
             { pickWall.launch("image/*") },
-            cardOpTarget = "page"
+            cardOpTarget = "page",
+            onPickDynamic = { askDynamicWall() }
         )
         lookBar.attach(inner)
         body.addView(wallPanSpeedEntry())

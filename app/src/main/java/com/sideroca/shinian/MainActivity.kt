@@ -125,6 +125,11 @@ class MainActivity : AppCompatActivity() {
     // ===== 首页壁纸边缘长按慢速平移（笔记/卡片保持不动）=====
     private var wallPanX = 0.5f
     private var wallExtraX = 0f
+    private var animatedWall: android.graphics.drawable.AnimatedImageDrawable? = null
+    private var wallPlayer: android.media.MediaPlayer? = null
+    private var wallVideoPath: String? = null
+    private var wallVideoW = 0
+    private var wallVideoH = 0
     private var wallHoldCandidate = false
     private var wallHoldTriggered = false
     private var wallHoldSide = 0
@@ -192,6 +197,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageView>(R.id.bgImage)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             applyWallpaperPanMatrix()
         }
+        setupDynamicWallVideo()
         setupWallPanSlider()
         // 双指缩放期间禁止 CanvasView 再用单指流平移：split-motion 会把第一根手指
         // 作为单指事件送来，和 ScaleGestureDetector 同时改 tx/ty，缩放时位置会来回闪。
@@ -457,6 +463,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        DynamicWall.stopAnimated(animatedWall)
+        try {
+            if (wallPlayer?.isPlaying == true) wallPlayer?.pause()
+        } catch (_: Throwable) {
+        }
         diagInvariants("pause")
         Diagnostics.event("MainActivity onPause")
         canvasAnim?.cancel()
@@ -3189,26 +3200,164 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyLook() {
         val bg = findViewById<ImageView>(R.id.bgImage)
-        Settings.applyLook(
-            this, "page",
-            bg,
-            findViewById<View>(R.id.bgBase),
-            findViewById<View>(R.id.bgScrim)
-        )
-        if (bg.visibility == View.VISIBLE) {
-            wallPanX = Settings.wallPanPos()
-            bg.scaleType = ImageView.ScaleType.MATRIX
-            applyWallpaperPanMatrix()
-            bg.post { applyWallpaperPanMatrix() }
-        } else {
-            wallExtraX = 0f
-        }
-        // 首页已有全屏 bgImage：状态栏只用纸色，避免同一张壁纸画两遍产生重影
-        Settings.applyStatusBarFlat(this, "page")
+        val bgBase = findViewById<View>(R.id.bgBase)
+        val bgScrim = findViewById<View>(R.id.bgScrim)
+        val video = findViewById<android.view.TextureView>(R.id.bgVideo)
         val w = Settings.wall("page")
+        val dyn = DynamicWall.kind(w)
+        val dynFile = DynamicWall.pageFile(filesDir, w)
+        if (dyn.isNotEmpty() && dynFile.exists() && dynFile.length() > 0) {
+            // 动态壁纸：底层纸色 + 遮罩照常显示，壁纸层换成 GIF/视频
+            bgBase.background = Settings.presetDrawable(0, "page")
+            bgScrim.setBackgroundColor(Settings.paperColor("page"))
+            bgScrim.alpha = Settings.scrim("page") / 100f
+            wallExtraX = 0f
+            if (dyn == "gif") {
+                stopWallVideo(video, hide = true)
+                val d = DynamicWall.decodeDrawable(dynFile)
+                animatedWall = d as? android.graphics.drawable.AnimatedImageDrawable
+                animatedWall?.let {
+                    it.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
+                    it.start()
+                }
+                bg.scaleType = ImageView.ScaleType.CENTER_CROP
+                bg.visibility = View.VISIBLE
+                bg.setImageDrawable(d)
+            } else {
+                DynamicWall.stopAnimated(animatedWall)
+                animatedWall = null
+                bg.visibility = View.GONE
+                bg.setImageDrawable(null)
+                bindWallVideo(video, dynFile)
+            }
+        } else {
+            DynamicWall.stopAnimated(animatedWall)
+            animatedWall = null
+            stopWallVideo(video, hide = true)
+            Settings.applyLook(this, "page", bg, bgBase, bgScrim)
+            if (bg.visibility == View.VISIBLE) {
+                wallPanX = Settings.wallPanPos()
+                bg.scaleType = ImageView.ScaleType.MATRIX
+                applyWallpaperPanMatrix()
+                bg.post { applyWallpaperPanMatrix() }
+            } else {
+                wallExtraX = 0f
+            }
+        }
+        // 首页已有全屏 bgImage/视频：状态栏只用纸色，避免同一张壁纸画两遍产生重影
+        Settings.applyStatusBarFlat(this, "page")
         val deco = w == "none" || w == "0"
         findViewById<View>(R.id.markView).visibility = if (deco) View.VISIBLE else View.GONE
         findViewById<View>(R.id.hairLine).visibility = if (deco) View.VISIBLE else View.GONE
+    }
+
+    // ───────────────────────── 首页动态壁纸（GIF / 视频） ─────────────────────────
+
+    /** 离开首页时释放动态壁纸解码器（视频） */
+    override fun onDestroy() {
+        DynamicWall.stopAnimated(animatedWall)
+        animatedWall = null
+        releaseWallPlayer()
+        super.onDestroy()
+    }
+
+    private fun setupDynamicWallVideo() {
+        val video = findViewById<android.view.TextureView>(R.id.bgVideo)
+        video.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                if (wallVideoPath != null && wallPlayer == null) prepareWallVideo()
+            }
+            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                applyWallVideoMatrix()
+            }
+            override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                releaseWallPlayer()
+                return true
+            }
+            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+        }
+        video.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyWallVideoMatrix() }
+    }
+
+    private fun bindWallVideo(video: android.view.TextureView, file: java.io.File) {
+        val path = file.absolutePath
+        if (wallVideoPath == path && wallPlayer != null) {
+            video.visibility = View.VISIBLE
+            try {
+                if (wallPlayer?.isPlaying == false) wallPlayer?.start()
+            } catch (_: Throwable) {
+            }
+            applyWallVideoMatrix()
+            return
+        }
+        wallVideoPath = path
+        video.visibility = View.VISIBLE
+        if (video.isAvailable) prepareWallVideo()
+    }
+
+    private fun prepareWallVideo() {
+        val video = findViewById<android.view.TextureView>(R.id.bgVideo)
+        val st = video.surfaceTexture ?: return
+        val path = wallVideoPath ?: return
+        releaseWallPlayer()
+        try {
+            val mp = android.media.MediaPlayer()
+            mp.setDataSource(path)
+            mp.isLooping = true
+            mp.setVolume(0f, 0f)
+            mp.setSurface(android.view.Surface(st))
+            mp.setOnVideoSizeChangedListener { _, w, h ->
+                wallVideoW = w
+                wallVideoH = h
+                applyWallVideoMatrix()
+            }
+            mp.setOnPreparedListener { p ->
+                applyWallVideoMatrix()
+                try {
+                    if (!isFinishing && !isDestroyed) p.start()
+                } catch (_: Throwable) {
+                }
+            }
+            mp.setOnErrorListener { _, _, _ -> true }
+            mp.prepareAsync()
+            wallPlayer = mp
+        } catch (t: Throwable) {
+            Logs.e("MainActivity", t, "视频壁纸启动失败")
+            wallVideoPath = null
+            video.visibility = View.GONE
+        }
+    }
+
+    private fun applyWallVideoMatrix() {
+        val video = findViewById<android.view.TextureView>(R.id.bgVideo)
+        val vw = video.width
+        val vh = video.height
+        if (vw <= 0 || vh <= 0 || wallVideoW <= 0 || wallVideoH <= 0) return
+        val s = maxOf(vw.toFloat() / wallVideoW, vh.toFloat() / wallVideoH)
+        val m = android.graphics.Matrix()
+        m.setScale(s, s, vw / 2f, vh / 2f)
+        video.setTransform(m)
+    }
+
+    private fun releaseWallPlayer() {
+        val p = wallPlayer
+        wallPlayer = null
+        if (p != null) {
+            try {
+                if (p.isPlaying) p.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                p.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun stopWallVideo(video: android.view.TextureView, hide: Boolean) {
+        releaseWallPlayer()
+        wallVideoPath = null
+        if (hide) video.visibility = View.GONE
     }
 
     // ===== 自定义模式（自由 UI 编辑 / 狙击镜）=====

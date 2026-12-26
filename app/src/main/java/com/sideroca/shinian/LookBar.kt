@@ -42,7 +42,9 @@ class LookBar(
     private val cropYSet: ((Int) -> Unit)? = null,
     /** 可选：单篇笔记卡片缩略图自己的遮罩（0..100；不传就不显示） */
     private val thumbScrimGet: (() -> Int)? = null,
-    private val thumbScrimSet: ((Int) -> Unit)? = null
+    private val thumbScrimSet: ((Int) -> Unit)? = null,
+    /** 可选：动态壁纸入口（GIF/视频）；不传就不显示「动态壁纸」方块 */
+    private val onPickDynamic: (() -> Unit)? = null
 ) {
 
     private fun currentScrim(): Int = scrimGet?.invoke() ?: Settings.scrim(scrimTarget)
@@ -162,8 +164,9 @@ class LookBar(
                 ).apply { bottomMargin = dp(16f) }
             )
         }
-        // 「相册」（自定义）放整排最左
+        // 「相册」（自定义）放整排最左；支持动态壁纸的页面在旁边放「动态壁纸」入口
         row.addView(buildCustomTile(d))
+        if (onPickDynamic != null) row.addView(buildDynamicTile(d))
         // 展示顺序：冷白（索引 9）放到米白后面，首页外观不用横滑到最后才看见
         val order = ArrayList<Int>()
         val last = Settings.presetNames.lastIndex
@@ -491,6 +494,52 @@ class LookBar(
         val lp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.marginEnd = dp(10f)
+        cell.layoutParams = lp
+        Touch.press(cell, 0.96f)
+        return cell
+    }
+
+    private fun buildDynamicTile(d: Float): LinearLayout {
+        val sel = wallGet().startsWith("dyn:")
+        fun dp(v: Float) = (v * d).toInt()
+        val cell = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isClickable = true
+            setOnClickListener { onPickDynamic?.invoke() }
+        }
+        val holder = FrameLayout(activity)
+        holder.layoutParams = LinearLayout.LayoutParams(dp(92f), dp(164f))
+        holder.background = GradientDrawable().apply {
+            cornerRadius = 16 * d
+            setColor(Themes.color(activity, R.attr.cPanel))
+            setStroke(dp(1f), Themes.color(activity, R.attr.cLine))
+        }
+        holder.addView(TextView(activity).apply {
+            text = "▶"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(Themes.color(activity, R.attr.cAccent))
+        }, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        holder.addView(ringView(sel, d), FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        val lab = TextView(activity).apply {
+            text = "动态壁纸"
+            textSize = 10f
+            setTextColor(Themes.color(activity, if (sel) R.attr.cAccent else R.attr.cInk))
+        }
+        lab.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).also { it.topMargin = dp(6f) }
+        cell.addView(holder)
+        cell.addView(lab)
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         )
         lp.marginEnd = dp(10f)
         cell.layoutParams = lp
