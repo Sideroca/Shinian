@@ -16,8 +16,14 @@ class CardWallDrawable(
     private val radius: Float,
     private val scrim: Int,
     private val borderColor: Int,
-    private val borderWidth: Float
+    private val borderWidth: Float,
+    /** 取景焦点：0=左/上，0.5=居中，1=右/下（笔记内可调） */
+    cropX: Float = 0.5f,
+    cropY: Float = 0.5f
 ) : Drawable() {
+
+    private val cropX = cropX.coerceIn(0f, 1f)
+    private val cropY = cropY.coerceIn(0f, 1f)
 
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val border = Paint().apply {
@@ -40,8 +46,8 @@ class CardWallDrawable(
         val scale = maxOf(b.width().toFloat() / bmp.width, b.height().toFloat() / bmp.height)
         val dw = bmp.width * scale
         val dh = bmp.height * scale
-        val l = b.left + (b.width() - dw) / 2f
-        val t = b.top + (b.height() - dh) / 2f
+        val l = b.left - (dw - b.width()) * cropX
+        val t = b.top - (dh - b.height()) * cropY
         canvas.drawBitmap(bmp, null, RectF(l, t, l + dw, t + dh), paint)
         if (Color.alpha(scrim) > 0) canvas.drawColor(scrim)
         canvas.restore()

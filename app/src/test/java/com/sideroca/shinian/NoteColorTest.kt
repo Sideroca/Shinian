@@ -94,4 +94,19 @@ class NoteColorTest {
         Settings.setNoteTextAlpha(201L, -10)
         assertEquals(0, Settings.noteTextAlpha(201L))
     }
+
+    @Test
+    fun noteCardCropDefaultsCenterClampsAndIsPerNote() {
+        assertEquals(50, Settings.noteCardCropX(301L))
+        assertEquals(50, Settings.noteCardCropY(301L))
+        Settings.setNoteCardCropX(301L, 80)
+        Settings.setNoteCardCropY(301L, 20)
+        assertEquals(80, Settings.noteCardCropX(301L))
+        assertEquals(20, Settings.noteCardCropY(301L))
+        assertEquals(50, Settings.noteCardCropX(302L))
+        Settings.setNoteCardCropX(301L, 999)
+        Settings.setNoteCardCropY(301L, -5)
+        assertEquals(100, Settings.noteCardCropX(301L))
+        assertEquals(0, Settings.noteCardCropY(301L))
+    }
 }

@@ -268,7 +268,11 @@ class EditActivity : AppCompatActivity() {
             scrimGet = { Settings.noteScrim(noteId) },
             scrimSet = { Settings.setNoteScrim(noteId, it) },
             textAlphaGet = { Settings.noteTextAlpha(noteId) },
-            textAlphaSet = { Settings.setNoteTextAlpha(noteId, it) }
+            textAlphaSet = { Settings.setNoteTextAlpha(noteId, it) },
+            cropXGet = { Settings.noteCardCropX(noteId) },
+            cropXSet = { Settings.setNoteCardCropX(noteId, it) },
+            cropYGet = { Settings.noteCardCropY(noteId) },
+            cropYSet = { Settings.setNoteCardCropY(noteId, it) }
         )
         lookBar.attach(lookInner)
         findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }

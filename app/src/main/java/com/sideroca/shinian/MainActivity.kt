@@ -965,12 +965,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun noteAppearanceSig(n: Note): String =
+        n.id.toString() + "," + n.wall + "," + Settings.noteScrim(n.id) + "," +
+            Settings.noteTextAlpha(n.id) + "," +
+            Settings.noteCardCropX(n.id) + "," + Settings.noteCardCropY(n.id)
+
     /** onResume 用：只有数据或会影响首页版式的设置变了，才值得整页重建 */
     private fun dataSig(): String {
         val scope = folderScope
         if (scope != null) {
             val notes = Repo.inFolder(scope)
-            val ns = notes.joinToString("|") { it.id.toString() + "," + it.updatedAt }
+            val ns = notes.joinToString("|") { n -> noteAppearanceSig(n) + "," + n.updatedAt }
             val fs = Repo.childFolders(scope).joinToString("|") { it.name + "," + it.parent }
             // 子文件夹里的增删/编辑也要让父层刷新计数，所以带上全库笔记变化指纹与全库文件夹表
             val all = Repo.allNotes()
@@ -984,11 +989,13 @@ class MainActivity : AppCompatActivity() {
         val notes = Repo.allNotes()
         val active = notes.count { it.deletedAt == 0L }
         // 只关心首页便签的修改时间；文件夹内笔记的编辑不该让首页整页重建
-        val maxUpd = Repo.homeNotes().maxOfOrNull { it.updatedAt } ?: 0L
-        // fx/fy 是拖拽后的当前位置，视图本身已经在了；放进签名会导致“拖一下再回来”就重建
+        val homeNotes = Repo.homeNotes()
+        val maxUpd = homeNotes.maxOfOrNull { it.updatedAt } ?: 0L
+        val noteApps = homeNotes.joinToString("|") { noteAppearanceSig(it) }
+        // fx/fy 是拖拽后的当前位置；视图本身已经在了；放进签名会导致“拖一下再回来”就重建
         val fs = Repo.topFolders(curPage).joinToString("|") { it.name + "," + it.pageId + "," + it.parent }
         val ps = Repo.pages().joinToString("|") { it.id.toString() + "," + it.name + "," + it.pos }
-        return "$active:$maxUpd:$fs:$ps:$curPage:" +
+        return "$active:$maxUpd:$noteApps:$fs:$ps:$curPage:" +
             Settings.folderShape() + ":" + Settings.folderColor() + ":" +
             Settings.folderSizeDp() + ":" + Settings.cardOpacity("page")
     }
@@ -1140,16 +1147,24 @@ class MainActivity : AppCompatActivity() {
             CardWallDrawable.blendedIsDark(wall + "@" + n.id + "@" + scrimColor, bmp, scrimColor)
         } else false
         val presetLightCard = bmp == null && wallIdx != null && wallIdx != 0
-        val inkColor = when {
+        val rawInk = when {
             bmp != null -> if (darkImage) 0xFFFFFDF7.toInt() else 0xFF23201A.toInt()
             presetLightCard -> 0xFF23201A.toInt()
             else -> Themes.color(this, R.attr.cInk)
         }
-        val subColor = when {
+        val rawSub = when {
             bmp != null -> if (darkImage) 0xCCFFFDF7.toInt() else 0xFF8D8370.toInt()
             presetLightCard -> 0xFF8D8370.toInt()
             else -> Themes.color(this, R.attr.cSub)
         }
+        // 笔记内部设置的「文字透明」也同步到卡片上的标题/摘要/日期
+        val ta = Settings.noteTextAlpha(n.id).coerceIn(0, 100)
+        fun fadeAlpha(c: Int): Int {
+            val a = (android.graphics.Color.alpha(c) * ta / 100).coerceIn(0, 255)
+            return (c and 0x00FFFFFF) or (a shl 24)
+        }
+        val inkColor = fadeAlpha(rawInk)
+        val subColor = fadeAlpha(rawSub)
         val block = FrameLayout(this).apply {
             tag = n.id
             setTag(R.id.ui_edit_key, "note_card_" + n.id)
@@ -1161,7 +1176,9 @@ class MainActivity : AppCompatActivity() {
                     dp(12f).toFloat(),
                     scrimColor,
                     Themes.color(this@MainActivity, R.attr.cLine),
-                    dp(1f).toFloat()
+                    dp(1f).toFloat(),
+                    Settings.noteCardCropX(n.id) / 100f,
+                    Settings.noteCardCropY(n.id) / 100f
                 )
             } else if (wallIdx != null) {
                 val d = Settings.presetDrawable(wallIdx, "note")

@@ -171,6 +171,21 @@ object Settings {
         sp.edit().putInt("note_text_alpha_$noteId", v.coerceIn(0, 100)).apply()
     }
 
+    /** 单篇笔记卡片缩略图的取景位置（0..100，50=居中；横图调左右，竖图调上下） */
+    fun noteCardCropX(noteId: Long): Int =
+        sp.getInt("note_card_crop_x_$noteId", 50).coerceIn(0, 100)
+
+    fun setNoteCardCropX(noteId: Long, v: Int) {
+        sp.edit().putInt("note_card_crop_x_$noteId", v.coerceIn(0, 100)).apply()
+    }
+
+    fun noteCardCropY(noteId: Long): Int =
+        sp.getInt("note_card_crop_y_$noteId", 50).coerceIn(0, 100)
+
+    fun setNoteCardCropY(noteId: Long, v: Int) {
+        sp.edit().putInt("note_card_crop_y_$noteId", v.coerceIn(0, 100)).apply()
+    }
+
     fun cardOpacity(target: String): Int = sp.getInt("cardop_" + target, 100)
 
     fun setCardOpacity(target: String, v: Int) {

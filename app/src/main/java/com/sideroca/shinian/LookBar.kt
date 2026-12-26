@@ -34,7 +34,12 @@ class LookBar(
     private val scrimSet: ((Int) -> Unit)? = null,
     /** 可选：单篇笔记内部「文字透明度」0..100（不传就不显示这个滑杆） */
     private val textAlphaGet: (() -> Int)? = null,
-    private val textAlphaSet: ((Int) -> Unit)? = null
+    private val textAlphaSet: ((Int) -> Unit)? = null,
+    /** 可选：单篇笔记卡片缩略图的取景焦点（0..100，50 居中；仅图片壁纸显示） */
+    private val cropXGet: (() -> Int)? = null,
+    private val cropXSet: ((Int) -> Unit)? = null,
+    private val cropYGet: (() -> Int)? = null,
+    private val cropYSet: ((Int) -> Unit)? = null
 ) {
 
     private fun currentScrim(): Int = scrimGet?.invoke() ?: Settings.scrim(scrimTarget)
@@ -185,7 +190,7 @@ class LookBar(
         val t1 = TextView(activity).apply {
             text = "遮罩"
             textSize = 12f
-            minWidth = dp(54f)
+            minWidth = dp(66f)
             setTextColor(Themes.color(activity, R.attr.cSub))
         }
         sr.addView(t1)
@@ -223,7 +228,7 @@ class LookBar(
             val at = TextView(activity).apply {
                 text = "文字透明"
                 textSize = 12f
-                minWidth = dp(54f)
+                minWidth = dp(66f)
                 setTextColor(Themes.color(activity, R.attr.cSub))
             }
             ar.addView(at)
@@ -252,6 +257,53 @@ class LookBar(
             c.addView(ar)
         }
 
+        fun isImageWall(): Boolean {
+            val w = wallGet()
+            if (w == "custom") return customProvider().exists()
+            return Settings.openIndex(w) >= 0
+        }
+        fun addCropRow(label: String, get: () -> Int, set: (Int) -> Unit) {
+            val r = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8f), 0, 0)
+            }
+            val lt = TextView(activity).apply {
+                text = label
+                textSize = 12f
+                minWidth = dp(66f)
+                setTextColor(Themes.color(activity, R.attr.cSub))
+            }
+            r.addView(lt)
+            val bar = SeekBar(activity).apply {
+                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+            }
+            bar.max = 100
+            bar.progress = get().coerceIn(0, 100)
+            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            lp.marginStart = dp(8f)
+            r.addView(bar, lp)
+            val vt = TextView(activity).apply {
+                text = bar.progress.toString() + "%"
+                textSize = 12f
+                setTextColor(Themes.color(activity, R.attr.cInk))
+                minWidth = dp(42f)
+                gravity = Gravity.CENTER
+            }
+            r.addView(vt)
+            Ratchet.attach(bar, 5, {
+                val p = bar.progress
+                vt.text = p.toString() + "%"
+                set(p)
+                onChange()
+            })
+            c.addView(r)
+        }
+        if (isImageWall()) {
+            if (cropXGet != null && cropXSet != null) addCropRow("缩略图左右", cropXGet, cropXSet)
+            if (cropYGet != null && cropYSet != null) addCropRow("缩略图上下", cropYGet, cropYSet)
+        }
+
         if (cardOpTarget != null) {
             val cr = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -261,7 +313,7 @@ class LookBar(
             val ct1 = TextView(activity).apply {
                 text = "卡片浓度"
                 textSize = 12f
-                minWidth = dp(54f)
+                minWidth = dp(66f)
                 setTextColor(Themes.color(activity, R.attr.cSub))
             }
             cr.addView(ct1)
