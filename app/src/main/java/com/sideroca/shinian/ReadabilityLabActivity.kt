@@ -122,8 +122,8 @@ class ReadabilityLabActivity : AppCompatActivity() {
         }
         labView = ReadabilityLabView(this).apply {
             mode = 0
-            strength = 70
-            threshold = 4.5f
+            strength = Settings.paperVeilStrength()
+            threshold = Settings.paperVeilThresholdX10() / 10f
             clipToOutline = true
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
@@ -180,8 +180,9 @@ class ReadabilityLabActivity : AppCompatActivity() {
         controls.addView(modeScroll)
 
         // 强度滑杆
+        val strength0 = Settings.paperVeilStrength()
         val strengthLabel = TextView(this).apply {
-            text = "效果强度 · 70%"
+            text = "效果强度 · $strength0%"
             textSize = 12f
             setTextColor(cInk)
         }
@@ -190,19 +191,21 @@ class ReadabilityLabActivity : AppCompatActivity() {
         ).apply { topMargin = dp(6f) })
         val strengthSeek = SeekBar(this).apply {
             max = 100
-            progress = 70
+            progress = strength0
             setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
         }
         Ratchet.attach(strengthSeek, 5, {
             val v = strengthSeek.progress
             strengthLabel.text = "效果强度 · $v%"
             labView.strength = v
+            Settings.setPaperVeilStrength(v)
         })
         controls.addView(strengthSeek)
 
         // 触发阈值滑杆（2.5–7.5，对应 WCAG 对比度）
+        val threshold0 = Settings.paperVeilThresholdX10() / 10f
         val thresholdLabel = TextView(this).apply {
-            text = "触发阈值 · 4.5:1"
+            text = "触发阈值 · " + String.format(Locale.US, "%.1f", threshold0) + ":1"
             textSize = 12f
             setTextColor(cInk)
         }
@@ -211,19 +214,21 @@ class ReadabilityLabActivity : AppCompatActivity() {
         ).apply { topMargin = dp(4f) })
         val thresholdSeek = SeekBar(this).apply {
             max = 50
-            progress = 20
+            progress = (Settings.paperVeilThresholdX10() - 25).coerceIn(0, 50)
             setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
         }
         Ratchet.attach(thresholdSeek, 2, {
             val v = 2.5f + thresholdSeek.progress * 0.1f
             thresholdLabel.text = "触发阈值 · " + String.format(Locale.US, "%.1f", v) + ":1"
             labView.threshold = v
+            Settings.setPaperVeilThresholdX10((v * 10f + 0.5f).toInt())
         })
         controls.addView(thresholdSeek)
 
         // 纸底高度
+        val veilHeight0 = Settings.paperVeilHeight()
         val veilHeightLabel = TextView(this).apply {
-            text = "纸底高度 · 35%"
+            text = "纸底高度 · $veilHeight0%"
             textSize = 12f
             setTextColor(cInk)
         }
@@ -232,13 +237,14 @@ class ReadabilityLabActivity : AppCompatActivity() {
         ).apply { topMargin = dp(4f) })
         val veilHeightSeek = SeekBar(this).apply {
             max = 100
-            progress = 35
+            progress = veilHeight0
             setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
         }
         Ratchet.attach(veilHeightSeek, 5, {
             val v = veilHeightSeek.progress
             veilHeightLabel.text = "纸底高度 · $v%"
             labView.veilHeight = v
+            Settings.setPaperVeilHeight(v)
         })
         controls.addView(veilHeightSeek)
 
@@ -273,7 +279,10 @@ class ReadabilityLabActivity : AppCompatActivity() {
                 }
                 isClickable = true
                 contentDescription = String.format("#%06X", color and 0xFFFFFF)
-                setOnClickListener { labView.veilColor = color }
+                setOnClickListener {
+                    labView.veilColor = color
+                    Settings.setPaperVeilColor(color)
+                }
             }
             swatchRow.addView(chip, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply {
                 leftMargin = dp(3f); rightMargin = dp(3f)
@@ -396,7 +405,9 @@ class ReadabilityLabActivity : AppCompatActivity() {
                     toast("请输入 #RRGGBB")
                 } else {
                     try {
-                        labView.veilColor = android.graphics.Color.parseColor("#$hex")
+                        val c = android.graphics.Color.parseColor("#$hex")
+                        labView.veilColor = c
+                        Settings.setPaperVeilColor(c)
                     } catch (_: Throwable) {
                         toast("颜色格式不对")
                     }

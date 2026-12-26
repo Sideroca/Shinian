@@ -84,6 +84,7 @@ object RichText {
                     is RelativeSizeSpan -> arr.put(entry("SZ", st, en, s.sizeChange))
                     is TextColorSpan -> arr.put(colorEntry("C", st, en, s.color))
                     is TextAlphaSpan -> arr.put(colorEntry("A", st, en, s.alpha))
+                    is PaperBackdropSpan -> arr.put(paperEntry(st, en, s.color, s.heightPct))
                     // QuoteTextSpan 是 QuoteBarSpan 的「颜色搭档」，只写一条 Q；
                     // 否则读回来会变成两层引用。
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
@@ -166,6 +167,17 @@ object RichText {
         return a
     }
 
+    /** 手动画的纸底条目：[ "PB", start, end, 颜色, 高度% ] */
+    private fun paperEntry(start: Int, end: Int, color: Int, heightPct: Int): JSONArray {
+        val a = JSONArray()
+        a.put("PB")
+        a.put(start)
+        a.put(end)
+        a.put(color)
+        a.put(heightPct)
+        return a
+    }
+
     /**
      * 解析正文 JSON。**null 只表示 JSON 本身解析失败**；
      * 合法的空正文（"" 或 {"t":"","s":[]}）返回空 Spannable，不算错误。
@@ -223,6 +235,16 @@ object RichText {
                             sb.setSpan(
                                 TextAlphaSpan(a), st, en,
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0xFF shl 16)
+                            )
+                        }
+                    }
+                    "PB" -> {
+                        val color = e.optInt(3, 0)
+                        val h = e.optInt(4, 35).coerceIn(0, 100)
+                        if (color != 0) {
+                            sb.setSpan(
+                                PaperBackdropSpan(color, h), st, en,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                         }
                     }

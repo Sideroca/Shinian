@@ -89,6 +89,8 @@ class EditActivity : AppCompatActivity() {
     private lateinit var lookInner: LinearLayout
     private lateinit var fmtScroll: HorizontalScrollView
     private var showingLook = false
+    private var fmtDrawerOpen = false
+    private val paperBackdropButtons = ArrayList<TextView>()
 
     private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) startCropFor(uri)
@@ -305,7 +307,16 @@ class EditActivity : AppCompatActivity() {
         scheduleFloatRefresh()
         etContent.postDelayed({ scheduleFloatRefresh() }, 220)
 
-        // 轻点 = 按上次力度加粗/取消；长按 1.5 秒 = 开小滑条（见 fmtButton）
+        val fmtRow1 = findViewById<FormatRow>(R.id.fmtRow)
+        val fmtRow2 = findViewById<FormatRow>(R.id.fmtRow2)
+        fmtRow1.onAnyDown = { captureToolbarSelection() }
+        fmtRow1.onPullUp = { openFmtDrawer() }
+        fmtRow1.onPullDown = { closeFmtDrawer() }
+        fmtRow2.onAnyDown = { captureToolbarSelection() }
+        fmtRow2.onPullUp = { openFmtDrawer() }
+        fmtRow2.onPullDown = { closeFmtDrawer() }
+
+        // 第一排（屏幕内约 7 个）：B I U S 阴影 字色 透明
         btnBold = fmtButton("B", Fmt.BOLD) { toggleBold() }
         btnItalic = fmtButton("I", Fmt.ITALIC) { toggleItalic(); showItalicPanel(btnItalic) }
         fmtButton("U", Fmt.UNDER) { toggleSimple(UnderlineGapSpan::class.java) { UnderlineGapSpan() } }
@@ -314,15 +325,19 @@ class EditActivity : AppCompatActivity() {
         btnTextColor = fmtButton("字色") { showTextColorDialog() }
         updateTextColorButton()
         fmtButton("透明") { showTextOpacityDialog() }
-        fmtButton("A-", Fmt.PLAIN, 1.1f, holdMs = 500L, onHold = { b -> showSizeStrokePanel(b) }) { changeSize(false) }
-        fmtButton("A+", Fmt.PLAIN, 1.1f, holdMs = 500L, onHold = { b -> showSizeStrokePanel(b) }) { changeSize(true) }
-        fmtButton("❝") { toggleQuote() }
-        fmtButton("—") { insertDivider() }
-        fmtButton("段距") { showParaGapDialog() }
-        fmtButton("清理") { showCleanupDialog() }
-        fmtButton("插图") { imageResult.launch("image/*") }
-        // 长按「插图」= 行内插图：图会嵌在句子中间，而不是独占一行
-        findViewById<LinearLayout>(R.id.fmtRow).let { row ->
+
+        // 第二排（抽屉 / 仍可横向滑出）：A- A+ 引用 分割线 段距 清理 插图 折叠 黑洞 缩进 纸底
+        fun addSecondRow(row: LinearLayout) {
+            fmtButton("A-", Fmt.PLAIN, 1.1f, holdMs = 500L,
+                onHold = { b -> showSizeStrokePanel(b) }, targetRow = row) { changeSize(false) }
+            fmtButton("A+", Fmt.PLAIN, 1.1f, holdMs = 500L,
+                onHold = { b -> showSizeStrokePanel(b) }, targetRow = row) { changeSize(true) }
+            fmtButton("❝", targetRow = row) { toggleQuote() }
+            fmtButton("—", targetRow = row) { insertDivider() }
+            fmtButton("段距", targetRow = row) { showParaGapDialog() }
+            fmtButton("清理", targetRow = row) { showCleanupDialog() }
+            fmtButton("插图", targetRow = row) { imageResult.launch("image/*") }
+            // 长按「插图」= 行内插图：图会嵌在句子中间，而不是独占一行
             if (row.childCount > 0) {
                 row.getChildAt(row.childCount - 1).setOnLongClickListener {
                     pendingInline = true
@@ -331,11 +346,106 @@ class EditActivity : AppCompatActivity() {
                     true
                 }
             }
+            fmtButton("折叠", targetRow = row) { foldSelection() }
+            fmtButton("黑洞·预览", targetRow = row) { holeSuck(true) }      // 只演，不删
+            fmtButton("黑洞·吞噬", targetRow = row) { holeSuck(false) }     // 真的删（undo 可救）
+            fmtButton("缩进", targetRow = row) { indentParagraphs() }
+            val pb = fmtButton("纸底", targetRow = row) { onPaperBackdropClick() }
+            paperBackdropButtons.add(pb)
         }
-        fmtButton("折叠") { foldSelection() }
-        fmtButton("黑洞·预览") { holeSuck(true) }      // 只演，不删
-        fmtButton("黑洞·吞噬") { holeSuck(false) }     // 真的删（undo 可救）
-        fmtButton("缩进") { indentParagraphs() }      // 自然段首行缩进两格（放在格式栏最右）
+        addSecondRow(fmtRow1)
+        addSecondRow(fmtRow2)
+        updatePaperBackdropButtons()
+    }
+
+    private fun openFmtDrawer() {
+        if (fmtDrawerOpen) return
+        if (showingLook) return
+        fmtDrawerOpen = true
+        val drawer = findViewById<View>(R.id.fmtDrawer)
+        drawer.animate().cancel()
+        drawer.visibility = View.VISIBLE
+        drawer.alpha = 0f
+        drawer.translationY = dp(26f).toFloat()
+        drawer.animate().alpha(1f).translationY(0f).setDuration(180)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    private fun closeFmtDrawer(immediate: Boolean = false) {
+        if (!fmtDrawerOpen && !immediate) return
+        fmtDrawerOpen = false
+        val drawer = findViewById<View>(R.id.fmtDrawer)
+        drawer.animate().cancel()
+        if (immediate) {
+            drawer.visibility = View.GONE
+            drawer.alpha = 1f
+            drawer.translationY = 0f
+        } else {
+            drawer.animate().alpha(0f).translationY(dp(26f).toFloat()).setDuration(140)
+                .withEndAction {
+                    drawer.visibility = View.GONE
+                    drawer.translationY = 0f
+                    drawer.alpha = 1f
+                }.start()
+        }
+    }
+
+    private fun updatePaperBackdropButtons() {
+        val on = Settings.notePaperBackdrop(noteId)
+        val ink = Themes.color(this, R.attr.cInk)
+        val accent = Themes.color(this, R.attr.cAccent)
+        for (b in paperBackdropButtons) {
+            b.text = if (on) "纸底✓" else "纸底"
+            b.setTextColor(if (on) accent else ink)
+        }
+    }
+
+    /** 纸底按钮：有选区 → 给选中文字加/去手动纸底；无选区 → 开关整篇自动方案① */
+    private fun onPaperBackdropClick() {
+        val sel = effectiveSelection()
+        if (sel != null && sel.second > sel.first) {
+            applyManualPaperBackdrop(sel)
+            return
+        }
+        val on = !Settings.notePaperBackdrop(noteId)
+        Settings.setNotePaperBackdrop(noteId, on)
+        etContent.paperAuto = on && etContent.paperWallpaper != null
+        etContent.invalidate()
+        updatePaperBackdropButtons()
+        Toast.makeText(
+            this,
+            if (on) "已开启自动局部纸底（方案①）" else "已关闭自动局部纸底",
+            Toast.LENGTH_SHORT
+        ).show()
+        autoSave()
+    }
+
+    private fun applyManualPaperBackdrop(range: Pair<Int, Int>) {
+        val t = etContent.text ?: return
+        val a = range.first.coerceIn(0, t.length)
+        val b = range.second.coerceIn(a, t.length)
+        if (b <= a) return
+        commit()
+        val hit = t.getSpans(a, b, PaperBackdropSpan::class.java)
+        if (hit.isNotEmpty()) {
+            val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it) }
+            hit.forEach { t.removeSpan(it) }
+            for ((s, e, sp) in keep) {
+                if (s < a) t.setSpan(PaperBackdropSpan(sp.color, sp.heightPct), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (e > b) t.setSpan(PaperBackdropSpan(sp.color, sp.heightPct), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            Toast.makeText(this, "已取消选中文字纸底", Toast.LENGTH_SHORT).show()
+        } else {
+            val pref = Settings.paperVeilColor()
+            val color = if (pref == 0) Settings.paperColor("note") else pref
+            t.setSpan(
+                PaperBackdropSpan(color, Settings.paperVeilHeight()), a, b,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            Toast.makeText(this, "已给选中文字加纸底", Toast.LENGTH_SHORT).show()
+        }
+        etContent.invalidate()
+        autoSave()
     }
 
     /** 键盘唤出：连续两次「轻点」就出（不限速度、不限位置）；单击只放光标/浏览 */
@@ -468,9 +578,10 @@ class EditActivity : AppCompatActivity() {
         scale: Float = 1f,
         holdMs: Long = 0L,
         onHold: ((TextView) -> Unit)? = null,
+        targetRow: LinearLayout? = null,
         action: () -> Unit
     ): TextView {
-        val row = findViewById<LinearLayout>(R.id.fmtRow)
+        val row = targetRow ?: findViewById<LinearLayout>(R.id.fmtRow)
         val single = label.length == 1
         // 「S」用一个自绘的标签：系统那条删除线太细太短（下面有 StrikeLabel 的说明）
         // 单字符 B/I/U 用墨迹居中标签，修「斜杠 I 看起来偏左/偏右」
@@ -1517,7 +1628,7 @@ class EditActivity : AppCompatActivity() {
         background = GradientDrawable().apply {
             cornerRadius = dp(8f).toFloat()
             setColor(color)
-            setStroke(dp(1f), 0x33000000)
+            setStroke(dp(1f), 0x55000000)
         }
     }
 
@@ -3337,6 +3448,14 @@ class EditActivity : AppCompatActivity() {
         findViewById<View>(R.id.bgImage).visibility = View.GONE
         findViewById<View>(R.id.bgScrim).visibility = View.GONE
         applyEditorTextColors()
+        if (::etContent.isInitialized) {
+            val bmp = (base as? WallDrawable)?.bmp
+            etContent.paperWallpaper = bmp
+            etContent.paperBaseColor = Settings.paperColor("note")
+            etContent.paperScrimPct = Settings.noteScrim(noteId)
+            etContent.paperAuto = Settings.notePaperBackdrop(noteId) && bmp != null
+            etContent.invalidate()
+        }
     }
 
     /** 浅色预设纸（米白/暖黄…）固定配深色字；跟随主题的默认纸（无/主题底）用主题字色 */
@@ -3362,6 +3481,7 @@ class EditActivity : AppCompatActivity() {
         lookInner.visibility = if (showingLook) View.VISIBLE else View.GONE
         fmtScroll.visibility = if (showingLook) View.GONE else View.VISIBLE
         if (showingLook) {
+            closeFmtDrawer(immediate = true)
             val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             imm.hideSoftInputFromWindow(etContent.windowToken, 0)
         }

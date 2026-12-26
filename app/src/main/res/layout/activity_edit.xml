@@ -159,6 +159,33 @@
         android:orientation="vertical"
         android:paddingBottom="14dp">
 
+        <LinearLayout
+            android:id="@+id/fmtDrawer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/cPanel"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <HorizontalScrollView
+                android:id="@+id/fmtDrawerScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+
+                <com.sideroca.shinian.FormatRow
+                    android:id="@+id/fmtRow2"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="6dp"
+                    android:background="?attr/cPanel" />
+            </HorizontalScrollView>
+        </LinearLayout>
+
         <HorizontalScrollView
             android:id="@+id/fmtScroll"
             android:layout_width="match_parent"

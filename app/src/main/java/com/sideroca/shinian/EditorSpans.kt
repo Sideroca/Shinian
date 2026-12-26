@@ -51,6 +51,16 @@ class TextAlphaSpan(val alpha: Int) : CharacterStyle() {
 }
 
 /**
+ * 手动「纸底」：给选中的文字/段落画一块 RikkaHub 气泡式纸色圆角底。
+ * 颜色和高度比例随笔记格式保存（RichText 的 "PB" 条目），由 NoteEditText 在文字下面自绘。
+ */
+class PaperBackdropSpan(val color: Int, val heightPct: Int) : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        // 不参与 Paint 修改，只作为绘制标记
+    }
+}
+
+/**
  * 引用文字色。单独一种 span，不跟 [TextColorSpan] 抢同一层：
  * 引用是「段落样式」，无论正文原本选了什么字色，引用时都应该是灰色；
  * 去掉引用后，原来的 [TextColorSpan] 还在，字色会自己回来。
@@ -85,12 +95,92 @@ class FormatRow @JvmOverloads constructor(
     attrs: android.util.AttributeSet? = null
 ) : android.widget.LinearLayout(context, attrs) {
     var onAnyDown: (() -> Unit)? = null
+    /** 在按钮区停一小会儿（~220ms）后往上滑：拉起第 2 排按钮抽屉 */
+    var onPullUp: (() -> Unit)? = null
+    /** 同样的停留后往下滑：收起抽屉 */
+    var onPullDown: (() -> Unit)? = null
+
+    private val pullHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val pullSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var pullDownX = 0f
+    private var pullDownY = 0f
+    private var pullArmed = false
+    private var pullConsumed = false
+    private var pullArmRunnable: Runnable? = null
+
+    private fun cancelPullArm() {
+        pullArmRunnable?.let { pullHandler.removeCallbacks(it) }
+        pullArmRunnable = null
+        pullArmed = false
+    }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             onAnyDown?.invoke()
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                pullDownX = ev.rawX
+                pullDownY = ev.rawY
+                pullConsumed = false
+                cancelPullArm()
+                val r = Runnable { pullArmed = true }
+                pullArmRunnable = r
+                pullHandler.postDelayed(r, 220L)
+                return false
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (pullConsumed) return true
+                val dx = kotlin.math.abs(ev.rawX - pullDownX)
+                val up = pullDownY - ev.rawY
+                val threshold = 16f * resources.displayMetrics.density
+                if (pullArmed) {
+                    if (up > threshold && onPullUp != null) {
+                        pullConsumed = true
+                        cancelPullArm()
+                        onPullUp?.invoke()
+                        return true
+                    }
+                    if (-up > threshold && onPullDown != null) {
+                        pullConsumed = true
+                        cancelPullArm()
+                        onPullDown?.invoke()
+                        return true
+                    }
+                } else if (dx > pullSlop || kotlin.math.abs(up) > pullSlop) {
+                    cancelPullArm()
+                }
+                return false
+            }
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                val consumed = pullConsumed
+                pullConsumed = false
+                cancelPullArm()
+                if (consumed) return true
+            }
+        }
+        return false
+    }
+
+    override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                val consumed = pullConsumed
+                pullConsumed = false
+                cancelPullArm()
+                if (consumed) return true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (pullConsumed) return true
+            }
+        }
+        return super.onTouchEvent(ev)
     }
 }
 

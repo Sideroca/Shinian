@@ -123,7 +123,6 @@ class MainActivity : AppCompatActivity() {
     private var repoReady = false
 
     // ===== 首页壁纸边缘长按慢速平移（笔记/卡片保持不动）=====
-    private val WALL_PAN_HOLD_MS = 1800L
     private var wallPanX = 0.5f
     private var wallExtraX = 0f
     private var wallHoldCandidate = false
@@ -133,6 +132,14 @@ class MainActivity : AppCompatActivity() {
     private var wallHoldDownY = 0f
     private var wallHoldRunnable: Runnable? = null
     private var wallPanAnimator: android.animation.ValueAnimator? = null
+    private var wallPanSliderWrap: FrameLayout? = null
+    private var wallPanSlider: android.widget.SeekBar? = null
+    private var wallPanHideRunnable: Runnable? = null
+    private var wallSliderDragging = false
+    private var updatingWallSlider = false
+
+    private fun withAlpha(c: Int, a: Int): Int =
+        (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
     /**
      * 「纸」有多大（局部坐标允许的范围 = 这个倍数 × 一屏）。
@@ -185,6 +192,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageView>(R.id.bgImage)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             applyWallpaperPanMatrix()
         }
+        setupWallPanSlider()
         // 双指缩放期间禁止 CanvasView 再用单指流平移：split-motion 会把第一根手指
         // 作为单指事件送来，和 ScaleGestureDetector 同时改 tx/ty，缩放时位置会来回闪。
         canvasView.isScaleInProgress = { scaleGestureActive }
@@ -460,6 +468,10 @@ class MainActivity : AppCompatActivity() {
         cancelWallHoldTimer()
         wallHoldCandidate = false
         wallHoldTriggered = false
+        wallSliderDragging = false
+        cancelWallSliderHide()
+        wallPanSliderWrap?.animate()?.cancel()
+        wallPanSliderWrap?.visibility = View.GONE
         stopWallPan()
         if (dragGhost != null) endDrag(0f, 0f, true)
         getSharedPreferences("canvas", MODE_PRIVATE).edit()
@@ -485,7 +497,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            uiOverlayGesture = hitsUiEditOverlay(ev.rawX, ev.rawY)
+            uiOverlayGesture = hitsUiEditOverlay(ev.rawX, ev.rawY) ||
+                hitsWallPanSlider(ev.rawX, ev.rawY)
         }
         try {
             if (this::scaleDetector.isInitialized) {
@@ -566,7 +579,7 @@ class MainActivity : AppCompatActivity() {
                 if (wallExtraX <= dp(2f).toFloat() || Settings.wallPanSpeed() <= 0) return false
                 val x = ev.rawX
                 val y = ev.rawY
-                val edge = dp(40f).toFloat()
+                val edge = dp(Settings.wallPanEdgeDp().toFloat()).toFloat()
                 val side = when {
                     x <= edge -> -1
                     x >= resources.displayMetrics.widthPixels - edge -> 1
@@ -588,11 +601,12 @@ class MainActivity : AppCompatActivity() {
                 val r = Runnable {
                     if (wallHoldCandidate && !wallHoldTriggered) {
                         wallHoldTriggered = true
+                        showWallPanSlider()
                         startWallPan(wallHoldSide)
                     }
                 }
                 wallHoldRunnable = r
-                window.decorView.postDelayed(r, WALL_PAN_HOLD_MS)
+                window.decorView.postDelayed(r, Settings.wallPanHoldMs().toLong())
                 return false
             }
             MotionEvent.ACTION_MOVE -> {
@@ -612,6 +626,7 @@ class MainActivity : AppCompatActivity() {
                 if (wallHoldTriggered) {
                     wallHoldTriggered = false
                     stopWallPan()
+                    scheduleWallSliderHide()
                     canvasDirect = false
                     return true
                 }
@@ -638,6 +653,7 @@ class MainActivity : AppCompatActivity() {
         anim.addUpdateListener {
             wallPanX = (it.animatedValue as Float).coerceIn(0f, 1f)
             applyWallpaperPanMatrix()
+            syncWallPanSlider()
         }
         anim.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
@@ -653,6 +669,149 @@ class MainActivity : AppCompatActivity() {
         wallPanAnimator?.cancel()
         wallPanAnimator = null
         Settings.setWallPanPos(wallPanX)
+    }
+
+    // ── 壁纸边缘长按后临时出现的底部快捷滑条（细、半透明、自动消失） ──
+    private fun setupWallPanSlider() {
+        val root = (findViewById<View>(R.id.bgImage)?.parent as? FrameLayout) ?: return
+        val cPanel = Themes.color(this, R.attr.cPanel)
+        val cLine = Themes.color(this, R.attr.cLine)
+        val cAccent = Themes.color(this, R.attr.cAccent)
+        val wrap = FrameLayout(this).apply {
+            visibility = View.GONE
+            alpha = 0f
+            elevation = dp(2f).toFloat()
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(15f).toFloat()
+                setColor(withAlpha(cPanel, 0xB8))
+                setStroke(dp(1f), withAlpha(cLine, 0x66))
+            }
+        }
+        val sb = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = (wallPanX * 100f).toInt().coerceIn(0, 100)
+            splitTrack = false
+            background = null
+            thumb = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(withAlpha(cAccent, 0xCC))
+                setStroke(dp(1f), withAlpha(cAccent, 0x55))
+                setSize(dp(10f).coerceAtLeast(1), dp(10f).coerceAtLeast(1))
+            }
+            progressTintList = android.content.res.ColorStateList.valueOf(withAlpha(cAccent, 0x99))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(withAlpha(cLine, 0x88))
+            setPadding(dp(12f), 0, dp(12f), 0)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(s: android.widget.SeekBar?) {
+                    cancelWallSliderHide()
+                    wallSliderDragging = true
+                    stopWallPan()
+                }
+
+                override fun onProgressChanged(
+                    s: android.widget.SeekBar?, progress: Int, fromUser: Boolean
+                ) {
+                    if (updatingWallSlider) return
+                    if (!fromUser && !wallSliderDragging) return
+                    wallPanX = (progress.coerceIn(0, 100) / 100f)
+                    applyWallpaperPanMatrix()
+                }
+
+                override fun onStopTrackingTouch(s: android.widget.SeekBar?) {
+                    wallSliderDragging = false
+                    Settings.setWallPanPos(wallPanX)
+                    scheduleWallSliderHide()
+                }
+            })
+        }
+        wrap.addView(sb, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, dp(30f), Gravity.CENTER
+        ))
+        root.addView(wrap, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, dp(30f),
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply {
+            leftMargin = dp(58f)
+            rightMargin = dp(58f)
+            bottomMargin = dp(132f)
+        })
+        wallPanSliderWrap = wrap
+        wallPanSlider = sb
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateWallPanSliderPos()
+        }
+        root.post { updateWallPanSliderPos() }
+    }
+
+    private fun updateWallPanSliderPos() {
+        val wrap = wallPanSliderWrap ?: return
+        val root = wrap.parent as? View ?: return
+        val lp = wrap.layoutParams as? FrameLayout.LayoutParams ?: return
+        val pageBar = findViewById<View>(R.id.pageBar)
+        val bottomBar = findViewById<View>(R.id.bottomBar)
+        val anchor = if (pageBar.visibility == View.VISIBLE) pageBar else bottomBar
+        val anchorTop = anchor.top
+        val nb = if (root.height > 0 && anchorTop > 0)
+            (root.height - anchorTop + dp(8f)).coerceAtLeast(dp(64f))
+        else dp(132f)
+        if (lp.bottomMargin != nb) {
+            lp.bottomMargin = nb
+            wrap.layoutParams = lp
+        }
+    }
+
+    private fun hitsWallPanSlider(rawX: Float, rawY: Float): Boolean {
+        val wrap = wallPanSliderWrap ?: return false
+        if (wrap.visibility != View.VISIBLE) return false
+        return screenRectContains(wrap, rawX, rawY)
+    }
+
+    private fun showWallPanSlider() {
+        cancelWallSliderHide()
+        val wrap = wallPanSliderWrap ?: return
+        updateWallPanSliderPos()
+        updatingWallSlider = true
+        wallPanSlider?.progress = (wallPanX * 100f).toInt().coerceIn(0, 100)
+        updatingWallSlider = false
+        wrap.animate().cancel()
+        if (wrap.visibility != View.VISIBLE) {
+            wrap.visibility = View.VISIBLE
+            wrap.alpha = 0f
+        }
+        wrap.animate().alpha(0.72f).setDuration(180).start()
+    }
+
+    private fun syncWallPanSlider() {
+        val wrap = wallPanSliderWrap ?: return
+        if (wrap.visibility != View.VISIBLE || wallSliderDragging) return
+        updatingWallSlider = true
+        wallPanSlider?.progress = (wallPanX * 100f).toInt().coerceIn(0, 100)
+        updatingWallSlider = false
+    }
+
+    private fun scheduleWallSliderHide() {
+        cancelWallSliderHide()
+        if (wallPanSliderWrap?.visibility != View.VISIBLE) return
+        val r = Runnable {
+            if (!wallSliderDragging) hideWallPanSlider()
+        }
+        wallPanHideRunnable = r
+        window.decorView.postDelayed(r, Settings.wallPanSliderMs().toLong())
+    }
+
+    private fun cancelWallSliderHide() {
+        wallPanHideRunnable?.let { window.decorView.removeCallbacks(it) }
+        wallPanHideRunnable = null
+    }
+
+    private fun hideWallPanSlider() {
+        cancelWallSliderHide()
+        val wrap = wallPanSliderWrap ?: return
+        if (wrap.visibility != View.VISIBLE) return
+        wrap.animate().cancel()
+        wrap.animate().alpha(0f).setDuration(220).withEndAction {
+            wrap.visibility = View.GONE
+        }.start()
     }
 
     /** 画布上的块可视矩形直接命中（不依赖 rowsBox 的布局边界） */

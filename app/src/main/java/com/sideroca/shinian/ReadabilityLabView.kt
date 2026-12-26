@@ -52,12 +52,12 @@ class ReadabilityLabView @JvmOverloads constructor(
     }
     private val paperColor = Settings.paperColor("note")
 
-    /** 局部纸底的颜色（默认笔记纸色，可在实验室里换成任意颜色） */
-    var veilColor: Int = paperColor
+    /** 局部纸底的颜色（默认笔记纸色，可在实验室里换成任意颜色；与正式版共用设置） */
+    var veilColor: Int = Settings.paperVeilColor().let { if (it == 0) paperColor else it }
         set(v) { field = v; invalidate() }
 
     /** 局部纸底的高度：0=贴着文字，100=高气泡（RikkaHub 气泡那种上下留白） */
-    var veilHeight: Int = 35
+    var veilHeight: Int = Settings.paperVeilHeight()
         set(v) { field = v.coerceIn(0, 100); invalidate() }
 
     private var layout: StaticLayout? = null

@@ -164,6 +164,27 @@ object Settings {
         sp.edit().putInt("wall_pan_speed", v.coerceIn(0, 100)).apply()
     }
 
+    /** 屏幕左/右边缘触发区宽度（dp，默认 40） */
+    fun wallPanEdgeDp(): Int = sp.getInt("wall_pan_edge_dp", 40).coerceIn(12, 120)
+
+    fun setWallPanEdgeDp(v: Int) {
+        sp.edit().putInt("wall_pan_edge_dp", v.coerceIn(12, 120)).apply()
+    }
+
+    /** 边缘长按多久触发平移（毫秒，默认 1800） */
+    fun wallPanHoldMs(): Int = sp.getInt("wall_pan_hold_ms", 1800).coerceIn(500, 4000)
+
+    fun setWallPanHoldMs(v: Int) {
+        sp.edit().putInt("wall_pan_hold_ms", v.coerceIn(500, 4000)).apply()
+    }
+
+    /** 触发后底部快捷滑条停留多久（毫秒，默认 2500） */
+    fun wallPanSliderMs(): Int = sp.getInt("wall_pan_slider_ms", 2500).coerceIn(500, 6000)
+
+    fun setWallPanSliderMs(v: Int) {
+        sp.edit().putInt("wall_pan_slider_ms", v.coerceIn(500, 6000)).apply()
+    }
+
     /** 壁纸取景横向位置：0=最左，0.5=居中，1=最右 */
     fun wallPanPos(): Float = sp.getFloat("wall_pan_pos", 0.5f).coerceIn(0f, 1f)
 
@@ -219,6 +240,41 @@ object Settings {
 
     fun setUiEditEntryBall(on: Boolean) {
         sp.edit().putBoolean("ui_edit_entry_ball", on).apply()
+    }
+
+    // ===== 可读性「局部纸底」正式版参数（与可读性实验室共用） =====
+    fun paperVeilHeight(): Int = sp.getInt("paper_veil_height", 35).coerceIn(0, 100)
+
+    fun setPaperVeilHeight(v: Int) {
+        sp.edit().putInt("paper_veil_height", v.coerceIn(0, 100)).apply()
+    }
+
+    /** 0 = 跟随笔记纸色；其它为 ARGB/RGB 颜色 */
+    fun paperVeilColor(): Int = sp.getInt("paper_veil_color", 0)
+
+    fun setPaperVeilColor(v: Int) {
+        if (v == 0) sp.edit().remove("paper_veil_color").apply()
+        else sp.edit().putInt("paper_veil_color", v).apply()
+    }
+
+    fun paperVeilStrength(): Int = sp.getInt("paper_veil_strength", 70).coerceIn(0, 100)
+
+    fun setPaperVeilStrength(v: Int) {
+        sp.edit().putInt("paper_veil_strength", v.coerceIn(0, 100)).apply()
+    }
+
+    /** 触发阈值（WCAG 对比度 × 10，默认 45 = 4.5:1） */
+    fun paperVeilThresholdX10(): Int = sp.getInt("paper_veil_threshold_x10", 45).coerceIn(20, 80)
+
+    fun setPaperVeilThresholdX10(v: Int) {
+        sp.edit().putInt("paper_veil_threshold_x10", v.coerceIn(20, 80)).apply()
+    }
+
+    fun notePaperBackdrop(noteId: Long): Boolean =
+        sp.getBoolean("note_paper_backdrop_$noteId", false)
+
+    fun setNotePaperBackdrop(noteId: Long, on: Boolean) {
+        sp.edit().putBoolean("note_paper_backdrop_$noteId", on).apply()
     }
 
     // ===== 多布局方案（独立于 64 配色；未来绘画 AI 主题可各自绑定一个布局方案） =====
@@ -795,7 +851,7 @@ object Settings {
 }
 
 /** 等比裁切绘制（center-crop）：无论容器比例怎么变，都只裁切、不拉伸 */
-class WallDrawable(private val bmp: Bitmap) : Drawable() {
+class WallDrawable(val bmp: Bitmap) : Drawable() {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
     override fun draw(canvas: Canvas) {

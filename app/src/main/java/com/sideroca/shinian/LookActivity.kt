@@ -374,49 +374,151 @@ class LookActivity : AppCompatActivity() {
         return tv
     }
 
+    private fun fmtSec(ms: Int): String =
+        String.format(java.util.Locale.US, "%.1f", ms / 1000f)
+
     private fun updatePanSpeedLabel() {
         val v = Settings.wallPanSpeed()
-        panSpeedLabel?.text = if (v <= 0) "壁纸边缘平移 · 已关闭"
-        else "壁纸边缘平移速度 · $v%（按住屏幕左右边缘约 1.8 秒）"
+        if (v <= 0) {
+            panSpeedLabel?.text = "壁纸边缘平移 · 已关闭（点此调整）"
+        } else {
+            panSpeedLabel?.text = "壁纸边缘平移 · ${v}% · 边缘${Settings.wallPanEdgeDp()}dp · 长按${fmtSec(Settings.wallPanHoldMs())}s · 滑条${fmtSec(Settings.wallPanSliderMs())}s（点此调整）"
+        }
     }
 
     private fun panSpeedDialog() {
+        val ink = Themes.color(this, R.attr.cInk)
+        val sub = Themes.color(this, R.attr.cSub)
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22f), dp(10f), dp(22f), 0)
+            setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
         }
-        val v0 = Settings.wallPanSpeed()
-        val label = TextView(this).apply {
-            text = if (v0 <= 0) "速度：关闭" else "速度：$v0%"
-            textSize = 14f
-            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+        fun makeLabel(t: String): TextView = TextView(this).apply {
+            text = t
+            textSize = 12.5f
+            setTextColor(ink)
         }
-        val seek = android.widget.SeekBar(this).apply {
-            max = 100
-            progress = v0
-        }
-        wrap.addView(label)
-        wrap.addView(seek)
-        wrap.addView(TextView(this).apply {
-            text = "在首页把手指放在屏幕左/右边缘约 1.8 秒后，壁纸会慢慢平移露出横图两侧（笔记和卡片保持不动）。0 = 关闭；默认 20% 很慢。"
-            textSize = 11.5f
-            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
-            setPadding(0, dp(2f), 0, 0)
-        })
-        Ratchet.attach(seek, 5, {
-            val v = seek.progress.coerceIn(0, 100)
+        fun makeSeek(maxV: Int, prog: Int): android.widget.SeekBar =
+            android.widget.SeekBar(this).apply {
+                max = maxV
+                progress = prog
+                setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
+            }
+
+        // 速度
+        val speed0 = Settings.wallPanSpeed()
+        val speedLabel = makeLabel(if (speed0 <= 0) "平移速度：关闭" else "平移速度：$speed0%")
+        val speedSeek = makeSeek(100, speed0)
+        wrap.addView(speedLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4f) })
+        wrap.addView(speedSeek)
+        Ratchet.attach(speedSeek, 5, {
+            val v = speedSeek.progress.coerceIn(0, 100)
             Settings.setWallPanSpeed(v)
-            label.text = if (v <= 0) "速度：关闭" else "速度：$v%"
-        }) {
-            updatePanSpeedLabel()
+            speedLabel.text = if (v <= 0) "平移速度：关闭" else "平移速度：$v%"
+        })
+
+        // 边缘区域大小 + 预览
+        val edge0 = Settings.wallPanEdgeDp()
+        val edgeLabel = makeLabel("")
+        val preview = WallEdgePreviewView(this).apply { edgeDp = edge0 }
+        wrap.addView(edgeLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10f) })
+        wrap.addView(preview, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(150f)
+        ).apply { topMargin = dp(4f) })
+        val edgeSeek = makeSeek(120 - 12, edge0 - 12)
+        wrap.addView(edgeSeek)
+        fun updateEdgeUi() {
+            val p = 12 + edgeSeek.progress.coerceIn(0, 108)
+            Settings.setWallPanEdgeDp(p)
+            preview.edgeDp = p
+            preview.invalidate()
+            val screenDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+            val pct = (p / screenDp * 100f).toInt()
+            edgeLabel.text = "屏幕边缘触发区：左右各 ${p}dp（约占屏宽 ${pct}%）"
         }
+        updateEdgeUi()
+        Ratchet.attach(edgeSeek, 1, { updateEdgeUi() }) { updatePanSpeedLabel() }
+
+        // 长按触发时间
+        val hold0 = Settings.wallPanHoldMs()
+        val holdLabel = makeLabel("长按触发时间：${fmtSec(hold0)} 秒")
+        val holdSeek = makeSeek((4000 - 500) / 100, (hold0 - 500) / 100)
+        wrap.addView(holdLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8f) })
+        wrap.addView(holdSeek)
+        Ratchet.attach(holdSeek, 1, {
+            val ms = 500 + holdSeek.progress.coerceIn(0, 35) * 100
+            Settings.setWallPanHoldMs(ms)
+            holdLabel.text = "长按触发时间：${fmtSec(ms)} 秒"
+        }) { updatePanSpeedLabel() }
+
+        // 滑条停留时间
+        val slider0 = Settings.wallPanSliderMs()
+        val sliderLabel = makeLabel("临时滑条停留时间：${fmtSec(slider0)} 秒")
+        val sliderSeek = makeSeek((6000 - 500) / 100, (slider0 - 500) / 100)
+        wrap.addView(sliderLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8f) })
+        wrap.addView(sliderSeek)
+        Ratchet.attach(sliderSeek, 1, {
+            val ms = 500 + sliderSeek.progress.coerceIn(0, 55) * 100
+            Settings.setWallPanSliderMs(ms)
+            sliderLabel.text = "临时滑条停留时间：${fmtSec(ms)} 秒"
+        }) { updatePanSpeedLabel() }
+
+        wrap.addView(TextView(this).apply {
+            text = "在首页空白处按住屏幕左/右边缘达到触发时间后，壁纸会慢慢露出横图两侧，笔记和卡片不动；同时页面按钮上方会出现一条很淡的临时滑条，可左右拖动快速定位，松手后停留设定时间自动消失。0 = 关闭边缘自动平移。"
+            textSize = 11.5f
+            setTextColor(sub)
+            setPadding(0, dp(8f), 0, dp(4f))
+        })
         AlertDialog.Builder(this)
-            .setTitle("壁纸边缘平移速度")
-            .setView(wrap)
+            .setTitle("壁纸边缘平移 · 手感")
+            .setView(ScrollView(this).apply { addView(wrap) })
             .setPositiveButton("完成") { _, _ -> updatePanSpeedLabel() }
             .setNegativeButton("取消", null)
             .create()
             .show()
+    }
+
+    private inner class WallEdgePreviewView(context: android.content.Context) : View(context) {
+        var edgeDp: Int = 40
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val d = resources.displayMetrics.density
+            val pad = 5f * d
+            val rect = android.graphics.RectF(pad, pad, w - pad, h - pad)
+            val r = 12f * d
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            p.style = android.graphics.Paint.Style.FILL
+            p.color = Themes.color(this@LookActivity, R.attr.cCard)
+            canvas.drawRoundRect(rect, r, r, p)
+            val screenDp = resources.displayMetrics.widthPixels / d
+            val frac = (edgeDp / screenDp).coerceIn(0f, 0.5f)
+            val strip = rect.width() * frac
+            val path = android.graphics.Path()
+            path.addRoundRect(rect, r, r, android.graphics.Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(path)
+            val acc = Themes.color(this@LookActivity, R.attr.cAccent)
+            p.color = (acc and 0x00FFFFFF) or (0x55 shl 24)
+            canvas.drawRect(rect.left, rect.top, rect.left + strip, rect.bottom, p)
+            canvas.drawRect(rect.right - strip, rect.top, rect.right, rect.bottom, p)
+            canvas.restore()
+            p.style = android.graphics.Paint.Style.STROKE
+            p.strokeWidth = 1.3f * d
+            p.color = Themes.color(this@LookActivity, R.attr.cLine)
+            canvas.drawRoundRect(rect, r, r, p)
+        }
     }
 
     // ───────────────────────── 壁纸裁切 ─────────────────────────
