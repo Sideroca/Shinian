@@ -311,6 +311,13 @@ object Settings {
         sp.edit().putInt("paper_veil_threshold_x10", v.coerceIn(20, 80)).apply()
     }
 
+    /** 自动纸底按每段实际字色（TextColorSpan/引用灰/默认字色）判断对比度，而不是只用整篇默认字色 */
+    fun paperRespectCustomColor(): Boolean = sp.getBoolean("paper_respect_custom_color", true)
+
+    fun setPaperRespectCustomColor(v: Boolean) {
+        sp.edit().putBoolean("paper_respect_custom_color", v).apply()
+    }
+
     fun notePaperBackdrop(noteId: Long): Boolean =
         sp.getBoolean("note_paper_backdrop_$noteId", false)
 

@@ -142,6 +142,7 @@ class EditActivity : AppCompatActivity() {
 
     private fun setCoverVideo(uri: Uri) {
         val dest = DynamicWall.coverFile(filesDir, DynamicWall.PAGE_VIDEO, noteId)
+        VideoPlayback.release("card:$noteId", null)
         if (!DynamicWall.copyUri(this, uri, dest)) {
             Toast.makeText(this, "封面视频读取失败", Toast.LENGTH_SHORT).show()
             return
@@ -218,6 +219,13 @@ class EditActivity : AppCompatActivity() {
     private fun setNoteDynamicWall(uri: Uri, kind: String) {
         val w = DynamicWall.wallValue(kind)
         val dest = DynamicWall.noteFile(filesDir, w, noteId)
+        // 换视频前先释放本笔记旧视频会话（以及首页该卡片旧会话），避免旧 MediaPlayer 占着同名文件
+        VideoPlayback.release("note:$noteId", null)
+        VideoPlayback.release("card:$noteId", null)
+        noteVideoToken = -1L
+        wallVideoPath = null
+        wallVideoW = 0
+        wallVideoH = 0
         if (!DynamicWall.copyUri(this, uri, dest)) {
             Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show()
             return
@@ -1089,6 +1097,70 @@ class EditActivity : AppCompatActivity() {
         colorScroll.addView(colorRow)
         wrap.addView(colorScroll)
         paintSwatches()
+
+        // 自动纸底按实际字色判断（改了自定义字色后，若该颜色本身够清楚就不再垫纸底）
+        val respectCb = android.widget.CheckBox(this).apply {
+            text = "自动纸底按实际字色判断对比度"
+            textSize = 12f
+            isChecked = Settings.paperRespectCustomColor()
+            setTextColor(cInk)
+            setPadding(0, dp(5f), 0, 0)
+            setOnCheckedChangeListener { _, on ->
+                Settings.setPaperRespectCustomColor(on)
+                refreshPaperBackdropState()
+                etTitle.invalidate()
+            }
+        }
+        wrap.addView(respectCb)
+
+        // 选区级开关：显式排除/恢复自动纸底（手动纸底优先，自动纸底不会重复覆盖）
+        fun selExcluded(): Boolean {
+            val sel = paperSelection() ?: return false
+            val t = etContent.text ?: return false
+            return t.getSpans(sel.first, sel.second, PaperAutoExcludeSpan::class.java).isNotEmpty()
+        }
+        val exclBtn = TextView(this).apply {
+            text = if (selExcluded()) "选中部分：恢复自动纸底" else "选中部分：关闭自动纸底"
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
+            setTextColor(cAccent)
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener {
+                val sel = paperSelection()
+                if (sel == null) {
+                    Toast.makeText(this@EditActivity, "先选中要排除/恢复的文字或段落", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                commit()
+                val t = etContent.text ?: return@setOnClickListener
+                val a = sel.first.coerceIn(0, t.length)
+                val b = sel.second.coerceIn(a, t.length)
+                if (b <= a) return@setOnClickListener
+                val hit = t.getSpans(a, b, PaperAutoExcludeSpan::class.java)
+                if (hit.isNotEmpty()) {
+                    val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it) }
+                    hit.forEach { t.removeSpan(it) }
+                    for ((s, e, _) in keep) {
+                        if (s < a) t.setSpan(PaperAutoExcludeSpan(), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        if (e > b) t.setSpan(PaperAutoExcludeSpan(), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    Toast.makeText(this@EditActivity, "选中部分已恢复自动纸底", Toast.LENGTH_SHORT).show()
+                } else {
+                    // 同一段里已有手动纸底也清掉交集的排除？不需要，排除优先于自动，手动纸底优先于自动
+                    t.setSpan(PaperAutoExcludeSpan(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    Toast.makeText(this@EditActivity, "选中部分已关闭自动纸底", Toast.LENGTH_SHORT).show()
+                }
+                refreshPaperBackdropState()
+                etTitle.invalidate()
+                autoSave()
+            }
+        }
+        wrap.addView(exclBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6f) })
 
         val w = dp(312f)
         val popup = PopupWindow(wrap, w, LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
@@ -5110,7 +5182,10 @@ class EditActivity : AppCompatActivity() {
         val pth = wallVideoPath
         if (pth != null) {
             val owner = "note:$noteId"
-            if (isFinishing && VideoPlayback.handoff(owner, "card:$noteId", pth)) {
+            if (isFinishing && VideoPlayback.handoff(
+                    owner, "card:$noteId", pth, DynamicWall.sourceKey(File(pth))
+                )
+            ) {
                 noteVideoToken = -1L
                 handedOffToHome = true
             } else {
@@ -5332,7 +5407,7 @@ class EditActivity : AppCompatActivity() {
                 wallVideoW = 0
                 wallVideoH = 0
             }
-        })
+        }, DynamicWall.sourceKey(File(path)))
         noteVideoToken = token
         // 笔记内部视频默认出声，且作为当前唯一 active 音频会话
         VideoPlayback.setActiveAudio(owner)

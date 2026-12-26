@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.text.Layout
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.widget.TextView
 import kotlin.math.max
 
@@ -77,7 +79,8 @@ internal object PaperBackdropPainter {
         val threshold = Settings.paperVeilThresholdX10() / 10f
         val scrimA = scrimPct.coerceIn(0, 100) / 100f
         val paperLum = lumOf(baseColor)
-        val textLum = lumOf(view.currentTextColor)
+        val respectColor = Settings.paperRespectCustomColor()
+        val baseTextColor = view.currentTextColor
         val loc = IntArray(2)
         view.getLocationInWindow(loc)
         val root = view.rootView
@@ -104,6 +107,19 @@ internal object PaperBackdropPainter {
                     (chars[rawEnd - 1] == '\n' || chars[rawEnd - 1] == '\r')
                 if (endsPara) break
                 pEnd++
+            }
+            // 手动纸底优先、选区排除优先：整段不再自动叠纸底（避免手设/自设被自动纸底重复覆盖）
+            if (chars is Spanned) {
+                val a = lay.getLineStart(pStart)
+                val b = lay.getLineEnd(pEnd)
+                if (a < b) {
+                    if (chars.getSpans(a, b, PaperAutoExcludeSpan::class.java).isNotEmpty() ||
+                        chars.getSpans(a, b, PaperBackdropSpan::class.java).isNotEmpty()
+                    ) {
+                        line = pEnd + 1
+                        continue
+                    }
+                }
             }
             var hasText = false
             var left = Float.MAX_VALUE
@@ -149,13 +165,19 @@ internal object PaperBackdropPainter {
                 }
                 val avg = if (idx > 0) sum / idx else paperLum
                 lums.sort()
-                val worst = if (textLum <= avg)
-                    lums[(idx * 0.15f).toInt().coerceIn(0, idx - 1)]
-                else lums[(idx * 0.85f).toInt().coerceIn(0, idx - 1)]
-                val cont = contrastLum(textLum, worst)
-                val need = if (cont < threshold) ((threshold - cont) / threshold).coerceIn(0f, 1f) else 0f
-                val effect = (need * str).coerceIn(0f, 1f)
-                if (effect > maxEffect) maxEffect = effect
+                val lo = lums[(idx * 0.15f).toInt().coerceIn(0, idx - 1)]
+                val hi = lums[(idx * 0.85f).toInt().coerceIn(0, idx - 1)]
+                // 根据这一段里每个实际字色分别判断对比度：用户把某段改成白色等自定义字色后，
+                // 只要该颜色在背景上够清楚，就不会再给它垫自动纸底（不再只看整篇默认字色）
+                val colors = lineColors(chars, st, en, baseTextColor, respectColor)
+                for (tc in colors) {
+                    val textLum = lumOf(tc)
+                    val worst = if (textLum <= avg) lo else hi
+                    val cont = contrastLum(textLum, worst)
+                    val need = if (cont < threshold) ((threshold - cont) / threshold).coerceIn(0f, 1f) else 0f
+                    val effect = (need * str).coerceIn(0f, 1f)
+                    if (effect > maxEffect) maxEffect = effect
+                }
             }
             if (hasText && maxEffect > 0.01f) {
                 drawFeathered(
@@ -165,5 +187,40 @@ internal object PaperBackdropPainter {
             }
             line = pEnd + 1
         }
+    }
+
+    /** 取一行里实际用到的字色（自定义字色 / 引用灰 / 未覆盖部分的默认字色） */
+    private fun lineColors(
+        chars: CharSequence, st: Int, en: Int, base: Int, respect: Boolean
+    ): IntArray {
+        if (!respect || chars !is Spanned) return intArrayOf(base)
+        val len = en - st
+        if (len <= 0) return intArrayOf(base)
+        val covered = BooleanArray(len)
+        val set = LinkedHashSet<Int>()
+        fun add(color: Int, s: Int, e: Int) {
+            val a = max(st, s)
+            val b = minOf(en, e)
+            if (b <= a) return
+            set.add(color)
+            for (i in a until b) covered[i - st] = true
+        }
+        for (sp in chars.getSpans(st, en, TextColorSpan::class.java)) {
+            add(sp.color, chars.getSpanStart(sp), chars.getSpanEnd(sp))
+        }
+        for (sp in chars.getSpans(st, en, QuoteTextSpan::class.java)) {
+            add(RichText.QUOTE_TEXT, chars.getSpanStart(sp), chars.getSpanEnd(sp))
+        }
+        for (sp in chars.getSpans(st, en, ForegroundColorSpan::class.java)) {
+            add(sp.foregroundColor, chars.getSpanStart(sp), chars.getSpanEnd(sp))
+        }
+        for (i in 0 until len) {
+            if (!covered[i] && !chars[st + i].isWhitespace()) {
+                set.add(base)
+                break
+            }
+        }
+        if (set.isEmpty()) set.add(base)
+        return set.toIntArray()
     }
 }

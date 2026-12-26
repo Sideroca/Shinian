@@ -61,6 +61,16 @@ class PaperBackdropSpan(val color: Int, val heightPct: Int) : CharacterStyle() {
 }
 
 /**
+ * 自动纸底排除标记：用户明确让某一段/选区不自动垫纸底（方案①）时挂上。
+ * 手动纸底（PaperBackdropSpan）优先；随 RichText 序列化为 "PX"。
+ */
+class PaperAutoExcludeSpan : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        // 绘制无影响，仅供自动纸底判断
+    }
+}
+
+/**
  * 引用文字色。单独一种 span，不跟 [TextColorSpan] 抢同一层：
  * 引用是「段落样式」，无论正文原本选了什么字色，引用时都应该是灰色；
  * 去掉引用后，原来的 [TextColorSpan] 还在，字色会自己回来。

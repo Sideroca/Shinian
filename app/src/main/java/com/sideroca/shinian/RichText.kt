@@ -112,6 +112,7 @@ object RichText {
                     is TextColorSpan -> arr.put(colorEntry("C", st, en, s.color))
                     is TextAlphaSpan -> arr.put(colorEntry("A", st, en, s.alpha))
                     is PaperBackdropSpan -> arr.put(paperEntry(st, en, s.color, s.heightPct))
+                    is PaperAutoExcludeSpan -> arr.put(entry("PX", st, en, 0f))
                     // QuoteTextSpan 是 QuoteBarSpan 的「颜色搭档」，只写一条 Q；
                     // 否则读回来会变成两层引用。
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
@@ -281,6 +282,12 @@ object RichText {
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                         }
+                    }
+                    "PX" -> {
+                        sb.setSpan(
+                            PaperAutoExcludeSpan(), st, en,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
                     }
                     "PB" -> {
                         val color = e.optInt(3, 0)

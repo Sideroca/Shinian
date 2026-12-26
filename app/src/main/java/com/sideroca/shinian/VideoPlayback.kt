@@ -26,7 +26,7 @@ object VideoPlayback {
         fun onVideoError(what: Int, extra: Int)
     }
 
-    private class Session(var owner: String, val path: String) {
+    private class Session(var owner: String, val path: String, val sourceKey: String) {
         val player: MediaPlayer = MediaPlayer()
         var surface: Surface? = null
         var listener: Listener? = null
@@ -62,8 +62,8 @@ object VideoPlayback {
         }
     }
 
-    private fun createSession(owner: String, path: String): Session {
-        val s = Session(owner, path)
+    private fun createSession(owner: String, path: String, sourceKey: String): Session {
+        val s = Session(owner, path, sourceKey)
         try {
             s.player.setAudioAttributes(
                 AudioAttributes.Builder()
@@ -113,14 +113,19 @@ object VideoPlayback {
      * 如果该 owner 的会话已经存在且路径相同（例如从首页交接过来的同一个播放器），
      * 不会重建 MediaPlayer，只把画面输出换到新 Surface。
      */
-    fun bind(owner: String, path: String, surface: Surface, listener: Listener): Long {
+    fun bind(
+        owner: String, path: String, surface: Surface, listener: Listener,
+        sourceKey: String = path
+    ): Long {
         var s = sessions[owner]
-        if (s != null && s.path != path) {
+        // 同一个路径被换成另一个视频文件（多次更换笔记视频）也必须重建会话，
+        // 否则会继续用旧 MediaPlayer 读已经被替换的文件 → 画面消失/失效
+        if (s != null && (s.path != path || s.sourceKey != sourceKey)) {
             release(owner, null)
             s = null
         }
         if (s == null) {
-            s = createSession(owner, path)
+            s = createSession(owner, path, sourceKey)
             sessions[owner] = s
         }
         s.listener = listener
@@ -199,10 +204,18 @@ object VideoPlayback {
     }
 
     /** 同一文件的两页之间交接：owner 改名，MediaPlayer / 进度 / 播放状态 / 音频所有权全部保留 */
-    fun handoff(fromOwner: String, toOwner: String, expectedPath: String): Boolean {
-        if (fromOwner == toOwner) return sessions[fromOwner]?.path == expectedPath
+    fun handoff(
+        fromOwner: String, toOwner: String, expectedPath: String,
+        expectedSourceKey: String? = null
+    ): Boolean {
+        if (fromOwner == toOwner) {
+            val x = sessions[fromOwner] ?: return false
+            return x.path == expectedPath &&
+                (expectedSourceKey == null || x.sourceKey == expectedSourceKey)
+        }
         val s = sessions[fromOwner] ?: return false
         if (s.path != expectedPath) return false
+        if (expectedSourceKey != null && s.sourceKey != expectedSourceKey) return false
         sessions.remove(fromOwner)
         // 目标 key 若残留旧会话先释放
         sessions.remove(toOwner)?.let { old ->

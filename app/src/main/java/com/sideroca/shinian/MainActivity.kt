@@ -153,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     private var animatedWall: android.graphics.drawable.AnimatedImageDrawable? = null
     private var wallPlayer: android.media.MediaPlayer? = null
     private var wallVideoPath: String? = null
+    private var wallVideoKey: String? = null
     private var wallVideoW = 0
     private var wallVideoH = 0
     private var wallHoldCandidate = false
@@ -1530,17 +1531,19 @@ class MainActivity : AppCompatActivity() {
             )
         } else false
         val presetLightCard = bmp == null && wallIdx != null && wallIdx != 0
+        val themeInk = Themes.color(this, R.attr.cInk)
         val rawInk = when {
-            cardMedia != null -> 0xFFFFFDF7.toInt()
-            bmp != null -> if (darkImage) 0xFFFFFDF7.toInt() else 0xFF23201A.toInt()
-            presetLightCard -> 0xFF23201A.toInt()
-            else -> Themes.color(this, R.attr.cInk)
+            cardMedia != null -> 0xFFFFFFFF.toInt()
+            bmp != null -> if (darkImage) 0xFFFFFFFF.toInt() else 0xFF1F2329.toInt()
+            presetLightCard -> 0xFF1F2329.toInt()
+            else -> themeInk
         }
+        // 摘要/日期不再用旧暖纸色的土褐灰 #8D8370：浅底用中性墨灰（70% 透明），暗底用干净的浅白
         val rawSub = when {
-            cardMedia != null -> 0xE6FFFDF7.toInt()
-            bmp != null -> if (darkImage) 0xCCFFFDF7.toInt() else 0xFF8D8370.toInt()
-            presetLightCard -> 0xFF8D8370.toInt()
-            else -> Themes.color(this, R.attr.cSub)
+            cardMedia != null -> 0xE6FFFFFF.toInt()
+            bmp != null -> if (darkImage) 0xE0FFFFFF.toInt() else 0xB31F2329.toInt()
+            presetLightCard -> 0xB31F2329.toInt()
+            else -> (themeInk and 0x00FFFFFF) or (0xB3 shl 24)
         }
         // 笔记内部设置的「文字透明」也同步到卡片上的标题/摘要/日期
         val ta = Settings.noteTextAlpha(n.id).coerceIn(0, 100)
@@ -1641,9 +1644,11 @@ class MainActivity : AppCompatActivity() {
             // 视频卡不再整张压 45% 黑（画面会太阴暗）；改成上下渐变暗角：
             // 顶部托住标题、底部托住日期/摘要，中间保持视频原亮度
             val scrim = View(this)
+            // 只留很轻的上下渐变暗角（顶部 15% → 中间 0% → 底部 35%），中间保持视频原亮度；
+            // 文字可读性交给文字阴影，不再把整张封面压暗
             val grad = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x73000000.toInt(), 0x14000000, 0xA6000000.toInt())
+                intArrayOf(0x26000000, 0x00000000, 0x59000000)
             )
             scrim.background = grad
             block.addView(scrim, FrameLayout.LayoutParams(
@@ -1662,7 +1667,7 @@ class MainActivity : AppCompatActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             if (cardMedia != null) {
-                setShadowLayer(dp(3.5f).toFloat(), 0f, dp(1.2f).toFloat(), 0xB0000000.toInt())
+                setShadowLayer(dp(4.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0xE0000000.toInt())
             }
         }
         content.addView(nameView)
@@ -1676,7 +1681,7 @@ class MainActivity : AppCompatActivity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setLineSpacing(dp(1.5f).toFloat(), 1f)
                 if (cardMedia != null) {
-                    setShadowLayer(dp(3.5f).toFloat(), 0f, dp(1.2f).toFloat(), 0xB0000000.toInt())
+                    setShadowLayer(dp(4.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0xE0000000.toInt())
                 }
             }
             val lpEx = LinearLayout.LayoutParams(
@@ -1697,7 +1702,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 11f
             letterSpacing = 0.08f
             if (cardMedia != null) {
-                setShadowLayer(dp(3.5f).toFloat(), 0f, dp(1.2f).toFloat(), 0xB0000000.toInt())
+                setShadowLayer(dp(4.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0xE0000000.toInt())
             }
         }
         val lp2 = FrameLayout.LayoutParams(
@@ -1714,7 +1719,8 @@ class MainActivity : AppCompatActivity() {
             val hv = cardVideos[n.id]
             if (hv != null && hv.kind == "video") {
                 val path = hv.file.absolutePath
-                if (VideoPlayback.handoff("card:${n.id}", "note:${n.id}", path)) {
+                if (VideoPlayback.handoff("card:${n.id}", "note:${n.id}", path,
+                        DynamicWall.sourceKey(hv.file))) {
                     hv.videoToken = -1L   // 旧卡片回调失效，不能释放已交接会话
                 }
             }
@@ -3414,7 +3420,7 @@ class MainActivity : AppCompatActivity() {
                     h.videoW = 0
                     h.videoH = 0
                 }
-            })
+            }, DynamicWall.sourceKey(h.file))
         h.videoToken = token
     }
 
@@ -3535,7 +3541,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindWallVideo(video: android.view.TextureView, file: java.io.File) {
         val path = file.absolutePath
-        if (wallVideoPath == path && wallPlayer != null) {
+        val key = DynamicWall.sourceKey(file)
+        if (wallVideoPath == path && wallVideoKey == key && wallPlayer != null) {
             video.visibility = View.VISIBLE
             try {
                 if (wallPlayer?.isPlaying == false) wallPlayer?.start()
@@ -3544,7 +3551,10 @@ class MainActivity : AppCompatActivity() {
             applyWallVideoMatrix()
             return
         }
+        // 同一路径被新视频替换（重复选视频）→ 释放旧播放器重新加载
+        releaseWallPlayer()
         wallVideoPath = path
+        wallVideoKey = key
         video.visibility = View.VISIBLE
         if (video.isAvailable) prepareWallVideo()
     }
@@ -3617,6 +3627,7 @@ class MainActivity : AppCompatActivity() {
     private fun stopWallVideo(video: android.view.TextureView, hide: Boolean) {
         releaseWallPlayer()
         wallVideoPath = null
+        wallVideoKey = null
         if (hide) video.visibility = View.GONE
     }
 

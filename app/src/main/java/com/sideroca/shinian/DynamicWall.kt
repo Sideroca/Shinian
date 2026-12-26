@@ -61,16 +61,33 @@ object DynamicWall {
     }
 
     fun copyUri(activity: Activity, uri: Uri, dest: File): Boolean {
+        val tmp = File(dest.absolutePath + ".tmp")
         return try {
-            activity.contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { out -> input.copyTo(out) }
+            val ok = activity.contentResolver.openInputStream(uri)?.use { input ->
+                tmp.outputStream().use { out -> input.copyTo(out) }
                 true
             } ?: false
+            if (!ok) return false
+            // 先写临时文件再原子替换：旧 MediaPlayer 仍在读旧文件时不会被直接截断写坏
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+            dest.setLastModified(System.currentTimeMillis())
+            true
         } catch (t: Throwable) {
             Logs.e("DynamicWall", t, "复制动态壁纸失败")
+            try {
+                tmp.delete()
+            } catch (_: Throwable) {
+            }
             false
         }
     }
+
+    /** 视频源版本指纹：同一个路径被替换成新文件时用来重建会话（path 相同但 mtime/size 变了） */
+    fun sourceKey(file: File): String = file.absolutePath + "|" + file.length() + "|" + file.lastModified()
 
     @Suppress("DEPRECATION")
     fun decodeDrawable(file: File): Drawable? {
