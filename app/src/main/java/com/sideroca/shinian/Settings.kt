@@ -161,17 +161,37 @@ object Settings {
     fun ensurePageProfile(c: Context, pageId: Long) {
         if (pageId <= 0) return
         val t = pageTarget(pageId)
-        if (sp.contains("wall_$t")) return
-        sp.edit()
-            .putString("wall_$t", wall("page"))
-            .putInt("scrim_$t", scrim("page"))
-            .putInt("cardop_$t", cardOpacity("page"))
-            .putFloat("wall_pan_pos_$t", wallPanPos("page"))
-            .apply()
+        val newProfile = !sp.contains("wall_$t")
+        val ed = sp.edit()
+        if (newProfile) {
+            ed.putString("wall_$t", wall("page"))
+                .putInt("scrim_$t", scrim("page"))
+                .putInt("cardop_$t", cardOpacity("page"))
+                .putFloat("wall_pan_pos_$t", wallPanPos("page"))
+        }
+        // 旧版视频取景是全局一套（dyn_page_*）：每个页面第一次拿到自己的 key 时复制一份
+        //（包括 v1.13.2 已经建过皮肤但当时还没有每页取景的页面），之后互不影响
+        val dk = dynCropKey(t)
+        if (!sp.contains("${dk}_crop_x")) {
+            ed.putFloat("${dk}_crop_x", dynPageCropX("page"))
+            ed.putFloat("${dk}_crop_y", dynPageCropY("page"))
+            ed.putFloat("${dk}_crop_z", dynPageCropZ("page"))
+        }
+        ed.apply()
         try {
             val legacy = customFile(c, "page")
             val dest = customFile(c, t)
-            if (legacy.exists() && !dest.exists()) legacy.copyTo(dest, overwrite = true)
+            if (newProfile && legacy.exists() && !dest.exists()) {
+                legacy.copyTo(dest, overwrite = true)
+            }
+            // 旧版全局动态壁纸文件（dyn_page.mp4/.gif）迁移到该页面自己的文件：
+            // 只有页面 wall 是动态的且自己的文件还没有时才复制（也修复 v1.13.2 漏拷的页面）
+            val w = wall(t)
+            if (DynamicWall.kind(w).isNotEmpty()) {
+                val src = DynamicWall.pageFile(c.filesDir, w, "page")
+                val dst = DynamicWall.pageFile(c.filesDir, w, t)
+                if (src.exists() && !dst.exists()) src.copyTo(dst, overwrite = true)
+            }
         } catch (t2: Throwable) {
             Logs.e("Settings", t2, "迁移旧页面壁纸失败")
         }
@@ -294,10 +314,15 @@ object Settings {
             .putFloat("${k}_crop_z", z.coerceIn(1f, 3.5f))
             .apply()
     }
-    fun dynPageCropX(): Float = cropX("dyn_page")
-    fun dynPageCropY(): Float = cropY("dyn_page")
-    fun dynPageCropZ(): Float = cropZ("dyn_page")
-    fun setDynPageCrop(x: Float, y: Float, z: Float) = putCrop("dyn_page", x, y, z)
+    /** 每页视频取景的 key：旧 page 沿用 dyn_page，page:<id> 用 dyn_page_<id> */
+    private fun dynCropKey(target: String): String =
+        if (target == "page") "dyn_page"
+        else "dyn_" + target.replace(':', '_').replace('/', '_')
+    fun dynPageCropX(target: String = "page"): Float = cropX(dynCropKey(target))
+    fun dynPageCropY(target: String = "page"): Float = cropY(dynCropKey(target))
+    fun dynPageCropZ(target: String = "page"): Float = cropZ(dynCropKey(target))
+    fun setDynPageCrop(x: Float, y: Float, z: Float, target: String = "page") =
+        putCrop(dynCropKey(target), x, y, z)
     fun noteDynCropX(id: Long): Float = cropX("note_dyn_$id")
     fun noteDynCropY(id: Long): Float = cropY("note_dyn_$id")
     fun noteDynCropZ(id: Long): Float = cropZ("note_dyn_$id")

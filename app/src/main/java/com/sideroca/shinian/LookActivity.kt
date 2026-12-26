@@ -77,7 +77,8 @@ class LookActivity : AppCompatActivity() {
             Settings.setDynPageCrop(
                 i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
                 i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
-                i?.getFloatExtra("zoom", 1f) ?: 1f
+                i?.getFloatExtra("zoom", 1f) ?: 1f,
+                pageTarget
             )
             toast("已更新视频取景")
         }
@@ -99,9 +100,9 @@ class LookActivity : AppCompatActivity() {
                 Intent(this, VideoCropActivity::class.java)
                     .putExtra("video", dest.absolutePath)
                     .putExtra("aspect", DynamicWall.windowAspect(this))
-                    .putExtra("focusX", Settings.dynPageCropX())
-                    .putExtra("focusY", Settings.dynPageCropY())
-                    .putExtra("zoom", Settings.dynPageCropZ())
+                    .putExtra("focusX", Settings.dynPageCropX(pageTarget))
+                    .putExtra("focusY", Settings.dynPageCropY(pageTarget))
+                    .putExtra("zoom", Settings.dynPageCropZ(pageTarget))
             )
         }
     }

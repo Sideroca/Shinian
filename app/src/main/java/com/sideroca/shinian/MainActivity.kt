@@ -172,6 +172,9 @@ class MainActivity : AppCompatActivity() {
     private fun withAlpha(c: Int, a: Int): Int =
         (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
+    /** 当前首页页面自己的皮肤 target（page:<id>；旧数据退回 page） */
+    private fun curPageTarget(): String = Settings.pageTarget(curPage)
+
     /**
      * 「纸」有多大（局部坐标允许的范围 = 这个倍数 × 一屏）。
      *
@@ -1359,7 +1362,7 @@ class MainActivity : AppCompatActivity() {
             val allFs = Repo.folders().joinToString("|") { it.name + "," + it.parent }
             return "F:$scope:$ns:$active:$maxAllUpd:$fs:$allFs:" +
                 Settings.folderShape() + ":" + Settings.folderColor() + ":" +
-                Settings.folderSizeDp() + ":" + Settings.cardOpacity("page")
+                Settings.folderSizeDp() + ":" + Settings.cardOpacity(curPageTarget())
         }
         val notes = Repo.allNotes()
         val active = notes.count { it.deletedAt == 0L }
@@ -1372,7 +1375,7 @@ class MainActivity : AppCompatActivity() {
         val ps = Repo.pages().joinToString("|") { it.id.toString() + "," + it.name + "," + it.pos }
         return "$active:$maxUpd:$noteApps:$fs:$ps:$curPage:" +
             Settings.folderShape() + ":" + Settings.folderColor() + ":" +
-            Settings.folderSizeDp() + ":" + Settings.cardOpacity("page")
+            Settings.folderSizeDp() + ":" + Settings.cardOpacity(curPageTarget())
     }
 
     private fun removeNoteView(id: Long) {
@@ -1725,7 +1728,7 @@ class MainActivity : AppCompatActivity() {
         }
         block.background?.let {
             it.mutate()
-            it.alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
+            it.alpha = (Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255)
         }
         return block
     }
@@ -2285,7 +2288,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateBlockAlpha() {
-        val a = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
+        val a = (Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255)
         for (v in blockViews.values) v.background?.alpha = a
         for (v in noteViews) v.background?.alpha = a
     }
@@ -2368,7 +2371,7 @@ class MainActivity : AppCompatActivity() {
                 val bmp = if (f.exists()) Settings.decode(f.absolutePath, 512) else null
                 if (bmp != null) setImageBitmap(bmp)
                 else background = FolderShapeDrawable("roundrect", Settings.folderColor(), dp(1f).toFloat())
-                alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255) / 255f
+                alpha = (Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255) / 255f
             }
             block.addView(icon, LinearLayout.LayoutParams(iconSide, iconSide))
 
@@ -2442,7 +2445,7 @@ class MainActivity : AppCompatActivity() {
             )
             icon.background?.let {
                 it.mutate()
-                it.alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
+                it.alpha = (Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255)
             }
         }
         block.setOnClickListener {
@@ -2450,7 +2453,7 @@ class MainActivity : AppCompatActivity() {
         }
         block.background?.let {
             it.mutate()
-            it.alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
+            it.alpha = (Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255)
         }
         return block
     }
@@ -2558,7 +2561,7 @@ class MainActivity : AppCompatActivity() {
         }
         g.background?.let {
             it.mutate()
-            it.alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255)
+            it.alpha = (Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255)
         }
         val nameView = TextView(this).apply {
             text = name
@@ -3600,10 +3603,11 @@ class MainActivity : AppCompatActivity() {
         val vw = video.width
         val vh = video.height
         if (vw <= 0 || vh <= 0 || wallVideoW <= 0 || wallVideoH <= 0) return
+        val target = curPageTarget()
         video.setTransform(
             DynamicWall.videoMatrix(
                 vw, vh, wallVideoW, wallVideoH,
-                Settings.dynPageCropZ(), Settings.dynPageCropX(), Settings.dynPageCropY()
+                Settings.dynPageCropZ(target), Settings.dynPageCropX(target), Settings.dynPageCropY(target)
             )
         )
     }
