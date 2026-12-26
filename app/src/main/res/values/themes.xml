@@ -27,6 +27,12 @@
         <item name="android:textColorHint">@color/sub</item>
         <item name="colorControlNormal">@color/sub</item>
         <item name="colorControlActivated">@color/accent</item>
+        <!-- 弹窗统一只轻压暗背景（系统默认 0.6 太黑，和卡片反差过大） -->
+        <item name="alertDialogTheme">@style/ThemeOverlay.Shinian.DialogAlert</item>
+    </style>
+
+    <style name="ThemeOverlay.Shinian.DialogAlert" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:backgroundDimAmount">0.15</item>
     </style>
 
     <!-- 页面切换：垂直屏幕的「内外渐影渐出」（Z 轴），替代系统左右推送 -->

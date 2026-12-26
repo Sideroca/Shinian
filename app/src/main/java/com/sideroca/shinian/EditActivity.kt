@@ -177,6 +177,8 @@ class EditActivity : AppCompatActivity() {
                 when (which) {
                     0, 2 -> {
                         Settings.setNoteCoverWall(noteId, "")
+                        // 旧卡片独立封面会话可能还在，主动释放，确保回首页后一定按内部视频重建封面
+                        VideoPlayback.release("card:$noteId", null)
                         if (::lookBar.isInitialized) lookBar.rebuild()
                         Toast.makeText(this, "封面已恢复跟随笔记内部视频/壁纸", Toast.LENGTH_SHORT).show()
                     }
@@ -1189,6 +1191,7 @@ class EditActivity : AppCompatActivity() {
     private var lastTapAt = 0L
     private var tapDownX = 0f
     private var tapDownY = 0f
+    private var tapDownAt = 0L
 
     /** 当前输入字号（A+ / A- 的档位；之后继续输入的文字会延续它） */
     private var curSize = 1f
@@ -1286,13 +1289,28 @@ class EditActivity : AppCompatActivity() {
                         }
                         tapDownX = e.rawX
                         tapDownY = e.rawY
+                        tapDownAt = android.os.SystemClock.uptimeMillis()
                         false
                     }
                     MotionEvent.ACTION_UP -> {
                         val dx = e.rawX - tapDownX
                         val dy = e.rawY - tapDownY
                         val slop = dp(10f)
-                        if (dx * dx + dy * dy < (slop * slop).toFloat()) countTap(et)
+                        val held = android.os.SystemClock.uptimeMillis() - tapDownAt
+                        val isShortTap = dx * dx + dy * dy < (slop * slop).toFloat() &&
+                            held < android.view.ViewConfiguration.getLongPressTimeout()
+                        if (isShortTap && fmtDrawerOpen) {
+                            // 抽屉打开时轻点文字区域 = 关闭抽屉；不召唤键盘、不计入双击
+                            tapCount = 0
+                            lastTapAt = 0L
+                            closeFmtDrawer()
+                        } else if (isShortTap) {
+                            countTap(et)
+                        } else if (held >= android.view.ViewConfiguration.getLongPressTimeout()) {
+                            // 长按选字/拖动不是轻点：不关抽屉，也不参与双击召唤键盘
+                            tapCount = 0
+                            lastTapAt = 0L
+                        }
                         // 长按选字后手指抬起：系统可能不会回调 onSelectionChanged
                         // （HyperOS 3 的 SPAN_INTERMEDIATE 路径），这里主动补记一次。
                         if (et === etContent) {
@@ -5406,6 +5424,8 @@ class EditActivity : AppCompatActivity() {
                 Logs.w("EditActivity", "笔记视频会话错误 what=$what extra=$extra")
                 wallVideoW = 0
                 wallVideoH = 0
+                // 旧会话已被 VideoPlayback 废弃；清 token 让下次 bind 重建播放器
+                noteVideoToken = -1L
             }
         }, DynamicWall.sourceKey(File(path)))
         noteVideoToken = token

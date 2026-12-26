@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 分页胶囊：选中（浅灰高亮，照小米笔记） -->
+<!-- 分页胶囊：选中（用主题强调色实心高亮，切换一眼可见） -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="?attr/cPanel" />
+    <solid android:color="?attr/cAccent" />
     <corners android:radius="14dp" />
 </shape>

@@ -1,6 +1,5 @@
 package com.sideroca.shinian
 
-import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.view.Surface
@@ -36,6 +35,8 @@ object VideoPlayback {
         var preparing = false
         var desiredPlaying = false
         var token: Long = -1L
+        /** 致命错误/初始化失败：MediaPlayer 进入 Error 状态后不可复用 */
+        var dead = false
     }
 
     private val sessions = HashMap<String, Session>()
@@ -62,50 +63,96 @@ object VideoPlayback {
         }
     }
 
-    private fun createSession(owner: String, path: String, sourceKey: String): Session {
-        val s = Session(owner, path, sourceKey)
+    private fun createSession(owner: String, path: String, sourceKey: String): Session? {
+        var s: Session? = null
         try {
-            s.player.setAudioAttributes(
+            val created = Session(owner, path, sourceKey)
+            s = created
+            created.player.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                     .build()
             )
-            s.player.setDataSource(path)
-            s.player.isLooping = true
-            s.player.setVolume(0f, 0f)
-            s.player.setOnVideoSizeChangedListener { _, w, h ->
-                if (w > 0 && h > 0) {
-                    s.videoW = w
-                    s.videoH = h
+            created.player.setDataSource(path)
+            created.player.isLooping = true
+            created.player.setVolume(0f, 0f)
+            created.player.setOnVideoSizeChangedListener { _, w, h ->
+                if (!created.dead && w > 0 && h > 0) {
+                    created.videoW = w
+                    created.videoH = h
                 }
             }
-            s.player.setOnPreparedListener { p ->
-                s.preparing = false
-                s.prepared = true
-                if (s.videoW <= 0 && p.videoWidth > 0) {
-                    s.videoW = p.videoWidth
-                    s.videoH = p.videoHeight
-                }
-                applyVolumes()
-                s.listener?.onVideoReady(s.videoW, s.videoH)
-                if (s.desiredPlaying && !appPaused) {
-                    try {
-                        if (!p.isPlaying) p.start()
-                    } catch (_: Throwable) {
+            created.player.setOnPreparedListener { p ->
+                if (!created.dead) {
+                    created.preparing = false
+                    created.prepared = true
+                    if (created.videoW <= 0 && p.videoWidth > 0) {
+                        created.videoW = p.videoWidth
+                        created.videoH = p.videoHeight
+                    }
+                    applyVolumes()
+                    created.listener?.onVideoReady(created.videoW, created.videoH)
+                    // 没有绑定的 Surface 时不能空转播放（等 bind 接上新 Surface 会自动续上）
+                    if (created.desiredPlaying && !appPaused && created.surface != null) {
+                        try {
+                            if (!p.isPlaying) p.start()
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
             }
-            s.player.setOnErrorListener { _, what, extra ->
-                s.preparing = false
-                s.prepared = false
-                s.listener?.onVideoError(what, extra)
+            created.player.setOnErrorListener { _, what, extra ->
+                val listener = created.listener
+                Logs.w(
+                    "VideoPlayback",
+                    "视频会话致命错误 owner=${created.owner} what=$what extra=$extra，废弃会话等待下次 bind 重建"
+                )
+                // MediaPlayer 进入 Error 状态后不能再 prepareAsync；立刻废弃并释放，
+                // 这样同 owner 下次 bind 会重新创建 MediaPlayer，而不是反复复用坏播放器
+                invalidateSession(created)
+                listener?.onVideoError(what, extra)
                 true
             }
+            return created
         } catch (t: Throwable) {
             Logs.e("VideoPlayback", t, "创建视频会话失败")
+            s?.let { destroySession(it) }
+            return null
         }
-        return s
+    }
+
+    /** 彻底销毁一个 Session：解绑/释放 Surface 与 MediaPlayer，不允许再复用 */
+    private fun destroySession(s: Session) {
+        s.dead = true
+        s.listener = null
+        try {
+            s.player.setSurface(null)
+        } catch (_: Throwable) {
+        }
+        try {
+            s.surface?.release()
+        } catch (_: Throwable) {
+        }
+        s.surface = null
+        try {
+            s.player.release()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 运行时致命错误：从池中移除（只有仍是同一个 Session 实例才移除）并释放播放器 */
+    private fun invalidateSession(s: Session) {
+        if (s.dead) return
+        s.preparing = false
+        s.prepared = false
+        s.desiredPlaying = false
+        val key = sessions.entries.firstOrNull { it.value === s }?.key
+        if (key != null) {
+            sessions.remove(key)
+            if (activeAudioOwner == key) activeAudioOwner = null
+        }
+        destroySession(s)
     }
 
     /**
@@ -117,36 +164,60 @@ object VideoPlayback {
         owner: String, path: String, surface: Surface, listener: Listener,
         sourceKey: String = path
     ): Long {
-        var s = sessions[owner]
-        // 同一个路径被换成另一个视频文件（多次更换笔记视频）也必须重建会话，
-        // 否则会继续用旧 MediaPlayer 读已经被替换的文件 → 画面消失/失效
-        if (s != null && (s.path != path || s.sourceKey != sourceKey)) {
+        var existing = sessions[owner]
+        // 同一个路径被换成另一个视频文件（多次更换笔记视频），或旧会话已进入
+        // Error/初始化失败状态（MediaPlayer 不能复用），都必须释放重建
+        if (existing != null && (existing.dead || existing.path != path || existing.sourceKey != sourceKey)) {
             release(owner, null)
-            s = null
+            existing = null
         }
-        if (s == null) {
-            s = createSession(owner, path, sourceKey)
-            sessions[owner] = s
+        val s: Session = if (existing != null) {
+            existing
+        } else {
+            val created = createSession(owner, path, sourceKey)
+            if (created == null) {
+                listener.onVideoError(-1, 0)
+                return -1L
+            }
+            sessions[owner] = created
+            created
         }
         s.listener = listener
         s.token = ++seq
+        val oldSurface = s.surface
         try {
             s.player.setSurface(surface)
             s.surface = surface
+            if (oldSurface != null && oldSurface !== surface) {
+                try {
+                    oldSurface.release()
+                } catch (_: Throwable) {
+                }
+            }
         } catch (t: Throwable) {
             Logs.e("VideoPlayback", t, "设置视频 Surface 失败")
+            if (surface !== oldSurface) {
+                try {
+                    surface.release()
+                } catch (_: Throwable) {
+                }
+            }
         }
         if (!s.prepared && !s.preparing) {
             s.preparing = true
             try {
                 s.player.prepareAsync()
             } catch (t: Throwable) {
+                Logs.e("VideoPlayback", t, "prepareAsync 失败 owner=$owner")
                 s.preparing = false
+                s.listener = null
+                invalidateSession(s)
                 listener.onVideoError(-1, 0)
+                return -1L
             }
         } else if (s.prepared) {
             listener.onVideoReady(s.videoW, s.videoH)
-            if (s.desiredPlaying && !appPaused) {
+            if (s.desiredPlaying && !appPaused && s.surface != null) {
                 try {
                     if (!s.player.isPlaying) s.player.start()
                 } catch (_: Throwable) {
@@ -157,15 +228,31 @@ object VideoPlayback {
         return s.token
     }
 
-    /** 只解除某次绑定的 Surface（token 不匹配说明已被交接/换绑，忽略） */
+    /**
+     * 只解除某次绑定的 Surface（token 不匹配说明已被交接/换绑，忽略）。
+     * 解除时暂停播放器但保留 desiredPlaying：避免「没有画面还在后台解码/出声」，
+     * 之后同一 Session 重新 bind 到新 Surface 会按 desiredPlaying 自动续播。
+     * 注意：handoff 是直接 bind 换 Surface，不经过这里，所以同源交接音频不断。
+     */
     fun detachSurface(owner: String, token: Long) {
         val s = sessions[owner] ?: return
         if (token != -1L && s.token != token) return
+        try {
+            if (s.player.isPlaying) s.player.pause()
+        } catch (_: Throwable) {
+        }
+        val old = s.surface
         try {
             s.player.setSurface(null)
         } catch (_: Throwable) {
         }
         s.surface = null
+        if (old != null) {
+            try {
+                old.release()
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     /** 是否希望播放（离屏/切页暂停时仍保留 Session 与进度） */
@@ -174,7 +261,8 @@ object VideoPlayback {
         s.desiredPlaying = play
         if (!s.prepared) return
         try {
-            if (play && !appPaused) {
+            // 没有 Surface 时不启动播放器：desiredPlaying 已记下，bind 接上画面会自动续播
+            if (play && !appPaused && s.surface != null) {
                 if (!s.player.isPlaying) s.player.start()
             } else if (s.player.isPlaying) {
                 s.player.pause()
@@ -186,11 +274,11 @@ object VideoPlayback {
     fun setAppPaused(paused: Boolean) {
         appPaused = paused
         for (s in sessions.values) {
-            if (!s.prepared) continue
+            if (s.dead || !s.prepared) continue
             try {
                 if (paused) {
                     if (s.player.isPlaying) s.player.pause()
-                } else if (s.desiredPlaying && !s.player.isPlaying) {
+                } else if (s.desiredPlaying && s.surface != null && !s.player.isPlaying) {
                     s.player.start()
                 }
             } catch (_: Throwable) {
@@ -203,6 +291,12 @@ object VideoPlayback {
         return if (s.videoW > 0 && s.videoH > 0) s.videoW to s.videoH else null
     }
 
+    /** 某次绑定是否仍有效（同一个 Session、token 对得上、且仍接着 Surface） */
+    fun isBound(owner: String, token: Long): Boolean {
+        val s = sessions[owner] ?: return false
+        return !s.dead && s.token == token && s.surface != null
+    }
+
     /** 同一文件的两页之间交接：owner 改名，MediaPlayer / 进度 / 播放状态 / 音频所有权全部保留 */
     fun handoff(
         fromOwner: String, toOwner: String, expectedPath: String,
@@ -210,22 +304,18 @@ object VideoPlayback {
     ): Boolean {
         if (fromOwner == toOwner) {
             val x = sessions[fromOwner] ?: return false
+            if (x.dead) return false
             return x.path == expectedPath &&
                 (expectedSourceKey == null || x.sourceKey == expectedSourceKey)
         }
         val s = sessions[fromOwner] ?: return false
-        if (s.path != expectedPath) return false
+        if (s.dead || s.path != expectedPath) return false
         if (expectedSourceKey != null && s.sourceKey != expectedSourceKey) return false
         sessions.remove(fromOwner)
         // 目标 key 若残留旧会话先释放
-        sessions.remove(toOwner)?.let { old ->
-            if (old !== s) {
-                old.listener = null
-                try {
-                    old.player.release()
-                } catch (_: Throwable) {
-                }
-            }
+        val old = sessions.remove(toOwner)
+        if (old != null && old !== s) {
+            destroySession(old)
         }
         // key 改到新 owner；旧 token 失效 → 旧页面迟到的回调不会误释放它
         s.owner = toOwner
@@ -240,11 +330,8 @@ object VideoPlayback {
         val s = sessions[owner] ?: return
         if (token != null && s.token != token) return
         sessions.remove(owner)
-        s.listener = null
-        try {
-            s.player.release()
-        } catch (_: Throwable) {
-        }
+        if (activeAudioOwner == owner) activeAudioOwner = null
+        destroySession(s)
     }
 
     /** 清理不属于指定笔记集合的首页卡片会话（防止笔记返回后卡片已不在当前页导致隐形播放） */

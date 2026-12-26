@@ -1130,11 +1130,21 @@ class MainActivity : AppCompatActivity() {
         renderFolders()
     }
 
-    // ===== 首页分页标签栏（照小米笔记：可横滑白色胶囊，选中浅灰） =====
+    // ===== 首页分页标签栏（选中胶囊用强调色实心高亮，切换状态一眼可见） =====
     private fun buildPageBar() {
         val row = findViewById<LinearLayout>(R.id.pageRow)
         row.removeAllViews()
         val pages = Repo.pages()
+        val accent = Themes.color(this, R.attr.cAccent)
+        // 在强调色底上自动选对比度更高的文字色（白 vs 深墨），浅色/深色主题都清楚
+        val onAccent = run {
+            val lum = PaperBackdropPainter.lumOf(accent)
+            val white = PaperBackdropPainter.contrastLum(1f, lum)
+            val dark = PaperBackdropPainter.contrastLum(
+                PaperBackdropPainter.lumOf(0xFF1F2329.toInt()), lum
+            )
+            if (white >= dark) 0xFFFFFFFF.toInt() else 0xFF1F2329.toInt()
+        }
         for (p in pages) {
             val active = p.id == curPage
             val chip = TextView(this).apply {
@@ -1145,12 +1155,12 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
                 isClickable = true
                 setTag(R.id.ui_edit_key, "page_chip_" + p.id)
-                setTextColor(Themes.color(this@MainActivity, if (active) R.attr.cInk else R.attr.cSub))
+                setTextColor(if (active) onAccent else Themes.color(this@MainActivity, R.attr.cSub))
                 background = ContextCompat.getDrawable(
                     this@MainActivity,
                     if (active) R.drawable.bg_page_chip_on else R.drawable.bg_page_chip
-                )
-                elevation = dp(1.5f).toFloat()
+                )?.mutate()
+                elevation = dp(if (active) 3f else 1.5f).toFloat()
                 if (active) setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
             val lp = LinearLayout.LayoutParams(
@@ -1162,12 +1172,13 @@ class MainActivity : AppCompatActivity() {
                 if (p.id != curPage) {
                     curPage = p.id
                     Settings.setCurrentPage(curPage)
+                    // 立刻重建分页条让新选中的胶囊马上高亮，不等卡片淡出结束
+                    buildPageBar()
                     val box = findViewById<FrameLayout>(R.id.rowsBox)
                     box.animate().alpha(0f).setDuration(90).withEndAction {
                         // 每个页面有独立底图：切换页面后重新应用该页的壁纸/视频/遮罩/取景
                         applyLook()
                         renderFolders()
-                        buildPageBar()
                         box.animate().alpha(1f).setDuration(170).start()
                     }.start()
                 }
@@ -1612,6 +1623,8 @@ class MainActivity : AppCompatActivity() {
                 holder.texture = tv
                 tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                        // Surface 重建后 TextureView 仍是原来的 tv，恢复引用，否则 bindCardVideo 会因为 texture==null 直接返回
+                        holder.texture = tv
                         bindCardVideo(holder)
                     }
                     override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
@@ -3421,6 +3434,8 @@ class MainActivity : AppCompatActivity() {
                     Logs.w("MainActivity", "卡片视频错误 note=${h.noteId} what=$what extra=$extra")
                     h.videoW = 0
                     h.videoH = 0
+                    // 会话已废弃并从池里移除：让下次 refreshCardVideos 重新 bind 重建播放器
+                    if (h.texture === tv) h.videoToken = -1L
                 }
             }, DynamicWall.sourceKey(h.file))
         h.videoToken = token
@@ -3440,8 +3455,10 @@ class MainActivity : AppCompatActivity() {
     private fun startCardVideo(h: CardVideoHolder) {
         if (!h.visible) return
         if (h.kind == "video") {
-            if (h.videoToken < 0) bindCardVideo(h)
-            VideoPlayback.setPlaying("card:${h.noteId}", true)
+            val owner = "card:${h.noteId}"
+            // 交接回卡片/页面重建后，旧 token 可能已经失效（session 的 token=-1 或换了 Surface），必须重新 bind
+            if (h.videoToken < 0 || !VideoPlayback.isBound(owner, h.videoToken)) bindCardVideo(h)
+            VideoPlayback.setPlaying(owner, true)
         } else {
             if (h.anim == null) {
                 val d = DynamicWall.decodeDrawable(h.file)
