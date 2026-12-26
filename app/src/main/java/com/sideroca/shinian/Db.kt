@@ -26,7 +26,12 @@ data class Note(
     var pageId: Long = 1,
     /** 显式“在首页”：不再用 hx>=0 当哨兵，允许拖到负坐标 */
     @androidx.room.ColumnInfo(defaultValue = "0")
-    var isHome: Boolean = false
+    var isHome: Boolean = false,
+    /** 文件夹画布页里的自由坐标（与首页 hx/hy 相互独立） */
+    var fx: Float = -1f,
+    var fy: Float = -1f,
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    var hasFXY: Boolean = false
 )
 
 data class FolderCount(val folder: String, val cnt: Int)
@@ -41,7 +46,10 @@ data class FolderEntity(
     var pageId: Long = 1,
     /** 是否拖过自定义位置：不再用 fx>=0 当哨兵，允许负坐标 */
     @androidx.room.ColumnInfo(defaultValue = "0")
-    var hasCustom: Boolean = false
+    var hasCustom: Boolean = false,
+    /** 父文件夹名；空 = 首页顶层文件夹 */
+    @androidx.room.ColumnInfo(defaultValue = "")
+    var parent: String = ""
 )
 
 /** 首页分页：每个页面 = 一块独立屏幕（照小米笔记的胶囊切换做法） */
@@ -98,6 +106,12 @@ interface NoteDao {
     @Query("SELECT * FROM folders ORDER BY pos ASC, createdAt ASC")
     fun folders(): List<FolderEntity>
 
+    @Query("SELECT * FROM folders WHERE pageId = :pageId AND parent = '' ORDER BY pos ASC, createdAt ASC")
+    fun topFolders(pageId: Long): List<FolderEntity>
+
+    @Query("SELECT * FROM folders WHERE parent = :parent ORDER BY pos ASC, createdAt ASC")
+    fun childFolders(parent: String): List<FolderEntity>
+
     @Query("SELECT COUNT(*) FROM folders")
     fun folderCount(): Int
 
@@ -152,6 +166,9 @@ interface NoteDao {
     @Query("UPDATE notes SET hx = :x, hy = :y, isHome = 1 WHERE id = :id")
     fun setNoteXY(id: Long, x: Float, y: Float)
 
+    @Query("UPDATE notes SET fx = :x, fy = :y, hasFXY = 1 WHERE id = :id")
+    fun setFolderNoteXY(id: Long, x: Float, y: Float)
+
     @Query("DELETE FROM notes WHERE deletedAt > 0")
     fun emptyTrash()
 
@@ -171,7 +188,7 @@ interface NoteDao {
     fun insertNoteReplace(n: Note): Long
 }
 
-@Database(entities = [Note::class, FolderEntity::class, PageEntity::class], version = 11, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class, PageEntity::class], version = 12, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun pageDao(): PageDao

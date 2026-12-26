@@ -84,6 +84,9 @@ object Backup {
                 o.put("hy", n.hy.toDouble())
                 o.put("pageId", n.pageId)
                 o.put("isHome", n.isHome)
+                o.put("fx", n.fx.toDouble())
+                o.put("fy", n.fy.toDouble())
+                o.put("hasFXY", n.hasFXY)
                 notesArr.put(o)
             }
             val foldersArr = org.json.JSONArray()
@@ -96,6 +99,7 @@ object Backup {
                 o.put("fy", f.fy.toDouble())
                 o.put("pageId", f.pageId)
                 o.put("hasCustom", f.hasCustom)
+                o.put("parent", f.parent)
                 foldersArr.put(o)
             }
             val pagesArr = org.json.JSONArray()
@@ -110,7 +114,7 @@ object Backup {
             root.put("notes", notesArr)
             root.put("folders", foldersArr)
             root.put("pages", pagesArr)
-            root.put("version", 2)
+            root.put("version", 3)
             zos.putNextEntry(java.util.zip.ZipEntry("shinian.json"))
             zos.write(root.toString().toByteArray(Charsets.UTF_8))
             zos.closeEntry()
@@ -201,7 +205,7 @@ object Backup {
                 return 0
             }
             val ver = root.optInt("version", 1)
-            if (ver > 2) Logs.w("Backup", "备份版本 " + ver + " 高于当前 2，按已知字段导入")
+            if (ver > 3) Logs.w("Backup", "备份版本 " + ver + " 高于当前 3，按已知字段导入")
 
             // ★ 导入前先自动快照当前库：导入本身失败也能回到导入前
             autoNow(ctx)
@@ -236,7 +240,8 @@ object Backup {
                                 fx = fx,
                                 fy = fy,
                                 pageId = o.optLong("pageId", 1L),
-                                hasCustom = o.optBoolean("hasCustom", fx >= 0f && fy >= 0f)
+                                hasCustom = o.optBoolean("hasCustom", fx >= 0f && fy >= 0f),
+                                parent = o.optString("parent", "")
                             )
                         )
                     }
@@ -247,6 +252,8 @@ object Backup {
                         val o = notesArr.getJSONObject(i)
                         val hx = o.optDouble("hx", -1.0).toFloat()
                         val hy = o.optDouble("hy", -1.0).toFloat()
+                        val nfx = o.optDouble("fx", -1.0).toFloat()
+                        val nfy = o.optDouble("fy", -1.0).toFloat()
                         Repo.importNote(
                             Note(
                                 id = o.getLong("id"),
@@ -262,7 +269,10 @@ object Backup {
                                 hx = hx,
                                 hy = hy,
                                 pageId = o.optLong("pageId", 1L),
-                                isHome = o.optBoolean("isHome", hx >= 0f)
+                                isHome = o.optBoolean("isHome", hx >= 0f),
+                                fx = nfx,
+                                fy = nfy,
+                                hasFXY = o.optBoolean("hasFXY", false)
                             )
                         )
                         count++

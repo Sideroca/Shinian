@@ -4,6 +4,8 @@
     <color name="card">#FFFDF7</color>
     <color name="line">#E6DDC6</color>
     <color name="ink">#23201A</color>
+    <!-- 笔记正文：参考知乎回答的深灰黑字（旧版知乎公开 CSS: body color #262626） -->
+    <color name="note_ink">#262626</color>
     <color name="sub">#8D8370</color>
     <color name="accent">#B08D4F</color>
     <color name="red">#B03A2E</color>

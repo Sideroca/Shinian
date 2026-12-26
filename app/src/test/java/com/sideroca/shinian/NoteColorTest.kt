@@ -20,8 +20,8 @@ class NoteColorTest {
     }
 
     @Test
-    fun noteDefaultIsCoolWhitePageStaysWarmPaper() {
-        assertEquals(0xFFF6F8FB.toInt(), Settings.paperColor("note"))
+    fun noteDefaultIsConfirmedCoolWhitePageStaysWarmPaper() {
+        assertEquals(0xFFF4F6F9.toInt(), Settings.paperColor("note"))
         assertEquals(0xFFF6F2E8.toInt(), Settings.paperColor("page"))
     }
 
@@ -30,7 +30,7 @@ class NoteColorTest {
         val idx = Settings.presetNames.indexOf("冷白")
         assertTrue("预设里应有「冷白」", idx >= 0)
         val cool = Settings.presetDrawable(idx, "note") as GradientDrawable
-        assertEquals(0xFFF6F8FB.toInt(), cool.color?.defaultColor)
+        assertEquals(0xFFF4F6F9.toInt(), cool.color?.defaultColor)
         assertEquals("米白", Settings.presetNames[1])
         val white = Settings.presetDrawable(1, "note") as GradientDrawable
         assertEquals(0xFFFBF8F0.toInt(), white.color?.defaultColor)
@@ -39,8 +39,24 @@ class NoteColorTest {
     @Test
     fun boxDrawableFollowsTarget() {
         val noteBox = Settings.boxDrawable(0, false, 3f, "note") as GradientDrawable
-        assertEquals(0xFFF6F8FB.toInt(), noteBox.color?.defaultColor)
+        assertEquals(0xFFF4F6F9.toInt(), noteBox.color?.defaultColor)
         val pageBox = Settings.boxDrawable(0, false, 3f, "page") as GradientDrawable
         assertEquals(0xFFF6F2E8.toInt(), pageBox.color?.defaultColor)
+    }
+
+    @Test
+    fun editorDefaultsToZhihuLikeSans() {
+        assertEquals("sans", Settings.editorFont())
+    }
+
+    @Test
+    fun noteScrimIsPerNote() {
+        Settings.setScrim("note", 0)
+        Settings.setNoteScrim(101L, 40)
+        Settings.setNoteScrim(102L, 15)
+        assertEquals(40, Settings.noteScrim(101L))
+        assertEquals(15, Settings.noteScrim(102L))
+        assertEquals("改一篇笔记的遮罩不能动到全局默认/其它笔记", 0, Settings.scrim("note"))
+        assertEquals(0, Settings.noteScrim(103L))
     }
 }

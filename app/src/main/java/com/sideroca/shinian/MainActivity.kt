@@ -32,6 +32,46 @@ class MainActivity : AppCompatActivity() {
 
     private var firstRows = true
     private var curPage = 1L
+    /** 非空 = 现在打开的是某个文件夹的画布页（新“文件夹首页”）；空 = 普通首页 */
+    private var folderScope: String? = null
+    private var autoNotePos = HashMap<Long, IntArray>()
+    private var autoFolderPos = HashMap<String, IntArray>()
+
+    private fun scopeFolders(): List<FolderEntity> =
+        folderScope?.let { Repo.childFolders(it) } ?: Repo.topFolders(curPage)
+
+    private fun scopeNotes(): List<Note> =
+        folderScope?.let { Repo.inFolder(it) } ?: Repo.homeNotes().filter { it.pageId == curPage }
+
+    /** 打开某个文件夹的新画布页（支持嵌套：再点里面的子文件夹继续开下一层） */
+    private fun openFolder(name: String) {
+        startActivity(Intent(this, MainActivity::class.java).putExtra("folder", name))
+    }
+
+    private fun restorePageBarVisibility() {
+        findViewById<View>(R.id.pageBar).visibility =
+            if (folderScope != null) View.GONE else View.VISIBLE
+    }
+
+    /** 文件夹块上的数量 = 该文件夹 + 所有子文件夹里的笔记总数 */
+    private fun subtreeCountMap(): HashMap<String, Int> {
+        val all = Repo.folders()
+        val direct = HashMap<String, Int>()
+        Repo.counts().forEach { direct[it.folder] = it.cnt }
+        val children = all.groupBy { it.parent }
+        val memo = HashMap<String, Int>()
+        fun calc(name: String, path: HashSet<String>): Int {
+            memo[name]?.let { return it }
+            if (!path.add(name)) return direct[name] ?: 0
+            var total = direct[name] ?: 0
+            for (c in children[name].orEmpty()) total += calc(c.name, path)
+            path.remove(name)
+            memo[name] = total
+            return total
+        }
+        all.forEach { calc(it.name, HashSet()) }
+        return memo
+    }
     /** 防止 rowsBox 还没测量时反复 post 渲染（首屏重建两次会把入场动画直接抹掉） */
     private var renderQueued = false
     /** 视角“适应内容”的动画（双击空白 / 整理后归位） */
@@ -106,7 +146,12 @@ class MainActivity : AppCompatActivity() {
         // 这是“状态栏继续显示壁纸、又不出现两层错位重影”的正解。
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         Settings.init(this)
+        folderScope = intent.getStringExtra("folder")?.takeIf { it.isNotBlank() }
         if (!initRepoWithRecovery()) return
+        if (folderScope != null && Repo.folders().none { it.name == folderScope }) {
+            finish()
+            return
+        }
         // ★ 数据保险：版本升级 / 每天首次启动，在后台留一份完整快照（不阻塞开屏）
         Thread {
             try {
@@ -118,6 +163,7 @@ class MainActivity : AppCompatActivity() {
         Logs.i("App", "拾念启动 v" + BuildConfig.VERSION_NAME + " · 笔记 " + Repo.allNotes().size + " 条")
         setContentView(R.layout.activity_main)
         applyEdgeInsets()
+        setupFolderScopeUi()
         canvasView = findViewById(R.id.rowsBox)
         canvasView.onTransformChanged = { applyCanvas() }
         canvasView.onDoubleTap = { fitCanvas(canvasView) }
@@ -317,6 +363,16 @@ class MainActivity : AppCompatActivity() {
                 .show()
             return false
         }
+    }
+
+    /** 文件夹画布页：隐藏分页条，标题改成文件夹名，左上角给返回 */
+    private fun setupFolderScopeUi() {
+        val scope = folderScope ?: return
+        findViewById<View>(R.id.pageBar).visibility = View.GONE
+        val back = findViewById<TextView>(R.id.tvScopeBack)
+        back.visibility = View.VISIBLE
+        back.setOnClickListener { finish() }
+        findViewById<TextView>(R.id.tvTitle).text = scope
     }
 
     override fun onResume() {
@@ -649,14 +705,22 @@ class MainActivity : AppCompatActivity() {
 
     // ===== 文件夹摆放（网格位 + 自定义坐标）=====
     private fun fillRows() {
-        Diagnostics.event("fillRows curPage=$curPage")
+        Diagnostics.event("fillRows curPage=$curPage folder=$folderScope")
+        if (folderScope != null) {
+            if (Repo.folders().none { it.name == folderScope }) {
+                finish()
+                return
+            }
+            renderFolders()
+            return
+        }
         val pages = Repo.pages()
         if (pages.isNotEmpty() && pages.none { it.id == curPage }) {
             curPage = pages.first().id
             Settings.setCurrentPage(curPage)
         }
         buildPageBar()
-        renderFolders(Repo.folders().filter { it.pageId == curPage })
+        renderFolders()
     }
 
     // ===== 首页分页标签栏（照小米笔记：可横滑白色胶囊，选中浅灰） =====
@@ -690,7 +754,7 @@ class MainActivity : AppCompatActivity() {
                     Settings.setCurrentPage(curPage)
                     val box = findViewById<FrameLayout>(R.id.rowsBox)
                     box.animate().alpha(0f).setDuration(90).withEndAction {
-                        renderFolders(Repo.folders().filter { it.pageId == curPage })
+                        renderFolders()
                         buildPageBar()
                         box.animate().alpha(1f).setDuration(170).start()
                     }.start()
@@ -799,9 +863,9 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun renderFolders(list: List<FolderEntity> = Repo.folders()) {
-        val counts = HashMap<String, Int>()
-        Repo.counts().forEach { counts[it.folder] = it.cnt }
+    private fun renderFolders(listIn: List<FolderEntity>? = null) {
+        val list = listIn ?: scopeFolders()
+        val counts = subtreeCountMap()
         updateInfo()
 
         val box = findViewById<FrameLayout>(R.id.rowsBox)
@@ -822,7 +886,24 @@ class MainActivity : AppCompatActivity() {
         noteViews.clear()
         folderCountViews.clear()
 
-        layoutNotes(box, Repo.homeNotes().filter { it.pageId == curPage })
+        val notes = scopeNotes()
+        if (folderScope != null) {
+            // 文件夹画布页：没摆过的笔记/子文件夹默认用整理网格；摆过就用保存的坐标
+            val plan = computeTidyPlan(list, notes, box.width, canvasH(box))
+            autoFolderPos = plan.folders
+            autoNotePos = plan.notes
+            // 第一次进入文件夹画布时把自动网格位落库，避免以后编辑排序变化导致卡片乱跳
+            for (n in notes) {
+                if (!n.hasFXY) plan.notes[n.id]?.let { Repo.setFolderNoteXY(n.id, it[0].toFloat(), it[1].toFloat()) }
+            }
+            for (f in list) {
+                if (!f.hasCustom) plan.folders[f.name]?.let { Repo.setFolderXY(f.name, it[0].toFloat(), it[1].toFloat()) }
+            }
+        } else {
+            autoFolderPos.clear()
+            autoNotePos.clear()
+        }
+        layoutNotes(box, notes)
         layoutBlocks(box, list, counts)
         lastRenderSig = dataSig()
         // 布局完立刻按内容包围盒夹一次：旧 prefs 里可能存着上千万的 tx/ty
@@ -831,19 +912,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateInfo() {
-        val total = Repo.allNotes().count { it.deletedAt == 0L }
-        findViewById<TextView>(R.id.tvInfo).text =
-            "v" + BuildConfig.VERSION_NAME + " · 共 " + total + " 条 · 本机存储"
+        val tv = findViewById<TextView>(R.id.tvInfo)
+        if (folderScope != null) {
+            tv.text = "v" + BuildConfig.VERSION_NAME + " · 文件夹 · " + scopeNotes().size + " 条"
+        } else {
+            val total = Repo.allNotes().count { it.deletedAt == 0L }
+            tv.text = "v" + BuildConfig.VERSION_NAME + " · 共 " + total + " 条 · 本机存储"
+        }
     }
 
     /** onResume 用：只有数据或会影响首页版式的设置变了，才值得整页重建 */
     private fun dataSig(): String {
+        val scope = folderScope
+        if (scope != null) {
+            val notes = Repo.inFolder(scope)
+            val ns = notes.joinToString("|") { it.id.toString() + "," + it.updatedAt }
+            val fs = Repo.childFolders(scope).joinToString("|") { it.name + "," + it.parent }
+            // 子文件夹里的增删/编辑也要让父层刷新计数，所以带上全库笔记变化指纹与全库文件夹表
+            val all = Repo.allNotes()
+            val active = all.count { it.deletedAt == 0L }
+            val maxAllUpd = all.maxOfOrNull { it.updatedAt } ?: 0L
+            val allFs = Repo.folders().joinToString("|") { it.name + "," + it.parent }
+            return "F:$scope:$ns:$active:$maxAllUpd:$fs:$allFs:" +
+                Settings.folderShape() + ":" + Settings.folderColor() + ":" +
+                Settings.folderSizeDp() + ":" + Settings.cardOpacity("page")
+        }
         val notes = Repo.allNotes()
         val active = notes.count { it.deletedAt == 0L }
         // 只关心首页便签的修改时间；文件夹内笔记的编辑不该让首页整页重建
         val maxUpd = Repo.homeNotes().maxOfOrNull { it.updatedAt } ?: 0L
         // fx/fy 是拖拽后的当前位置，视图本身已经在了；放进签名会导致“拖一下再回来”就重建
-        val fs = Repo.folders().joinToString("|") { it.name + "," + it.pageId }
+        val fs = Repo.topFolders(curPage).joinToString("|") { it.name + "," + it.pageId + "," + it.parent }
         val ps = Repo.pages().joinToString("|") { it.id.toString() + "," + it.name + "," + it.pos }
         return "$active:$maxUpd:$fs:$ps:$curPage:" +
             Settings.folderShape() + ":" + Settings.folderColor() + ":" +
@@ -866,7 +965,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateFolderCount(folder: String) {
-        val cnt = Repo.counts().firstOrNull { it.folder == folder }?.cnt ?: 0
+        val cnt = Repo.subtreeNoteCount(folder)
         folderCountViews[folder]?.text = String.format("%02d", cnt)
     }
 
@@ -883,7 +982,7 @@ class MainActivity : AppCompatActivity() {
             attachBlockTouch(b, f)
             box.addView(b, FrameLayout.LayoutParams(w, h))
 
-            val g = grid[f.name]
+            val g = if (folderScope != null) (autoFolderPos[f.name] ?: grid[f.name]) else grid[f.name]
             val custom = f.hasCustom
             val tx = if (custom) f.fx else (if (g != null) g[0].toFloat() else dp(6f).toFloat())
             val ty = if (custom) f.fy else (if (g != null) g[1].toFloat() else dp(6f).toFloat())
@@ -941,8 +1040,23 @@ class MainActivity : AppCompatActivity() {
             val minX = -box.width * paperSpan
             val maxY = (canvasH(box) * paperSpan - h).coerceAtLeast(0f)
             val minY = -canvasH(box) * paperSpan
-            val nx = if (n.hx.isFinite()) n.hx.coerceIn(minX, maxX) else 0f
-            val ny = if (n.hy.isFinite()) n.hy.coerceIn(minY, maxY) else 0f
+            val rawX: Float
+            val rawY: Float
+            if (folderScope != null) {
+                if (n.hasFXY) {
+                    rawX = n.fx
+                    rawY = n.fy
+                } else {
+                    val auto = autoNotePos[n.id]
+                    rawX = auto?.get(0)?.toFloat() ?: dp(40f).toFloat()
+                    rawY = auto?.get(1)?.toFloat() ?: dp(60f).toFloat()
+                }
+            } else {
+                rawX = if (n.hx.isFinite()) n.hx else 0f
+                rawY = if (n.hy.isFinite()) n.hy else 0f
+            }
+            val nx = if (rawX.isFinite()) rawX.coerceIn(minX, maxX) else 0f
+            val ny = if (rawY.isFinite()) rawY.coerceIn(minY, maxY) else 0f
             b.translationZ = dp(2.5f).toFloat()
             if (firstRows) {
                 b.alpha = 0f
@@ -967,6 +1081,14 @@ class MainActivity : AppCompatActivity() {
         val block = FrameLayout(this).apply {
             tag = n.id
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
+            // 单篇笔记选了纸色预设时，卡片也跟着显示该颜色（只影响这一篇）
+            val wallIdx = n.wall.toIntOrNull()
+            if (wallIdx != null) {
+                val d = Settings.presetDrawable(wallIdx, "note")
+                d.cornerRadius = dp(12f).toFloat()
+                d.setStroke(dp(1f), 0xFFE4E0D6.toInt())
+                background = d
+            }
             isClickable = true
             isFocusable = true
             // 叠在别的卡片上时，默认 6dp 的黑影会显得特别重；统一压成 2.5dp 的浅影
@@ -1323,8 +1445,8 @@ class MainActivity : AppCompatActivity() {
     private fun tidyUp() {
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         if (box.width == 0) return
-        val folders = Repo.folders().filter { it.pageId == curPage }
-        val notes = Repo.homeNotes().filter { it.pageId == curPage }
+        val folders = scopeFolders()
+        val notes = scopeNotes()
         val plan = computeTidyPlan(folders, notes, box.width, canvasH(box))
 
         val moves = ArrayList<Triple<View, Float, Float>>()
@@ -1340,7 +1462,7 @@ class MainActivity : AppCompatActivity() {
             val p = plan.notes[n.id] ?: continue
             val nx = p[0].toFloat()
             val ny = p[1].toFloat()
-            Repo.setNoteXY(n.id, nx, ny)
+            if (folderScope != null) Repo.setFolderNoteXY(n.id, nx, ny) else Repo.setNoteXY(n.id, nx, ny)
             val v = noteViews.firstOrNull { it.tag == n.id } ?: continue
             moves.add(Triple(v, nx, ny))
         }
@@ -1600,7 +1722,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         block.setOnClickListener {
-            startActivity(Intent(this, FolderActivity::class.java).putExtra("name", name))
+            openFolder(name)
         }
         block.background?.let {
             it.mutate()
@@ -1747,7 +1869,7 @@ class MainActivity : AppCompatActivity() {
         dragOriginal = view
         dragFolder = folder
 
-        val ghost = buildGhost(folder.name, Repo.inFolder(folder.name).size)
+        val ghost = buildGhost(folder.name, Repo.subtreeNoteCount(folder.name))
         ghost.tag = "drag_ghost"
         val lp = FrameLayout.LayoutParams(view.width, view.height)
         host.addView(ghost, lp)
@@ -2006,7 +2128,7 @@ class MainActivity : AppCompatActivity() {
         chip.visibility = View.GONE
         resetTrashChip()
         findViewById<View>(R.id.btnSearchBar).visibility = View.VISIBLE
-        findViewById<View>(R.id.pageBar).visibility = View.VISIBLE
+        restorePageBarVisibility()
         trashHot = false
         applyTrashColors()
         if (!droppedOnTrash) holeView.active = false
@@ -2066,7 +2188,8 @@ class MainActivity : AppCompatActivity() {
         orig.y = ny
         orig.visibility = View.VISIBLE
         if (note != null) {
-            Repo.setNoteXY(note.id, nx, ny)
+            if (folderScope != null) Repo.setFolderNoteXY(note.id, nx, ny)
+            else Repo.setNoteXY(note.id, nx, ny)
         } else if (folder != null) {
             Repo.setFolderXY(folder.name, nx, ny)
         }
@@ -2095,7 +2218,7 @@ class MainActivity : AppCompatActivity() {
         imm.hideSoftInputFromWindow(et.windowToken, 0)
         findViewById<View>(R.id.searchLayer).visibility = View.GONE
         findViewById<View>(R.id.bottomBar).visibility = View.VISIBLE
-        findViewById<View>(R.id.pageBar).visibility = View.VISIBLE
+        restorePageBarVisibility()
         sPending?.let { sHandler.removeCallbacks(it) }
     }
 
@@ -2130,7 +2253,9 @@ class MainActivity : AppCompatActivity() {
         // 文件夹名命中时，把它里面的笔记也一起列出来。
         val folderHits = Repo.folders().filter { it.name.contains(q, ignoreCase = true) }
         val direct = Repo.search(q)
-        val inMatchedFolders = folderHits.flatMap { Repo.inFolder(it.name) }
+        val inMatchedFolders = folderHits.flatMap { hit ->
+            Repo.subtreeFolderNames(hit.name).flatMap { Repo.inFolder(it) }
+        }
         val results = (direct + inMatchedFolders).distinctBy { it.id }
             .sortedByDescending { it.updatedAt }
 
@@ -2150,17 +2275,14 @@ class MainActivity : AppCompatActivity() {
 
         // 文件夹命中优先显示，点进去看整个文件夹
         for (f in folderHits) {
-            val count = Repo.inFolder(f.name).size
+            val count = Repo.subtreeNoteCount(f.name)
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
                 setPadding(dp(14f), dp(11f), dp(14f), dp(11f))
                 isClickable = true
                 setOnClickListener {
-                    startActivity(
-                        Intent(this@MainActivity, FolderActivity::class.java)
-                            .putExtra("name", f.name)
-                    )
+                    openFolder(f.name)
                 }
             }
             val title = TextView(this).apply {
@@ -2265,7 +2387,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun askNewFolder() {
-        var mode = 0 // 0 = 新建文件夹；1 = 新建笔记
+        // 0 = 新建文件夹 / 子文件夹；1 = 新建笔记。在文件夹画布页里默认新建笔记
+        var mode = if (folderScope != null) 1 else 0
         val input = EditText(this).apply {
             isSingleLine = true
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
@@ -2303,7 +2426,7 @@ class MainActivity : AppCompatActivity() {
 
         fun applyMode() {
             if (mode == 0) {
-                titleTv.text = "新建文件夹"
+                titleTv.text = if (folderScope != null) "新建子文件夹" else "新建文件夹"
                 input.hint = "文件夹名（可留空，自动叫未命名）"
                 input.filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(16))
             } else {
@@ -2324,7 +2447,7 @@ class MainActivity : AppCompatActivity() {
 
         val showMenu = {
             val pm = androidx.appcompat.widget.PopupMenu(this, titleRow)
-            pm.menu.add(0, 1, 0, "新建文件夹")
+            pm.menu.add(0, 1, 0, if (folderScope != null) "新建子文件夹" else "新建文件夹")
             pm.menu.add(0, 2, 1, "新建笔记")
             pm.setOnMenuItemClickListener { item ->
                 mode = if (item.itemId == 2) 1 else 0
@@ -2338,16 +2461,17 @@ class MainActivity : AppCompatActivity() {
 
         dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
             if (mode == 0) {
-                if (Repo.addFolder(input.text.toString(), curPage)) {
+                val parent = folderScope ?: ""
+                val pageId = if (parent.isNotEmpty()) {
+                    Repo.folders().firstOrNull { it.name == parent }?.pageId ?: curPage
+                } else curPage
+                if (Repo.addFolder(input.text.toString(), pageId, parent)) {
                     dlg.dismiss()
                     fillRows()
                 } else {
                     Toast.makeText(this, "文件夹名需 1–16 字且不重复", Toast.LENGTH_SHORT).show()
                 }
             } else {
-                // 优先用当前页的文件夹；没有再退回全库第一个，最后才是老默认「剧情」
-                val folder = Repo.folders().firstOrNull { it.pageId == curPage }?.name
-                    ?: Repo.folders().firstOrNull()?.name ?: "剧情"
                 val box = findViewById<FrameLayout>(R.id.rowsBox)
                 val nw = dp(150f).toFloat()
                 val nh = dp(138f).toFloat()
@@ -2364,7 +2488,16 @@ class MainActivity : AppCompatActivity() {
                     x = dp(40f).toFloat()
                     y = dp(60f).toFloat()
                 }
-                val id = Repo.createHomeNote(folder, input.text.toString().trim(), x, y, curPage)
+                val id: Long
+                if (folderScope != null) {
+                    // 文件夹画布页：新笔记只属于这个文件夹
+                    id = Repo.createFolderNote(folderScope!!, input.text.toString().trim(), x, y)
+                } else {
+                    // 优先用当前页的顶层文件夹；没有再退回全库第一个，最后才是老默认「剧情」
+                    val folder = Repo.topFolders(curPage).firstOrNull()?.name
+                        ?: Repo.folders().firstOrNull()?.name ?: "剧情"
+                    id = Repo.createHomeNote(folder, input.text.toString().trim(), x, y, curPage)
+                }
                 dlg.dismiss()
                 fillRows()
                 startActivity(Intent(this, EditActivity::class.java).putExtra("id", id))
@@ -2373,13 +2506,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmDeleteFolder(name: String, restore: View? = null) {
-        val n = Repo.inFolder(name).size
-        val msg = if (n > 0) "其中的 " + n + " 条笔记会移入回收站。" else "这个文件夹是空的。"
+        val names = Repo.subtreeFolderNames(name)
+        val ids = names.flatMap { Repo.inFolder(it).map { n -> n.id } }.distinct()
+        val subs = (names.size - 1).coerceAtLeast(0)
+        val msg = when {
+            ids.isNotEmpty() && subs > 0 ->
+                "其中的 " + ids.size + " 条笔记会移入回收站，" + subs + " 个子文件夹也会一起删除。"
+            ids.isNotEmpty() -> "其中的 " + ids.size + " 条笔记会移入回收站。"
+            subs > 0 -> "其中的 " + subs + " 个子文件夹也会一起删除。"
+            else -> "这个文件夹是空的。"
+        }
         AlertDialog.Builder(this)
             .setTitle("删除文件夹「" + name + "」？")
             .setMessage(msg)
             .setPositiveButton("删除") { _, _ ->
-                val ids = Repo.inFolder(name).map { it.id }
                 Repo.deleteFolder(name)
                 Diagnostics.event("deleteFolder name=$name ids=$ids")
                 removeFolderView(name)

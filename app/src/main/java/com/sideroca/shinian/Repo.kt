@@ -83,6 +83,17 @@ object Repo {
         }
     }
 
+    private val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // 文件夹画布页：笔记在所属文件夹里的自由坐标
+            db.execSQL("ALTER TABLE notes ADD COLUMN fx REAL NOT NULL DEFAULT -1")
+            db.execSQL("ALTER TABLE notes ADD COLUMN fy REAL NOT NULL DEFAULT -1")
+            db.execSQL("ALTER TABLE notes ADD COLUMN hasFXY INTEGER NOT NULL DEFAULT 0")
+            // 文件夹嵌套：空 = 顶层
+            db.execSQL("ALTER TABLE folders ADD COLUMN parent TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
@@ -91,7 +102,7 @@ object Repo {
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                     MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
-                    MIGRATION_9_10, MIGRATION_10_11
+                    MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -121,6 +132,10 @@ object Repo {
 
     fun folders(): List<FolderEntity> = d().noteDao().folders()
 
+    fun topFolders(pageId: Long): List<FolderEntity> = d().noteDao().topFolders(pageId)
+
+    fun childFolders(parent: String): List<FolderEntity> = d().noteDao().childFolders(parent)
+
     fun folderNames(): List<String> = folders().map { it.name }
 
     fun reorderFolders(names: List<String>) {
@@ -131,20 +146,46 @@ object Repo {
 
     fun resetFolderXYs() = d().noteDao().resetFolderXYs()
 
-    fun deleteFolder(name: String) {
-        val ids = inFolder(name).map { it.id }
-        if (ids.isNotEmpty()) softDelete(ids)
-        d().noteDao().deleteFolder(name)
+    /** 返回该文件夹及其全部后代文件夹的名字（含自身）。 */
+    fun subtreeFolderNames(name: String): List<String> {
+        val all = folders()
+        val out = ArrayList<String>()
+        val queue = ArrayDeque<String>()
+        queue.add(name)
+        val seen = HashSet<String>()
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            if (!seen.add(cur)) continue
+            out.add(cur)
+            all.filter { it.parent == cur }.forEach { queue.add(it.name) }
+        }
+        return out
     }
 
-    fun addFolder(name: String, pageId: Long = 1L): Boolean {
+    fun subtreeNoteCount(name: String): Int =
+        subtreeFolderNames(name).sumOf { inFolder(it).size }
+
+    fun deleteFolder(name: String) {
+        val names = subtreeFolderNames(name)
+        val ids = names.flatMap { inFolder(it).map { n -> n.id } }.distinct()
+        if (ids.isNotEmpty()) softDelete(ids)
+        names.forEach { d().noteDao().deleteFolder(it) }
+    }
+
+    fun addFolder(name: String, pageId: Long = 1L, parent: String = ""): Boolean {
         // 允许空标题：给一个可读的占位名（不是拒绝创建）
         var n = name.trim()
         if (n.isEmpty()) n = nextUntitledFolderName()
         if (n.length > 16) return false
         if (folders().any { it.name == n }) return false
         val nextPos = (folders().maxOfOrNull { it.pos } ?: -1L) + 1L
-        d().noteDao().insertFolder(FolderEntity(name = n, createdAt = System.currentTimeMillis(), pos = nextPos, pageId = pageId))
+        d().noteDao().insertFolder(FolderEntity(
+            name = n,
+            createdAt = System.currentTimeMillis(),
+            pos = nextPos,
+            pageId = pageId,
+            parent = parent
+        ))
         return true
     }
 
@@ -200,6 +241,8 @@ object Repo {
 
     fun setNoteXY(id: Long, x: Float, y: Float) = d().noteDao().setNoteXY(id, x, y)
 
+    fun setFolderNoteXY(id: Long, x: Float, y: Float) = d().noteDao().setFolderNoteXY(id, x, y)
+
     fun createHomeNote(folder: String, title: String, x: Float, y: Float, pageId: Long = 1L): Long {
         val n = Note(
             title = title,
@@ -210,6 +253,20 @@ object Repo {
             hy = y,
             pageId = pageId,
             isHome = true
+        )
+        return d().noteDao().insert(n)
+    }
+
+    /** 在文件夹画布页里新建笔记：只属于该文件夹，不自动出现在首页。 */
+    fun createFolderNote(folder: String, title: String, x: Float, y: Float): Long {
+        val n = Note(
+            title = title,
+            content = "",
+            folder = folder,
+            updatedAt = System.currentTimeMillis(),
+            fx = x,
+            fy = y,
+            hasFXY = true
         )
         return d().noteDao().insert(n)
     }

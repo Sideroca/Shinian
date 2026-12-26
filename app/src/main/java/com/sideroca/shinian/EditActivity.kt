@@ -247,7 +247,13 @@ class EditActivity : AppCompatActivity() {
         // 格式栏最外层抢存选区：比每个按钮自己的 ACTION_DOWN 更早，
         // 系统来不及在触摸分发给子 View 之前把选区收掉。
         findViewById<FormatRow>(R.id.fmtRow)?.onAnyDown = { captureToolbarSelection() }
-        lookBar = LookBar(this, { noteWall }, { v -> noteWall = v; autoSave() }, "note", { File(filesDir, "wallnote_" + noteId + ".jpg") }, { applyLook() }, { pickWall.launch("image/*") }, showPreview = false)
+        lookBar = LookBar(
+            this, { noteWall }, { v -> noteWall = v; autoSave() }, "note",
+            { File(filesDir, "wallnote_" + noteId + ".jpg") }, { applyLook() }, { pickWall.launch("image/*") },
+            showPreview = false,
+            scrimGet = { Settings.noteScrim(noteId) },
+            scrimSet = { Settings.setNoteScrim(noteId, it) }
+        )
         lookBar.attach(lookInner)
         findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }
         findViewById<ImageView>(R.id.tvRedo).setOnClickListener { redo() }
@@ -1178,9 +1184,9 @@ class EditActivity : AppCompatActivity() {
             etContent.text.getSpans(
                 selectedForColor()!!.first, selectedForColor()!!.second,
                 TextColorSpan::class.java
-            ).firstOrNull()?.color ?: 0xFF23201A.toInt()
+            ).firstOrNull()?.color ?: 0xFF262626.toInt()
         } else {
-            if (curTextColor != 0) curTextColor else 0xFF23201A.toInt()
+            if (curTextColor != 0) curTextColor else 0xFF262626.toInt()
         })
 
         val dlg = AlertDialog.Builder(this)
@@ -1228,7 +1234,7 @@ class EditActivity : AppCompatActivity() {
 
     private fun updateTextColorButton() {
         btnTextColor?.setTextColor(
-            if (curTextColor == 0) ContextCompat.getColor(this, R.color.ink)
+            if (curTextColor == 0) ContextCompat.getColor(this, R.color.note_ink)
             else curTextColor
         )
     }
@@ -3011,7 +3017,7 @@ class EditActivity : AppCompatActivity() {
         val custom = File(filesDir, "wallnote_" + noteId + ".jpg")
         val base = Settings.drawableFor(this, noteWall, custom, "note")
         val scrimLayer = android.graphics.drawable.ColorDrawable(Settings.paperColor("note"))
-        scrimLayer.alpha = Settings.scrim("note") * 255 / 100
+        scrimLayer.alpha = Settings.noteScrim(noteId) * 255 / 100
         window.setBackgroundDrawable(android.graphics.drawable.LayerDrawable(arrayOf(base, scrimLayer)))
         // 状态栏透明：直接露出同一条笔记壁纸，不再固定米黄
         window.statusBarColor = android.graphics.Color.TRANSPARENT

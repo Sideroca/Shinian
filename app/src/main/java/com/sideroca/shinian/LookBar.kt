@@ -28,8 +28,16 @@ class LookBar(
     /** 卡片蒙层（有壁纸的卡片上，壁纸与文字之间那一层）—— 不传就不显示这个滑杆 */
     private val cardScrimTarget: String? = null,
     /** 是否显示顶部那张「预览」卡片（笔记内的外观条不需要它） */
-    private val showPreview: Boolean = true
+    private val showPreview: Boolean = true,
+    /** 可选：遮罩读写的自定义入口（单篇笔记用它存到自己的 scrim_note_<id>） */
+    private val scrimGet: (() -> Int)? = null,
+    private val scrimSet: ((Int) -> Unit)? = null
 ) {
+
+    private fun currentScrim(): Int = scrimGet?.invoke() ?: Settings.scrim(scrimTarget)
+    private fun writeScrim(v: Int) {
+        scrimSet?.invoke(v) ?: Settings.setScrim(scrimTarget, v)
+    }
 
     private var root: LinearLayout? = null
 
@@ -76,7 +84,7 @@ class LookBar(
 
         val sc = View(activity).apply {
             setBackgroundColor(Settings.paperColor(scrimTarget))
-            alpha = Settings.scrim(scrimTarget) / 100f
+            alpha = currentScrim() / 100f
         }
         box.addView(sc, FrameLayout.LayoutParams(mp, mp))
         pvScrim = sc
@@ -173,12 +181,12 @@ class LookBar(
         sr.addView(t1)
         val sb = SeekBar(activity)
         sb.max = 100
-        sb.progress = Settings.scrim(scrimTarget)
+        sb.progress = currentScrim()
         val lpSb = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         lpSb.marginStart = dp(8f)
         sr.addView(sb, lpSb)
         val tv = TextView(activity).apply {
-            text = Settings.scrim(scrimTarget).toString() + "%"
+            text = currentScrim().toString() + "%"
             textSize = 12f
             setTextColor(ContextCompat.getColor(activity, R.color.ink))
             minWidth = dp(42f)
@@ -188,7 +196,7 @@ class LookBar(
         Ratchet.attach(sb, 5, {
             val p = sb.progress
             tv.text = p.toString() + "%"
-            Settings.setScrim(scrimTarget, p)
+            writeScrim(p)
             pvScrim?.alpha = p / 100f
             onChange()
         })

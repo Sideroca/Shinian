@@ -156,6 +156,13 @@ object Settings {
 
     fun scrim(target: String): Int = sp.getInt("scrim_" + target, 0)
 
+    /** 单篇笔记的遮罩浓度：不再和所有笔记共用 scrim_note；没改过就沿用旧全局默认。 */
+    fun noteScrim(noteId: Long): Int = sp.getInt("scrim_note_$noteId", scrim("note"))
+
+    fun setNoteScrim(noteId: Long, v: Int) {
+        sp.edit().putInt("scrim_note_$noteId", v.coerceIn(0, 100)).apply()
+    }
+
     fun cardOpacity(target: String): Int = sp.getInt("cardop_" + target, 100)
 
     fun setCardOpacity(target: String, v: Int) {
@@ -189,8 +196,8 @@ object Settings {
         sp.edit().putInt("folder_color", v).apply()
     }
 
-    // ===== 正文字体：serif（默认）/ sans / mono =====
-    fun editorFont(): String = sp.getString("editor_font", "serif") ?: "serif"
+    // ===== 正文字体：sans（默认，知乎式系统黑体）/ serif / mono / 内置字体 =====
+    fun editorFont(): String = sp.getString("editor_font", "sans") ?: "sans"
 
     fun setEditorFont(v: String) {
         sp.edit().putString("editor_font", v).apply()
@@ -369,8 +376,8 @@ object Settings {
     }
 
     private fun baseColor(target: String): Int =
-        // 笔记默认纸色：DeepSeek 浅色表面 #F6F8FB（比纯白稍暗、微冷）；页面仍为原暖纸色。
-        if (target == "note") 0xFFF6F8FB.toInt() else 0xFFF6F2E8.toInt()
+        // 笔记默认纸色：用户确认的冷白 #F4F6F9；页面仍为原暖纸色。
+        if (target == "note") 0xFFF4F6F9.toInt() else 0xFFF6F2E8.toInt()
 
     private fun gradientOf(idx: Int, target: String): GradientDrawable {
         val d = GradientDrawable()
@@ -392,7 +399,7 @@ object Settings {
             6 -> d.setColor(0xFFEFF3EA.toInt())
             7 -> d.setColor(0xFFC7F2F9.toInt())
             8 -> d.setColor(0xFFDBF9E9.toInt())
-            9 -> d.setColor(0xFFF6F8FB.toInt())
+            9 -> d.setColor(0xFFF4F6F9.toInt())
             else -> d.setColor(baseColor(target))
         }
         return d

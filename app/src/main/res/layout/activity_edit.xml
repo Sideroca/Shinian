@@ -122,7 +122,7 @@
         android:inputType="text"
         android:letterSpacing="0.02"
         android:maxLines="2"
-        android:textColor="@color/ink"
+        android:textColor="@color/note_ink"
         android:textColorHint="@color/sub"
         android:textSize="23sp" />
 
@@ -149,7 +149,7 @@
         android:hint="开始书写…"
         android:inputType="textMultiLine"
         android:lineSpacingExtra="6dp"
-        android:textColor="@color/ink"
+        android:textColor="@color/note_ink"
         android:textColorHint="@color/sub"
         android:textSize="15sp" />
 
