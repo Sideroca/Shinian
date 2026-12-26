@@ -238,9 +238,23 @@ object Settings {
         return sp.getFloat(key, sp.getFloat("wall_pan_pos", 0.5f)).coerceIn(0f, 1f)
     }
 
-    fun setWallPanPos(v: Float, target: String = "page") {
+    /** 当前页的壁纸横向位置是否被用户专门调过（没调过的页面切换时继承当前页的位置，避免同图换页突然跳位置） */
+    fun wallPanExplicit(target: String = "page"): Boolean {
+        if (target == "page") return true
+        if (sp.getBoolean("wall_pan_explicit_$target", false)) return true
+        val key = "wall_pan_pos_$target"
+        if (!sp.contains(key)) return false
+        // 兼容旧数据：旧版每页复制 pan 后只会改写被拖过的那一页
+        val v = sp.getFloat(key, 0.5f)
+        val g = sp.getFloat("wall_pan_pos", 0.5f)
+        return kotlin.math.abs(v - g) > 0.002f
+    }
+
+    fun setWallPanPos(v: Float, target: String = "page", explicit: Boolean = true) {
         val key = if (target == "page") "wall_pan_pos" else "wall_pan_pos_$target"
-        sp.edit().putFloat(key, v.coerceIn(0f, 1f)).apply()
+        val ed = sp.edit().putFloat(key, v.coerceIn(0f, 1f))
+        if (explicit && target != "page") ed.putBoolean("wall_pan_explicit_$target", true)
+        ed.apply()
     }
 
     fun scrim(target: String): Int = sp.getInt("scrim_" + target, 0)

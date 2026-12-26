@@ -71,6 +71,18 @@ class SettingsPageProfileTest {
     }
 
     @Test
+    fun wallPanInheritedByNewPageUntilUserPansIt() {
+        val app = RuntimeEnvironment.getApplication()
+        Settings.setWallPanPos(0.5f, "page", explicit = true)
+        Settings.ensurePageProfile(app, 11)
+        val t = Settings.pageTarget(11)
+        assertEquals(false, Settings.wallPanExplicit(t))
+        Settings.setWallPanPos(0.3f, t)
+        assertEquals(true, Settings.wallPanExplicit(t))
+        assertEquals(0.3f, Settings.wallPanPos(t), 0.001f)
+    }
+
+    @Test
     fun existingProfileGetsMissingCropMigrationWithoutOverwritingItsOwn() {
         val app = RuntimeEnvironment.getApplication()
         Settings.setDynPageCrop(0.25f, 0.75f, 2f)

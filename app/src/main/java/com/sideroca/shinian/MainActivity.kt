@@ -154,6 +154,9 @@ class MainActivity : AppCompatActivity() {
     // ===== 首页壁纸边缘长按慢速平移（笔记/卡片保持不动）=====
     private var wallPanX = 0.5f
     private var wallExtraX = 0f
+    /** 上一张显示的静态壁纸指纹：相同图片换页时保留当前 pan，不跳位置 */
+    private var lastStaticWallKey: String? = null
+    private val wallImageKeyCache = HashMap<String, String>()
     private var animatedWall: android.graphics.drawable.AnimatedImageDrawable? = null
     private var wallPlayer: android.media.MediaPlayer? = null
     private var wallVideoPath: String? = null
@@ -664,6 +667,42 @@ class MainActivity : AppCompatActivity() {
         iv.imageMatrix = m
     }
 
+    /** 静态壁纸内容指纹（用于判断换页前后是不是同一张图；不读完整大图，只采样首尾 64KB + 长度） */
+    private fun staticWallImageKey(target: String): String? {
+        val w = Settings.wall(target)
+        if (w == "custom") {
+            val f = Settings.customFile(this, target)
+            if (!f.exists() || f.length() <= 0L) return null
+            val stamp = f.absolutePath + "|" + f.length() + "|" + f.lastModified()
+            wallImageKeyCache[stamp]?.let { return it }
+            return try {
+                val crc = java.util.zip.CRC32()
+                val buf = ByteArray(64 * 1024)
+                f.inputStream().use { ins ->
+                    val n = ins.read(buf)
+                    if (n > 0) crc.update(buf, 0, n)
+                }
+                val len = f.length()
+                if (len > 128L * 1024L) {
+                    java.io.RandomAccessFile(f, "r").use { raf ->
+                        raf.seek(len - 64L * 1024L)
+                        val n = raf.read(buf)
+                        if (n > 0) crc.update(buf, 0, n)
+                    }
+                }
+                val key = "custom:$len:${crc.value}"
+                if (wallImageKeyCache.size > 64) wallImageKeyCache.clear()
+                wallImageKeyCache[stamp] = key
+                key
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        val oi = Settings.openIndex(w)
+        if (oi >= 0) return "open:$oi"
+        return null
+    }
+
     private fun cancelWallHoldTimer() {
         wallHoldRunnable?.let { window.decorView.removeCallbacks(it) }
         wallHoldRunnable = null
@@ -766,10 +805,16 @@ class MainActivity : AppCompatActivity() {
         anim.start()
     }
 
-    private fun stopWallPan() {
+    private fun stopWallPan(markExplicit: Boolean = true) {
+        val wasAnimating = wallPanAnimator != null
         wallPanAnimator?.cancel()
         wallPanAnimator = null
-        Settings.setWallPanPos(wallPanX, Settings.pageTarget(curPage))
+        // 普通 onPause 调用时（没在拖/没动画）不要落盘：否则会把继承来的位置写成这一页的固定位置
+        if (!wasAnimating && !wallHoldTriggered) return
+        Settings.setWallPanPos(
+            wallPanX, Settings.pageTarget(curPage),
+            explicit = markExplicit && (wasAnimating || wallHoldTriggered)
+        )
     }
 
     // ── 壁纸边缘长按后临时出现的底部快捷滑条（细、半透明、自动消失） ──
@@ -806,7 +851,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onStartTrackingTouch(s: android.widget.SeekBar?) {
                     cancelWallSliderHide()
                     wallSliderDragging = true
-                    stopWallPan()
+                    stopWallPan(markExplicit = false)
                 }
 
                 override fun onProgressChanged(
@@ -3430,6 +3475,7 @@ class MainActivity : AppCompatActivity() {
         val dynFile = DynamicWall.pageFile(filesDir, w, target)
         if (dyn.isNotEmpty() && dynFile.exists() && dynFile.length() > 0) {
             // 动态壁纸：底层纸色 + 遮罩照常显示，壁纸层换成 GIF/视频
+            lastStaticWallKey = null
             bgBase.background = Settings.presetDrawable(0, target)
             bgScrim.setBackgroundColor(Settings.paperColor(target))
             bgScrim.alpha = Settings.scrim(target) / 100f
@@ -3458,11 +3504,18 @@ class MainActivity : AppCompatActivity() {
             stopWallVideo(video, hide = true)
             Settings.applyLook(this, target, bg, bgBase, bgScrim)
             if (bg.visibility == View.VISIBLE) {
-                wallPanX = Settings.wallPanPos(target)
+                val key = staticWallImageKey(target)
+                val sameImage = key != null && key == lastStaticWallKey
+                // 同一张静态图换页、且这一页没有单独调过位置：沿用当前 pan，避免切页时壁纸突然横向跳/缩
+                if (!(sameImage && !Settings.wallPanExplicit(target))) {
+                    wallPanX = Settings.wallPanPos(target)
+                }
+                lastStaticWallKey = key
                 bg.scaleType = ImageView.ScaleType.MATRIX
                 applyWallpaperPanMatrix()
                 bg.post { applyWallpaperPanMatrix() }
             } else {
+                lastStaticWallKey = null
                 wallExtraX = 0f
             }
         }
