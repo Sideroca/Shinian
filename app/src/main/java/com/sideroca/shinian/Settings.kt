@@ -263,6 +263,10 @@ object Settings {
     fun bhStyle(): String = sp.getString("bh_style", "cosmic") ?: "cosmic"
     fun setBhStyle(v: String) = sp.edit().putString("bh_style", v).apply()
 
+    /** 主页黑洞是否完全隐藏：不绘制、不能拖、不能作为删除投放区。默认 false = 显示。 */
+    fun bhHidden(): Boolean = sp.getBoolean("bh_hidden", false)
+    fun setBhHidden(v: Boolean) = sp.edit().putBoolean("bh_hidden", v).apply()
+
     // ===== 首页「吞噬动画」参数（设置页可调）=====
     fun bhEatDuration(): Float = sp.getFloat("bh_eat_duration", 5.0f).coerceIn(3f, 10f)
     fun setBhEatDuration(v: Float) = sp.edit().putFloat("bh_eat_duration", v.coerceIn(3f, 10f)).apply()

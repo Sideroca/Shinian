@@ -175,6 +175,58 @@ class CustomStyleActivity : AppCompatActivity() {
     }
 
     private fun buildBlackHoleSection(body: LinearLayout) {
+        body.addView(sectionLabel("主页黑洞"))
+
+        // 主页黑洞开关：显示 / 关闭（完全隐藏）
+        val showRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        val showChips = LinkedHashMap<Boolean, TextView>()
+        fun refreshShow() {
+            for ((hidden, tv) in showChips) {
+                val on = Settings.bhHidden() == hidden
+                tv.background = ContextCompat.getDrawable(
+                    this@CustomStyleActivity,
+                    if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line
+                )
+                tv.setTextColor(
+                    ContextCompat.getColor(
+                        this@CustomStyleActivity,
+                        if (on) R.color.accent else R.color.ink
+                    )
+                )
+            }
+        }
+        listOf("显示（默认）" to false, "关闭 · 完全隐藏" to true).forEach { (label, hidden) ->
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
+                isClickable = true
+                setOnClickListener {
+                    Settings.setBhHidden(hidden)
+                    refreshShow()
+                }
+            }
+            Touch.press(chip, 0.95f)
+            showChips[hidden] = chip
+            showRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8f) }
+            )
+        }
+        body.addView(showRow)
+        refreshShow()
+        body.addView(hint(
+            "关闭后首页完全不显示黑洞，也不能把笔记 / 文件夹拖进黑洞删除。\n" +
+                "编辑器里的黑洞预览不受影响。"
+        ))
+
         body.addView(sectionLabel("黑洞样式"))
 
         val styleRow = LinearLayout(this).apply {

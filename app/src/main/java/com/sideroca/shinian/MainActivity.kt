@@ -157,6 +157,8 @@ class MainActivity : AppCompatActivity() {
         // ── 垃圾桶 → 固定黑洞 ──
         // 黑洞画在覆盖层上；垃圾桶原来的图标全部隐藏，只留 trashDisc 当"位置锚点"
         holeView = findViewById(R.id.holeView)
+        // 设置里可以完全隐藏主页黑洞：一进来就按设置摆好，避免首帧闪一下
+        applyHoleHiddenState()
         // 不在首页常驻 RenderEffect：缩放/拖动时它会让整层画面闪；拖动洞的弯折由整页网格快照负责
         holeView.lensTarget = null
         findViewById<android.widget.ImageView>(R.id.trashCan).visibility = View.GONE
@@ -332,7 +334,8 @@ class MainActivity : AppCompatActivity() {
         if (sig != lastRenderSig) {
             fillRows()
         }
-        // 外观页可能改过黑洞配色；回首页时重新灌一次颜色，并把它夹回视野
+        // 外观页可能改过黑洞配色 / 显示开关；回首页时立刻应用，再把洞夹回视野
+        applyHoleHiddenState()
         holeView.post { placeHole() }
         applyCanvas()
         if (Diagnostics.enabled) {
@@ -1153,14 +1156,16 @@ class MainActivity : AppCompatActivity() {
         dragGhost = ghost
 
         view.visibility = View.INVISIBLE
-        val chipV = findViewById<View>(R.id.trashChip)
-        chipV.visibility = View.VISIBLE
-        chipV.alpha = 0f
-        chipV.scaleX = 0.86f
-        chipV.scaleY = 0.86f
-        chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
-            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-        chipV.post { alignTrashChipToHole() }
+        if (!Settings.bhHidden()) {
+            val chipV = findViewById<View>(R.id.trashChip)
+            chipV.visibility = View.VISIBLE
+            chipV.alpha = 0f
+            chipV.scaleX = 0.86f
+            chipV.scaleY = 0.86f
+            chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            chipV.post { alignTrashChipToHole() }
+        }
         findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
@@ -1757,14 +1762,16 @@ class MainActivity : AppCompatActivity() {
         dragGhost = ghost
 
         view.visibility = View.INVISIBLE
-        val chipV = findViewById<View>(R.id.trashChip)
-        chipV.visibility = View.VISIBLE
-        chipV.alpha = 0f
-        chipV.scaleX = 0.86f
-        chipV.scaleY = 0.86f
-        chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
-            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-        chipV.post { alignTrashChipToHole() }
+        if (!Settings.bhHidden()) {
+            val chipV = findViewById<View>(R.id.trashChip)
+            chipV.visibility = View.VISIBLE
+            chipV.alpha = 0f
+            chipV.scaleX = 0.86f
+            chipV.scaleY = 0.86f
+            chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            chipV.post { alignTrashChipToHole() }
+        }
         findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
@@ -1789,11 +1796,32 @@ class MainActivity : AppCompatActivity() {
     private lateinit var holeView: HoleView
 
     /**
+     * 按设置应用主页黑洞的显示 / 完全隐藏。
+     * 返回 true = 当前已隐藏（不绘制、不接触摸、不响应拖放删除）。
+     */
+    private fun applyHoleHiddenState(): Boolean {
+        if (!this::holeView.isInitialized) return Settings.bhHidden()
+        val hidden = Settings.bhHidden()
+        if (hidden) {
+            if (holeView.visibility != View.GONE) {
+                holeView.cancelTransient()
+                holeView.visibility = View.GONE
+            }
+            holeView.hot = false
+            holeView.active = false
+        } else if (holeView.visibility != View.VISIBLE) {
+            holeView.visibility = View.VISIBLE
+        }
+        return hidden
+    }
+
+    /**
      * 把黑洞放到"原来垃圾桶"的位置：**底部居中、离底 72dp**。
      * （= 16dp 外边距 + 112dp 圆盘的一半。垃圾桶不显示时它的坐标是失效的，所以直接算。）
      * 颜色直接取黑洞的 5 个语义槽 —— 和编辑器里那颗是同一套。
      */
     private fun placeHole() {
+        if (applyHoleHiddenState()) return
         val root = findViewById<View>(android.R.id.content)
         val w = if (root.width > 0) root.width else resources.displayMetrics.widthPixels
         val h = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
@@ -1843,6 +1871,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun holeGrabAt(px: Float, py: Float): Boolean {
         if (!this::holeView.isInitialized) return false
+        if (Settings.bhHidden() || holeView.visibility != View.VISIBLE) return false
         val loc = IntArray(2)
         holeView.getLocationOnScreen(loc)
         val cx = loc[0] + holeView.hole.visualCx()
@@ -1859,6 +1888,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun holeHotAt(px: Float, py: Float): Boolean {
         if (!this::holeView.isInitialized) return false
+        if (Settings.bhHidden() || holeView.visibility != View.VISIBLE) return false
         val loc = IntArray(2)
         holeView.getLocationOnScreen(loc)
         val cx = loc[0] + holeView.hole.visualCx()
@@ -1892,7 +1922,7 @@ class MainActivity : AppCompatActivity() {
         // 幽灵的 scaleX/scaleY = 1.06 × canvasScale，画布缩到 0.3× 时若仍按 width/2 算，
         // 中心会偏出近 200px，正好把「放到洞口」判成没放中 —— 这就是拖到黑洞没反应的根因。
         val g = dragGhost
-        val hot = if (g != null) {
+        val hot = if (Settings.bhHidden()) false else if (g != null) {
             val c = dragGhostCenterScreen(g)
             holeHotAt(c.first, c.second)
         } else {
@@ -1908,6 +1938,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 把隐藏的垃圾桶锚点搬到黑洞中心（视觉上早已不画垃圾桶，但判定/缩放仍以它为中心） */
     private fun alignTrashChipToHole() {
+        if (Settings.bhHidden()) return
         val chip = findViewById<View>(R.id.trashChip)
         if (chip.width <= 0) return
         val loc = IntArray(2)
@@ -1937,7 +1968,7 @@ class MainActivity : AppCompatActivity() {
      * （原来那套"变红 + 换背景图"作废 —— 现在"热"的表现是黑洞变大、光晕更亮。）
      */
     private fun applyTrashColors() {
-        holeView.hot = trashHot
+        holeView.hot = if (Settings.bhHidden()) false else trashHot
         // ★ 不再把 active 跟 hot 绑在一起。
         //   active 会让 HoleFx 开启 drift（洞心每秒左右漂），松手时 settle 还会把
         //   漂移量写进洞的 cx/cy —— 于是拖笔记靠近洞口时，看起来就像笔记把洞“挤”走了。
