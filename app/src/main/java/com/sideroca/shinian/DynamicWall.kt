@@ -136,21 +136,46 @@ object DynamicWall {
         }
     }
 
-    /** 计算视频在 TextureView 里的取景矩阵：基础 centerCrop × 用户 zoom + 焦点平移 */
+    /**
+     * 计算视频在 TextureView 里的取景矩阵（任意视频/视图尺寸都适用）。
+     *
+     * ⚠️ TextureView 默认已经把视频缓冲**拉伸铺满整个 View**（FILL），
+     * setTransform 的矩阵是在这个“铺满视图”的基础上相对 View 做变换，
+     * 不是直接按视频像素坐标缩放（旧实现用 viewW/videoW 的绝对缩放，
+     * 导致视频变小/缩在左上、右下露灰底，且取景完全对不上）。
+     *
+     * 正确做法：只按宽高比给一个轴放大来保持比例并铺满（centerCrop），
+     * 再乘用户 zoom，最后按 focusX/focusY 在可移动余量里平移。
+     */
     fun videoMatrix(
         viewW: Int, viewH: Int, videoW: Int, videoH: Int,
         zoom: Float, focusX: Float, focusY: Float
     ): android.graphics.Matrix {
         val m = android.graphics.Matrix()
         if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return m
-        val base = maxOf(viewW.toFloat() / videoW, viewH.toFloat() / videoH)
-        val s = base * zoom.coerceIn(1f, 3.5f)
-        val sw = videoW * s
-        val sh = videoH * s
-        val dx = (sw - viewW).coerceAtLeast(0f)
-        val dy = (sh - viewH).coerceAtLeast(0f)
-        m.setScale(s, s)
-        m.postTranslate(-dx * focusX.coerceIn(0f, 1f), -dy * focusY.coerceIn(0f, 1f))
+        val viewAspect = viewW.toFloat() / viewH
+        val videoAspect = videoW.toFloat() / videoH
+        var sx: Float
+        var sy: Float
+        if (videoAspect > viewAspect) {
+            // 视频更宽：高度铺满，横向放大裁两侧
+            sx = videoAspect / viewAspect
+            sy = 1f
+        } else {
+            // 视频更高：宽度铺满，纵向放大裁上下
+            sx = 1f
+            sy = viewAspect / videoAspect
+        }
+        val z = zoom.coerceIn(1f, 3.5f)
+        sx *= z
+        sy *= z
+        val fx = focusX.coerceIn(0f, 1f)
+        val fy = focusY.coerceIn(0f, 1f)
+        // 先以视图中心缩放，再把焦点对齐到选中的位置
+        m.setScale(sx, sy, viewW / 2f, viewH / 2f)
+        val extraX = viewW * (sx - 1f)
+        val extraY = viewH * (sy - 1f)
+        m.postTranslate(extraX * (0.5f - fx), extraY * (0.5f - fy))
         return m
     }
 
