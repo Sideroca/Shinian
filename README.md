@@ -1,6 +1,16 @@
 # 拾念 · Shinian
 
-自用笔记应用（Android · Kotlin）。设计原型在本地工作区 `拾念/`，本仓库是正式 App 的代码。
+Android 本地笔记应用（Kotlin）。本仓库是正式 App 的源码，不包含任何使用者的个人数据。
+
+## 下载
+- 最新构建（GitHub Actions 自动更新）：`https://github.com/Sideroca/Shinian/releases/latest/download/Shinian.apk`
+- 也可以在本仓库 Actions 最新成功运行的 Artifacts 里下载 `Shinian.apk`。
+
+## 数据与隐私
+- **本仓库只有软件源码、构建配置和界面素材**：不包含任何笔记数据库、备份、导出的笔记、个人图片、偏好设置或本地路径。
+- App 的笔记和设置只保存在设备本地（应用私有目录中的 Room 数据库与文件），应用没有声明网络权限，不会上传数据。
+- 首次安装看到的 8 条示例笔记是 `Repo.seedIfNeeded()` 里的虚构演示数据，不是真实用户笔记。
+- `.gitignore` 已排除 `*.db` / `*.sqlite*` / `*.apk` / `autobackup/` / `backups/` 等，避免个人数据或构建产物误提交。
 
 ## 当前版本
 **v1.9.3**：去掉长按原地松手后的菜单卡片；文件夹重命名改到文件夹画布左上角标题区域（空名时是空白，点它重命名当前文件夹）；v1.9.2 全部保留。

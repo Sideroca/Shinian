@@ -216,7 +216,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:lineSpacingExtra="3dp"
-                android:text="支持 mp3 / ogg / wav / m4a；默认音效是「篝火噼啪」。\n练习田里的音效候选文件就在工作区「拾念/垃圾桶参考/第四批-火把与音效/」里，可直接导入。"
+                android:text="支持 mp3 / ogg / wav / m4a；默认音效是「篝火噼啪」。\n可以从手机本地导入音频文件。"
                 android:textColor="?attr/cSub"
                 android:textSize="11sp" />
         </LinearLayout>
