@@ -91,6 +91,30 @@ class MainActivity : AppCompatActivity() {
     private var trashHot = false
     private var dragNote: Note? = null
     private val noteViews = mutableListOf<View>()
+
+    /** 首页卡片视频缩略图（封面继承内部视频 / 独立封面视频） */
+    private class CardVideoHolder(
+        val noteId: Long,
+        val block: FrameLayout,
+        val file: java.io.File,
+        val kind: String
+    ) {
+        var texture: android.view.TextureView? = null
+        var image: android.widget.ImageView? = null
+        var player: android.media.MediaPlayer? = null
+        var anim: android.graphics.drawable.AnimatedImageDrawable? = null
+        var videoW = 0
+        var videoH = 0
+        var visible = false
+        var prepared = false
+        var cropX = 0.5f
+        var cropY = 0.5f
+        var cropZ = 1f
+    }
+
+    private val cardVideos = HashMap<Long, CardVideoHolder>()
+    private var activeCardAudioId = -1L
+    private val maxCardVideos = 4
     private val folderCountViews = HashMap<String, TextView>()
     /** 上次渲染时的数据/设置签名：onResume 没变化就不整页重建，避免“回来一滑就分裂/闪” */
     private var lastRenderSig = ""
@@ -192,7 +216,10 @@ class MainActivity : AppCompatActivity() {
         applyEdgeInsets()
         setupFolderScopeUi()
         canvasView = findViewById(R.id.rowsBox)
-        canvasView.onTransformChanged = { applyCanvas() }
+        canvasView.onTransformChanged = {
+            applyCanvas()
+            refreshCardVideos()
+        }
         canvasView.onDoubleTap = { fitCanvas(canvasView) }
         findViewById<ImageView>(R.id.bgImage)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             applyWallpaperPanMatrix()
@@ -431,6 +458,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (!repoReady) return
         applyLook()
+        canvasView.post { refreshCardVideos() }
         if (this::holeView.isInitialized) holeView.cancelTransient()
         Diagnostics.attach(this)
         val sig = dataSig()
@@ -463,6 +491,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        for (h in cardVideos.values) {
+            try {
+                if (h.player?.isPlaying == true) h.player?.pause()
+            } catch (_: Throwable) {
+            }
+            DynamicWall.stopAnimated(h.anim)
+        }
         DynamicWall.stopAnimated(animatedWall)
         try {
             if (wallPlayer?.isPlaying == true) wallPlayer?.pause()
@@ -1257,6 +1292,7 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
+        releaseAllCardVideos()
         box.removeAllViews()
         blockViews.clear()
         noteViews.clear()
@@ -1285,6 +1321,7 @@ class MainActivity : AppCompatActivity() {
         // 布局完立刻按内容包围盒夹一次：旧 prefs 里可能存着上千万的 tx/ty
         applyCanvas()
         applyUiEdits()
+        canvasView.post { refreshCardVideos() }
         Diagnostics.event("renderFolders children=" + box.childCount + " notes=" + noteViews.size + " folders=" + blockViews.size)
     }
 
@@ -1301,7 +1338,8 @@ class MainActivity : AppCompatActivity() {
     private fun noteAppearanceSig(n: Note): String =
         n.id.toString() + "," + n.wall + "," + Settings.noteScrim(n.id) + "," +
             Settings.noteCardScrim(n.id) + "," + Settings.noteTextAlpha(n.id) + "," +
-            Settings.noteCardCropX(n.id) + "," + Settings.noteCardCropY(n.id)
+            Settings.noteCardCropX(n.id) + "," + Settings.noteCardCropY(n.id) + "," +
+            Settings.noteCoverWall(n.id)
 
     /** onResume 用：只有数据或会影响首页版式的设置变了，才值得整页重建 */
     private fun dataSig(): String {
@@ -1469,7 +1507,9 @@ class MainActivity : AppCompatActivity() {
         val cropX = Settings.noteCardCropX(n.id)
         val cropY = Settings.noteCardCropY(n.id)
         val cardAspect = 150f / 138f
-        val bmp: android.graphics.Bitmap? = when {
+        // 封面默认跟随笔记内部动态视频；独立封面视频优先
+        val cardMedia = DynamicWall.cardSource(filesDir, n.id, wall, Settings.noteCoverWall(n.id))
+        val bmp: android.graphics.Bitmap? = if (cardMedia != null) null else when {
             wall == "custom" && customWall.exists() ->
                 Settings.decodeCardWall(this, wall, customWall, cropX, cropY, cardAspect, 1600)
             openIdx >= 0 ->
@@ -1490,11 +1530,13 @@ class MainActivity : AppCompatActivity() {
         } else false
         val presetLightCard = bmp == null && wallIdx != null && wallIdx != 0
         val rawInk = when {
+            cardMedia != null -> 0xFFFFFDF7.toInt()
             bmp != null -> if (darkImage) 0xFFFFFDF7.toInt() else 0xFF23201A.toInt()
             presetLightCard -> 0xFF23201A.toInt()
             else -> Themes.color(this, R.attr.cInk)
         }
         val rawSub = when {
+            cardMedia != null -> 0xE6FFFDF7.toInt()
             bmp != null -> if (darkImage) 0xCCFFFDF7.toInt() else 0xFF8D8370.toInt()
             presetLightCard -> 0xFF8D8370.toInt()
             else -> Themes.color(this, R.attr.cSub)
@@ -1537,6 +1579,61 @@ class MainActivity : AppCompatActivity() {
                 outlineSpotShadowColor = 0x1A23201A
                 outlineAmbientShadowColor = 0x1223201A
             }
+        }
+        // 视频/GIF 封面层：放在内容文字下面，随卡片圆角裁切
+        if (cardMedia != null) {
+            val (mf, mk) = cardMedia
+            block.clipToOutline = true
+            block.outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) {
+                    o.setRoundRect(0, 0, v.width, v.height, dp(12f).toFloat())
+                }
+            }
+            cardVideos.remove(n.id)?.let { releaseCardVideo(it) }
+            val holder = CardVideoHolder(n.id, block, mf, mk)
+            val coverW = Settings.noteCoverWall(n.id)
+            val useCover = DynamicWall.kind(coverW).isNotEmpty() &&
+                DynamicWall.coverFile(filesDir, coverW, n.id).let { it.exists() && it.length() > 0 }
+            holder.cropX = if (useCover) Settings.noteCoverCropX(n.id) else Settings.noteDynCropX(n.id)
+            holder.cropY = if (useCover) Settings.noteCoverCropY(n.id) else Settings.noteDynCropY(n.id)
+            holder.cropZ = if (useCover) Settings.noteCoverCropZ(n.id) else Settings.noteDynCropZ(n.id)
+            cardVideos[n.id] = holder
+            if (mk == "video") {
+                val tv = android.view.TextureView(this)
+                holder.texture = tv
+                tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                        prepareCardVideo(holder)
+                        applyCardVideoMatrix(holder)
+                    }
+                    override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                        applyCardVideoMatrix(holder)
+                    }
+                    override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                        releaseCardVideo(holder)
+                        return true
+                    }
+                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                }
+                tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyCardVideoMatrix(holder) }
+                block.addView(tv, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+            } else {
+                val iv = ImageView(this)
+                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                holder.image = iv
+                block.addView(iv, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+            }
+            // 视频上压一层暗色保证白字可读（也受笔记卡片遮罩影响）
+            val scrim = View(this)
+            val sa = (maxOf(45, Settings.noteCardScrim(n.id)) * 255 / 100).coerceIn(0, 255)
+            scrim.setBackgroundColor((sa shl 24) or 0x00101010)
+            block.addView(scrim, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            ))
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1619,6 +1716,11 @@ class MainActivity : AppCompatActivity() {
                     downY = e.rawY
                     lastX = downX
                     lastY = downY
+                    // 触碰/拖动哪张卡片，声音就切到哪张卡片（同时只有一个出声）
+                    if (activeCardAudioId != note.id) {
+                        activeCardAudioId = note.id
+                        syncCardVideoVolumes()
+                    }
                     // 双指已经进入缩放时，不要再给这张卡加“按下缩小”反馈：
                     // 它会在缩放过程中单独缩一下再弹回，看起来像卡片位置闪了一下。
                     if (!scaleDetector.isInProgress) {
@@ -3251,10 +3353,167 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.hairLine).visibility = if (deco) View.VISIBLE else View.GONE
     }
 
+    // ───────────────────────── 首页卡片视频封面（多路 60fps 摘要播放） ─────────────────────────
+
+    private fun syncCardVideoVolumes() {
+        for (h in cardVideos.values) {
+            try {
+                h.player?.setVolume(if (h.noteId == activeCardAudioId) 1f else 0f,
+                    if (h.noteId == activeCardAudioId) 1f else 0f)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun prepareCardVideo(h: CardVideoHolder) {
+        if (h.kind != "video") return
+        if (h.player != null) return
+        val tv = h.texture ?: return
+        val st = tv.surfaceTexture ?: return
+        if (!h.file.exists() || h.file.length() <= 0) return
+        try {
+            val mp = android.media.MediaPlayer()
+            mp.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            mp.setDataSource(h.file.absolutePath)
+            mp.isLooping = true
+            val vol = if (h.noteId == activeCardAudioId) 1f else 0f
+            mp.setVolume(vol, vol)
+            mp.setSurface(android.view.Surface(st))
+            mp.setOnVideoSizeChangedListener { _, w, hh ->
+                h.videoW = w
+                h.videoH = hh
+                applyCardVideoMatrix(h)
+            }
+            mp.setOnPreparedListener { p ->
+                h.prepared = true
+                applyCardVideoMatrix(h)
+                try {
+                    if (h.visible && !isFinishing && !isDestroyed) p.start()
+                } catch (_: Throwable) {
+                }
+            }
+            mp.setOnErrorListener { _, _, _ -> true }
+            h.player = mp
+            mp.prepareAsync()
+        } catch (t: Throwable) {
+            Logs.e("MainActivity", t, "卡片视频初始化失败")
+            h.prepared = false
+        }
+    }
+
+    private fun applyCardVideoMatrix(h: CardVideoHolder) {
+        val tv = h.texture ?: return
+        val vw = tv.width
+        val vh = tv.height
+        if (vw <= 0 || vh <= 0 || h.videoW <= 0 || h.videoH <= 0) return
+        tv.setTransform(
+            DynamicWall.videoMatrix(vw, vh, h.videoW, h.videoH, h.cropZ, h.cropX, h.cropY)
+        )
+    }
+
+    private fun startCardVideo(h: CardVideoHolder) {
+        if (!h.visible) return
+        if (h.kind == "video") {
+            if (h.player == null) prepareCardVideo(h)
+            if (h.prepared) {
+                try {
+                    val p = h.player
+                    val vol = if (h.noteId == activeCardAudioId) 1f else 0f
+                    p?.setVolume(vol, vol)
+                    if (p?.isPlaying == false) p.start()
+                } catch (_: Throwable) {
+                }
+            }
+        } else {
+            if (h.anim == null) {
+                val d = DynamicWall.decodeDrawable(h.file)
+                h.anim = d as? android.graphics.drawable.AnimatedImageDrawable
+                h.anim?.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
+                h.image?.setImageDrawable(d)
+            }
+            DynamicWall.startAnimated(h.anim)
+        }
+    }
+
+    private fun pauseCardVideo(h: CardVideoHolder) {
+        try {
+            if (h.player?.isPlaying == true) h.player?.pause()
+        } catch (_: Throwable) {
+        }
+        DynamicWall.stopAnimated(h.anim)
+    }
+
+    private fun releaseCardVideo(h: CardVideoHolder) {
+        DynamicWall.stopAnimated(h.anim)
+        h.anim = null
+        val p = h.player
+        h.player = null
+        h.prepared = false
+        if (p != null) {
+            try {
+                if (p.isPlaying) p.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                p.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun releaseAllCardVideos() {
+        for (h in cardVideos.values) releaseCardVideo(h)
+        cardVideos.clear()
+    }
+
+    /**
+     * 只播放当前视口内、面积最大的最多 4 张卡片视频；离屏/被遮住暂停。
+     * 画布移动/缩放、onResume、重建后都会调用。
+     */
+    private fun refreshCardVideos() {
+        if (cardVideos.isEmpty()) return
+        if (!::canvasView.isInitialized) return
+        val viewRect = android.graphics.Rect()
+        val canvasVisible = canvasView.getGlobalVisibleRect(viewRect) &&
+            canvasView.visibility == View.VISIBLE
+        val candidates = ArrayList<Pair<CardVideoHolder, Int>>()
+        for (h in cardVideos.values) {
+            val r = android.graphics.Rect()
+            val vis = canvasVisible &&
+                h.block.visibility == View.VISIBLE &&
+                h.block.getGlobalVisibleRect(r) &&
+                android.graphics.Rect.intersects(r, viewRect) &&
+                r.width() > dp(24f) && r.height() > dp(24f) &&
+                !isFinishing && !isDestroyed
+            if (vis) candidates.add(h to (r.width() * r.height()))
+            else {
+                h.visible = false
+                pauseCardVideo(h)
+            }
+        }
+        candidates.sortByDescending { it.second }
+        candidates.forEachIndexed { idx, pair ->
+            val h = pair.first
+            if (idx < maxCardVideos) {
+                h.visible = true
+                startCardVideo(h)
+            } else {
+                h.visible = false
+                pauseCardVideo(h)
+            }
+        }
+    }
+
     // ───────────────────────── 首页动态壁纸（GIF / 视频） ─────────────────────────
 
     /** 离开首页时释放动态壁纸解码器（视频） */
     override fun onDestroy() {
+        releaseAllCardVideos()
         DynamicWall.stopAnimated(animatedWall)
         animatedWall = null
         releaseWallPlayer()
@@ -3333,10 +3592,12 @@ class MainActivity : AppCompatActivity() {
         val vw = video.width
         val vh = video.height
         if (vw <= 0 || vh <= 0 || wallVideoW <= 0 || wallVideoH <= 0) return
-        val s = maxOf(vw.toFloat() / wallVideoW, vh.toFloat() / wallVideoH)
-        val m = android.graphics.Matrix()
-        m.setScale(s, s, vw / 2f, vh / 2f)
-        video.setTransform(m)
+        video.setTransform(
+            DynamicWall.videoMatrix(
+                vw, vh, wallVideoW, wallVideoH,
+                Settings.dynPageCropZ(), Settings.dynPageCropX(), Settings.dynPageCropY()
+            )
+        )
     }
 
     private fun releaseWallPlayer() {

@@ -105,6 +105,86 @@ class EditActivity : AppCompatActivity() {
         if (uri != null) handlePickedWall(uri)
     }
 
+    /** 独立封面视频选择（只改卡片封面，不动笔记内部壁纸/正文） */
+    private val pickCoverVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) setCoverVideo(uri)
+    }
+
+    private val noteVideoCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val i = res.data
+            Settings.setNoteDynCrop(
+                noteId,
+                i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("zoom", 1f) ?: 1f
+            )
+            applyLook()
+            Toast.makeText(this, "已更新笔记视频取景", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val coverVideoCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val i = res.data
+            Settings.setNoteCoverCrop(
+                noteId,
+                i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("zoom", 1f) ?: 1f
+            )
+            Settings.setNoteCoverWall(noteId, DynamicWall.PAGE_VIDEO)
+            if (::lookBar.isInitialized) lookBar.rebuild()
+            Toast.makeText(this, "已设置独立封面视频（含取景）", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun setCoverVideo(uri: Uri) {
+        val dest = DynamicWall.coverFile(filesDir, DynamicWall.PAGE_VIDEO, noteId)
+        if (!DynamicWall.copyUri(this, uri, dest)) {
+            Toast.makeText(this, "封面视频读取失败", Toast.LENGTH_SHORT).show()
+            return
+        }
+        coverVideoCropResult.launch(
+            Intent(this, VideoCropActivity::class.java)
+                .putExtra("video", dest.absolutePath)
+                .putExtra("aspect", 150f / 138f)
+                .putExtra("focusX", Settings.noteCoverCropX(noteId))
+                .putExtra("focusY", Settings.noteCoverCropY(noteId))
+                .putExtra("zoom", Settings.noteCoverCropZ(noteId))
+        )
+    }
+
+    private fun coverSummaryText(): String {
+        val c = Settings.noteCoverWall(noteId)
+        val f = DynamicWall.coverFile(filesDir, c, noteId)
+        return when {
+            DynamicWall.kind(c).isNotEmpty() && f.exists() && f.length() > 0 ->
+                "独立封面视频（点击更改）"
+            DynamicWall.kind(noteWall).isNotEmpty() ->
+                "跟随笔记内部视频（点击可另选封面）"
+            else -> "未设置（点击选择封面视频）"
+        }
+    }
+
+    private fun showCoverDialog() {
+        val items = arrayOf("跟随笔记内部视频（默认）", "选择独立封面视频", "清除独立封面，恢复跟随")
+        AlertDialog.Builder(this)
+            .setTitle("笔记封面视频 · 首页卡片缩略图")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0, 2 -> {
+                        Settings.setNoteCoverWall(noteId, "")
+                        if (::lookBar.isInitialized) lookBar.rebuild()
+                        Toast.makeText(this, "封面已恢复跟随笔记内部视频/壁纸", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> pickCoverVideo.launch("video/*")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun looksAnimatedWall(uri: Uri): Boolean {
         val mime = contentResolver.getType(uri) ?: ""
         if (mime.contains("gif", ignoreCase = true)) return true
@@ -150,6 +230,17 @@ class EditActivity : AppCompatActivity() {
             if (kind == "video") "已设置本笔记视频壁纸（静音循环）" else "已设置本笔记动态图壁纸",
             Toast.LENGTH_SHORT
         ).show()
+        if (kind == "video") {
+            val dm = resources.displayMetrics
+            noteVideoCropResult.launch(
+                Intent(this, VideoCropActivity::class.java)
+                    .putExtra("video", dest.absolutePath)
+                    .putExtra("aspect", dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1))
+                    .putExtra("focusX", Settings.noteDynCropX(noteId))
+                    .putExtra("focusY", Settings.noteDynCropY(noteId))
+                    .putExtra("zoom", Settings.noteDynCropZ(noteId))
+            )
+        }
     }
     /** 长按「插图」时置位：下一次插图按「行内」插（图 = 一个超大的字，嵌在句子中间） */
     private var pendingInline = false
@@ -344,7 +435,9 @@ class EditActivity : AppCompatActivity() {
             cropYGet = { Settings.noteCardCropY(noteId) },
             cropYSet = { Settings.setNoteCardCropY(noteId, it) },
             thumbScrimGet = { Settings.noteCardScrim(noteId) },
-            thumbScrimSet = { Settings.setNoteCardScrim(noteId, it) }
+            thumbScrimSet = { Settings.setNoteCardScrim(noteId, it) },
+            coverSummary = { coverSummaryText() },
+            onCoverClick = { showCoverDialog() }
         )
         lookBar.attach(lookInner)
         setupDynamicWallVideo()
@@ -404,6 +497,36 @@ class EditActivity : AppCompatActivity() {
             shape = android.graphics.drawable.GradientDrawable.RECTANGLE
             cornerRadius = dp(2f).toFloat()
             setColor(PaperBackdropPainter.withAlpha(Themes.color(this@EditActivity, R.attr.cSub), 110))
+        }
+        // 顶部灰色把手区域：按住往下滑也能收起抽屉（之前只有按钮行支持下滑，把手没反应）
+        val grip = findViewById<View>(R.id.fmtDrawerGrip)
+        var gripDownX = 0f
+        var gripDownY = 0f
+        var gripClosed = false
+        grip.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    gripDownX = e.rawX
+                    gripDownY = e.rawY
+                    gripClosed = false
+                    v.alpha = 0.65f
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - gripDownY
+                    val dx = kotlin.math.abs(e.rawX - gripDownX)
+                    if (!gripClosed && dy > dp(14f) && dy > dx * 1.1f) {
+                        gripClosed = true
+                        closeFmtDrawer()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.alpha = 1f
+                    true
+                }
+                else -> false
+            }
         }
 
         // 完整操作面板（3 行键盘式，收起时仍保留底部单行格式栏）：
@@ -4582,6 +4705,8 @@ class EditActivity : AppCompatActivity() {
             dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         }
         dlg.show()
+        // 卡片外不要压得太暗（默认约 0.6 → 0.15）
+        dlg.window?.setDimAmount(0.15f)
     }
 
     /** 展开：把藏起来的原文放回去，并删掉占位字符 */
@@ -5159,10 +5284,12 @@ class EditActivity : AppCompatActivity() {
         val vw = video.width
         val vh = video.height
         if (vw <= 0 || vh <= 0 || wallVideoW <= 0 || wallVideoH <= 0) return
-        val s = maxOf(vw.toFloat() / wallVideoW, vh.toFloat() / wallVideoH)
-        val m = android.graphics.Matrix()
-        m.setScale(s, s, vw / 2f, vh / 2f)
-        video.setTransform(m)
+        video.setTransform(
+            DynamicWall.videoMatrix(
+                vw, vh, wallVideoW, wallVideoH,
+                Settings.noteDynCropZ(noteId), Settings.noteDynCropX(noteId), Settings.noteDynCropY(noteId)
+            )
+        )
     }
 
     private fun releaseEditPlayer() {

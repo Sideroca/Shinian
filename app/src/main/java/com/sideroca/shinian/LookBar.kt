@@ -42,7 +42,10 @@ class LookBar(
     private val cropYSet: ((Int) -> Unit)? = null,
     /** 可选：单篇笔记卡片缩略图自己的遮罩（0..100；不传就不显示） */
     private val thumbScrimGet: (() -> Int)? = null,
-    private val thumbScrimSet: ((Int) -> Unit)? = null
+    private val thumbScrimSet: ((Int) -> Unit)? = null,
+    /** 可选：笔记独立封面视频入口（摘要文字 + 点击） */
+    private val coverSummary: (() -> String)? = null,
+    private val onCoverClick: (() -> Unit)? = null
 ) {
 
     private fun currentScrim(): Int = scrimGet?.invoke() ?: Settings.scrim(scrimTarget)
@@ -386,6 +389,23 @@ class LookBar(
             c.addView(mr)
         }
 
+        if (coverSummary != null && onCoverClick != null) {
+            c.addView(TextView(activity).apply {
+                text = "封面视频 · " + coverSummary()
+                textSize = 12.5f
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+                setTextColor(Themes.color(activity, R.attr.cInk))
+                background = androidx.core.content.ContextCompat.getDrawable(
+                    activity, R.drawable.bg_btn_line
+                )
+                isClickable = true
+                setOnClickListener { onCoverClick() }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12f) })
+        }
     }
 
     private fun buildTile(i: Int, name: String, d: Float): LinearLayout {

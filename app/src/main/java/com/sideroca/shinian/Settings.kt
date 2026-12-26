@@ -235,6 +235,39 @@ object Settings {
         sp.edit().putInt("note_card_scrim_$noteId", v.coerceIn(0, 100)).apply()
     }
 
+    /** 单篇笔记独立封面视频：空串 = 跟随笔记内部动态视频；"dyn:video"/"dyn:gif" = 独立封面文件 */
+    fun noteCoverWall(noteId: Long): String =
+        sp.getString("note_cover_wall_$noteId", "") ?: ""
+
+    fun setNoteCoverWall(noteId: Long, v: String) {
+        if (v.isBlank()) sp.edit().remove("note_cover_wall_$noteId").apply()
+        else sp.edit().putString("note_cover_wall_$noteId", v).apply()
+    }
+
+    // ===== 视频取景（zoom / focusX / focusY；播放矩阵与卡片封面共用） =====
+    private fun cropX(k: String) = sp.getFloat("${k}_crop_x", 0.5f).coerceIn(0f, 1f)
+    private fun cropY(k: String) = sp.getFloat("${k}_crop_y", 0.5f).coerceIn(0f, 1f)
+    private fun cropZ(k: String) = sp.getFloat("${k}_crop_z", 1f).coerceIn(1f, 3.5f)
+    private fun putCrop(k: String, x: Float, y: Float, z: Float) {
+        sp.edit()
+            .putFloat("${k}_crop_x", x.coerceIn(0f, 1f))
+            .putFloat("${k}_crop_y", y.coerceIn(0f, 1f))
+            .putFloat("${k}_crop_z", z.coerceIn(1f, 3.5f))
+            .apply()
+    }
+    fun dynPageCropX(): Float = cropX("dyn_page")
+    fun dynPageCropY(): Float = cropY("dyn_page")
+    fun dynPageCropZ(): Float = cropZ("dyn_page")
+    fun setDynPageCrop(x: Float, y: Float, z: Float) = putCrop("dyn_page", x, y, z)
+    fun noteDynCropX(id: Long): Float = cropX("note_dyn_$id")
+    fun noteDynCropY(id: Long): Float = cropY("note_dyn_$id")
+    fun noteDynCropZ(id: Long): Float = cropZ("note_dyn_$id")
+    fun setNoteDynCrop(id: Long, x: Float, y: Float, z: Float) = putCrop("note_dyn_$id", x, y, z)
+    fun noteCoverCropX(id: Long): Float = cropX("note_cover_$id")
+    fun noteCoverCropY(id: Long): Float = cropY("note_cover_$id")
+    fun noteCoverCropZ(id: Long): Float = cropZ("note_cover_$id")
+    fun setNoteCoverCrop(id: Long, x: Float, y: Float, z: Float) = putCrop("note_cover_$id", x, y, z)
+
     /** 外观页「自定义模式」开关：开启后各页面显示「自定」悬浮球（默认关闭；点击球进入狙击镜） */
     fun uiEditEntryBall(): Boolean = sp.getBoolean("ui_edit_entry_ball", false)
 
@@ -533,8 +566,8 @@ object Settings {
     fun setFoldLabelStyle(v: Int) { sp.edit().putInt("fold_label_style", v.coerceIn(0, 2)).apply() }
     fun foldChipAlphaPct(): Int = sp.getInt("fold_chip_alpha", 100).coerceIn(30, 100)
     fun setFoldChipAlphaPct(v: Int) { sp.edit().putInt("fold_chip_alpha", v.coerceIn(30, 100)).apply() }
-    /** 折叠完成后是否立刻弹出标题输入框（默认开） */
-    fun foldAskTitle(): Boolean = sp.getBoolean("fold_ask_title", true)
+    /** 折叠完成后是否立刻弹出标题输入框（默认关：折叠后气泡保持空白，长按气泡再取标题） */
+    fun foldAskTitle(): Boolean = sp.getBoolean("fold_ask_title", false)
     fun setFoldAskTitle(v: Boolean) { sp.edit().putBoolean("fold_ask_title", v).apply() }
 
     // ===== 自定义外观：光标 / 删除音效 =====

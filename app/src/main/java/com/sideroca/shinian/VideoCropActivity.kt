@@ -1,0 +1,237 @@
+package com.sideroca.shinian
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+
+/**
+ * 视频取景页：暂停在第一帧，拖动 / 双指缩放选择显示哪个部分。
+ * 返回 focusX/focusY（0..1）与 zoom（1..3.5），播放时用矩阵套用；
+ * 首页/笔记动态壁纸和笔记封面视频共用。
+ */
+class VideoCropActivity : AppCompatActivity() {
+
+    private var frame: FrameLayout? = null
+    private var image: ImageView? = null
+    private var bmp: Bitmap? = null
+    private var targetAspect = 1440f / 3200f
+    private var zoom = 1f
+    private var focusX = 0.5f
+    private var focusY = 0.5f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var scaling = false
+    private lateinit var scaleDetector: ScaleGestureDetector
+    private var density = 1f
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
+        super.onCreate(savedInstanceState)
+        Settings.init(this)
+        density = resources.displayMetrics.density
+        fun dp(v: Float) = (v * density).toInt()
+
+        val path = intent.getStringExtra("video") ?: ""
+        targetAspect = intent.getFloatExtra("aspect", 1440f / 3200f).coerceIn(0.3f, 2.5f)
+        zoom = intent.getFloatExtra("zoom", 1f).coerceIn(1f, 3.5f)
+        focusX = intent.getFloatExtra("focusX", 0.5f).coerceIn(0f, 1f)
+        focusY = intent.getFloatExtra("focusY", 0.5f).coerceIn(0f, 1f)
+        if (path.isEmpty()) {
+            finish()
+            return
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF111214.toInt())
+            fitsSystemWindows = true
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18f), dp(14f), dp(14f), dp(10f))
+        }
+        bar.addView(TextView(this).apply {
+            text = "拖动 / 双指缩放选择视频显示的部分"
+            textSize = 14f
+            setTextColor(0xFFF2F2F2.toInt())
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(TextView(this).apply {
+            text = "取消"
+            textSize = 14f
+            setTextColor(0xFFBFC4CC.toInt())
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            isClickable = true
+            setOnClickListener { finish() }
+        })
+        bar.addView(TextView(this).apply {
+            text = "完成"
+            textSize = 14f
+            setTextColor(0xFFF2F2F2.toInt())
+            setPadding(dp(14f), dp(8f), dp(10f), dp(8f))
+            isClickable = true
+            setOnClickListener { confirm() }
+        })
+        root.addView(bar)
+
+        val host = FrameLayout(this)
+        root.addView(host, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        val preview = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        val img = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.MATRIX
+        }
+        preview.addView(img, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        host.addView(preview, FrameLayout.LayoutParams(dp(100f), dp(100f)))
+        frame = preview
+        image = img
+
+        host.post {
+            val availW = host.width - dp(16f)
+            val availH = host.height - dp(16f)
+            if (availW <= 0 || availH <= 0) return@post
+            var w = availW
+            var h = (w / targetAspect).toInt()
+            if (h > availH) {
+                h = availH
+                w = (h * targetAspect).toInt()
+            }
+            val lp = preview.layoutParams as FrameLayout.LayoutParams
+            lp.width = w.coerceAtLeast(1)
+            lp.height = h.coerceAtLeast(1)
+            lp.gravity = Gravity.CENTER
+            preview.layoutParams = lp
+            decodeFirstFrame(path)
+        }
+
+        val hint = TextView(this).apply {
+            text = "当前缩放 " + String.format(java.util.Locale.US, "%.2f", zoom) + "× · 抖音/知乎视频也可以这样框选"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setTextColor(0xFF9AA1AB.toInt())
+            setPadding(dp(12f), dp(10f), dp(12f), dp(18f))
+        }
+        root.addView(hint)
+
+        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                scaling = true
+                return true
+            }
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                zoom = (zoom * detector.scaleFactor).coerceIn(1f, 3.5f)
+                applyMatrix()
+                hint.text = "当前缩放 " + String.format(java.util.Locale.US, "%.2f", zoom) + "×"
+                return true
+            }
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                scaling = false
+            }
+        })
+
+        img.setOnTouchListener { _, e ->
+            scaleDetector.onTouchEvent(e)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = e.rawX
+                    lastY = e.rawY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!scaling && e.pointerCount == 1) {
+                        val dx = e.rawX - lastX
+                        val dy = e.rawY - lastY
+                        lastX = e.rawX
+                        lastY = e.rawY
+                        panBy(dx, dy)
+                    }
+                }
+            }
+            true
+        }
+        setContentView(root)
+    }
+
+    private fun decodeFirstFrame(path: String) {
+        val b: Bitmap? = try {
+            val mmr = android.media.MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(path)
+                mmr.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } finally {
+                try {
+                    mmr.release()
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+        if (b == null) {
+            Toast.makeText(this, "无法读取视频画面", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+        bmp = b
+        image?.setImageBitmap(b)
+        image?.post { applyMatrix() }
+    }
+
+    private fun applyMatrix() {
+        val v = image ?: return
+        val b = bmp ?: return
+        val vw = v.width
+        val vh = v.height
+        if (vw <= 0 || vh <= 0 || b.width <= 0 || b.height <= 0) return
+        val base = maxOf(vw.toFloat() / b.width, vh.toFloat() / b.height)
+        val s = base * zoom
+        val sw = b.width * s
+        val sh = b.height * s
+        val dx = (sw - vw).coerceAtLeast(0f)
+        val dy = (sh - vh).coerceAtLeast(0f)
+        val m = Matrix()
+        m.setScale(s, s)
+        m.postTranslate(-dx * focusX, -dy * focusY)
+        v.imageMatrix = m
+    }
+
+    private fun panBy(dx: Float, dy: Float) {
+        val v = image ?: return
+        val b = bmp ?: return
+        val vw = v.width
+        val vh = v.height
+        if (vw <= 0 || vh <= 0) return
+        val base = maxOf(vw.toFloat() / b.width, vh.toFloat() / b.height)
+        val s = base * zoom
+        val maxDx = b.width * s - vw
+        val maxDy = b.height * s - vh
+        if (maxDx > 1f) focusX = (focusX - dx / maxDx).coerceIn(0f, 1f)
+        if (maxDy > 1f) focusY = (focusY - dy / maxDy).coerceIn(0f, 1f)
+        applyMatrix()
+    }
+
+    private fun confirm() {
+        setResult(RESULT_OK, Intent()
+            .putExtra("focusX", focusX)
+            .putExtra("focusY", focusY)
+            .putExtra("zoom", zoom))
+        finish()
+    }
+}

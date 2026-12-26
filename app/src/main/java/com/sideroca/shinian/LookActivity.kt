@@ -69,6 +69,18 @@ class LookActivity : AppCompatActivity() {
         }
     }
 
+    private val dynPageCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val i = res.data
+            Settings.setDynPageCrop(
+                i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("zoom", 1f) ?: 1f
+            )
+            toast("已更新视频取景")
+        }
+    }
+
     private fun setDynamicFromUri(uri: Uri, kind: String) {
         val w = DynamicWall.wallValue(kind)
         val dest = DynamicWall.pageFile(filesDir, w)
@@ -80,6 +92,17 @@ class LookActivity : AppCompatActivity() {
         Settings.applyStatusBar(this, "page")
         lookBar.rebuild()
         toast(if (kind == "video") "已设置视频壁纸（静音循环）" else "已设置动态图壁纸")
+        if (kind == "video") {
+            val dm = resources.displayMetrics
+            dynPageCropResult.launch(
+                Intent(this, VideoCropActivity::class.java)
+                    .putExtra("video", dest.absolutePath)
+                    .putExtra("aspect", dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1))
+                    .putExtra("focusX", Settings.dynPageCropX())
+                    .putExtra("focusY", Settings.dynPageCropY())
+                    .putExtra("zoom", Settings.dynPageCropZ())
+            )
+        }
     }
 
     private val cropResult =

@@ -46,14 +46,8 @@ class FoldSpan(
         return if (body.isEmpty()) 1 else body.count { it == '\n' } + 1
     }
 
-    /** 当前胶囊标题：优先自定义标题；未填则取隐藏内容的第一行 */
-    fun displayTitle(): String {
-        val custom = title.replace('\n', ' ').trim()
-        if (custom.isNotEmpty()) return custom
-        val s = hidden.toString()
-        val body = if (s.startsWith("\n")) s.substring(1) else s
-        return body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: ""
-    }
+    /** 当前胶囊标题：只用用户自定义标题；没填就是空白（不再自动显示隐藏内容首行） */
+    fun displayTitle(): String = title.replace('\n', ' ').trim()
 
     private fun pillHeight(fs: Float): Float = fs * 1.78f
 

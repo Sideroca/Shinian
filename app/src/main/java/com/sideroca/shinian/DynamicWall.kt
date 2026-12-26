@@ -35,6 +35,31 @@ object DynamicWall {
         return File(filesDir, if (k == "video") "dynnote_$noteId.mp4" else "dynnote_$noteId.gif")
     }
 
+    fun coverFile(filesDir: File, wall: String, noteId: Long): File {
+        val k = kind(wall)
+        return File(filesDir, if (k == "video") "covernote_$noteId.mp4" else "covernote_$noteId.gif")
+    }
+
+    /**
+     * 笔记卡片缩略图实际使用的动态媒体：
+     * 1) 有独立封面视频且文件存在 → 用独立封面；
+     * 2) 否则笔记内部是动态壁纸且文件存在 → 跟内部视频（默认继承）；
+     * 3) 否则 null（走静态图片/纸色卡）。
+     */
+    fun cardSource(filesDir: File, noteId: Long, noteWall: String, coverWall: String): Pair<File, String>? {
+        val ck = kind(coverWall)
+        if (ck.isNotEmpty()) {
+            val cf = coverFile(filesDir, coverWall, noteId)
+            if (cf.exists() && cf.length() > 0) return cf to ck
+        }
+        val nk = kind(noteWall)
+        if (nk.isNotEmpty()) {
+            val nf = noteFile(filesDir, noteWall, noteId)
+            if (nf.exists() && nf.length() > 0) return nf to nk
+        }
+        return null
+    }
+
     fun copyUri(activity: Activity, uri: Uri, dest: File): Boolean {
         return try {
             activity.contentResolver.openInputStream(uri)?.use { input ->
@@ -89,6 +114,24 @@ object DynamicWall {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /** 计算视频在 TextureView 里的取景矩阵：基础 centerCrop × 用户 zoom + 焦点平移 */
+    fun videoMatrix(
+        viewW: Int, viewH: Int, videoW: Int, videoH: Int,
+        zoom: Float, focusX: Float, focusY: Float
+    ): android.graphics.Matrix {
+        val m = android.graphics.Matrix()
+        if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return m
+        val base = maxOf(viewW.toFloat() / videoW, viewH.toFloat() / videoH)
+        val s = base * zoom.coerceIn(1f, 3.5f)
+        val sw = videoW * s
+        val sh = videoH * s
+        val dx = (sw - viewW).coerceAtLeast(0f)
+        val dy = (sh - viewH).coerceAtLeast(0f)
+        m.setScale(s, s)
+        m.postTranslate(-dx * focusX.coerceIn(0f, 1f), -dy * focusY.coerceIn(0f, 1f))
+        return m
     }
 
     fun stopAnimated(d: Drawable?) {
