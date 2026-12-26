@@ -153,29 +153,13 @@ object DynamicWall {
     ): android.graphics.Matrix {
         val m = android.graphics.Matrix()
         if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return m
-        val viewAspect = viewW.toFloat() / viewH
-        val videoAspect = videoW.toFloat() / videoH
-        var sx: Float
-        var sy: Float
-        if (videoAspect > viewAspect) {
-            // 视频更宽：高度铺满，横向放大裁两侧
-            sx = videoAspect / viewAspect
-            sy = 1f
-        } else {
-            // 视频更高：宽度铺满，纵向放大裁上下
-            sx = 1f
-            sy = viewAspect / videoAspect
-        }
-        val z = zoom.coerceIn(1f, 3.5f)
-        sx *= z
-        sy *= z
-        val fx = focusX.coerceIn(0f, 1f)
-        val fy = focusY.coerceIn(0f, 1f)
+        val fit = VideoMatrixMath.fit(
+            viewW.toFloat(), viewH.toFloat(), videoW.toFloat(), videoH.toFloat(),
+            zoom, focusX, focusY
+        )
         // 先以视图中心缩放，再把焦点对齐到选中的位置
-        m.setScale(sx, sy, viewW / 2f, viewH / 2f)
-        val extraX = viewW * (sx - 1f)
-        val extraY = viewH * (sy - 1f)
-        m.postTranslate(extraX * (0.5f - fx), extraY * (0.5f - fy))
+        m.setScale(fit.sx, fit.sy, viewW / 2f, viewH / 2f)
+        m.postTranslate(fit.tx, fit.ty)
         return m
     }
 
