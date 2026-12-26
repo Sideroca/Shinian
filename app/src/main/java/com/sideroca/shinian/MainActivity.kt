@@ -1638,10 +1638,14 @@ class MainActivity : AppCompatActivity() {
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                 ))
             }
-            // 视频上压一层暗色保证白字可读（也受笔记卡片遮罩影响）
+            // 视频卡不再整张压 45% 黑（画面会太阴暗）；改成上下渐变暗角：
+            // 顶部托住标题、底部托住日期/摘要，中间保持视频原亮度
             val scrim = View(this)
-            val sa = (maxOf(45, Settings.noteCardScrim(n.id)) * 255 / 100).coerceIn(0, 255)
-            scrim.setBackgroundColor((sa shl 24) or 0x00101010)
+            val grad = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x73000000.toInt(), 0x14000000, 0xA6000000.toInt())
+            )
+            scrim.background = grad
             block.addView(scrim, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
             ))
@@ -1657,6 +1661,9 @@ class MainActivity : AppCompatActivity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
+            if (cardMedia != null) {
+                setShadowLayer(dp(3.5f).toFloat(), 0f, dp(1.2f).toFloat(), 0xB0000000.toInt())
+            }
         }
         content.addView(nameView)
         val plain = RichText.plain(n.content).trim()
@@ -1668,6 +1675,9 @@ class MainActivity : AppCompatActivity() {
                 maxLines = 4
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setLineSpacing(dp(1.5f).toFloat(), 1f)
+                if (cardMedia != null) {
+                    setShadowLayer(dp(3.5f).toFloat(), 0f, dp(1.2f).toFloat(), 0xB0000000.toInt())
+                }
             }
             val lpEx = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1686,6 +1696,9 @@ class MainActivity : AppCompatActivity() {
             setTextColor(subColor)
             textSize = 11f
             letterSpacing = 0.08f
+            if (cardMedia != null) {
+                setShadowLayer(dp(3.5f).toFloat(), 0f, dp(1.2f).toFloat(), 0xB0000000.toInt())
+            }
         }
         val lp2 = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
