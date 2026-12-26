@@ -50,7 +50,7 @@ class EditActivity : AppCompatActivity() {
     private var noteBaseSizeSp = 15f
     /** 透传用：原文里「本类读不懂的键」，保存时原样带回去 */
     private var extraJson: org.json.JSONObject? = null
-    private lateinit var etTitle: EditText
+    private lateinit var etTitle: PaperTitleEditText
     /** ★ 黑洞是否被召唤着（「黑洞·预览」是个开关） */
     private var holeSummoned = false
     /** 吞噬后延迟删除：字先被洞吃掉，正文布局等动画结束再回流 */
@@ -90,6 +90,8 @@ class EditActivity : AppCompatActivity() {
     private lateinit var fmtScroll: HorizontalScrollView
     private var showingLook = false
     private var fmtDrawerOpen = false
+    private var fmtDrawerAnimator: android.animation.ValueAnimator? = null
+    private var fmtBarHeight = 0
     private val paperBackdropButtons = ArrayList<TextView>()
 
     private val pickWall = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -308,86 +310,209 @@ class EditActivity : AppCompatActivity() {
         etContent.postDelayed({ scheduleFloatRefresh() }, 220)
 
         val fmtRow1 = findViewById<FormatRow>(R.id.fmtRow)
-        val fmtRow2 = findViewById<FormatRow>(R.id.fmtRow2)
+        val dRow1 = findViewById<FormatRow>(R.id.fmtDrawerRow1)
+        val dRow2 = findViewById<FormatRow>(R.id.fmtDrawerRow2)
+        val dRow3 = findViewById<FormatRow>(R.id.fmtDrawerRow3)
         fmtRow1.onAnyDown = { captureToolbarSelection() }
         fmtRow1.onPullUp = { openFmtDrawer() }
         fmtRow1.onPullDown = { closeFmtDrawer() }
-        fmtRow2.onAnyDown = { captureToolbarSelection() }
-        fmtRow2.onPullUp = { openFmtDrawer() }
-        fmtRow2.onPullDown = { closeFmtDrawer() }
-
-        // 第一排（屏幕内约 7 个）：B I U S 阴影 字色 透明
-        btnBold = fmtButton("B", Fmt.BOLD) { toggleBold() }
-        btnItalic = fmtButton("I", Fmt.ITALIC) { toggleItalic(); showItalicPanel(btnItalic) }
-        fmtButton("U", Fmt.UNDER) { toggleSimple(UnderlineGapSpan::class.java) { UnderlineGapSpan() } }
-        fmtButton("S", Fmt.STRIKE) { toggleSimple(StrikethroughSpan::class.java) { StrikethroughSpan() } }
-        fmtButton("阴影", Fmt.SHADOW) { toggleSimple(ShadowSpan::class.java) { ShadowSpan() } }
-        btnTextColor = fmtButton("字色") { showTextColorDialog() }
-        updateTextColorButton()
-        fmtButton("透明") { showTextOpacityDialog() }
-
-        // 第二排（抽屉 / 仍可横向滑出）：A- A+ 引用 分割线 段距 清理 插图 折叠 黑洞 缩进 纸底
-        fun addSecondRow(row: LinearLayout) {
-            fmtButton("A-", Fmt.PLAIN, 1.1f, holdMs = 500L,
-                onHold = { b -> showSizeStrokePanel(b) }, targetRow = row) { changeSize(false) }
-            fmtButton("A+", Fmt.PLAIN, 1.1f, holdMs = 500L,
-                onHold = { b -> showSizeStrokePanel(b) }, targetRow = row) { changeSize(true) }
-            fmtButton("❝", targetRow = row) { toggleQuote() }
-            fmtButton("—", targetRow = row) { insertDivider() }
-            fmtButton("段距", targetRow = row) { showParaGapDialog() }
-            fmtButton("清理", targetRow = row) { showCleanupDialog() }
-            fmtButton("插图", targetRow = row) { imageResult.launch("image/*") }
-            // 长按「插图」= 行内插图：图会嵌在句子中间，而不是独占一行
-            if (row.childCount > 0) {
-                row.getChildAt(row.childCount - 1).setOnLongClickListener {
-                    pendingInline = true
-                    Toast.makeText(this, "行内插图：图会嵌在句子中间", Toast.LENGTH_SHORT).show()
-                    imageResult.launch("image/*")
-                    true
-                }
-            }
-            fmtButton("折叠", targetRow = row) { foldSelection() }
-            fmtButton("黑洞·预览", targetRow = row) { holeSuck(true) }      // 只演，不删
-            fmtButton("黑洞·吞噬", targetRow = row) { holeSuck(false) }     // 真的删（undo 可救）
-            fmtButton("缩进", targetRow = row) { indentParagraphs() }
-            val pb = fmtButton("纸底", targetRow = row) { onPaperBackdropClick() }
-            paperBackdropButtons.add(pb)
+        for (row in listOf(dRow1, dRow2, dRow3)) {
+            row.onAnyDown = { captureToolbarSelection() }
+            row.onPullDown = { closeFmtDrawer() }
         }
-        addSecondRow(fmtRow1)
-        addSecondRow(fmtRow2)
+
+        // 抽屉面板像键盘一样从底部升起：圆角顶边 + 顶部细把手
+        val drawer = findViewById<View>(R.id.fmtDrawer)
+        val drawerColor = Themes.color(this, R.attr.cCard)
+        val topR = dp(20f).toFloat()
+        drawer.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            setColor(drawerColor)
+            cornerRadii = floatArrayOf(topR, topR, topR, topR, 0f, 0f, 0f, 0f)
+        }
+        drawer.elevation = dp(8f).toFloat()
+        val handle = findViewById<View>(R.id.fmtDrawerHandle)
+        handle.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = dp(2f).toFloat()
+            setColor(PaperBackdropPainter.withAlpha(Themes.color(this@EditActivity, R.attr.cSub), 110))
+        }
+
+        // 完整操作面板（3 行键盘式，收起时仍保留底部单行格式栏）：
+        // 行1(7): B I U S 阴影 字色 透明
+        // 行2(6): A- A+ ❝ — 段距 清理
+        // 行3(6): 插图 折叠 黑洞·预览 黑洞·吞噬 缩进 纸底
+        fun addTool(row: LinearLayout, idx: Int, grid: Boolean, last: Boolean): TextView = when (idx) {
+            0 -> fmtButton("B", Fmt.BOLD, holdMs = 500L, onHold = { b -> showBoldPanel(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { toggleBold() }
+            1 -> fmtButton("I", Fmt.ITALIC, holdMs = 480L, onHold = { b -> showItalicPanel(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { toggleItalic() }
+            2 -> fmtButton("U", Fmt.UNDER, holdMs = 480L, onHold = { b -> showUnderlineCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) {
+                toggleSimple(UnderlineGapSpan::class.java) { UnderlineGapSpan() }
+            }
+            3 -> fmtButton("S", Fmt.STRIKE, holdMs = 480L, onHold = { b -> showStrikeCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) {
+                toggleSimple(StrikeStyleSpan::class.java) { StrikeStyleSpan() }
+            }
+            4 -> fmtButton("阴影", Fmt.SHADOW, holdMs = 480L, onHold = { b -> showShadowCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) {
+                toggleSimple(ShadowSpan::class.java) { ShadowSpan() }
+            }
+            5 -> fmtButton("字色", holdMs = 480L, onHold = { b -> showTextColorCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { showTextColorDialog() }
+            6 -> fmtButton("透明", holdMs = 480L, onHold = { b -> showTextOpacityCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { showTextOpacityDialog() }
+            7 -> fmtButton("A-", Fmt.PLAIN, 1.1f, holdMs = 500L,
+                onHold = { b -> showSizeStrokePanel(b) }, targetRow = row,
+                gridCell = grid, gridLast = last) { changeSize(false) }
+            8 -> fmtButton("A+", Fmt.PLAIN, 1.1f, holdMs = 500L,
+                onHold = { b -> showSizeStrokePanel(b) }, targetRow = row,
+                gridCell = grid, gridLast = last) { changeSize(true) }
+            9 -> fmtButton("❝", holdMs = 480L, onHold = { b -> showQuoteCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { toggleQuote() }
+            10 -> fmtButton("—", holdMs = 480L, onHold = { b -> showDividerCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { insertDivider() }
+            11 -> fmtButton("段距", holdMs = 480L, onHold = { b -> showParaGapCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { showParaGapDialog() }
+            12 -> fmtButton("清理", holdMs = 480L, onHold = { b -> showCleanupCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { showCleanupDialog() }
+            13 -> fmtButton("插图", holdMs = 480L, onHold = { b -> showImageCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) {
+                pendingInline = Settings.insertImageInlineDefault()
+                imageResult.launch("image/*")
+            }
+            14 -> fmtButton("折叠", holdMs = 480L, onHold = { b -> showFoldCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { foldSelection() }
+            15 -> fmtButton("黑洞·预览", targetRow = row, gridCell = grid, gridLast = last,
+                scale = if (grid) 0.9f else 1f) { holeSuck(true) }
+            16 -> fmtButton("黑洞·吞噬", targetRow = row, gridCell = grid, gridLast = last,
+                scale = if (grid) 0.9f else 1f) { holeSuck(false) }
+            17 -> fmtButton("缩进", holdMs = 480L, onHold = { b -> showIndentCard(b) },
+                targetRow = row, gridCell = grid, gridLast = last) { indentParagraphs() }
+            18 -> {
+                // 长按「纸底」弹出纸底调参卡片（高度/强度/阈值/颜色，实时预览）
+                val pb = fmtButton("纸底", targetRow = row, gridCell = grid, gridLast = last,
+                    holdMs = 480L, onHold = { b -> showPaperBackdropPanel(b) }) {
+                    onPaperBackdropClick()
+                }
+                paperBackdropButtons.add(pb)
+                pb
+            }
+            else -> error("unknown toolbar tool $idx")
+        }
+        fun addTools(row: LinearLayout, indexes: IntRange, grid: Boolean) {
+            for (idx in indexes) {
+                addTool(row, idx, grid, grid && idx == indexes.last)
+            }
+        }
+
+        // 底部单行格式栏：7 个主按钮 + 其余工具仍可横向滑出兜底
+        btnBold = addTool(fmtRow1, 0, grid = false, last = false)
+        btnItalic = addTool(fmtRow1, 1, grid = false, last = false)
+        addTools(fmtRow1, 2..6, grid = false)
+        btnTextColor = fmtRow1.getChildAt(5) as TextView
+        updateTextColorButton()
+        addTools(fmtRow1, 7..18, grid = false)
+
+        // 3 行完整操作面板
+        addTools(dRow1, 0..6, grid = true)
+        addTools(dRow2, 7..12, grid = true)
+        addTools(dRow3, 13..18, grid = true)
         updatePaperBackdropButtons()
     }
 
+    /** 量出抽屉在 WRAP_CONTENT 下的目标高度（不改变当前布局参数） */
+    private fun measureFmtDrawerHeight(drawer: View): Int {
+        val lp = drawer.layoutParams
+        val oldH = lp.height
+        lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        drawer.layoutParams = lp
+        val w = if (drawer.width > 0) drawer.width else resources.displayMetrics.widthPixels
+        drawer.measure(
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val h = drawer.measuredHeight
+        lp.height = oldH
+        drawer.layoutParams = lp
+        return h
+    }
+
+    /**
+     * 拉起完整操作面板：像输入法键盘一样从底部升起（高度动画把正文往上顶），
+     * 同时用 3 行完整工具面板替换底部单行格式栏（避免叠成 4 行）。
+     */
     private fun openFmtDrawer() {
         if (fmtDrawerOpen) return
         if (showingLook) return
         fmtDrawerOpen = true
         val drawer = findViewById<View>(R.id.fmtDrawer)
-        drawer.animate().cancel()
+        fmtDrawerAnimator?.cancel()
+        val lp = drawer.layoutParams
+        val target = measureFmtDrawerHeight(drawer).coerceAtLeast(dp(120f))
+        if (fmtScroll.height > 0) fmtBarHeight = fmtScroll.height
+        val barH = if (fmtBarHeight > 0) fmtBarHeight else dp(58f)
+        val start = if (drawer.visibility == View.VISIBLE) drawer.height.coerceIn(barH, target) else barH
+        fmtScroll.visibility = View.GONE
+        lp.height = start
+        drawer.layoutParams = lp
         drawer.visibility = View.VISIBLE
-        drawer.alpha = 0f
-        drawer.translationY = dp(26f).toFloat()
-        drawer.animate().alpha(1f).translationY(0f).setDuration(180)
-            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        drawer.alpha = 1f
+        val anim = android.animation.ValueAnimator.ofInt(start, target).setDuration(230L)
+        anim.interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+        anim.addUpdateListener { a ->
+            lp.height = (a.animatedValue as Int).coerceAtLeast(0)
+            drawer.layoutParams = lp
+        }
+        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (fmtDrawerAnimator === animation) fmtDrawerAnimator = null
+                if (fmtDrawerOpen) {
+                    lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                    drawer.layoutParams = lp
+                }
+            }
+        })
+        fmtDrawerAnimator = anim
+        anim.start()
     }
 
+    /** 收起完整操作面板：缩回单行格式栏的高度，再换回格式栏（正文区域平滑落回） */
     private fun closeFmtDrawer(immediate: Boolean = false) {
-        if (!fmtDrawerOpen && !immediate) return
+        if (!fmtDrawerOpen && !immediate && fmtDrawerAnimator == null) return
         fmtDrawerOpen = false
         val drawer = findViewById<View>(R.id.fmtDrawer)
-        drawer.animate().cancel()
-        if (immediate) {
+        fmtDrawerAnimator?.cancel()
+        fmtDrawerAnimator = null
+        val lp = drawer.layoutParams
+        fun restoreBar() {
+            lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            drawer.layoutParams = lp
             drawer.visibility = View.GONE
-            drawer.alpha = 1f
-            drawer.translationY = 0f
-        } else {
-            drawer.animate().alpha(0f).translationY(dp(26f).toFloat()).setDuration(140)
-                .withEndAction {
-                    drawer.visibility = View.GONE
-                    drawer.translationY = 0f
-                    drawer.alpha = 1f
-                }.start()
+            if (!showingLook) fmtScroll.visibility = View.VISIBLE
         }
+        if (immediate || drawer.visibility != View.VISIBLE) {
+            restoreBar()
+            return
+        }
+        val barH = if (fmtBarHeight > 0) fmtBarHeight
+        else if (fmtScroll.height > 0) fmtScroll.height else dp(58f)
+        val start = drawer.height.coerceAtLeast(1)
+        val anim = android.animation.ValueAnimator.ofInt(start, barH.coerceAtMost(start)).setDuration(180L)
+        anim.interpolator = android.view.animation.DecelerateInterpolator(1.3f)
+        anim.addUpdateListener { a ->
+            lp.height = (a.animatedValue as Int).coerceAtLeast(0)
+            drawer.layoutParams = lp
+        }
+        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (fmtDrawerAnimator === animation) fmtDrawerAnimator = null
+                if (!fmtDrawerOpen) restoreBar()
+            }
+        })
+        fmtDrawerAnimator = anim
+        anim.start()
     }
 
     private fun updatePaperBackdropButtons() {
@@ -409,8 +534,7 @@ class EditActivity : AppCompatActivity() {
         }
         val on = !Settings.notePaperBackdrop(noteId)
         Settings.setNotePaperBackdrop(noteId, on)
-        etContent.paperAuto = on && etContent.paperWallpaper != null
-        etContent.invalidate()
+        refreshPaperBackdropState()
         updatePaperBackdropButtons()
         Toast.makeText(
             this,
@@ -446,6 +570,307 @@ class EditActivity : AppCompatActivity() {
         }
         etContent.invalidate()
         autoSave()
+    }
+
+    /** 纸底当前生效颜色：实验室/长按卡片里「跟随纸色」时就是笔记纸色 */
+    private fun resolvedPaperVeilColor(): Int {
+        val pref = Settings.paperVeilColor()
+        return if (pref == 0) Settings.paperColor("note") else pref
+    }
+
+    /** 只改选中范围内的手动 PaperBackdropSpan，保留颜色/高度另一边参数；不碰自动纸底 */
+    private fun updateSelectedPaperSpans(
+        range: Pair<Int, Int>?, color: Int? = null, height: Int? = null
+    ) {
+        if (range == null || (color == null && height == null)) return
+        val t = etContent.text ?: return
+        val a = range.first.coerceIn(0, t.length)
+        val b = range.second.coerceIn(a, t.length)
+        if (b <= a) return
+        val hit = t.getSpans(a, b, PaperBackdropSpan::class.java)
+        if (hit.isEmpty()) return
+        val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it) }
+        hit.forEach { t.removeSpan(it) }
+        for ((s, e, sp) in keep) {
+            val c = color ?: sp.color
+            val h = (height ?: sp.heightPct).coerceIn(0, 100)
+            if (s < a) {
+                val leftEnd = minOf(a, e)
+                if (leftEnd > s) t.setSpan(PaperBackdropSpan(c, h), s, leftEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            val ms = maxOf(s, a)
+            val me = minOf(e, b)
+            if (me > ms) t.setSpan(PaperBackdropSpan(c, h), ms, me, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (e > b) {
+                val rightStart = maxOf(b, s)
+                if (e > rightStart) t.setSpan(PaperBackdropSpan(c, h), rightStart, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        etContent.invalidate()
+        autoSave()
+    }
+
+    /**
+     * 长按「纸底」弹出的调参卡片：高度 / 强度 / 触发阈值 / 颜色，改动即时预览。
+     * 若当前有选区且选区里有手动纸底，高度/颜色同时作用到选中的那一段；
+     * 其余参数（强度/阈值）及后续新纸底共用 Settings，与可读性实验室保持一致。
+     */
+    private fun showPaperBackdropPanel(anchor: TextView?) {
+        val a = anchor ?: return
+        val sel0 = effectiveSelection()?.takeIf { it.second > it.first }
+        val t0 = etContent.text
+        val selSpan = if (sel0 != null && t0 != null)
+            t0.getSpans(sel0.first, sel0.second, PaperBackdropSpan::class.java).firstOrNull()
+        else null
+        val ownManual = selSpan != null
+        val initHeight = selSpan?.heightPct ?: Settings.paperVeilHeight()
+        var chosenPref: Int = if (selSpan != null) selSpan.color else Settings.paperVeilColor()
+
+        val cInk = Themes.color(this, R.attr.cInk)
+        val cSub = Themes.color(this, R.attr.cSub)
+        val cAccent = Themes.color(this, R.attr.cAccent)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_card)
+            setPadding(dp(14f), dp(11f), dp(14f), dp(12f))
+            elevation = dp(12f).toFloat()
+        }
+
+        // ── 标题行 ──
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(TextView(this).apply {
+            text = "纸底"
+            textSize = 14f
+            setTextColor(cInk)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        head.addView(TextView(this).apply {
+            text = when {
+                ownManual -> "选中文字"
+                Settings.notePaperBackdrop(noteId) -> "自动 · 方案①"
+                else -> "自动已关闭"
+            }
+            textSize = 11f
+            setTextColor(if (Settings.notePaperBackdrop(noteId) || ownManual) cAccent else cSub)
+        })
+        wrap.addView(head)
+        wrap.addView(TextView(this).apply {
+            text = "改动即时预览；长按纸底可随时调"
+            textSize = 10.5f
+            setTextColor(cSub)
+            setPadding(0, dp(1f), 0, dp(2f))
+        })
+
+        // ── 纸底高度 ──
+        val heightLabel = TextView(this).apply {
+            text = "纸底高度 · $initHeight%"
+            textSize = 12f
+            setTextColor(cInk)
+            setPadding(0, dp(5f), 0, 0)
+        }
+        wrap.addView(heightLabel)
+        val heightSeek = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = initHeight.coerceIn(0, 100)
+            setPadding(dp(4f), dp(3f), dp(4f), dp(3f))
+        }
+        Ratchet.attach(heightSeek, 5, {
+            val v = heightSeek.progress.coerceIn(0, 100)
+            heightLabel.text = "纸底高度 · $v%"
+            Settings.setPaperVeilHeight(v)
+            updateSelectedPaperSpans(sel0, height = v)
+            refreshPaperBackdropState()
+        })
+        wrap.addView(heightSeek)
+
+        // ── 效果强度 ──
+        val strength0 = Settings.paperVeilStrength()
+        val strengthLabel = TextView(this).apply {
+            text = "效果强度 · $strength0%"
+            textSize = 12f
+            setTextColor(cInk)
+            setPadding(0, dp(2f), 0, 0)
+        }
+        wrap.addView(strengthLabel)
+        val strengthSeek = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = strength0
+            setPadding(dp(4f), dp(3f), dp(4f), dp(3f))
+        }
+        Ratchet.attach(strengthSeek, 5, {
+            val v = strengthSeek.progress.coerceIn(0, 100)
+            strengthLabel.text = "效果强度 · $v%"
+            Settings.setPaperVeilStrength(v)
+            refreshPaperBackdropState()
+        })
+        wrap.addView(strengthSeek)
+
+        // ── 触发阈值（2.5–7.5） ──
+        val thresholdLabel = TextView(this).apply {
+            text = "触发阈值 · " + String.format(Locale.US, "%.1f", Settings.paperVeilThresholdX10() / 10f) + ":1"
+            textSize = 12f
+            setTextColor(cInk)
+            setPadding(0, dp(2f), 0, 0)
+        }
+        wrap.addView(thresholdLabel)
+        val thresholdSeek = android.widget.SeekBar(this).apply {
+            max = 50
+            progress = (Settings.paperVeilThresholdX10() - 25).coerceIn(0, 50)
+            setPadding(dp(4f), dp(3f), dp(4f), dp(3f))
+        }
+        Ratchet.attach(thresholdSeek, 2, {
+            val v = 2.5f + thresholdSeek.progress * 0.1f
+            thresholdLabel.text = "触发阈值 · " + String.format(Locale.US, "%.1f", v) + ":1"
+            Settings.setPaperVeilThresholdX10((v * 10f + 0.5f).toInt())
+            refreshPaperBackdropState()
+        })
+        wrap.addView(thresholdSeek)
+
+        // ── 颜色 ──
+        val colorHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(5f), 0, dp(3f))
+        }
+        colorHead.addView(TextView(this).apply {
+            text = "纸底颜色"
+            textSize = 12f
+            setTextColor(cInk)
+        })
+        colorHead.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val hexLabel = TextView(this).apply {
+            textSize = 10.5f
+            setTextColor(cSub)
+        }
+        colorHead.addView(hexLabel)
+        wrap.addView(colorHead)
+
+        val notePaper = Settings.paperColor("note")
+        val presetPrefs = intArrayOf(
+            0, // 0 = 跟随笔记纸色
+            0xFFFFFFFF.toInt(),
+            0xFFFBF8F0.toInt(),
+            0xFFE8EEF5.toInt(),
+            0xFFDCEBFA.toInt(),
+            0xFFE3F0DC.toInt(),
+            0xFFF7E8B8.toInt(),
+            0xFF1E1E1E.toInt()
+        )
+        class Swatch(val pref: Int, val view: View, val shown: Int)
+        val swatches = ArrayList<Swatch>()
+        fun paintSwatches() {
+            for (s in swatches) {
+                val selected = s.pref == chosenPref
+                s.view.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(s.shown)
+                    setStroke(dp(if (selected) 2.5f else 1f), if (selected) cAccent else 0x55000000)
+                }
+            }
+            val resolved = if (chosenPref == 0) notePaper else chosenPref
+            hexLabel.text = String.format("#%06X", resolved and 0xFFFFFF) + if (chosenPref == 0) " 跟随纸色" else ""
+        }
+        val colorScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val colorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        for (pref in presetPrefs) {
+            val shown = if (pref == 0) notePaper else pref
+            val chip = View(this).apply {
+                isClickable = true
+                contentDescription = if (pref == 0) "跟随纸色" else String.format("#%06X", pref and 0xFFFFFF)
+                setOnClickListener {
+                    chosenPref = pref
+                    Settings.setPaperVeilColor(pref)
+                    if (ownManual) updateSelectedPaperSpans(sel0, color = resolvedPaperVeilColor())
+                    refreshPaperBackdropState()
+                    paintSwatches()
+                }
+            }
+            swatches.add(Swatch(pref, chip, shown))
+            colorRow.addView(chip, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply {
+                leftMargin = dp(3f); rightMargin = dp(3f)
+            })
+        }
+        val custom = TextView(this).apply {
+            text = "自选"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            minHeight = dp(30f)
+            setPadding(dp(10f), 0, dp(10f), 0)
+            setTextColor(cInk)
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener {
+                val input = EditText(this@EditActivity).apply {
+                    hint = "#RRGGBB（如 #F4F6F9）"
+                    val cur = if (chosenPref == 0) notePaper else chosenPref
+                    setText(String.format("#%06X", cur and 0xFFFFFF))
+                    setSelection(text.length)
+                    isSingleLine = true
+                    textSize = 14f
+                    setTextColor(cInk)
+                    setHintTextColor(cSub)
+                }
+                val box = LinearLayout(this@EditActivity).apply {
+                    setPadding(dp(20f), dp(8f), dp(20f), 0)
+                    addView(input, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ))
+                }
+                AlertDialog.Builder(this@EditActivity)
+                    .setTitle("纸底颜色")
+                    .setView(box)
+                    .setPositiveButton("应用") { _, _ ->
+                        val c = parseColorHex(input.text.toString())
+                        if (c == null) {
+                            Toast.makeText(this@EditActivity, "请输入 #RRGGBB", Toast.LENGTH_SHORT).show()
+                        } else {
+                            chosenPref = c
+                            Settings.setPaperVeilColor(c)
+                            if (ownManual) updateSelectedPaperSpans(sel0, color = c)
+                            refreshPaperBackdropState()
+                            paintSwatches()
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }
+        colorRow.addView(custom, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(5f) })
+        colorScroll.addView(colorRow)
+        wrap.addView(colorScroll)
+        paintSwatches()
+
+        val w = dp(312f)
+        val popup = PopupWindow(wrap, w, LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = false
+            elevation = dp(12f).toFloat()
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        }
+        wrap.post {
+            wrap.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val loc = IntArray(2)
+            a.getLocationOnScreen(loc)
+            val sx = resources.displayMetrics.widthPixels
+            val margin = dp(8f)
+            val x = (loc[0] + a.width / 2 - w / 2).coerceIn(margin, (sx - w - margin).coerceAtLeast(margin))
+            val y = (loc[1] - wrap.measuredHeight - margin).coerceAtLeast(dp(28f))
+            popup.showAtLocation(a, Gravity.NO_GRAVITY, x, y)
+        }
     }
 
     /** 键盘唤出：连续两次「轻点」就出（不限速度、不限位置）；单击只放光标/浏览 */
@@ -579,6 +1004,8 @@ class EditActivity : AppCompatActivity() {
         holdMs: Long = 0L,
         onHold: ((TextView) -> Unit)? = null,
         targetRow: LinearLayout? = null,
+        gridCell: Boolean = false,
+        gridLast: Boolean = false,
         action: () -> Unit
     ): TextView {
         val row = targetRow ?: findViewById<LinearLayout>(R.id.fmtRow)
@@ -599,6 +1026,7 @@ class EditActivity : AppCompatActivity() {
             // 无衬线：这些是"图标"不是"正文"，衬线会显得像文字
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
             if (single) setPadding(0, 0, 0, dp(2f))      // 给下划线留一点下方空间
+            else if (gridCell) setPadding(dp(2f), 0, dp(2f), 0)
             else setPadding(dp(14f), 0, dp(14f), 0)
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
@@ -625,20 +1053,25 @@ class EditActivity : AppCompatActivity() {
             // STRIKE 不用系统标志：StrikeLabel 自己画（更粗、更长）
             Fmt.STRIKE, Fmt.PLAIN -> {}
         }
-        // 高度统一 + 单字符做正方形：一排看过去才齐（小米那种）
-        val h = dp(38f)
-        val lp = LinearLayout.LayoutParams(
-            if (single) h else LinearLayout.LayoutParams.WRAP_CONTENT, h
-        )
-        lp.marginEnd = dp(8f)
+        // 高度统一 + 单字符做正方形；抽屉里则做成等宽 4 列的键盘按键
+        val h = if (gridCell) dp(40f) else dp(38f)
+        val lp = if (gridCell) {
+            LinearLayout.LayoutParams(0, h, 1f).apply {
+                marginEnd = if (gridLast) 0 else dp(6f)
+            }
+        } else {
+            LinearLayout.LayoutParams(
+                if (single) h else LinearLayout.LayoutParams.WRAP_CONTENT, h
+            ).apply { marginEnd = dp(8f) }
+        }
         row.addView(b, lp)
         // ACTION_DOWN 时抢先记住选区；onClick 时系统可能已经把选区收掉了。
-        // B 额外支持「按住 1.5 秒」开力度小滑条。
+        // B 长按（与其他按钮统一约 0.5 秒）开力度小滑条。
         if (fmt == Fmt.BOLD) {
             Touch.press(
                 b, 0.95f,
                 onDown = { captureToolbarSelection() },
-                holdMs = 1500L,
+                holdMs = 500L,
                 onHold = { showBoldPanel(b) }
             )
         } else if (onHold != null && holdMs > 0L) {
@@ -727,7 +1160,7 @@ class EditActivity : AppCompatActivity() {
             custom.forEach { t.removeSpan(it) }
             legacy.forEach { t.removeSpan(it) }
         } else {
-            t.setSpan(ItalicSpan(0.28f), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            t.setSpan(ItalicSpan(Settings.italicSkew()), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
@@ -877,6 +1310,262 @@ class EditActivity : AppCompatActivity() {
         }
     }
 
+    // ───────────────────────── 按钮详情卡片通用组件 ─────────────────────────
+
+    private fun contrastOn(color: Int): Int {
+        val r = (color shr 16) and 0xFF
+        val g = (color shr 8) and 0xFF
+        val b = color and 0xFF
+        val lum = (r * 299 + g * 587 + b * 114) / 1000
+        return if (lum > 150) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()
+    }
+
+    /** 锚在按钮上方的圆角卡片（自动避开屏幕左右边缘）；所有长按详情卡共用。build 第二个参数=关闭卡片 */
+    private fun showToolCard(anchor: TextView?, build: (LinearLayout, () -> Unit) -> Unit) {
+        val a = anchor ?: return
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_card)
+            setPadding(dp(14f), dp(10f), dp(14f), dp(12f))
+            elevation = dp(12f).toFloat()
+        }
+        var popup: PopupWindow? = null
+        val dismiss: () -> Unit = { popup?.dismiss() }
+        build(wrap, dismiss)
+        val w = dp(316f)
+        popup = PopupWindow(wrap, w, LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = false
+            elevation = dp(12f).toFloat()
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        }
+        wrap.post {
+            wrap.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val loc = IntArray(2)
+            a.getLocationOnScreen(loc)
+            val sx = resources.displayMetrics.widthPixels
+            val margin = dp(8f)
+            val x = (loc[0] + a.width / 2 - w / 2).coerceIn(margin, (sx - w - margin).coerceAtLeast(margin))
+            val y = (loc[1] - wrap.measuredHeight - margin).coerceAtLeast(dp(26f))
+            popup.showAtLocation(a, Gravity.NO_GRAVITY, x, y)
+        }
+    }
+
+    private fun toolCardHeader(parent: LinearLayout, title: String, subtitle: String? = null) {
+        val cInk = Themes.color(this, R.attr.cInk)
+        val cSub = Themes.color(this, R.attr.cSub)
+        parent.addView(TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTextColor(cInk)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        if (!subtitle.isNullOrBlank()) {
+            parent.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 10.5f
+                setTextColor(cSub)
+                setPadding(0, dp(1f), 0, dp(1f))
+            })
+        }
+    }
+
+    private fun cardSlider(
+        parent: LinearLayout,
+        title: String,
+        value: Int,
+        minValue: Int,
+        maxValue: Int,
+        step: Int,
+        fmt: (Int) -> String = { it.toString() },
+        topDp: Float = 4f,
+        onChange: (Int) -> Unit
+    ) {
+        val cInk = Themes.color(this, R.attr.cInk)
+        val label = TextView(this).apply {
+            text = title + " · " + fmt(value)
+            textSize = 12f
+            setTextColor(cInk)
+            setPadding(0, dp(topDp), 0, 0)
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = (maxValue - minValue).coerceAtLeast(1)
+            progress = (value - minValue).coerceIn(0, maxValue - minValue)
+            setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
+        }
+        Ratchet.attach(seek, step.coerceAtLeast(1), {
+            val v = (minValue + seek.progress).coerceIn(minValue, maxValue)
+            label.text = title + " · " + fmt(v)
+            onChange(v)
+        })
+        parent.addView(label)
+        parent.addView(seek)
+    }
+
+    private fun cardChoices(
+        parent: LinearLayout,
+        title: String,
+        options: List<String>,
+        selected: Int,
+        onPick: (Int) -> Unit
+    ) {
+        val cInk = Themes.color(this, R.attr.cInk)
+        val cCard = Themes.color(this, R.attr.cCard)
+        val cLine = Themes.color(this, R.attr.cLine)
+        val accent = Themes.color(this, R.attr.cAccent)
+        parent.addView(TextView(this).apply {
+            text = title
+            textSize = 12f
+            setTextColor(cInk)
+            setPadding(0, dp(4f), 0, dp(2f))
+        })
+        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val chips = ArrayList<TextView>()
+        fun paint(sel: Int) {
+            chips.forEachIndexed { i, b ->
+                val on = i == sel
+                b.background = GradientDrawable().apply {
+                    cornerRadius = dp(9f).toFloat()
+                    setColor(if (on) accent else cCard)
+                    setStroke(dp(1f), if (on) accent else cLine)
+                }
+                b.setTextColor(if (on) contrastOn(accent) else cInk)
+            }
+        }
+        options.forEachIndexed { i, s ->
+            val b = TextView(this).apply {
+                text = s
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+                isClickable = true
+                setOnClickListener {
+                    paint(i)
+                    onPick(i)
+                }
+            }
+            chips.add(b)
+            row.addView(b, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = dp(6f) })
+        }
+        paint(selected.coerceIn(0, (options.size - 1).coerceAtLeast(0)))
+        scroll.addView(row)
+        parent.addView(scroll)
+    }
+
+    /** entries: label -> color；color=0 表示「跟随/默认」，显示成药丸文字而不是色点 */
+    private fun cardSwatches(
+        parent: LinearLayout,
+        title: String,
+        entries: List<Pair<String, Int>>,
+        selectedColor: Int,
+        onPick: (Int) -> Unit
+    ) {
+        val cInk = Themes.color(this, R.attr.cInk)
+        val cSub = Themes.color(this, R.attr.cSub)
+        val cCard = Themes.color(this, R.attr.cCard)
+        val cLine = Themes.color(this, R.attr.cLine)
+        val accent = Themes.color(this, R.attr.cAccent)
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4f), 0, dp(2f))
+        }
+        head.addView(TextView(this).apply {
+            text = title
+            textSize = 12f
+            setTextColor(cInk)
+        })
+        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val hex = TextView(this).apply {
+            textSize = 10.5f
+            setTextColor(cSub)
+        }
+        head.addView(hex)
+        parent.addView(head)
+        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2f), 0, dp(2f))
+        }
+        class Ref(val color: Int, val view: TextView)
+        val refs = ArrayList<Ref>()
+        fun paint(sel: Int) {
+            refs.forEach { r ->
+                if (r.color == 0) {
+                    val on = sel == 0
+                    r.view.background = GradientDrawable().apply {
+                        cornerRadius = dp(9f).toFloat()
+                        setColor(if (on) accent else cCard)
+                        setStroke(dp(1f), if (on) accent else cLine)
+                    }
+                    r.view.setTextColor(if (on) contrastOn(accent) else cInk)
+                } else {
+                    val on = sel == r.color
+                    r.view.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(r.color)
+                        setStroke(dp(if (on) 2.5f else 1f), if (on) accent else 0x55000000)
+                    }
+                }
+            }
+            hex.text = if (sel == 0) "默认" else String.format("#%06X", sel and 0xFFFFFF)
+        }
+        entries.forEach { (label, color) ->
+            val v = TextView(this).apply {
+                if (color == 0) {
+                    text = label
+                    textSize = 11.5f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+                } else {
+                    contentDescription = label
+                }
+                isClickable = true
+                setOnClickListener {
+                    paint(color)
+                    onPick(color)
+                }
+            }
+            refs.add(Ref(color, v))
+            if (color == 0) row.addView(v, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = dp(6f) })
+            else row.addView(v, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply {
+                leftMargin = dp(3f); rightMargin = dp(3f)
+            })
+        }
+        paint(selectedColor)
+        scroll.addView(row)
+        parent.addView(scroll)
+    }
+
+    private fun cardActionButton(parent: LinearLayout, label: String, accent: Boolean = false, onClick: () -> Unit) {
+        val cInk = Themes.color(this, R.attr.cInk)
+        val cAccent = Themes.color(this, R.attr.cAccent)
+        parent.addView(TextView(this).apply {
+            text = label
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+            setTextColor(if (accent) cAccent else cInk)
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener { onClick() }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(7f) })
+    }
+
     private fun showBoldPanel(anchor: TextView?) {
         val t = etContent.text ?: return
         val (a, b) = selRange()
@@ -903,11 +1592,415 @@ class EditActivity : AppCompatActivity() {
         val skew = when {
             custom.isNotEmpty() -> custom.maxOf { it.skew }
             legacy -> 0.28f
-            else -> 0f
+            else -> Settings.italicSkew()
         }
         val value = ((skew.coerceIn(0f, 0.8f) / 0.8f) * 100f).toInt()
         showFmtPanel(anchor, "倾斜程度", 0, 100, value) { p ->
-            applyItalicRange(t, a, b, (p / 100f) * 0.8f)
+            val sk = (p / 100f) * 0.8f
+            applyItalicRange(t, a, b, sk)
+            if (sk > 0.01f) Settings.setItalicSkew(sk)
+        }
+    }
+
+    // ───────────────────────── 各按钮的长按详情卡片（每个按钮内容不同） ─────────────────────────
+
+    private fun showUnderlineCard(anchor: TextView?) {
+        val accent = Themes.color(this, R.attr.cAccent)
+        showToolCard(anchor) { parent, _ ->
+            toolCardHeader(parent, "下划线", "粗细 / 离字距离 / 颜色 · 实时预览")
+            cardSlider(parent, "线条粗细", (Settings.underlineWidthDp() * 10f).toInt(), 5, 35, 1,
+                fmt = { String.format(Locale.US, "%.1f dp", it / 10f) }
+            ) { Settings.setUnderlineWidthDp(it / 10f); etContent.invalidate() }
+            cardSlider(parent, "离字距离", (Settings.underlineGapDp() * 10f).toInt(), 5, 90, 1,
+                fmt = { String.format(Locale.US, "%.1f dp", it / 10f) }
+            ) { Settings.setUnderlineGapDp(it / 10f); etContent.invalidate() }
+            cardSwatches(parent, "颜色", listOf(
+                "跟随字色" to 0,
+                "强调色" to (accent and 0xFFFFFF),
+                "朱砂" to 0x942C00,
+                "赤金" to 0x946700,
+                "竹青" to 0x4E8A45,
+                "石青" to 0x1C5FD9,
+                "白" to 0xFFFFFF,
+                "墨" to 0x23201A
+            ), Settings.underlineColor()) { c ->
+                Settings.setUnderlineColor(c); etContent.invalidate()
+            }
+        }
+    }
+
+    private fun showStrikeCard(anchor: TextView?) {
+        val accent = Themes.color(this, R.attr.cAccent)
+        showToolCard(anchor) { parent, _ ->
+            toolCardHeader(parent, "删除线", "粗细 / 上下位置 / 颜色 · 实时预览")
+            cardSlider(parent, "线条粗细", (Settings.strikeWidthDp() * 10f).toInt(), 5, 40, 1,
+                fmt = { String.format(Locale.US, "%.1f dp", it / 10f) }
+            ) { Settings.setStrikeWidthDp(it / 10f); etContent.invalidate() }
+            cardSlider(parent, "上下位置", Settings.strikePosPct(), -30, 30, 5,
+                fmt = { if (it == 0) "居中" else (if (it > 0) "下移 " else "上移 ") + kotlin.math.abs(it) + "%" }
+            ) { Settings.setStrikePosPct(it); etContent.invalidate() }
+            cardSwatches(parent, "颜色", listOf(
+                "跟随字色" to 0,
+                "强调色" to (accent and 0xFFFFFF),
+                "朱砂" to 0x942C00,
+                "赤金" to 0x946700,
+                "竹青" to 0x4E8A45,
+                "石青" to 0x1C5FD9,
+                "白" to 0xFFFFFF,
+                "墨" to 0x23201A
+            ), Settings.strikeColor()) { c ->
+                Settings.setStrikeColor(c); etContent.invalidate()
+            }
+        }
+    }
+
+    private fun showShadowCard(anchor: TextView?) {
+        val accent = Themes.color(this, R.attr.cAccent)
+        showToolCard(anchor) { parent, _ ->
+            toolCardHeader(parent, "文字阴影", "模糊 / 偏移 / 透明度 / 颜色 · 实时预览")
+            cardSlider(parent, "模糊半径", (Settings.shadowRadiusDp() * 10f).toInt(), 0, 160, 5,
+                fmt = { String.format(Locale.US, "%.1f dp", it / 10f) }
+            ) { Settings.setShadowRadiusDp(it / 10f); etContent.invalidate() }
+            cardSlider(parent, "横向偏移", (Settings.shadowDxDp() * 10f).toInt(), -100, 100, 5,
+                fmt = { String.format(Locale.US, "%+.1f dp", it / 10f) }
+            ) { Settings.setShadowDxDp(it / 10f); etContent.invalidate() }
+            cardSlider(parent, "纵向偏移", (Settings.shadowDyDp() * 10f).toInt(), -100, 100, 5,
+                fmt = { String.format(Locale.US, "%+.1f dp", it / 10f) }
+            ) { Settings.setShadowDyDp(it / 10f); etContent.invalidate() }
+            cardSlider(parent, "不透明度", Settings.shadowAlpha(), 0, 100, 5,
+                fmt = { "$it%" }
+            ) { Settings.setShadowAlpha(it); etContent.invalidate() }
+            cardSwatches(parent, "阴影颜色", listOf(
+                "黑" to 0xFF000000.toInt(),
+                "白" to 0xFFFFFFFF.toInt(),
+                "强调色" to (0xFF000000.toInt() or (accent and 0xFFFFFF)),
+                "朱砂" to 0xFF942C00.toInt(),
+                "深蓝" to 0xFF1C5FD9.toInt(),
+                "深绿" to 0xFF1F8A70.toInt()
+            ), Settings.shadowColor()) { c ->
+                Settings.setShadowColor(c); etContent.invalidate()
+            }
+        }
+    }
+
+    private fun showTextColorCard(anchor: TextView?) {
+        showToolCard(anchor) { parent, dismiss ->
+            toolCardHeader(parent, "字色", "最近使用 / 自定义 #RRGGBB · 无选区则作用于接下来输入的字")
+            val recents = Settings.customTextColors()
+            if (recents.isEmpty()) {
+                parent.addView(TextView(this).apply {
+                    text = "还没有最近使用的自定义字色"
+                    textSize = 11.5f
+                    setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
+                    setPadding(0, dp(7f), 0, dp(2f))
+                })
+            } else {
+                parent.addView(TextView(this).apply {
+                    text = "最近使用"
+                    textSize = 12f
+                    setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+                    setPadding(0, dp(6f), 0, dp(3f))
+                })
+                val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for (c in recents) {
+                    val chip = View(this).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(c)
+                            setStroke(dp(1f), 0x55000000)
+                        }
+                        contentDescription = String.format("#%06X", c and 0xFFFFFF)
+                        isClickable = true
+                        setOnClickListener {
+                            applyTextColor(c, String.format("#%06X", c and 0xFFFFFF))
+                            Settings.addCustomTextColor(c)
+                            dismiss()
+                        }
+                    }
+                    row.addView(chip, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply {
+                        leftMargin = dp(2f); rightMargin = dp(4f)
+                    })
+                }
+                scroll.addView(row)
+                parent.addView(scroll)
+            }
+            parent.addView(TextView(this).apply {
+                text = "自定义颜色"
+                textSize = 12f
+                setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+                setPadding(0, dp(7f), 0, dp(2f))
+            })
+            val hex = EditText(this).apply {
+                hint = "#RRGGBB（如 #F4F6F9）"
+                isSingleLine = true
+                textSize = 13.5f
+                setPadding(dp(8f), dp(7f), dp(8f), dp(7f))
+                setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+                setHintTextColor(Themes.color(this@EditActivity, R.attr.cSub))
+                background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+            }
+            parent.addView(hex, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2f) })
+            val row2 = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6f), 0, 0)
+            }
+            val apply = TextView(this).apply {
+                text = "应用自定义字色"
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+                setTextColor(Themes.color(this@EditActivity, R.attr.cAccent))
+                background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+                isClickable = true
+                setOnClickListener {
+                    val c = parseColorHex(hex.text.toString())
+                    if (c == null) {
+                        Toast.makeText(this@EditActivity, "请输入 #RRGGBB", Toast.LENGTH_SHORT).show()
+                    } else {
+                        applyTextColor(c, String.format("#%06X", c and 0xFFFFFF))
+                        Settings.addCustomTextColor(c)
+                        dismiss()
+                    }
+                }
+            }
+            val reset = TextView(this).apply {
+                text = "默认字色"
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+                setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+                background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+                isClickable = true
+                setOnClickListener {
+                    clearTextColorSelection()
+                    dismiss()
+                }
+            }
+            row2.addView(apply, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row2.addView(reset, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(6f) })
+            parent.addView(row2)
+        }
+    }
+
+    private fun showTextOpacityCard(anchor: TextView?) {
+        val sel = effectiveSelection()?.takeIf { it.second > it.first }
+        if (sel != null) commit()
+        showToolCard(anchor) { parent, _ ->
+            toolCardHeader(parent, "文字透明", "选中文字局部透明 + 整篇文字透明 · 实时预览")
+            if (sel != null) {
+                val t = etContent.text
+                val hit = t.getSpans(sel.first, sel.second, TextAlphaSpan::class.java)
+                val init = ((hit.firstOrNull()?.alpha ?: 255) * 100 + 127) / 255
+                cardSlider(parent, "选中文字", init.coerceIn(0, 100), 0, 100, 5, fmt = { "$it%" }) { p ->
+                    applyTextAlpha(sel, (p * 255 / 100).coerceIn(0, 255),
+                        commitFirst = false, showToast = false)
+                }
+            } else {
+                parent.addView(TextView(this).apply {
+                    text = "未选中文字：下面只调整整篇文字透明"
+                    textSize = 11.5f
+                    setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
+                    setPadding(0, dp(6f), 0, 0)
+                })
+            }
+            cardSlider(parent, "整篇文字", Settings.noteTextAlpha(noteId), 20, 100, 5, fmt = { "$it%" }) { p ->
+                Settings.setNoteTextAlpha(noteId, p)
+                applyEditorTextColors()
+            }
+            cardActionButton(parent, "全部重置为 100%") {
+                if (sel != null) applyTextAlpha(sel, 255, commitFirst = false, showToast = false)
+                Settings.setNoteTextAlpha(noteId, 100)
+                applyEditorTextColors()
+                autoSave()
+            }
+        }
+    }
+
+    private fun showQuoteCard(anchor: TextView?) {
+        val accent = Themes.color(this, R.attr.cAccent)
+        showToolCard(anchor) { parent, _ ->
+            toolCardHeader(parent, "引用样式", "竖线 / 留白 / 淡化 / 颜色 · 已有引用实时更新")
+            cardSlider(parent, "竖线粗细", (Settings.quoteBarWidthDp() * 10f).toInt(), 10, 100, 5,
+                fmt = { String.format(Locale.US, "%.1f dp", it / 10f) }
+            ) { Settings.setQuoteBarWidthDp(it / 10f); etContent.invalidate() }
+            cardSlider(parent, "左侧留白", (Settings.quoteGapDp() * 10f).toInt(), 40, 400, 10,
+                fmt = { String.format(Locale.US, "%.0f dp", it / 10f) }
+            ) { Settings.setQuoteGapDp(it / 10f); etContent.invalidate(); scheduleFloatRefresh(true) }
+            cardSlider(parent, "引用文字淡化", Settings.quoteTextAlphaPct(), 20, 100, 5, fmt = { "$it%" }) {
+                Settings.setQuoteTextAlphaPct(it); etContent.invalidate()
+            }
+            cardSwatches(parent, "竖线颜色", listOf(
+                "默认灰" to 0,
+                "强调色" to (accent and 0xFFFFFF),
+                "朱砂" to 0x942C00,
+                "赤金" to 0x946700,
+                "竹青" to 0x4E8A45,
+                "石青" to 0x1C5FD9,
+                "墨" to 0x23201A
+            ), Settings.quoteBarColor()) { c ->
+                Settings.setQuoteBarColor(c); etContent.invalidate()
+            }
+        }
+    }
+
+    private fun dividerChars(): String = "─━═┈┄"
+
+    private fun showDividerCard(anchor: TextView?) {
+        showToolCard(anchor) { parent, dismiss ->
+            toolCardHeader(parent, "分割线", "每次点击续接；到一定长度自动补满整行")
+            cardChoices(parent, "线条样式",
+                listOf("细线 ─", "粗线 ━", "双线 ═", "虚线 ┈", "点线 ┄"),
+                Settings.dividerStyle()) { Settings.setDividerStyle(it) }
+            cardSlider(parent, "单次长度", Settings.dividerStepPct(), 20, 100, 5, fmt = { "$it% 行宽" }) {
+                Settings.setDividerStepPct(it)
+            }
+            cardActionButton(parent, "把光标所在的分割线换成此样式") {
+                restyleCurrentDivider()
+                dismiss()
+            }
+        }
+    }
+
+    private fun restyleCurrentDivider() {
+        val t = etContent.text ?: return
+        val pos = etContent.selectionStart.coerceIn(0, t.length)
+        var a = pos
+        while (a > 0 && t[a - 1] != '\n') a--
+        var b = pos
+        while (b < t.length && t[b] != '\n') b++
+        val line = t.subSequence(a, b).toString()
+        if (line.isEmpty() || !line.all { dividerChars().contains(it) }) {
+            Toast.makeText(this, "光标不在分割线所在行", Toast.LENGTH_SHORT).show()
+            return
+        }
+        commit()
+        val ch = Settings.dividerChar()
+        etContent.runWithoutFx { t.replace(a, b, ch.repeat(line.length)) }
+        etContent.setSelection((a + line.length).coerceIn(0, t.length))
+        scheduleFloatRefresh()
+        autoSave()
+    }
+
+    private fun showParaGapCard(anchor: TextView?) {
+        showToolCard(anchor) { parent, _ ->
+            toolCardHeader(parent, "段落间距", "只改回车/空行处，段内行距不变 · 默认 50")
+            cardSlider(parent, "段落间距", Settings.paraGap(), 10, 100, 5) { v ->
+                Settings.setParaGap(v)
+                applyParagraphGaps()
+                scheduleFloatRefresh(true)
+                etContent.invalidate()
+                autoSave()
+            }
+            cardActionButton(parent, "恢复默认 50") {
+                Settings.setParaGap(50)
+                applyParagraphGaps()
+                scheduleFloatRefresh(true)
+                etContent.invalidate()
+                autoSave()
+            }
+        }
+    }
+
+    private fun cleanupRulesFor(idx: Int): List<CleanTextRule> = when (idx) {
+        1 -> listOf(Cleanup.geminiQuote())
+        2 -> Cleanup.spacesOnly()
+        3 -> Cleanup.markdown()
+        4 -> listOf(Cleanup.listBullets())
+        else -> Cleanup.aiPaste()
+    }
+
+    private val cleanupActionNames = listOf("AI 粘贴清理", "去行首 >", "清特殊空格", "去 Markdown", "去列表符号")
+
+    private fun showCleanupCard(anchor: TextView?) {
+        showToolCard(anchor) { parent, dismiss ->
+            toolCardHeader(parent, "清理偏好", "默认快捷动作 + 执行前确认 · 也可点「清理」打开完整面板")
+            cardChoices(parent, "默认快捷动作", cleanupActionNames, Settings.cleanupDefaultAction()) {
+                Settings.setCleanupDefaultAction(it)
+            }
+            val cb = android.widget.CheckBox(this).apply {
+                text = "执行清理前先弹确认（显示将修改几处）"
+                textSize = 12f
+                setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+                isChecked = Settings.cleanupConfirm()
+                setPadding(0, dp(5f), 0, 0)
+                setOnCheckedChangeListener { _, on -> Settings.setCleanupConfirm(on) }
+            }
+            parent.addView(cb)
+            cardActionButton(parent, "立即执行所选清理", accent = true) {
+                val idx = Settings.cleanupDefaultAction()
+                confirmCleanup(cleanupActionNames[idx], cleanupRulesFor(idx))
+                dismiss()
+            }
+        }
+    }
+
+    private fun showImageCard(anchor: TextView?) {
+        val dims = listOf(1600, 2560, 4096, 8192)
+        val curDim = Settings.insertImageMaxDim()
+        val curIdx = dims.indexOfFirst { it >= curDim }.let { if (it < 0) 3 else it }
+        showToolCard(anchor) { parent, dismiss ->
+            toolCardHeader(parent, "插图设置", "保留分辨率优先；点击「插图」按默认方式插入")
+            cardChoices(parent, "默认方式", listOf("独立一行", "行内嵌字"),
+                if (Settings.insertImageInlineDefault()) 1 else 0) {
+                Settings.setInsertImageInlineDefault(it == 1)
+            }
+            cardChoices(parent, "保留分辨率（长边）", listOf("1600", "2560", "4096", "原图"),
+                curIdx) { Settings.setInsertImageMaxDim(dims[it.coerceIn(0, 3)]) }
+            cardActionButton(parent, "插入独立图") {
+                pendingInline = false
+                imageResult.launch("image/*")
+                dismiss()
+            }
+            cardActionButton(parent, "插入行内图") {
+                pendingInline = true
+                imageResult.launch("image/*")
+                dismiss()
+            }
+        }
+    }
+
+    private fun showFoldCard(anchor: TextView?) {
+        showToolCard(anchor) { parent, dismiss ->
+            toolCardHeader(parent, "折叠样式", "折叠后的胶囊标记外观 · 已有折叠实时更新")
+            cardChoices(parent, "胶囊文案", listOf("▸ N 行", "… N 行", "折叠 N 行"), Settings.foldLabelStyle()) {
+                Settings.setFoldLabelStyle(it); etContent.invalidate()
+            }
+            cardSlider(parent, "胶囊不透明度", Settings.foldChipAlphaPct(), 30, 100, 5, fmt = { "$it%" }) {
+                Settings.setFoldChipAlphaPct(it); etContent.invalidate()
+            }
+            cardActionButton(parent, "展开当前笔记的所有折叠") {
+                val t = etContent.text
+                val spans = t.getSpans(0, t.length, FoldSpan::class.java)
+                if (spans.isEmpty()) {
+                    Toast.makeText(this@EditActivity, "当前笔记没有折叠内容", Toast.LENGTH_SHORT).show()
+                } else {
+                    spans.sortedByDescending { t.getSpanStart(it) }.forEach { expandFold(it) }
+                    Toast.makeText(this@EditActivity, "已展开全部折叠", Toast.LENGTH_SHORT).show()
+                }
+                dismiss()
+            }
+        }
+    }
+
+    private fun showIndentCard(anchor: TextView?) {
+        showToolCard(anchor) { parent, dismiss ->
+            toolCardHeader(parent, "首行缩进", "有选区处理选中段落；无选区处理全文 · 可撤销")
+            cardSlider(parent, "缩进宽度", Settings.indentCount(), 1, 6, 1, fmt = { "$it 格" }) {
+                Settings.setIndentCount(it)
+            }
+            cardChoices(parent, "空格类型", listOf("全角（作文格）", "半角"), if (Settings.indentHalfWidth()) 1 else 0) {
+                Settings.setIndentHalfWidth(it == 1)
+            }
+            cardActionButton(parent, "立即缩进", accent = true) {
+                indentParagraphs()
+                dismiss()
+            }
         }
     }
 
@@ -1179,8 +2272,7 @@ class EditActivity : AppCompatActivity() {
             setPadding(0, dp(2f), 0, dp(6f))
         }
         TextPalette.DISTINCT.forEach { name ->
-            val pair = TextPalette.COLORS.firstOrNull { it.first == name } ?: return@forEach
-            val color = pair.second
+            val color = TextPalette.colorOf(name) ?: return@forEach
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -1555,13 +2647,15 @@ class EditActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun applyTextAlpha(range: Pair<Int, Int>, alpha: Int) {
+    private fun applyTextAlpha(
+        range: Pair<Int, Int>, alpha: Int, commitFirst: Boolean = true, showToast: Boolean = true
+    ) {
         val a = alpha.coerceIn(0, 255)
         val t = etContent.text ?: return
         val s0 = range.first.coerceIn(0, t.length)
         val e0 = range.second.coerceIn(s0, t.length)
         if (e0 <= s0) return
-        commit()
+        if (commitFirst) commit()
         val hit = t.getSpans(s0, e0, TextAlphaSpan::class.java)
         val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.alpha) }
         hit.forEach { t.removeSpan(it) }
@@ -1572,11 +2666,13 @@ class EditActivity : AppCompatActivity() {
         if (a < 255) putTextAlpha(t, s0, e0, a)
         etContent.invalidate()
         autoSave()
-        Toast.makeText(
-            this,
-            if (a >= 255) "已恢复选中文字 100% 不透明" else "选中文字透明度：" + (a * 100 / 255) + "%",
-            Toast.LENGTH_SHORT
-        ).show()
+        if (showToast) {
+            Toast.makeText(
+                this,
+                if (a >= 255) "已恢复选中文字 100% 不透明" else "选中文字透明度：" + (a * 100 / 255) + "%",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     private fun putTextAlpha(t: Editable, a: Int, b: Int, alpha: Int) {
@@ -1621,6 +2717,59 @@ class EditActivity : AppCompatActivity() {
         val a = editStart.coerceIn(0, t.length)
         val b = (editStart + editCount).coerceIn(a, t.length)
         if (b > a) putTextColor(t, a, b, curTextColor)
+    }
+
+    /**
+     * 键盘输入/替换后，把光标前一个字符的**局部字体样式**继承给新插入的字：
+     * 粗体、斜体、下划线、删除线、阴影、局部字色、局部透明、相对字号。
+     * 以前这些 span 都是 EXCLUSIVE，接着在样式末尾打字时会突然变回默认字体，看起来就像“字体消失”。
+     */
+    private fun inheritTypingStyles() {
+        if (editStart < 0 || editCount <= 0) return
+        val t = etContent.text ?: return
+        val a = editStart.coerceIn(0, t.length)
+        val b = (editStart + editCount).coerceIn(a, t.length)
+        if (b <= a || editCount > 24) return
+        val inserted = t.subSequence(a, b)
+        if (inserted.indexOf('\n') >= 0) return
+        val prev = a - 1
+        if (prev < 0 || prev >= t.length) return
+
+        fun <T : Any> inherit(clazz: Class<T>, apply: (T) -> Any?) {
+            if (t.getSpans(a, b, clazz).isNotEmpty()) return
+            val src = t.getSpans(prev, prev + 1, clazz).firstOrNull() ?: return
+            val copy = apply(src) ?: return
+            try {
+                t.setSpan(copy, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } catch (_: Throwable) {
+            }
+        }
+        inherit(BoldSpan::class.java) { BoldSpan(it.weight) }
+        inherit(ItalicSpan::class.java) { ItalicSpan(it.skew) }
+        inherit(UnderlineGapSpan::class.java) { UnderlineGapSpan() }
+        inherit(StrikeStyleSpan::class.java) { StrikeStyleSpan() }
+        inherit(ShadowSpan::class.java) { ShadowSpan() }
+        // 用户显式选了“接下来输入的字色”时，inheritTextColor 已经处理；否则继承前一个字的局部字色
+        if (curTextColor == 0) inherit(TextColorSpan::class.java) { TextColorSpan(it.color) }
+        inherit(TextAlphaSpan::class.java) { TextAlphaSpan(it.alpha) }
+        // 相对字号：applyTypingSize 没覆盖到的段中插入也沿用前一个字的大小（避免重复乘算）
+        if (t.getSpans(a, b, RelativeSizeSpan::class.java).isEmpty()) {
+            val prevSizes = t.getSpans(prev, prev + 1, RelativeSizeSpan::class.java)
+            if (prevSizes.isNotEmpty()) {
+                var k = 1f
+                for (s in prevSizes) k *= s.sizeChange
+                if (k > 0.99f && k < 1.01f) return
+                if (k > 0.02f) {
+                    try {
+                        t.setSpan(
+                            RelativeSizeSpan(k), a, b,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
     }
 
     private fun colorSwatch(color: Int, sizeDp: Float): View = View(this).apply {
@@ -1679,6 +2828,11 @@ class EditActivity : AppCompatActivity() {
         val n = Cleanup.count(t.toString(), rules)
         if (n <= 0) {
             Toast.makeText(this, "没有找到需要清理的内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!Settings.cleanupConfirm()) {
+            val done = applyCleanRules(rules)
+            Toast.makeText(this, "已清理 " + done + " 处（可在长按「清理」卡片里重新开启确认）", Toast.LENGTH_SHORT).show()
             return
         }
         AlertDialog.Builder(this)
@@ -1897,7 +3051,8 @@ class EditActivity : AppCompatActivity() {
                 }
             }
             if (!hasText) continue
-            if (s + 2 <= e && t[s] == '\u3000' && t[s + 1] == '\u3000') continue
+            // 已缩进过（以全角/半角空格开头）的段落跳过
+            if (e > s && (t[s] == '\u3000' || t[s] == ' ')) continue
             targets.add(s)
         }
         if (targets.isEmpty()) {
@@ -1909,7 +3064,9 @@ class EditActivity : AppCompatActivity() {
             return
         }
 
-        val ins = "\u3000\u3000"
+        val half = Settings.indentHalfWidth()
+        val cols = Settings.indentCount()
+        val ins = (if (half) " " else "\u3000").repeat(cols)
         etContent.runWithoutFx {
             for (p in targets.sortedDescending()) t.insert(p, ins)
         }
@@ -1922,7 +3079,11 @@ class EditActivity : AppCompatActivity() {
             etContent.setSelection(mapPos(cursor).coerceIn(0, t.length))
         }
         scheduleFloatRefresh(true)
-        Toast.makeText(this, "已为首行缩进 " + targets.size + " 段（两格）", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            "已为首行缩进 " + targets.size + " 段（" + cols + " 个" + (if (half) "半角空格" else "全角空格") + "）",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun insertDivider() {
@@ -1939,18 +3100,21 @@ class EditActivity : AppCompatActivity() {
         val contentW = (etContent.width - etContent.totalPaddingLeft - etContent.totalPaddingRight)
             .coerceAtLeast(dp(80f))
         val fullCols = DividerMath.fullCols(contentW.toFloat(), dashW)
-        val unit = DividerMath.unit(fullCols)
+        val pct = Settings.dividerStepPct()
+        val unit = ((fullCols * pct + 50) / 100).coerceIn(3, fullCols)
+        val ch = Settings.dividerChar()
 
-        if (line.isNotEmpty() && line.all { it == '─' }) {
+        if (line.isNotEmpty() && line.all { dividerChars().contains(it) }) {
             // 光标站在一条分割线上：往右续接，最多铺满一行
             val have = line.length
-            val addN = DividerMath.addCount(have, fullCols)
-            if (addN <= 0) {
+            val remain = fullCols - have
+            if (remain <= 0) {
                 Toast.makeText(this, "这一行已经铺满了", Toast.LENGTH_SHORT).show()
                 etContent.setSelection((a + have).coerceIn(0, t.length))
                 return
             }
-            val add = "─".repeat(addN)
+            val addN = if (pct >= 100 || remain <= unit + 2) remain else minOf(unit, remain)
+            val add = ch.repeat(addN)
             // 插在行尾（不在光标处，避免用户点在中间时把线截断）
             etContent.runWithoutFx { t.insert(a + have, add) }
             etContent.setSelection((a + have + addN).coerceIn(0, t.length))
@@ -1958,9 +3122,9 @@ class EditActivity : AppCompatActivity() {
             return
         }
 
-        // 新起一条分割线：前导换行 + 一段虚线 + 尾部换行；光标停在虚线末尾
+        // 新起一条分割线：前导换行 + 一段横线 + 尾部换行；光标停在横线末尾
         val lead = if (pos == 0 || t[pos - 1] == '\n') "" else "\n"
-        val seg = lead + "─".repeat(unit) + "\n"
+        val seg = lead + ch.repeat(unit) + "\n"
         etContent.runWithoutFx { t.insert(pos, seg) }
         etContent.setSelection((pos + lead.length + unit).coerceIn(0, t.length))
         scheduleFloatRefresh()
@@ -1971,8 +3135,8 @@ class EditActivity : AppCompatActivity() {
             val bmp = contentResolver.openInputStream(uri)?.use { input ->
                 val tmp = File(cacheDir, "note_img_src.jpg")
                 tmp.outputStream().use { out -> input.copyTo(out) }
-                // 保留原图分辨率（4096 上限覆盖常见手机原图），不提前缩到 1600
-                Settings.decodeUpright(tmp.absolutePath, 4096)
+                // 保留原图分辨率（上限可在长按「插图」卡片里调：1600/2560/4096/原图）
+                Settings.decodeUpright(tmp.absolutePath, Settings.insertImageMaxDim())
             }
             if (bmp == null) {
                 Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
@@ -2612,6 +3776,16 @@ class EditActivity : AppCompatActivity() {
                         )
                     }
                 }
+                shareBody.getSpans(0, shareBody.length, StrikeStyleSpan::class.java).forEach { s ->
+                    val a = shareBody.getSpanStart(s)
+                    val b = shareBody.getSpanEnd(s)
+                    shareBody.removeSpan(s)
+                    if (a >= 0 && b > a) {
+                        shareBody.setSpan(
+                            StrikethroughSpan(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                }
                 setText(shareBody, TextView.BufferType.SPANNABLE)
                 setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(17f).toFloat())
@@ -3180,7 +4354,11 @@ class EditActivity : AppCompatActivity() {
                 guardFolds()
                 if (!suppress) inheritParagraphSize()
                 if (!suppress) applyTypingSize()
-                applyParagraphGaps()
+                if (!suppress) inheritTypingStyles()
+                // 输入法正在拼写（composing）时不要重挂段落间距 span：部分输入法会因此重启输入，
+                // 导致正在拼的字/相邻格式闪一下甚至看起来“字体消失”；等提交后再统一排版。
+                val composing = android.view.inputmethod.BaseInputConnection.getComposingSpanStart(s) >= 0
+                if (!composing) applyParagraphGaps()
                 scheduleFloatRefresh()
             }
             if (suppress) return
@@ -3417,6 +4595,8 @@ class EditActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        fmtDrawerAnimator?.cancel()
+        fmtDrawerAnimator = null
         flushPendingHoleDelete()
         holeEatToken++
         try {
@@ -3432,6 +4612,10 @@ class EditActivity : AppCompatActivity() {
             holeSuck(true)
             return
         }
+        if (fmtDrawerOpen) {
+            closeFmtDrawer()
+            return
+        }
         if (showingLook) toggleLook() else super.onBackPressed()
     }
 
@@ -3442,8 +4626,9 @@ class EditActivity : AppCompatActivity() {
         val scrimLayer = android.graphics.drawable.ColorDrawable(Settings.paperColor("note"))
         scrimLayer.alpha = Settings.noteScrim(noteId) * 255 / 100
         window.setBackgroundDrawable(android.graphics.drawable.LayerDrawable(arrayOf(base, scrimLayer)))
-        // 状态栏透明：直接露出同一条笔记壁纸，不再固定米黄
+        // 状态栏透明：直接露出同一条笔记壁纸，不再固定米黄；导航栏也铺同一条壁纸
         window.statusBarColor = android.graphics.Color.TRANSPARENT
+        Themes.applyTransparentNav(this)
         findViewById<View>(R.id.bgBase).visibility = View.GONE
         findViewById<View>(R.id.bgImage).visibility = View.GONE
         findViewById<View>(R.id.bgScrim).visibility = View.GONE
@@ -3455,6 +4640,26 @@ class EditActivity : AppCompatActivity() {
             etContent.paperScrimPct = Settings.noteScrim(noteId)
             etContent.paperAuto = Settings.notePaperBackdrop(noteId) && bmp != null
             etContent.invalidate()
+            if (::etTitle.isInitialized) {
+                etTitle.paperWallpaper = bmp
+                etTitle.paperBaseColor = Settings.paperColor("note")
+                etTitle.paperScrimPct = Settings.noteScrim(noteId)
+                etTitle.paperAuto = Settings.notePaperBackdrop(noteId) && bmp != null
+                etTitle.invalidate()
+            }
+        }
+    }
+
+    /** 纸底参数/开关变化后，让标题和正文一起即时重绘（不改壁纸与颜色，开销很小） */
+    private fun refreshPaperBackdropState() {
+        val on = Settings.notePaperBackdrop(noteId)
+        if (::etContent.isInitialized) {
+            etContent.paperAuto = on && etContent.paperWallpaper != null
+            etContent.invalidate()
+        }
+        if (::etTitle.isInitialized) {
+            etTitle.paperAuto = on && etTitle.paperWallpaper != null
+            etTitle.invalidate()
         }
     }
 
@@ -3507,7 +4712,15 @@ class EditActivity : AppCompatActivity() {
 
 class ShadowSpan : CharacterStyle() {
     override fun updateDrawState(tp: TextPaint) {
-        tp.setShadowLayer(4f, 0f, 2f, 0x66000000)
+        val d = android.content.res.Resources.getSystem().displayMetrics.density
+        val rgb = Settings.shadowColor() and 0x00FFFFFF
+        val alpha = (Settings.shadowAlpha().coerceIn(0, 100) * 255 / 100) shl 24
+        tp.setShadowLayer(
+            Settings.shadowRadiusDp() * d,
+            Settings.shadowDxDp() * d,
+            Settings.shadowDyDp() * d,
+            rgb or alpha
+        )
     }
 }
 

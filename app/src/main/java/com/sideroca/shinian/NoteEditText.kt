@@ -233,49 +233,11 @@ class NoteEditText @JvmOverloads constructor(
         if (hole.draw(canvas)) postInvalidateOnAnimation()
 
         drawGapUnderlines(canvas)
+        drawStrikeLines(canvas)
         drawCaret(canvas)
     }
 
     // ───────────────────────── 可读性局部纸底（手动气泡 + 自动方案①） ─────────────────────────
-
-    private fun withAlpha(c: Int, a: Int): Int =
-        (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
-
-    private fun lumOf(c: Int): Float {
-        val r = ((c shr 16) and 0xFF) / 255f
-        val g = ((c shr 8) and 0xFF) / 255f
-        val b = (c and 0xFF) / 255f
-        fun lin(x: Float): Float =
-            if (x <= 0.04045f) x / 12.92f
-            else Math.pow(((x + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
-        return 0.2126f * lin(r) + 0.7152f * lin(g) + 0.0722f * lin(b)
-    }
-
-    private fun contrastLum(l1: Float, l2: Float): Float {
-        val hi = maxOf(l1, l2)
-        val lo = minOf(l1, l2)
-        return (hi + 0.05f) / (lo + 0.05f)
-    }
-
-    private fun drawFeathered(
-        canvas: Canvas, r: RectF, color: Int, alpha: Int, heightPct: Int
-    ) {
-        if (alpha <= 0) return
-        val extraY = (0.5f + heightPct.coerceIn(0, 100) * 0.15f) * d
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        val outer = RectF(r).apply { inset(-8f * d, -(extraY + 2.5f * d)) }
-        val outerR = minOf(outer.height() / 2f, 8f * d + extraY * 0.8f)
-        p.color = withAlpha(color, (alpha * 0.24f).toInt())
-        canvas.drawRoundRect(outer, outerR, outerR, p)
-        val mid = RectF(r).apply { inset(-4f * d, -(extraY * 0.65f + d)) }
-        val midR = minOf(mid.height() / 2f, 6f * d + extraY * 0.65f)
-        p.color = withAlpha(color, (alpha * 0.52f).toInt())
-        canvas.drawRoundRect(mid, midR, midR, p)
-        val inner = RectF(r).apply { inset(-d, -extraY) }
-        val innerR = minOf(inner.height() / 2f, 5f * d + extraY * 0.8f)
-        p.color = withAlpha(color, alpha)
-        canvas.drawRoundRect(inner, innerR, innerR, p)
-    }
 
     /**
      * 求某一行内 [st,en) 的绘制区间。不能用 getPrimaryHorizontal(lineEnd)：
@@ -306,12 +268,40 @@ class NoteEditText @JvmOverloads constructor(
         if (st < 0 || en <= st || lay.lineCount <= 0) return
         val first = lay.getLineForOffset(st.coerceIn(0, t.length))
         val last = lay.getLineForOffset((en - 1).coerceIn(0, t.length))
-        for (line in first..last) {
-            val range = lineRangeX(lay, t, line, st, en) ?: continue
-            val top = lay.getLineTop(line).toFloat()
-            val bottom = lay.getLineBottom(line, false).toFloat()
-            drawFeathered(canvas, RectF(range.first, top, range.second, bottom), color, alpha, heightPct)
+        var groupOn = false
+        var gLeft = 0f
+        var gRight = 0f
+        var gTop = 0f
+        var gBottom = 0f
+        fun flush() {
+            if (groupOn) {
+                PaperBackdropPainter.drawFeathered(
+                    canvas, RectF(gLeft, gTop, gRight, gBottom), color, alpha, heightPct, d
+                )
+            }
+            groupOn = false
         }
+        for (line in first..last) {
+            val range = lineRangeX(lay, t, line, st, en)
+            if (range != null) {
+                val top = lay.getLineTop(line).toFloat()
+                val bottom = lay.getLineBottom(line, false).toFloat()
+                if (!groupOn) {
+                    groupOn = true
+                    gLeft = range.first; gRight = range.second; gTop = top; gBottom = bottom
+                } else {
+                    if (range.first < gLeft) gLeft = range.first
+                    if (range.second > gRight) gRight = range.second
+                    gBottom = bottom
+                }
+            }
+            // 自然段末（有换行）或中间碰到空行：结束当前整段纸底，下一段另起一块
+            val rawEnd = lay.getLineEnd(line)
+            val endsPara = line == last || (rawEnd > 0 && rawEnd <= t.length &&
+                (t[rawEnd - 1] == '\n' || t[rawEnd - 1] == '\r'))
+            if (endsPara || range == null) flush()
+        }
+        flush()
     }
 
     private fun drawPaperBackdrops(canvas: Canvas) {
@@ -325,68 +315,9 @@ class NoteEditText @JvmOverloads constructor(
             totalPaddingTop.toFloat() - scrollY
         )
         if (paperAuto) {
-            val bmp = paperWallpaper
-            if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
-                val colorPref = Settings.paperVeilColor()
-                val color = if (colorPref == 0) Settings.paperColor("note") else colorPref
-                val heightPct = Settings.paperVeilHeight()
-                val str = Settings.paperVeilStrength() / 100f
-                val threshold = Settings.paperVeilThresholdX10() / 10f
-                val baseColor = paperBaseColor
-                val scrimA = (paperScrimPct.coerceIn(0, 100) / 100f)
-                val paperLum = lumOf(baseColor)
-                val textLum = lumOf(currentTextColor)
-                val loc = IntArray(2)
-                getLocationInWindow(loc)
-                val root = rootView
-                val rw = if (root != null && root.width > 0) root.width else width
-                val rh = if (root != null && root.height > 0) root.height else height
-                val sc = maxOf(rw.toFloat() / bmp.width, rh.toFloat() / bmp.height)
-                val offX = (rw - bmp.width * sc) / 2f
-                val offY = (rh - bmp.height * sc) / 2f
-                val lums = FloatArray(15)
-                for (line in 0 until lay.lineCount) {
-                    val st = lay.getLineStart(line)
-                    val en = lay.getLineEnd(line)
-                    val raw = t.subSequence(st, en).toString().trimEnd('\n', '\r')
-                    if (raw.isBlank()) continue
-                    val x1 = lay.getLineLeft(line)
-                    val x2 = lay.getLineRight(line)
-                    val y1 = lay.getLineTop(line).toFloat()
-                    val y2 = lay.getLineBottom(line).toFloat()
-                    var idx = 0
-                    var sum = 0f
-                    var avg = 0f
-                    for (gy in 0..2) {
-                        for (gx in 0..4) {
-                            val lx = x1 + (gx + 0.5f) * (x2 - x1) / 5f
-                            val ly = y1 + (gy + 0.5f) * (y2 - y1) / 3f
-                            val wx = loc[0] + totalPaddingLeft + lx - scrollX
-                            val wy = loc[1] + totalPaddingTop + ly - scrollY
-                            val bx = ((wx - offX) / sc).toInt().coerceIn(0, bmp.width - 1)
-                            val by = ((wy - offY) / sc).toInt().coerceIn(0, bmp.height - 1)
-                            var lum = lumOf(bmp.getPixel(bx, by))
-                            lum = lum * (1f - scrimA) + paperLum * scrimA
-                            lums[idx++] = lum
-                            sum += lum
-                        }
-                    }
-                    avg = if (idx > 0) sum / idx else paperLum
-                    lums.sort()
-                    val worst = if (textLum <= avg)
-                        lums[(idx * 0.15f).toInt().coerceIn(0, idx - 1)]
-                    else lums[(idx * 0.85f).toInt().coerceIn(0, idx - 1)]
-                    val cont = contrastLum(textLum, worst)
-                    val need = if (cont < threshold) ((threshold - cont) / threshold).coerceIn(0f, 1f) else 0f
-                    val effect = (need * str).coerceIn(0f, 1f)
-                    if (effect > 0.01f) {
-                        drawFeathered(
-                            canvas, RectF(x1, y1, x2, y2), color,
-                            (255 * effect * 0.8f).toInt().coerceIn(0, 255), heightPct
-                        )
-                    }
-                }
-            }
+            PaperBackdropPainter.drawAuto(
+                canvas, this, lay, t, paperWallpaper, paperBaseColor, paperScrimPct, d
+            )
         }
         val spans = t.getSpans(0, t.length, PaperBackdropSpan::class.java)
         for (s in spans) {
@@ -410,7 +341,11 @@ class NoteEditText @JvmOverloads constructor(
         val lay = layout ?: return
         val spans = t.getSpans(0, t.length, UnderlineGapSpan::class.java)
         if (spans.isEmpty()) return
-        underlinePaint.color = currentTextColor
+        val pref = Settings.underlineColor()
+        underlinePaint.color = if (pref == 0) currentTextColor
+        else (0xFF000000.toInt() or (pref and 0x00FFFFFF))
+        underlinePaint.strokeWidth = Settings.underlineWidthDp() * d
+        val gap = Settings.underlineGapDp()
         canvas.save()
         canvas.translate(
             totalPaddingLeft.toFloat() - scrollX,
@@ -424,9 +359,43 @@ class NoteEditText @JvmOverloads constructor(
             val lastLine = lay.getLineForOffset((en - 1).coerceIn(0, t.length - 1))
             for (line in firstLine..lastLine) {
                 val range = lineRangeX(lay, t, line, st, en) ?: continue
-                // 3.2dp：离开基线/降部一点，但不会飘到下一行
-                val y = lay.getLineBaseline(line).toFloat() + 3.2f * d
+                val y = lay.getLineBaseline(line).toFloat() + gap * d
                 canvas.drawLine(range.first, y, range.second, y, underlinePaint)
+            }
+        }
+        canvas.restore()
+    }
+
+    private val strikePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    private fun drawStrikeLines(canvas: Canvas) {
+        val t = text as? Spanned ?: return
+        val lay = layout ?: return
+        val spans = t.getSpans(0, t.length, StrikeStyleSpan::class.java)
+        if (spans.isEmpty()) return
+        val pref = Settings.strikeColor()
+        strikePaint.color = if (pref == 0) currentTextColor
+        else (0xFF000000.toInt() or (pref and 0x00FFFFFF))
+        strikePaint.strokeWidth = Settings.strikeWidthDp() * d
+        val shift = Settings.strikePosPct() / 100f * textSize
+        canvas.save()
+        canvas.translate(
+            totalPaddingLeft.toFloat() - scrollX,
+            totalPaddingTop.toFloat() - scrollY
+        )
+        for (s in spans) {
+            val st = t.getSpanStart(s)
+            val en = t.getSpanEnd(s)
+            if (st < 0 || en <= st) continue
+            val firstLine = lay.getLineForOffset(st)
+            val lastLine = lay.getLineForOffset((en - 1).coerceIn(0, t.length - 1))
+            for (line in firstLine..lastLine) {
+                val range = lineRangeX(lay, t, line, st, en) ?: continue
+                val y = lay.getLineBaseline(line) - textSize * 0.32f + shift
+                canvas.drawLine(range.first, y, range.second, y, strikePaint)
             }
         }
         canvas.restore()

@@ -12,8 +12,14 @@ object TextPalette {
         "白", "墨", "朱砂", "赭石", "赤金", "竹青", "天水碧", "石青", "黛"
     )
 
+    /** 常用色专用：白色不属于中国传统色，放在这里供常用行/自定义模式取用 */
+    val WHITE: Int = 0xFFFFFFFF.toInt()
+
+    fun colorOf(name: String): Int? =
+        if (name == "白") WHITE else COLORS.firstOrNull { it.first == name }?.second
+
+    /** 中国传统色：正好 35 色 = 7 行 × 5 列，不再把白色混进来破坏方阵 */
     val COLORS: List<Pair<String, Int>> = listOf(
-        "白" to 0xFFFFFFFF.toInt(),
         "朱砂" to 0xFF942C00.toInt(),
         "胭脂" to 0xFF944343.toInt(),
         "海棠红" to 0xFF941A2A.toInt(),

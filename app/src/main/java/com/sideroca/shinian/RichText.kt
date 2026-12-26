@@ -79,7 +79,7 @@ object RichText {
                     is ItalicSpan -> arr.put(entry("IT", st, en, s.skew))
                     is UnderlineSpan -> arr.put(entry("U", st, en, 0f))
                     is UnderlineGapSpan -> arr.put(entry("U", st, en, 0f))
-                    is StrikethroughSpan -> arr.put(entry("S", st, en, 0f))
+                    is StrikeStyleSpan, is StrikethroughSpan -> arr.put(entry("S", st, en, 0f))
                     is ShadowSpan -> arr.put(entry("SH", st, en, 0f))
                     is RelativeSizeSpan -> arr.put(entry("SZ", st, en, s.sizeChange))
                     is TextColorSpan -> arr.put(colorEntry("C", st, en, s.color))
@@ -215,7 +215,7 @@ object RichText {
                         sb.setSpan(ItalicSpan(skew), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                     "U" -> sb.setSpan(UnderlineGapSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    "S" -> sb.setSpan(StrikethroughSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    "S" -> sb.setSpan(StrikeStyleSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     "SH" -> sb.setSpan(ShadowSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     "SZ" -> {
                         val f = e.optDouble(3, 1.0).toFloat()

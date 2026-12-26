@@ -1,5 +1,6 @@
 package com.sideroca.shinian
 
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -26,7 +27,8 @@ object Touch {
         var held = false
         var downX = 0f
         var downY = 0f
-        val slop = 12f * view.resources.displayMetrics.density
+        // 允许 16dp 以内的手指抖动（低于抽屉上滑的 26dp 阈值），长按卡片更稳
+        val slop = 16f * view.resources.displayMetrics.density
 
         view.setOnTouchListener { v, e ->
             when (e.actionMasked) {
@@ -44,7 +46,10 @@ object Touch {
                     if (onHold != null && holdMs > 0L) {
                         // 只标记“够久了”；面板等手指抬起再弹。
                         // 否则 PopupWindow 会在按住期间抢焦点，手指一抬就被当成“点外面”收掉。
-                        val r = Runnable { held = true }
+                        val r = Runnable {
+                            held = true
+                            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        }
                         holdRun = r
                         v.postDelayed(r, holdMs)
                     }
@@ -60,6 +65,7 @@ object Touch {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val wasCancel = e.actionMasked == MotionEvent.ACTION_CANCEL
                     holdRun?.let { v.removeCallbacks(it) }
                     holdRun = null
                     v.animate()
@@ -70,8 +76,12 @@ object Touch {
                     if (held) {
                         held = false
                         v.isPressed = false
-                        onHold?.invoke()
-                        return@setOnTouchListener true   // 吞掉 click：长按只调力度
+                        // 只有手指正常抬起才弹卡片；被抽屉横滑/滚动拦截（ACTION_CANCEL）时绝不能误弹
+                        if (!wasCancel) {
+                            onHold?.invoke()
+                            return@setOnTouchListener true   // 吞掉 click：长按只调力度
+                        }
+                        return@setOnTouchListener true
                     }
                 }
             }

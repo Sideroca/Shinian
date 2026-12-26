@@ -96,8 +96,33 @@ object Themes {
             val style = if (id.isEmpty()) R.style.Theme_Shinian
             else (PaletteStyles.styleRes(id) ?: R.style.Theme_Shinian)
             activity.setTheme(style)
+            applyTransparentNav(activity)
         } catch (t: Throwable) {
             Logs.e("Themes", t, "应用主题失败")
+        }
+    }
+
+    /**
+     * 导航栏也和状态栏一样透明，让页面壁纸/窗口背景一直铺到屏幕最底。
+     * 图标明暗跟随主题的 windowLightStatusBar，和状态栏保持一致。
+     */
+    fun applyTransparentNav(activity: Activity) {
+        try {
+            val w = activity.window
+            w.navigationBarColor = Color.TRANSPARENT
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                w.isNavigationBarContrastEnforced = false
+            }
+            val tv = TypedValue()
+            val light = activity.theme.resolveAttribute(
+                android.R.attr.windowLightStatusBar, tv, true
+            ) && tv.data != 0
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+                    .isAppearanceLightNavigationBars = light
+            }
+        } catch (t: Throwable) {
+            Logs.e("Themes", t, "透明导航栏设置失败")
         }
     }
 

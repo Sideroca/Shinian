@@ -67,7 +67,16 @@ class PaperBackdropSpan(val color: Int, val heightPct: Int) : CharacterStyle() {
  */
 class QuoteTextSpan : CharacterStyle() {
     override fun updateDrawState(tp: TextPaint) {
-        tp.color = RichText.QUOTE_TEXT
+        val base = RichText.QUOTE_TEXT
+        val a = ((base ushr 24) and 0xFF) * Settings.quoteTextAlphaPct() / 100
+        tp.color = (base and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
+    }
+}
+
+/** 自定义样式的删除线标记：由 NoteEditText 统一画（粗细/位置/颜色可在长按卡片里调） */
+class StrikeStyleSpan : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        // 不打开系统 STRIKE_THRU；绘制交给 NoteEditText
     }
 }
 
@@ -128,7 +137,10 @@ class FormatRow @JvmOverloads constructor(
                 pullDownY = ev.rawY
                 pullConsumed = false
                 cancelPullArm()
-                val r = Runnable { pullArmed = true }
+                val r = Runnable {
+                    pullArmed = true
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                }
                 pullArmRunnable = r
                 pullHandler.postDelayed(r, 220L)
                 return false
@@ -137,15 +149,16 @@ class FormatRow @JvmOverloads constructor(
                 if (pullConsumed) return true
                 val dx = kotlin.math.abs(ev.rawX - pullDownX)
                 val up = pullDownY - ev.rawY
-                val threshold = 16f * resources.displayMetrics.density
+                // 上滑阈值比按钮长按容错大（26dp），并要求竖直方向占主导，避免手抖把“长按卡片”滑成抽屉
+                val threshold = 26f * resources.displayMetrics.density
                 if (pullArmed) {
-                    if (up > threshold && onPullUp != null) {
+                    if (up > threshold && up > dx * 1.2f && onPullUp != null) {
                         pullConsumed = true
                         cancelPullArm()
                         onPullUp?.invoke()
                         return true
                     }
-                    if (-up > threshold && onPullDown != null) {
+                    if (-up > threshold && -up > dx * 1.2f && onPullDown != null) {
                         pullConsumed = true
                         cancelPullArm()
                         onPullDown?.invoke()
@@ -211,7 +224,8 @@ object DividerMath {
 
 /** 引用左侧的竖条 + 一点点留白；颜色固定灰，不跟随字色。 */
 class QuoteBarSpan(private val widthPx: Int, private val color: Int) : LeadingMarginSpan {
-    override fun getLeadingMargin(first: Boolean): Int = widthPx * 4
+    private val density: Float get() = android.content.res.Resources.getSystem().displayMetrics.density
+    override fun getLeadingMargin(first: Boolean): Int = (Settings.quoteGapDp() * density).toInt()
     override fun drawLeadingMargin(
         c: Canvas?, p: Paint?, x: Int, dir: Int, top: Int, baseline: Int,
         bottom: Int, text: CharSequence?, start: Int, end: Int, first: Boolean, layout: Layout?
@@ -220,13 +234,16 @@ class QuoteBarSpan(private val widthPx: Int, private val color: Int) : LeadingMa
             val oldStyle = p.style
             val oldColor = p.color
             val oldStroke = p.strokeWidth
+            val w = (Settings.quoteBarWidthDp() * density).coerceAtLeast(1f)
+            val pref = Settings.quoteBarColor()
+            val c0 = if (pref == 0) color else (0xFF000000.toInt() or (pref and 0x00FFFFFF))
             p.style = Paint.Style.FILL
-            p.color = color
+            p.color = c0
             // 圆角竖条：比直角更接近小米笔记的引用块
-            val r = widthPx / 2f
+            val r = w / 2f
             c.drawRoundRect(
                 x.toFloat(), top.toFloat() + 1f,
-                (x + widthPx).toFloat(), bottom.toFloat() - 1f,
+                (x + w), bottom.toFloat() - 1f,
                 r, r, p
             )
             p.style = oldStyle

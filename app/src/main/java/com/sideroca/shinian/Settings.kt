@@ -440,6 +440,95 @@ object Settings {
         sp.edit().putFloat("bold_weight", v.coerceIn(0f, 1.6f)).apply()
     }
 
+    // ===== 格式按钮详情卡片（每个按钮独立参数，长按弹出）=====
+    // I 斜体
+    fun italicSkew(): Float = sp.getFloat("italic_skew", 0.28f).coerceIn(0f, 0.8f)
+    fun setItalicSkew(v: Float) { sp.edit().putFloat("italic_skew", v.coerceIn(0f, 0.8f)).apply() }
+
+    // U 下划线
+    fun underlineWidthDp(): Float = sp.getFloat("ul_width_dp", 1.05f).coerceIn(0.5f, 3.5f)
+    fun setUnderlineWidthDp(v: Float) { sp.edit().putFloat("ul_width_dp", v.coerceIn(0.5f, 3.5f)).apply() }
+    fun underlineGapDp(): Float = sp.getFloat("ul_gap_dp", 3.2f).coerceIn(0.5f, 9f)
+    fun setUnderlineGapDp(v: Float) { sp.edit().putFloat("ul_gap_dp", v.coerceIn(0.5f, 9f)).apply() }
+    /** 0 = 跟随字色；否则为 RGB 色 */
+    fun underlineColor(): Int = sp.getInt("ul_color", 0)
+    fun setUnderlineColor(c: Int) {
+        if (c == 0) sp.edit().remove("ul_color").apply() else sp.edit().putInt("ul_color", c).apply()
+    }
+
+    // S 删除线
+    fun strikeWidthDp(): Float = sp.getFloat("strike_width_dp", 1.1f).coerceIn(0.5f, 4f)
+    fun setStrikeWidthDp(v: Float) { sp.edit().putFloat("strike_width_dp", v.coerceIn(0.5f, 4f)).apply() }
+    /** 相对文字中线上下偏移百分比（-30..30，0=中线） */
+    fun strikePosPct(): Int = sp.getInt("strike_pos_pct", 0).coerceIn(-30, 30)
+    fun setStrikePosPct(v: Int) { sp.edit().putInt("strike_pos_pct", v.coerceIn(-30, 30)).apply() }
+    fun strikeColor(): Int = sp.getInt("strike_color", 0)
+    fun setStrikeColor(c: Int) {
+        if (c == 0) sp.edit().remove("strike_color").apply() else sp.edit().putInt("strike_color", c).apply()
+    }
+
+    // 阴影
+    fun shadowRadiusDp(): Float = sp.getFloat("shadow_radius_dp", 4f).coerceIn(0f, 16f)
+    fun setShadowRadiusDp(v: Float) { sp.edit().putFloat("shadow_radius_dp", v.coerceIn(0f, 16f)).apply() }
+    fun shadowDxDp(): Float = sp.getFloat("shadow_dx_dp", 0f).coerceIn(-10f, 10f)
+    fun setShadowDxDp(v: Float) { sp.edit().putFloat("shadow_dx_dp", v.coerceIn(-10f, 10f)).apply() }
+    fun shadowDyDp(): Float = sp.getFloat("shadow_dy_dp", 2f).coerceIn(-10f, 10f)
+    fun setShadowDyDp(v: Float) { sp.edit().putFloat("shadow_dy_dp", v.coerceIn(-10f, 10f)).apply() }
+    fun shadowColor(): Int = sp.getInt("shadow_color", 0xFF000000.toInt())
+    fun setShadowColor(c: Int) { sp.edit().putInt("shadow_color", c or 0xFF000000.toInt()).apply() }
+    fun shadowAlpha(): Int = sp.getInt("shadow_alpha", 40).coerceIn(0, 100)
+    fun setShadowAlpha(v: Int) { sp.edit().putInt("shadow_alpha", v.coerceIn(0, 100)).apply() }
+
+    // 引用
+    fun quoteBarWidthDp(): Float = sp.getFloat("quote_bar_width_dp", 4f).coerceIn(1f, 10f)
+    fun setQuoteBarWidthDp(v: Float) { sp.edit().putFloat("quote_bar_width_dp", v.coerceIn(1f, 10f)).apply() }
+    fun quoteGapDp(): Float = sp.getFloat("quote_gap_dp", 16f).coerceIn(4f, 40f)
+    fun setQuoteGapDp(v: Float) { sp.edit().putFloat("quote_gap_dp", v.coerceIn(4f, 40f)).apply() }
+    /** 0 = 默认引用灰；否则为 RGB 色 */
+    fun quoteBarColor(): Int = sp.getInt("quote_bar_color", 0)
+    fun setQuoteBarColor(c: Int) {
+        if (c == 0) sp.edit().remove("quote_bar_color").apply() else sp.edit().putInt("quote_bar_color", c).apply()
+    }
+    fun quoteTextAlphaPct(): Int = sp.getInt("quote_text_alpha", 100).coerceIn(20, 100)
+    fun setQuoteTextAlphaPct(v: Int) { sp.edit().putInt("quote_text_alpha", v.coerceIn(20, 100)).apply() }
+
+    // 分割线
+    /** 0 ─ 细线 / 1 ━ 粗线 / 2 ═ 双线 / 3 ┈ 虚线 / 4 ┄ 点线 */
+    fun dividerStyle(): Int = sp.getInt("divider_style", 0).coerceIn(0, 4)
+    fun setDividerStyle(v: Int) { sp.edit().putInt("divider_style", v.coerceIn(0, 4)).apply() }
+    fun dividerChar(): String = arrayOf("─", "━", "═", "┈", "┄")[dividerStyle()]
+    /** 每次点击新增约占整行的百分比（20..100，默认 33） */
+    fun dividerStepPct(): Int = sp.getInt("divider_step_pct", 33).coerceIn(20, 100)
+    fun setDividerStepPct(v: Int) { sp.edit().putInt("divider_step_pct", v.coerceIn(20, 100)).apply() }
+
+    // 缩进
+    fun indentCount(): Int = sp.getInt("indent_count", 2).coerceIn(1, 6)
+    fun setIndentCount(v: Int) { sp.edit().putInt("indent_count", v.coerceIn(1, 6)).apply() }
+    /** false = 全角空格（两格作文）；true = 半角空格 */
+    fun indentHalfWidth(): Boolean = sp.getBoolean("indent_half", false)
+    fun setIndentHalfWidth(v: Boolean) { sp.edit().putBoolean("indent_half", v).apply() }
+
+    // 插图
+    fun insertImageInlineDefault(): Boolean = sp.getBoolean("insert_image_inline_default", false)
+    fun setInsertImageInlineDefault(v: Boolean) { sp.edit().putBoolean("insert_image_inline_default", v).apply() }
+    /** 正文插图解码长边上限：1600 / 2560 / 4096 / 8192（原图） */
+    fun insertImageMaxDim(): Int = sp.getInt("insert_image_max_dim", 4096).coerceIn(1024, 12000)
+    fun setInsertImageMaxDim(v: Int) { sp.edit().putInt("insert_image_max_dim", v.coerceIn(1024, 12000)).apply() }
+
+    // 清理
+    fun cleanupConfirm(): Boolean = sp.getBoolean("cleanup_confirm", true)
+    fun setCleanupConfirm(v: Boolean) { sp.edit().putBoolean("cleanup_confirm", v).apply() }
+    /** 清理面板默认快捷动作 0..4（AI 粘贴清理 / 去行首> / 特殊空格 / Markdown / 列表符号） */
+    fun cleanupDefaultAction(): Int = sp.getInt("cleanup_default_action", 0).coerceIn(0, 4)
+    fun setCleanupDefaultAction(v: Int) { sp.edit().putInt("cleanup_default_action", v.coerceIn(0, 4)).apply() }
+
+    // 折叠
+    /** 折叠胶囊文案：0 "▸ N 行" / 1 "… N 行" / 2 "折叠 N 行" */
+    fun foldLabelStyle(): Int = sp.getInt("fold_label_style", 0).coerceIn(0, 2)
+    fun setFoldLabelStyle(v: Int) { sp.edit().putInt("fold_label_style", v.coerceIn(0, 2)).apply() }
+    fun foldChipAlphaPct(): Int = sp.getInt("fold_chip_alpha", 100).coerceIn(30, 100)
+    fun setFoldChipAlphaPct(v: Int) { sp.edit().putInt("fold_chip_alpha", v.coerceIn(30, 100)).apply() }
+
     // ===== 自定义外观：光标 / 删除音效 =====
     // 默认用系统细线：位置由系统负责，最稳。想要火把/导入图再去「自定义外观」选。
     fun cursorStyle(): String = sp.getString("cursor_style", "default") ?: "default"
@@ -802,6 +891,7 @@ object Settings {
     fun applyStatusBar(activity: android.app.Activity, target: String) {
         try {
             activity.window.statusBarColor = android.graphics.Color.TRANSPARENT
+            Themes.applyTransparentNav(activity)
             activity.window.setBackgroundDrawable(windowDrawable(activity, target))
         } catch (t: Throwable) {
             Logs.e("Settings", t, "状态栏跟随壁纸失败")
@@ -822,6 +912,7 @@ object Settings {
     fun applyStatusBarFlat(activity: android.app.Activity, target: String) {
         try {
             activity.window.statusBarColor = android.graphics.Color.TRANSPARENT
+            Themes.applyTransparentNav(activity)
             activity.window.setBackgroundDrawable(ColorDrawable(baseColor(target)))
         } catch (t: Throwable) {
             Logs.e("Settings", t, "状态栏改纯色失败")

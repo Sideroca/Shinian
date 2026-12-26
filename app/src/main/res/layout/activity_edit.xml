@@ -109,7 +109,7 @@
         android:textColor="?attr/cInk"
         android:textSize="12sp" />
 
-    <EditText
+    <com.sideroca.shinian.PaperTitleEditText
         android:id="@+id/etTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -156,34 +156,53 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingBottom="14dp">
+        android:orientation="vertical">
 
         <LinearLayout
             android:id="@+id/fmtDrawer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="?attr/cPanel"
+            android:background="?attr/cCard"
             android:orientation="vertical"
             android:visibility="gone">
 
-            <HorizontalScrollView
-                android:id="@+id/fmtDrawerScroll"
+            <View
+                android:id="@+id/fmtDrawerHandle"
+                android:layout_width="36dp"
+                android:layout_height="4dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="3dp" />
+
+            <com.sideroca.shinian.FormatRow
+                android:id="@+id/fmtDrawerRow1"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:scrollbars="none">
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="3dp" />
 
-                <com.sideroca.shinian.FormatRow
-                    android:id="@+id/fmtRow2"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:paddingStart="14dp"
-                    android:paddingTop="8dp"
-                    android:paddingEnd="14dp"
-                    android:paddingBottom="6dp"
-                    android:background="?attr/cPanel" />
-            </HorizontalScrollView>
+            <com.sideroca.shinian.FormatRow
+                android:id="@+id/fmtDrawerRow2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="3dp" />
+
+            <com.sideroca.shinian.FormatRow
+                android:id="@+id/fmtDrawerRow3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="14dp" />
         </LinearLayout>
 
         <HorizontalScrollView

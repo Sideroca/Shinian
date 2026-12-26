@@ -41,7 +41,19 @@ class FoldSpan(
         return if (body.isEmpty()) 1 else body.count { it == '\n' } + 1
     }
 
-    fun label(): String = "▸ " + lines() + " 行"
+    fun label(): String {
+        val n = lines()
+        return when (Settings.foldLabelStyle()) {
+            1 -> "… $n 行"
+            2 -> "折叠 $n 行"
+            else -> "▸ $n 行"
+        }
+    }
+
+    private fun a(c: Int, pct: Int): Int {
+        val al = ((c ushr 24) and 0xFF) * pct.coerceIn(0, 100) / 100
+        return (c and 0x00FFFFFF) or (al.coerceIn(0, 255) shl 24)
+    }
 
     private fun chipH(fs: Float) = fs * 1.5f
 
@@ -69,18 +81,19 @@ class FoldSpan(
         val ty = top + (lineH - h) / 2f
         val r = RectF(x, ty, x + w, ty + h)
 
+        val alphaPct = Settings.foldChipAlphaPct()
         p.typeface = paint.typeface
         p.style = Paint.Style.FILL
-        p.color = bg
+        p.color = a(bg, alphaPct)
         canvas.drawRoundRect(r, h / 2f, h / 2f, p)
 
         p.style = Paint.Style.STROKE
         p.strokeWidth = density
-        p.color = line
+        p.color = a(line, alphaPct)
         canvas.drawRoundRect(r, h / 2f, h / 2f, p)
 
         p.style = Paint.Style.FILL
-        p.color = ink
+        p.color = a(ink, alphaPct)
         p.textSize = fs * 0.84f
         val baseline = r.centerY() - (p.descent() + p.ascent()) / 2f
         canvas.drawText(label(), x + fs * 0.85f, baseline, p)

@@ -547,7 +547,7 @@ class ScopeEditSession(
     }
 
     private fun showTextColorPopup(anchor: View, t: TextView) {
-        val colorMap = TextPalette.COLORS.toMap()
+        val colorMap = TextPalette.COLORS.toMap() + ("白" to TextPalette.WHITE)
         val scroll = HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false }
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
