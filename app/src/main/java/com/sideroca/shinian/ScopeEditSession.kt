@@ -165,12 +165,6 @@ class ScopeEditSession(
             })
         }
         searchBox = sb
-        container.addView(sb, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        ).apply {
-            leftMargin = dp(12f); rightMargin = dp(12f); topMargin = dp(52f) + topInset
-        })
         val drop = ScrollView(act).apply {
             isVerticalScrollBarEnabled = true
             visibility = View.GONE
@@ -180,17 +174,29 @@ class ScopeEditSession(
         drop.addView(rows)
         searchDropdown = drop
         searchRows = rows
-        container.addView(drop, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        ).apply {
-            leftMargin = dp(12f); rightMargin = dp(12f); topMargin = dp(100f) + topInset
-        })
 
         bottomPanel.orientation = LinearLayout.VERTICAL
         bottomPanel.setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
         bottomPanel.background = pillBg(withAlpha(cPanel, 0xE8), cLine, 16f, 1f)
-        container.addView(bottomPanel, FrameLayout.LayoutParams(
+
+        // 搜索框不再贴屏幕顶端：放进底部交互区（搜索结果展开在搜索框上方，搜索框和工具条位置不跳）
+        val bottomStack = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        bottomStack.addView(drop, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = dp(4f); rightMargin = dp(4f); bottomMargin = dp(6f)
+        })
+        bottomStack.addView(sb, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = dp(4f); rightMargin = dp(4f); bottomMargin = dp(8f)
+        })
+        bottomStack.addView(bottomPanel, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        container.addView(bottomStack, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         ).apply {
@@ -346,9 +352,12 @@ class ScopeEditSession(
         }
         // 下拉页最多显示约 8 行，超出在内部滚动
         val rowH = dp(42f)
-        drop.layoutParams = (drop.layoutParams as? FrameLayout.LayoutParams)?.apply {
-            height = minOf(rows.childCount, maxRows) * rowH + dp(4f)
-        }
+        val dlp = (drop.layoutParams as? LinearLayout.LayoutParams)
+            ?: LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        dlp.height = minOf(rows.childCount, maxRows) * rowH + dp(4f)
+        drop.layoutParams = dlp
         drop.visibility = if (forceShow && chromeVisible) View.VISIBLE else drop.visibility
         drop.requestLayout()
     }

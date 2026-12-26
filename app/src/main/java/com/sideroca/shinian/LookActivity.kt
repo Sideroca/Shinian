@@ -29,6 +29,7 @@ class LookActivity : AppCompatActivity() {
 
     private lateinit var lookBar: LookBar
     private var themeVersion = -1
+    private var panSpeedLabel: TextView? = null
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
@@ -122,6 +123,7 @@ class LookActivity : AppCompatActivity() {
             cardOpTarget = "page"
         )
         lookBar.attach(inner)
+        body.addView(wallPanSpeedEntry())
 
         // 配色主题入口放在卡片浓度滑杆下方
         body.addView(entry("配色主题 · 64 套", R.attr.cAccent) {
@@ -205,6 +207,7 @@ class LookActivity : AppCompatActivity() {
         Settings.applyStatusBar(this, "page")
         updateFontLabel()          // 从字体对话框回来时刷新标签
         updateSizeLabel()
+        updatePanSpeedLabel()
         findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }
     }
 
@@ -359,6 +362,60 @@ class LookActivity : AppCompatActivity() {
                 recreate()
             }
             .setNegativeButton("取消", null)
+            .show()
+    }
+
+    // ───────────────────────── 壁纸边缘慢速平移 ─────────────────────────
+
+    private fun wallPanSpeedEntry(): TextView {
+        val tv = entry("", R.attr.cInk) { panSpeedDialog() }
+        panSpeedLabel = tv
+        updatePanSpeedLabel()
+        return tv
+    }
+
+    private fun updatePanSpeedLabel() {
+        val v = Settings.wallPanSpeed()
+        panSpeedLabel?.text = if (v <= 0) "壁纸边缘平移 · 已关闭"
+        else "壁纸边缘平移速度 · $v%（按住屏幕左右边缘约 1.8 秒）"
+    }
+
+    private fun panSpeedDialog() {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22f), dp(10f), dp(22f), 0)
+        }
+        val v0 = Settings.wallPanSpeed()
+        val label = TextView(this).apply {
+            text = if (v0 <= 0) "速度：关闭" else "速度：$v0%"
+            textSize = 14f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = v0
+        }
+        wrap.addView(label)
+        wrap.addView(seek)
+        wrap.addView(TextView(this).apply {
+            text = "在首页把手指放在屏幕左/右边缘约 1.8 秒后，壁纸会慢慢平移露出横图两侧（笔记和卡片保持不动）。0 = 关闭；默认 20% 很慢。"
+            textSize = 11.5f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+            setPadding(0, dp(2f), 0, 0)
+        })
+        Ratchet.attach(seek, 5, {
+            val v = seek.progress.coerceIn(0, 100)
+            Settings.setWallPanSpeed(v)
+            label.text = if (v <= 0) "速度：关闭" else "速度：$v%"
+        }) {
+            updatePanSpeedLabel()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("壁纸边缘平移速度")
+            .setView(wrap)
+            .setPositiveButton("完成") { _, _ -> updatePanSpeedLabel() }
+            .setNegativeButton("取消", null)
+            .create()
             .show()
     }
 

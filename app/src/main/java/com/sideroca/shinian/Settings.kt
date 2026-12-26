@@ -152,7 +152,23 @@ object Settings {
     fun wall(target: String): String = sp.getString("wall_" + target, "none") ?: "none"
 
     fun setWall(target: String, v: String) {
-        sp.edit().putString("wall_" + target, v).apply()
+        val e = sp.edit().putString("wall_" + target, v)
+        if (target == "page") e.putFloat("wall_pan_pos", 0.5f)
+        e.apply()
+    }
+
+    /** 首页壁纸边缘长按平移：0=关闭，1..100 越大越快（默认 20，很慢） */
+    fun wallPanSpeed(): Int = sp.getInt("wall_pan_speed", 20).coerceIn(0, 100)
+
+    fun setWallPanSpeed(v: Int) {
+        sp.edit().putInt("wall_pan_speed", v.coerceIn(0, 100)).apply()
+    }
+
+    /** 壁纸取景横向位置：0=最左，0.5=居中，1=最右 */
+    fun wallPanPos(): Float = sp.getFloat("wall_pan_pos", 0.5f).coerceIn(0f, 1f)
+
+    fun setWallPanPos(v: Float) {
+        sp.edit().putFloat("wall_pan_pos", v.coerceIn(0f, 1f)).apply()
     }
 
     fun scrim(target: String): Int = sp.getInt("scrim_" + target, 0)

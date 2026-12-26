@@ -25,6 +25,7 @@ class ReadabilityLabActivity : AppCompatActivity() {
     private var bgTv: TextView? = null
     private val modeButtons = ArrayList<TextView>()
     private var bgIndex = 0
+    private var bgLoadToken = 0
     private val builtins = intArrayOf(10, 11, 0, 1).filter { it in Settings.openNames.indices }
 
     private val d by lazy { resources.displayMetrics.density }
@@ -32,23 +33,43 @@ class ReadabilityLabActivity : AppCompatActivity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     private val pickBg = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
+        if (uri != null) loadPickedImage(uri)
+    }
+
+    /** 相册图：复制 + 解码全部放后台线程，避免点完“相册选图”界面卡住很久 */
+    private fun loadPickedImage(uri: android.net.Uri) {
+        val token = ++bgLoadToken
+        bgTv?.text = "背景：加载中…"
+        val appCtx = applicationContext
+        val cacheDir = cacheDir
+        Thread {
+            var bmp: Bitmap? = null
+            var err: String? = null
             try {
                 val tmp = File(cacheDir, "readability_bg_src")
-                contentResolver.openInputStream(uri)?.use { input ->
+                appCtx.contentResolver.openInputStream(uri)?.use { input ->
                     tmp.outputStream().use { out -> input.copyTo(out) }
                 }
-                val bmp = Settings.decodeUpright(tmp.absolutePath, 3200)
+                bmp = Settings.decodeUpright(tmp.absolutePath, 4096)
+                if (bmp == null) err = "图片读取失败"
+                try {
+                    tmp.delete()
+                } catch (_: Throwable) {
+                }
+            } catch (t: Throwable) {
+                err = t.message ?: "图片读取失败"
+            }
+            runOnUiThread {
+                if (token != bgLoadToken || isFinishing || isDestroyed) return@runOnUiThread
                 if (bmp == null) {
-                    toast("图片读取失败")
+                    toast("图片读取失败：" + (err ?: ""))
+                    bgTv?.text = "背景：加载失败"
                 } else {
                     labView.bitmap = bmp
                     bgTv?.text = "背景：相册图片"
                 }
-            } catch (t: Throwable) {
-                toast("图片读取失败：" + t.message)
             }
-        }
+        }.start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -200,6 +221,72 @@ class ReadabilityLabActivity : AppCompatActivity() {
         })
         controls.addView(thresholdSeek)
 
+        // 纸底高度
+        val veilHeightLabel = TextView(this).apply {
+            text = "纸底高度 · 35%"
+            textSize = 12f
+            setTextColor(cInk)
+        }
+        controls.addView(veilHeightLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4f) })
+        val veilHeightSeek = SeekBar(this).apply {
+            max = 100
+            progress = 35
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        Ratchet.attach(veilHeightSeek, 5, {
+            val v = veilHeightSeek.progress
+            veilHeightLabel.text = "纸底高度 · $v%"
+            labView.veilHeight = v
+        })
+        controls.addView(veilHeightSeek)
+
+        // 纸底颜色
+        controls.addView(TextView(this).apply {
+            text = "纸底颜色（仅影响局部纸底/组合模式）"
+            textSize = 12f
+            setTextColor(cInk)
+            setPadding(0, dp(4f), 0, dp(4f))
+        })
+        val swatchScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val swatchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val veilPresets = intArrayOf(
+            Settings.paperColor("note"),
+            0xFFFFFFFF.toInt(),
+            0xFFFBF8F0.toInt(),
+            0xFFE8EEF5.toInt(),
+            0xFFDCEBFA.toInt(),
+            0xFFE3F0DC.toInt(),
+            0xFFF7E8B8.toInt(),
+            0xFF1E1E1E.toInt()
+        )
+        for (color in veilPresets) {
+            val chip = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color)
+                    setStroke(dp(1f), 0x66000000)
+                }
+                isClickable = true
+                contentDescription = String.format("#%06X", color and 0xFFFFFF)
+                setOnClickListener { labView.veilColor = color }
+            }
+            swatchRow.addView(chip, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply {
+                leftMargin = dp(3f); rightMargin = dp(3f)
+            })
+        }
+        val customColor = pill("自选颜色", false, cInk, cCard, cLine, cAccent)
+        customColor.setOnClickListener { showCustomVeilColorDialog() }
+        swatchRow.addView(customColor, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(6f) })
+        swatchScroll.addView(swatchRow)
+        controls.addView(swatchScroll)
+
         // 背景
         val bgRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -255,9 +342,68 @@ class ReadabilityLabActivity : AppCompatActivity() {
         if (builtins.isEmpty()) return
         val idx = builtins[bgIndex % builtins.size]
         bgIndex++
-        val bmp = Settings.assetBitmap(this, idx, 0)
-        labView.bitmap = bmp
-        bgTv?.text = "背景：" + Settings.openNames.getOrElse(idx) { "内置" } + "（内置）"
+        val token = ++bgLoadToken
+        bgTv?.text = "背景：加载中…"
+        val appCtx = applicationContext
+        val name = Settings.openNames.getOrElse(idx) { "内置" }
+        Thread {
+            val bmp = try {
+                Settings.assetBitmap(appCtx, idx, 0)
+            } catch (_: Throwable) {
+                null
+            }
+            runOnUiThread {
+                if (token != bgLoadToken || isFinishing || isDestroyed) return@runOnUiThread
+                if (bmp == null) {
+                    bgTv?.text = "背景：加载失败"
+                    toast("背景加载失败")
+                } else {
+                    labView.bitmap = bmp
+                    bgTv?.text = "背景：$name（内置）"
+                }
+            }
+        }.start()
+    }
+
+    private fun showCustomVeilColorDialog() {
+        val input = android.widget.EditText(this).apply {
+            hint = "#RRGGBB（如 #F4F6F9）"
+            setText(String.format("#%06X", labView.veilColor and 0xFFFFFF))
+            setSelection(text.length)
+            isSingleLine = true
+            textSize = 14f
+            setTextColor(Themes.color(this@ReadabilityLabActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@ReadabilityLabActivity, R.attr.cSub))
+        }
+        val wrap = LinearLayout(this).apply {
+            setPadding(dp(20f), dp(10f), dp(20f), 0)
+            addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("纸底颜色")
+            .setView(wrap)
+            .setPositiveButton("应用") { _, _ ->
+                val raw = input.text.toString().trim().removePrefix("#").removePrefix("＃")
+                val hex = when (raw.length) {
+                    3 -> raw.map { "$it$it" }.joinToString("")
+                    6 -> raw
+                    else -> ""
+                }
+                if (hex.length != 6) {
+                    toast("请输入 #RRGGBB")
+                } else {
+                    try {
+                        labView.veilColor = android.graphics.Color.parseColor("#$hex")
+                    } catch (_: Throwable) {
+                        toast("颜色格式不对")
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun textOn(c: Int): Int {

@@ -28,6 +28,7 @@ class ReadabilityLabView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     var bitmap: Bitmap? = null
+        set(v) { field = v; invalidate(); postStats() }
     /** 0..3 */
     var mode: Int = 0
         set(v) { field = v.coerceIn(0, 3); invalidate(); postStats() }
@@ -50,6 +51,14 @@ class ReadabilityLabView @JvmOverloads constructor(
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
     private val paperColor = Settings.paperColor("note")
+
+    /** 局部纸底的颜色（默认笔记纸色，可在实验室里换成任意颜色） */
+    var veilColor: Int = paperColor
+        set(v) { field = v; invalidate() }
+
+    /** 局部纸底的高度：0=贴着文字，100=高气泡（RikkaHub 气泡那种上下留白） */
+    var veilHeight: Int = 35
+        set(v) { field = v.coerceIn(0, 100); invalidate() }
 
     private var layout: StaticLayout? = null
     private var layoutW = -1
@@ -195,18 +204,23 @@ class ReadabilityLabView @JvmOverloads constructor(
         return Color.HSVToColor(Color.alpha(base), hsv)
     }
 
-    private fun featheredBackdrop(canvas: Canvas, r: RectF, color: Int, alpha: Int) {
+    private fun featheredBackdrop(canvas: Canvas, r: RectF, alpha: Int) {
         if (alpha <= 0) return
+        val color = veilColor
+        val extraY = dp(0.5f + veilHeight.coerceIn(0, 100) * 0.15f)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        val outer = RectF(r).apply { inset(-dp(7f), -dp(2.5f)) }
+        val outer = RectF(r).apply { inset(-dp(8f), -(extraY + dp(2.5f))) }
+        val outerR = minOf(outer.height() / 2f, dp(8f) + extraY * 0.8f)
         p.color = withAlpha(color, (alpha * 0.24f).toInt())
-        canvas.drawRoundRect(outer, dp(8f), dp(8f), p)
-        val mid = RectF(r).apply { inset(-dp(3.5f), -dp(1f)) }
+        canvas.drawRoundRect(outer, outerR, outerR, p)
+        val mid = RectF(r).apply { inset(-dp(4f), -(extraY * 0.65f + dp(1f))) }
+        val midR = minOf(mid.height() / 2f, dp(6f) + extraY * 0.65f)
         p.color = withAlpha(color, (alpha * 0.52f).toInt())
-        canvas.drawRoundRect(mid, dp(6f), dp(6f), p)
-        val inner = RectF(r).apply { inset(-dp(1f), 0f) }
+        canvas.drawRoundRect(mid, midR, midR, p)
+        val inner = RectF(r).apply { inset(-dp(1f), -extraY) }
+        val innerR = minOf(inner.height() / 2f, dp(5f) + extraY * 0.8f)
         p.color = withAlpha(color, alpha)
-        canvas.drawRoundRect(inner, dp(5f), dp(5f), p)
+        canvas.drawRoundRect(inner, innerR, innerR, p)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -255,7 +269,7 @@ class ReadabilityLabView @JvmOverloads constructor(
                 if (mode == 0 || mode == 3) {
                     val maxA = if (mode == 3) 0.55f else 0.80f
                     featheredBackdrop(
-                        canvas, r, paperColor,
+                        canvas, r,
                         (255 * effect * maxA).toInt().coerceIn(0, 255)
                     )
                 }

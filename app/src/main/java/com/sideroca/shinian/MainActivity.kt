@@ -122,6 +122,18 @@ class MainActivity : AppCompatActivity() {
     /** 数据库是否已经安全打开；失败时 onResume 不再碰 Repo，避免二次崩溃 */
     private var repoReady = false
 
+    // ===== 首页壁纸边缘长按慢速平移（笔记/卡片保持不动）=====
+    private val WALL_PAN_HOLD_MS = 1800L
+    private var wallPanX = 0.5f
+    private var wallExtraX = 0f
+    private var wallHoldCandidate = false
+    private var wallHoldTriggered = false
+    private var wallHoldSide = 0
+    private var wallHoldDownX = 0f
+    private var wallHoldDownY = 0f
+    private var wallHoldRunnable: Runnable? = null
+    private var wallPanAnimator: android.animation.ValueAnimator? = null
+
     /**
      * 「纸」有多大（局部坐标允许的范围 = 这个倍数 × 一屏）。
      *
@@ -170,6 +182,9 @@ class MainActivity : AppCompatActivity() {
         canvasView = findViewById(R.id.rowsBox)
         canvasView.onTransformChanged = { applyCanvas() }
         canvasView.onDoubleTap = { fitCanvas(canvasView) }
+        findViewById<ImageView>(R.id.bgImage)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applyWallpaperPanMatrix()
+        }
         // 双指缩放期间禁止 CanvasView 再用单指流平移：split-motion 会把第一根手指
         // 作为单指事件送来，和 ScaleGestureDetector 同时改 tx/ty，缩放时位置会来回闪。
         canvasView.isScaleInProgress = { scaleGestureActive }
@@ -442,6 +457,10 @@ class MainActivity : AppCompatActivity() {
             tempHole = false
             holeView.cancelTransient()
         }
+        cancelWallHoldTimer()
+        wallHoldCandidate = false
+        wallHoldTriggered = false
+        stopWallPan()
         if (dragGhost != null) endDrag(0f, 0f, true)
         getSharedPreferences("canvas", MODE_PRIVATE).edit()
             .putFloat("s", canvasScale)
@@ -451,7 +470,23 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    private var uiOverlayGesture = false
+
+    private fun hitsUiEditOverlay(rawX: Float, rawY: Float): Boolean {
+        val content = findViewById<ViewGroup>(android.R.id.content) ?: return false
+        for (i in 0 until content.childCount) {
+            val c = content.getChildAt(i) ?: continue
+            if (c.tag == "ui_edit_ball" || c.tag == "ui_edit_overlay") {
+                if (c.visibility == View.VISIBLE && screenRectContains(c, rawX, rawY)) return true
+            }
+        }
+        return false
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            uiOverlayGesture = hitsUiEditOverlay(ev.rawX, ev.rawY)
+        }
         try {
             if (this::scaleDetector.isInitialized) {
                 val pv = findViewById<View>(R.id.rowsBox)?.parent as? View
@@ -475,11 +510,149 @@ class MainActivity : AppCompatActivity() {
         ) {
             scaleGestureActive = false
         }
+        // 首页壁纸边缘长按 1.8s → 壁纸缓慢平移；先于画布代理处理
+        if (!uiOverlayGesture && handleWallpaperEdgeHold(ev)) return true
         // ★ 内容可能画在 rowsBox 的布局边界外（clipChildren=false 只保证看得见）。
         //   正常子树分不到这种触摸；这里按屏幕矩形直接命中块，再把事件按块本地坐标派进去。
-        if (proxyBlockTouch(ev)) return true
-        if (proxyCanvasTouch(ev)) return true
-        return super.dispatchTouchEvent(ev)
+        //   但「自定」悬浮球/自定义模式覆盖层必须优先走正常 View 分发，不能被画布代理吞掉。
+        if (!uiOverlayGesture) {
+            if (proxyBlockTouch(ev)) return true
+            if (proxyCanvasTouch(ev)) return true
+        }
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+            uiOverlayGesture = false
+        }
+        return handled
+    }
+
+    private fun applyWallpaperPanMatrix() {
+        val iv = findViewById<ImageView>(R.id.bgImage) ?: run { wallExtraX = 0f; return }
+        val bmp = (iv.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        if (iv.visibility != View.VISIBLE || bmp == null || bmp.isRecycled ||
+            iv.width <= 0 || iv.height <= 0
+        ) {
+            wallExtraX = 0f
+            return
+        }
+        val vw = iv.width.toFloat()
+        val vh = iv.height.toFloat()
+        val sc = maxOf(vw / bmp.width, vh / bmp.height)
+        val dw = bmp.width * sc
+        val dh = bmp.height * sc
+        val ex = maxOf(0f, dw - vw)
+        val ey = maxOf(0f, dh - vh)
+        wallExtraX = ex
+        val m = android.graphics.Matrix()
+        m.setScale(sc, sc)
+        m.postTranslate(-ex * wallPanX.coerceIn(0f, 1f), -(ey * 0.5f))
+        iv.scaleType = ImageView.ScaleType.MATRIX
+        iv.imageMatrix = m
+    }
+
+    private fun cancelWallHoldTimer() {
+        wallHoldRunnable?.let { window.decorView.removeCallbacks(it) }
+        wallHoldRunnable = null
+    }
+
+    /** 返回 true = 这次事件已被壁纸边缘长按平移消费 */
+    private fun handleWallpaperEdgeHold(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cancelWallHoldTimer()
+                wallHoldCandidate = false
+                wallHoldTriggered = false
+                if (uiOverlayGesture || searchMode || dragGhost != null) return false
+                if (wallExtraX <= dp(2f).toFloat() || Settings.wallPanSpeed() <= 0) return false
+                val x = ev.rawX
+                val y = ev.rawY
+                val edge = dp(40f).toFloat()
+                val side = when {
+                    x <= edge -> -1
+                    x >= resources.displayMetrics.widthPixels - edge -> 1
+                    else -> 0
+                }
+                if (side == 0) return false
+                val box = findViewById<View>(R.id.rowsBox) ?: return false
+                val bl = IntArray(2)
+                box.getLocationOnScreen(bl)
+                if (y < bl[1] || y > bl[1] + box.height) return false
+                if (findBlockAtScreen(x, y) != null) return false
+                if (holeGrabAt(x, y)) return false
+                if (screenRectContains(findViewById(R.id.pageBar), x, y)) return false
+                if (screenRectContains(findViewById(R.id.bottomBar), x, y)) return false
+                wallHoldCandidate = true
+                wallHoldSide = side
+                wallHoldDownX = x
+                wallHoldDownY = y
+                val r = Runnable {
+                    if (wallHoldCandidate && !wallHoldTriggered) {
+                        wallHoldTriggered = true
+                        startWallPan(wallHoldSide)
+                    }
+                }
+                wallHoldRunnable = r
+                window.decorView.postDelayed(r, WALL_PAN_HOLD_MS)
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (wallHoldTriggered) return true
+                if (wallHoldCandidate) {
+                    val slop = ViewConfiguration.get(this).scaledTouchSlop
+                    if (abs(ev.rawX - wallHoldDownX) > slop || abs(ev.rawY - wallHoldDownY) > slop) {
+                        cancelWallHoldTimer()
+                        wallHoldCandidate = false
+                    }
+                }
+                return false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                cancelWallHoldTimer()
+                wallHoldCandidate = false
+                if (wallHoldTriggered) {
+                    wallHoldTriggered = false
+                    stopWallPan()
+                    canvasDirect = false
+                    return true
+                }
+                return false
+            }
+        }
+        return false
+    }
+
+    private fun startWallPan(side: Int) {
+        val extra = wallExtraX
+        if (extra <= 0f) return
+        val speedPct = Settings.wallPanSpeed().coerceIn(1, 100)
+        val speedDp = 2f + speedPct * 0.8f
+        val speedPx = dp(speedDp).coerceAtLeast(1).toFloat()
+        val target = if (side > 0) 1f else 0f
+        if (abs(target - wallPanX) < 0.0001f) return
+        val distPx = abs(target - wallPanX) * extra
+        val dur = (distPx / speedPx * 1000f).toLong().coerceAtLeast(180L)
+        wallPanAnimator?.cancel()
+        val anim = android.animation.ValueAnimator.ofFloat(wallPanX, target)
+        anim.duration = dur
+        anim.interpolator = android.view.animation.LinearInterpolator()
+        anim.addUpdateListener {
+            wallPanX = (it.animatedValue as Float).coerceIn(0f, 1f)
+            applyWallpaperPanMatrix()
+        }
+        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (wallPanAnimator === animation) wallPanAnimator = null
+                Settings.setWallPanPos(wallPanX)
+            }
+        })
+        wallPanAnimator = anim
+        anim.start()
+    }
+
+    private fun stopWallPan() {
+        wallPanAnimator?.cancel()
+        wallPanAnimator = null
+        Settings.setWallPanPos(wallPanX)
     }
 
     /** 画布上的块可视矩形直接命中（不依赖 rowsBox 的布局边界） */
@@ -2715,6 +2888,8 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("取消", null)
             .create()
         dlg.show()
+        // 首页「＋」卡片：降低背后遮罩的压暗程度，让卡片外区域保持更亮
+        dlg.window?.setDimAmount(0.15f)
 
         val showMenu = {
             val pm = androidx.appcompat.widget.PopupMenu(this, titleRow)
@@ -2854,12 +3029,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyLook() {
+        val bg = findViewById<ImageView>(R.id.bgImage)
         Settings.applyLook(
             this, "page",
-            findViewById<ImageView>(R.id.bgImage),
+            bg,
             findViewById<View>(R.id.bgBase),
             findViewById<View>(R.id.bgScrim)
         )
+        if (bg.visibility == View.VISIBLE) {
+            wallPanX = Settings.wallPanPos()
+            bg.scaleType = ImageView.ScaleType.MATRIX
+            applyWallpaperPanMatrix()
+            bg.post { applyWallpaperPanMatrix() }
+        } else {
+            wallExtraX = 0f
+        }
         // 首页已有全屏 bgImage：状态栏只用纸色，避免同一张壁纸画两遍产生重影
         Settings.applyStatusBarFlat(this, "page")
         val w = Settings.wall("page")
