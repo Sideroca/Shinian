@@ -137,35 +137,30 @@ class FormatRow @JvmOverloads constructor(
                 pullDownY = ev.rawY
                 pullConsumed = false
                 cancelPullArm()
-                val r = Runnable {
-                    pullArmed = true
-                    performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                }
-                pullArmRunnable = r
-                pullHandler.postDelayed(r, 220L)
+                // 不再等 220ms：按住任意底部按钮直接往上滑就能立即拉起抽屉；
+                // 完全不移动地长按 → 松手才弹按钮详情卡片。
+                pullArmed = true
                 return false
             }
             android.view.MotionEvent.ACTION_MOVE -> {
                 if (pullConsumed) return true
                 val dx = kotlin.math.abs(ev.rawX - pullDownX)
                 val up = pullDownY - ev.rawY
-                // 上滑阈值比按钮长按容错大（26dp），并要求竖直方向占主导，避免手抖把“长按卡片”滑成抽屉
-                val threshold = 26f * resources.displayMetrics.density
+                val threshold = 20f * resources.displayMetrics.density
                 if (pullArmed) {
                     if (up > threshold && up > dx * 1.2f && onPullUp != null) {
                         pullConsumed = true
-                        cancelPullArm()
+                        pullArmed = false
                         onPullUp?.invoke()
                         return true
                     }
                     if (-up > threshold && -up > dx * 1.2f && onPullDown != null) {
                         pullConsumed = true
-                        cancelPullArm()
+                        pullArmed = false
                         onPullDown?.invoke()
                         return true
                     }
-                } else if (dx > pullSlop || kotlin.math.abs(up) > pullSlop) {
-                    cancelPullArm()
+                    if (dx > threshold && dx > kotlin.math.abs(up) * 1.2f) pullArmed = false
                 }
                 return false
             }

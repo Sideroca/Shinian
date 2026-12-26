@@ -116,6 +116,26 @@ object DynamicWall {
         }
     }
 
+    /**
+     * 全屏壁纸取景比例：包含状态栏和导航栏的整块物理屏幕（我们的壁纸层是 edge-to-edge 铺满的）。
+     * 不能用扣除系统栏后的“可用窗口高度”，否则选出来的画面会比实际多裁/少裁一截。
+     */
+    fun windowAspect(activity: Activity): Float {
+        return try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = activity.windowManager.maximumWindowMetrics.bounds
+                if (b.width() > 0 && b.height() > 0) {
+                    return b.width().toFloat() / b.height()
+                }
+            }
+            val dm = activity.resources.displayMetrics
+            dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1)
+        } catch (_: Throwable) {
+            val dm = activity.resources.displayMetrics
+            dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1)
+        }
+    }
+
     /** 计算视频在 TextureView 里的取景矩阵：基础 centerCrop × 用户 zoom + 焦点平移 */
     fun videoMatrix(
         viewW: Int, viewH: Int, videoW: Int, videoH: Int,

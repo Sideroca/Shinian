@@ -93,11 +93,10 @@ class LookActivity : AppCompatActivity() {
         lookBar.rebuild()
         toast(if (kind == "video") "已设置视频壁纸（静音循环）" else "已设置动态图壁纸")
         if (kind == "video") {
-            val dm = resources.displayMetrics
             dynPageCropResult.launch(
                 Intent(this, VideoCropActivity::class.java)
                     .putExtra("video", dest.absolutePath)
-                    .putExtra("aspect", dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1))
+                    .putExtra("aspect", DynamicWall.windowAspect(this))
                     .putExtra("focusX", Settings.dynPageCropX())
                     .putExtra("focusY", Settings.dynPageCropY())
                     .putExtra("zoom", Settings.dynPageCropZ())

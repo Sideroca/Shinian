@@ -110,6 +110,7 @@ class MainActivity : AppCompatActivity() {
         var cropX = 0.5f
         var cropY = 0.5f
         var cropZ = 1f
+        var matrixApplied = false
     }
 
     private val cardVideos = HashMap<Long, CardVideoHolder>()
@@ -1339,7 +1340,9 @@ class MainActivity : AppCompatActivity() {
         n.id.toString() + "," + n.wall + "," + Settings.noteScrim(n.id) + "," +
             Settings.noteCardScrim(n.id) + "," + Settings.noteTextAlpha(n.id) + "," +
             Settings.noteCardCropX(n.id) + "," + Settings.noteCardCropY(n.id) + "," +
-            Settings.noteCoverWall(n.id)
+            Settings.noteCoverWall(n.id) + "," +
+            Settings.noteDynCropX(n.id) + "," + Settings.noteDynCropY(n.id) + "," + Settings.noteDynCropZ(n.id) + "," +
+            Settings.noteCoverCropX(n.id) + "," + Settings.noteCoverCropY(n.id) + "," + Settings.noteCoverCropZ(n.id)
 
     /** onResume 用：只有数据或会影响首页版式的设置变了，才值得整页重建 */
     private fun dataSig(): String {
@@ -1613,9 +1616,17 @@ class MainActivity : AppCompatActivity() {
                         releaseCardVideo(holder)
                         return true
                     }
-                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {
+                        // 兜底：首帧到来时如果矩阵还没成功套用，再补一次
+                        if (!holder.matrixApplied && holder.videoW > 0 && holder.videoH > 0) {
+                            applyCardVideoMatrix(holder)
+                        }
+                    }
                 }
-                tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyCardVideoMatrix(holder) }
+                tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    holder.matrixApplied = false
+                    applyCardVideoMatrix(holder)
+                }
                 block.addView(tv, FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                 ))
@@ -3387,9 +3398,14 @@ class MainActivity : AppCompatActivity() {
             mp.setOnVideoSizeChangedListener { _, w, hh ->
                 h.videoW = w
                 h.videoH = hh
+                h.matrixApplied = false
                 applyCardVideoMatrix(h)
             }
             mp.setOnPreparedListener { p ->
+                if (p.videoWidth > 0 && p.videoHeight > 0) {
+                    h.videoW = p.videoWidth
+                    h.videoH = p.videoHeight
+                }
                 h.prepared = true
                 applyCardVideoMatrix(h)
                 try {
@@ -3414,6 +3430,7 @@ class MainActivity : AppCompatActivity() {
         tv.setTransform(
             DynamicWall.videoMatrix(vw, vh, h.videoW, h.videoH, h.cropZ, h.cropX, h.cropY)
         )
+        h.matrixApplied = true
     }
 
     private fun startCardVideo(h: CardVideoHolder) {
@@ -3571,6 +3588,10 @@ class MainActivity : AppCompatActivity() {
                 applyWallVideoMatrix()
             }
             mp.setOnPreparedListener { p ->
+                if (p.videoWidth > 0 && p.videoHeight > 0) {
+                    wallVideoW = p.videoWidth
+                    wallVideoH = p.videoHeight
+                }
                 applyWallVideoMatrix()
                 try {
                     if (!isFinishing && !isDestroyed) p.start()

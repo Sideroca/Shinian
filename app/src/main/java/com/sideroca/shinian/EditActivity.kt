@@ -231,11 +231,10 @@ class EditActivity : AppCompatActivity() {
             Toast.LENGTH_SHORT
         ).show()
         if (kind == "video") {
-            val dm = resources.displayMetrics
             noteVideoCropResult.launch(
                 Intent(this, VideoCropActivity::class.java)
                     .putExtra("video", dest.absolutePath)
-                    .putExtra("aspect", dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1))
+                    .putExtra("aspect", DynamicWall.windowAspect(this))
                     .putExtra("focusX", Settings.noteDynCropX(noteId))
                     .putExtra("focusY", Settings.noteDynCropY(noteId))
                     .putExtra("zoom", Settings.noteDynCropZ(noteId))
@@ -345,6 +344,7 @@ class EditActivity : AppCompatActivity() {
         etContent.onImageLongPress = { span -> showImageSizeDialog(span) }
         etContent.onFoldTap = { span -> expandFold(span) }
         etContent.onFoldLongPress = { span -> showFoldTitleDialog(span) }
+        etContent.onFoldTitleTap = { span -> showFoldTitleDialog(span) }
         etContent.onMathTap = { span -> showFormulaDialog(span) }
         etContent.postDelayed({ scheduleMathRenders() }, 80)
         etContent.onPlainPaste = { txt ->
@@ -502,27 +502,63 @@ class EditActivity : AppCompatActivity() {
         val grip = findViewById<View>(R.id.fmtDrawerGrip)
         var gripDownX = 0f
         var gripDownY = 0f
-        var gripClosed = false
+        var gripStartH = 0
         grip.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     gripDownX = e.rawX
                     gripDownY = e.rawY
-                    gripClosed = false
-                    v.alpha = 0.65f
+                    v.alpha = 0.7f
+                    fmtDrawerAnimator?.cancel()
+                    fmtDrawerAnimator = null
+                    val measured = measureFmtDrawerHeight(drawer)
+                    gripStartH = if (measured > 0) measured else drawer.height.coerceAtLeast(dp(80f))
+                    val lp = drawer.layoutParams
+                    lp.height = gripStartH
+                    drawer.layoutParams = lp
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    // 跟手下降：手指不松开，抽屉只降低不消失
                     val dy = e.rawY - gripDownY
-                    val dx = kotlin.math.abs(e.rawX - gripDownX)
-                    if (!gripClosed && dy > dp(14f) && dy > dx * 1.1f) {
-                        gripClosed = true
-                        closeFmtDrawer()
+                    val lp = drawer.layoutParams
+                    val nh = if (dy > 0f) (gripStartH - dy).toInt().coerceAtLeast(dp(8f)) else gripStartH
+                    if (lp.height != nh) {
+                        lp.height = nh
+                        drawer.layoutParams = lp
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.alpha = 1f
+                    val curH = drawer.height.coerceAtLeast(dp(8f))
+                    val moved = gripStartH - curH
+                    val dismissAt = maxOf((gripStartH * 0.28f).toInt(), dp(56f))
+                    if (e.actionMasked == MotionEvent.ACTION_UP && moved >= dismissAt) {
+                        // 松手时才完成收起（高度继续降到单行格式栏，再换回格式栏）
+                        closeFmtDrawer()
+                    } else {
+                        // 没滑够/松手前点击：弹回完整面板
+                        val anim = android.animation.ValueAnimator.ofInt(curH, gripStartH).setDuration(150L)
+                        anim.interpolator = android.view.animation.DecelerateInterpolator()
+                        anim.addUpdateListener { a ->
+                            val lp = drawer.layoutParams
+                            lp.height = (a.animatedValue as Int).coerceAtLeast(dp(8f))
+                            drawer.layoutParams = lp
+                        }
+                        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                if (fmtDrawerAnimator === animation) fmtDrawerAnimator = null
+                                if (fmtDrawerOpen) {
+                                    val lp = drawer.layoutParams
+                                    lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                                    drawer.layoutParams = lp
+                                }
+                            }
+                        })
+                        fmtDrawerAnimator = anim
+                        anim.start()
+                    }
                     true
                 }
                 else -> false
@@ -4689,7 +4725,7 @@ class EditActivity : AppCompatActivity() {
                 setPadding(0, dp(6f), 0, 0)
             })
         }
-        val dlg = AlertDialog.Builder(this)
+        val builder = AlertDialog.Builder(this)
             .setTitle(if (isNew) "给折叠加个标题" else "修改折叠标题")
             .setView(wrap)
             .setPositiveButton("保存") { _, _ ->
@@ -4699,7 +4735,10 @@ class EditActivity : AppCompatActivity() {
                 autoSave()
             }
             .setNegativeButton("取消", null)
-            .create()
+        if (!isNew) {
+            builder.setNeutralButton("展开内容") { _, _ -> expandFold(span) }
+        }
+        val dlg = builder.create()
         dlg.setOnShowListener {
             input.requestFocus()
             dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
@@ -5263,6 +5302,12 @@ class EditActivity : AppCompatActivity() {
                 applyEditVideoMatrix()
             }
             mp.setOnPreparedListener { p ->
+                // 有些机型不会回调 onVideoSizeChanged；在 onPrepared 里再兜底取一次宽高，
+                // 否则 videoW/H=0 → 矩阵永远不生效 → 视频缩在左上角、右下露灰底
+                if (p.videoWidth > 0 && p.videoHeight > 0) {
+                    wallVideoW = p.videoWidth
+                    wallVideoH = p.videoHeight
+                }
                 applyEditVideoMatrix()
                 try {
                     if (!isFinishing && !isDestroyed) p.start()

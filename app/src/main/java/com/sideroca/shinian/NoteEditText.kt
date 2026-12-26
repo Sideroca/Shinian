@@ -43,6 +43,9 @@ class NoteEditText @JvmOverloads constructor(
     var onFoldTap: ((FoldSpan) -> Unit)? = null
     /** 长按折叠胶囊时回调（用来修改气泡里的标题） */
     var onFoldLongPress: ((FoldSpan) -> Unit)? = null
+    /** 单击折叠胶囊主体（非右侧箭头）时回调：给气泡输入/修改标题 */
+    var onFoldTitleTap: ((FoldSpan) -> Unit)? = null
+    private var foldTapExpand = false
     /** 点击公式时回调（用来重新编辑 LaTeX） */
     var onMathTap: ((MathSpan) -> Unit)? = null
     private var pendingMath: MathSpan? = null
@@ -529,7 +532,11 @@ class NoteEditText @JvmOverloads constructor(
                         // 折叠标记：点它 = 展开；长按 = 改气泡标题
                         val fd = t.getSpans(off, off, FoldSpan::class.java)
                         if (fd.isNotEmpty() && inside(event.x, off, chipWidth(fd[0], off))) {
-                            beginFoldPress(fd[0], event.x, event.y)
+                            val cw = chipWidth(fd[0], off)
+                            val left = layout.getPrimaryHorizontal(off) + totalPaddingLeft - scrollX
+                            // 右侧箭头区域 = 展开；气泡主体 = 输入/修改标题
+                            val arrowTap = event.x >= left + cw - dp(30f)
+                            beginFoldPress(fd[0], event.x, event.y, arrowTap)
                             return true
                         }
                         // 公式：点它 = 重新编辑 LaTeX
@@ -594,9 +601,13 @@ class NoteEditText @JvmOverloads constructor(
                 }
                 val fd = pendingFold
                 val wasLong = foldLongPressed
+                val expandTap = foldTapExpand
                 cancelFoldPress()
                 if (fd != null) {
-                    if (!wasLong) onFoldTap?.invoke(fd)
+                    if (!wasLong) {
+                        if (expandTap) onFoldTap?.invoke(fd)
+                        else (onFoldTitleTap ?: onFoldTap)?.invoke(fd)
+                    }
                     return true
                 }
             }
@@ -636,10 +647,11 @@ class NoteEditText @JvmOverloads constructor(
         pending = null
     }
 
-    private fun beginFoldPress(span: FoldSpan, x: Float, y: Float) {
+    private fun beginFoldPress(span: FoldSpan, x: Float, y: Float, arrowTap: Boolean) {
         cancelFoldPress()
         pendingFold = span
         foldLongPressed = false
+        foldTapExpand = arrowTap
         foldDownX = x
         foldDownY = y
         val r = Runnable {
