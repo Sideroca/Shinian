@@ -434,7 +434,8 @@ object Settings {
     }
 
     // ===== B 按钮上次使用的加粗力度（0..1.6）=====
-    fun boldWeight(): Float = sp.getFloat("bold_weight", 1f).coerceIn(0f, 1.6f)
+    // 默认只轻微加粗，避免一点 B 就变成“黑体大粗字”；可在长按 B 卡片里继续调
+    fun boldWeight(): Float = sp.getFloat("bold_weight", 0.45f).coerceIn(0f, 1.6f)
 
     fun setBoldWeight(v: Float) {
         sp.edit().putFloat("bold_weight", v.coerceIn(0f, 1.6f)).apply()
@@ -442,14 +443,18 @@ object Settings {
 
     // ===== 格式按钮详情卡片（每个按钮独立参数，长按弹出）=====
     // I 斜体
-    fun italicSkew(): Float = sp.getFloat("italic_skew", 0.28f).coerceIn(0f, 0.8f)
+    // 默认轻微倾斜，不再默认 0.28（约 16°）那么斜
+    fun italicSkew(): Float = sp.getFloat("italic_skew", 0.16f).coerceIn(0f, 0.8f)
     fun setItalicSkew(v: Float) { sp.edit().putFloat("italic_skew", v.coerceIn(0f, 0.8f)).apply() }
 
     // U 下划线
     fun underlineWidthDp(): Float = sp.getFloat("ul_width_dp", 1.05f).coerceIn(0.5f, 3.5f)
     fun setUnderlineWidthDp(v: Float) { sp.edit().putFloat("ul_width_dp", v.coerceIn(0.5f, 3.5f)).apply() }
-    fun underlineGapDp(): Float = sp.getFloat("ul_gap_dp", 3.2f).coerceIn(0.5f, 9f)
+    fun underlineGapDp(): Float = sp.getFloat("ul_gap_dp", 2.0f).coerceIn(0.5f, 9f)
     fun setUnderlineGapDp(v: Float) { sp.edit().putFloat("ul_gap_dp", v.coerceIn(0.5f, 9f)).apply() }
+    /** 下划线样式：0 = 实线；1 = 虚线（知乎风） */
+    fun underlineStyle(): Int = sp.getInt("ul_style", 0).coerceIn(0, 1)
+    fun setUnderlineStyle(v: Int) { sp.edit().putInt("ul_style", v.coerceIn(0, 1)).apply() }
     /** 0 = 跟随字色；否则为 RGB 色 */
     fun underlineColor(): Int = sp.getInt("ul_color", 0)
     fun setUnderlineColor(c: Int) {

@@ -66,6 +66,31 @@ object DynamicWall {
         }
     }
 
+    /** 取动态壁纸的一帧（视频用 MediaMetadataRetriever，GIF/动态图用第一帧），供自动纸底做可读性采样 */
+    fun firstFrame(file: File, kind: String): android.graphics.Bitmap? {
+        if (!file.exists() || file.length() <= 0L) return null
+        return try {
+            if (kind == "video") {
+                val mmr = android.media.MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(file.absolutePath)
+                    val b = mmr.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    if (b != null) return b
+                } finally {
+                    try {
+                        mmr.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+                null
+            } else {
+                BitmapFactory.decodeFile(file.absolutePath)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     fun stopAnimated(d: Drawable?) {
         if (d is AnimatedImageDrawable) {
             try {

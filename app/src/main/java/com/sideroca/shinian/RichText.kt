@@ -266,16 +266,19 @@ object RichText {
                     "C" -> {
                         val color = e.optInt(3, 0)
                         if (color != 0) {
-                            sb.setSpan(TextColorSpan(color), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            sb.setSpan(
+                                TextColorSpan(color), st, en,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0x20 shl 16)
+                            )
                         }
                     }
                     "A" -> {
                         val a = e.optInt(3, 255).coerceIn(0, 255)
                         if (a < 255) {
-                            // 最高优先级：在字色/引用灰之后再乘透明度
+                            // 最低优先级(0)：Android 按优先级从高到低应用，透明最后乘在字色/引用上
                             sb.setSpan(
                                 TextAlphaSpan(a), st, en,
-                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0xFF shl 16)
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                         }
                     }
@@ -291,9 +294,9 @@ object RichText {
                     }
                     "Q" -> {
                         sb.setSpan(QuoteBarSpan((4 * density).toInt(), QUOTE_BAR), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        // 高优先级：确保引用灰盖过正文自定义字色（小米笔记的引用就是灰的）
-                        // 254：留给 TextAlphaSpan(255) 在其后乘透明度
-                        val priority = 0xFE shl 16
+                        // 0x10：低于 TextColorSpan(0x20)、高于 TextAlphaSpan(0)，
+                        // 应用顺序 字色→引用灰→透明，既盖过自定义字色又能被透明度乘
+                        val priority = 0x10 shl 16
                         sb.setSpan(
                             QuoteTextSpan(), st, en,
                             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or priority

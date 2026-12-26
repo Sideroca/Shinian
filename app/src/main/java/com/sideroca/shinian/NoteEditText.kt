@@ -354,6 +354,17 @@ class NoteEditText @JvmOverloads constructor(
         underlinePaint.color = if (pref == 0) currentTextColor
         else (0xFF000000.toInt() or (pref and 0x00FFFFFF))
         underlinePaint.strokeWidth = Settings.underlineWidthDp() * d
+        val dashed = Settings.underlineStyle() == 1
+        if (dashed) {
+            // 知乎风短横虚线：4.2dp 实段 + 3.2dp 间隔
+            underlinePaint.pathEffect = android.graphics.DashPathEffect(
+                floatArrayOf(4.2f * d, 3.2f * d), 0f
+            )
+            underlinePaint.strokeCap = Paint.Cap.BUTT
+        } else {
+            underlinePaint.pathEffect = null
+            underlinePaint.strokeCap = Paint.Cap.ROUND
+        }
         val gap = Settings.underlineGapDp()
         canvas.save()
         canvas.translate(

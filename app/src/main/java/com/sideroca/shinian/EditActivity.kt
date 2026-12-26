@@ -201,6 +201,7 @@ class EditActivity : AppCompatActivity() {
         Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_edit)
+        applyEditEdgeInsets()
         mathRenderer = MathRenderer(this)
         Settings.init(this)
         Repo.init(this)
@@ -605,7 +606,7 @@ class EditActivity : AppCompatActivity() {
 
     /** 纸底按钮：有选区 → 给选中文字加/去手动纸底；无选区 → 开关整篇自动方案① */
     private fun onPaperBackdropClick() {
-        val sel = effectiveSelection()
+        val sel = paperSelection()
         if (sel != null && sel.second > sel.first) {
             applyManualPaperBackdrop(sel)
             return
@@ -695,7 +696,7 @@ class EditActivity : AppCompatActivity() {
      */
     private fun showPaperBackdropPanel(anchor: TextView?) {
         val a = anchor ?: return
-        val sel0 = effectiveSelection()?.takeIf { it.second > it.first }
+        val sel0 = paperSelection()?.takeIf { it.second > it.first }
         val t0 = etContent.text
         val selSpan = if (sel0 != null && t0 != null)
             t0.getSpans(sel0.first, sel0.second, PaperBackdropSpan::class.java).firstOrNull()
@@ -936,7 +937,7 @@ class EditActivity : AppCompatActivity() {
             elevation = dp(12f).toFloat()
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         }
-        wrap.post {
+        a.post {
             wrap.measure(
                 View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -976,6 +977,8 @@ class EditActivity : AppCompatActivity() {
      */
     private var toolbarSelA = -1
     private var toolbarSelB = -1
+    /** 这次抢存的选区是不是按钮按下时真实存在的选区（false = 只是旧 lastRealSelection 兜底） */
+    private var toolbarSelReal = false
 
     private fun captureToolbarSelection() {
         val s = etContent.selectionStart
@@ -983,8 +986,10 @@ class EditActivity : AppCompatActivity() {
         if (s >= 0 && e > s) {
             toolbarSelA = s
             toolbarSelB = e
+            toolbarSelReal = true
             Logs.i("EditActivity", "格式栏抢存选区 " + s + ".." + e)
         } else {
+            toolbarSelReal = false
             etContent.lastRealSelection()?.let {
                 toolbarSelA = it.first
                 toolbarSelB = it.second
@@ -996,6 +1001,19 @@ class EditActivity : AppCompatActivity() {
     private fun clearToolbarSelection() {
         toolbarSelA = -1
         toolbarSelB = -1
+        toolbarSelReal = false
+    }
+
+    /** 「纸底」专用：只认当前真实选区或按钮按下瞬间抢到的真实选区，绝不拿过期选区误加手动纸底 */
+    private fun paperSelection(): Pair<Int, Int>? {
+        val s = etContent.selectionStart
+        val e = etContent.selectionEnd
+        if (s >= 0 && e > s) return minOf(s, e) to maxOf(s, e)
+        val len = etContent.text?.length ?: 0
+        if (toolbarSelReal && toolbarSelA >= 0 && toolbarSelB > toolbarSelA && toolbarSelB <= len) {
+            return toolbarSelA to toolbarSelB
+        }
+        return null
     }
 
     /** 当前真正要作用的选区：系统选区 → 按钮按下前抢存 → 最近一次真实选区 */
@@ -1305,7 +1323,7 @@ class EditActivity : AppCompatActivity() {
             elevation = dp(10f).toFloat()
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         }
-        wrap.post {
+        a.post {
             wrap.measure(
                 View.MeasureSpec.makeMeasureSpec(dp(188f), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -1378,7 +1396,7 @@ class EditActivity : AppCompatActivity() {
             elevation = dp(10f).toFloat()
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         }
-        wrap.post {
+        a.post {
             wrap.measure(
                 View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -1417,7 +1435,7 @@ class EditActivity : AppCompatActivity() {
             elevation = dp(12f).toFloat()
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         }
-        wrap.post {
+        a.post {
             wrap.measure(
                 View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -1692,6 +1710,9 @@ class EditActivity : AppCompatActivity() {
             cardSlider(parent, "离字距离", (Settings.underlineGapDp() * 10f).toInt(), 5, 90, 1,
                 fmt = { String.format(Locale.US, "%.1f dp", it / 10f) }
             ) { Settings.setUnderlineGapDp(it / 10f); etContent.invalidate() }
+            cardChoices(parent, "线条样式", listOf("实线", "虚线（知乎风）"), Settings.underlineStyle()) {
+                Settings.setUnderlineStyle(it); etContent.invalidate(); autoSave()
+            }
             cardSwatches(parent, "颜色", listOf(
                 "跟随字色" to 0,
                 "强调色" to (accent and 0xFFFFFF),
@@ -2488,7 +2509,9 @@ class EditActivity : AppCompatActivity() {
                 .forEach { t.removeSpan(it) }
         } else {
             t.setSpan(QuoteBarSpan(dp(4f), RichText.QUOTE_BAR), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            val priority = 0xFE shl 16
+            // Android 按优先级从高到低应用 CharacterStyle：字色(0x20) → 引用(0x10) → 透明(0)
+            // 这样引用灰能盖过自定义字色，最后再乘透明 alpha（旧版优先级反了 → 彩色/引用文字怎么调都是 100%）
+            val priority = 0x10 shl 16
             t.setSpan(
                 QuoteTextSpan(), a, b,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or priority
@@ -2540,6 +2563,7 @@ class EditActivity : AppCompatActivity() {
             setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
             setPadding(0, dp(6f), 0, 0)
         })
+        // 常用色固定宽度、横向可滑动，不再把 9 个色块挤在一行里
         val quickRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(2f), 0, dp(6f))
@@ -2558,15 +2582,21 @@ class EditActivity : AppCompatActivity() {
                 addView(colorSwatch(color, 30f))
                 addView(TextView(this@EditActivity).apply {
                     text = name
-                    textSize = 8.5f
+                    textSize = 9.5f
                     maxLines = 1
                     gravity = Gravity.CENTER
                     setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
                 })
             }
-            quickRow.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            quickRow.addView(cell, LinearLayout.LayoutParams(dp(52f), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(2f)
+            })
         }
-        wrap.addView(quickRow)
+        val quickScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(quickRow)
+        }
+        wrap.addView(quickScroll)
 
         wrap.addView(TextView(this).apply {
             text = "更多传统色"
@@ -2950,10 +2980,10 @@ class EditActivity : AppCompatActivity() {
 
     private fun putTextAlpha(t: Editable, a: Int, b: Int, alpha: Int) {
         if (b <= a || alpha >= 255) return
-        // 255 优先级：排在 TextColorSpan(0) / QuoteTextSpan(254) 之后乘 alpha
+        // 最低优先级(0)：最后应用，叠在 TextColorSpan(0x20) / QuoteTextSpan(0x10) 之后乘 alpha
         t.setSpan(
             TextAlphaSpan(alpha), a, b,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0xFF shl 16)
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
     }
 
@@ -2963,11 +2993,12 @@ class EditActivity : AppCompatActivity() {
         val hit = t.getSpans(a, b, TextColorSpan::class.java)
         val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.color) }
         hit.forEach { t.removeSpan(it) }
+        val flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0x20 shl 16)
         for ((s, e, c) in keep) {
-            if (s < a) t.setSpan(TextColorSpan(c), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            if (e > b) t.setSpan(TextColorSpan(c), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (s < a) t.setSpan(TextColorSpan(c), s, a, flags)
+            if (e > b) t.setSpan(TextColorSpan(c), b, e, flags)
         }
-        t.setSpan(TextColorSpan(color), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        t.setSpan(TextColorSpan(color), a, b, flags)
     }
 
     private fun clearTextColor(t: Editable, a: Int, b: Int) {
@@ -2975,9 +3006,10 @@ class EditActivity : AppCompatActivity() {
         val hit = t.getSpans(a, b, TextColorSpan::class.java)
         val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.color) }
         hit.forEach { t.removeSpan(it) }
+        val flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0x20 shl 16)
         for ((s, e, c) in keep) {
-            if (s < a) t.setSpan(TextColorSpan(c), s, a, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            if (e > b) t.setSpan(TextColorSpan(c), b, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (s < a) t.setSpan(TextColorSpan(c), s, a, flags)
+            if (e > b) t.setSpan(TextColorSpan(c), b, e, flags)
         }
     }
 
@@ -3008,12 +3040,16 @@ class EditActivity : AppCompatActivity() {
         val prev = a - 1
         if (prev < 0 || prev >= t.length) return
 
-        fun <T : Any> inherit(clazz: Class<T>, apply: (T) -> Any?) {
+        fun <T : Any> inherit(
+            clazz: Class<T>,
+            flags: Int = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            apply: (T) -> Any?
+        ) {
             if (t.getSpans(a, b, clazz).isNotEmpty()) return
             val src = t.getSpans(prev, prev + 1, clazz).firstOrNull() ?: return
             val copy = apply(src) ?: return
             try {
-                t.setSpan(copy, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                t.setSpan(copy, a, b, flags)
             } catch (_: Throwable) {
             }
         }
@@ -3023,8 +3059,9 @@ class EditActivity : AppCompatActivity() {
         inherit(StrikeStyleSpan::class.java) { StrikeStyleSpan() }
         inherit(ShadowSpan::class.java) { ShadowSpan() }
         // 用户显式选了“接下来输入的字色”时，inheritTextColor 已经处理；否则继承前一个字的局部字色
-        if (curTextColor == 0) inherit(TextColorSpan::class.java) { TextColorSpan(it.color) }
-        inherit(TextAlphaSpan::class.java) { TextAlphaSpan(it.alpha) }
+        if (curTextColor == 0) inherit(TextColorSpan::class.java,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0x20 shl 16)) { TextColorSpan(it.color) }
+        inherit(TextAlphaSpan::class.java, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) { TextAlphaSpan(it.alpha) }
         // 相对字号：applyTypingSize 没覆盖到的段中插入也沿用前一个字的大小（避免重复乘算）
         if (t.getSpans(a, b, RelativeSizeSpan::class.java).isEmpty()) {
             val prevSizes = t.getSpans(prev, prev + 1, RelativeSizeSpan::class.java)
@@ -4989,16 +5026,18 @@ class EditActivity : AppCompatActivity() {
             }
             applyEditorTextColors()
             if (::etContent.isInitialized) {
-                etContent.paperWallpaper = null
+                // 动态壁纸也取一帧做采样底图，让自动局部纸底继续工作、也能正常开关
+                val sample = DynamicWall.firstFrame(dynFile, dyn)
+                etContent.paperWallpaper = sample
                 etContent.paperBaseColor = paper
                 etContent.paperScrimPct = scrimPct
-                etContent.paperAuto = false
+                etContent.paperAuto = Settings.notePaperBackdrop(noteId) && sample != null
                 etContent.invalidate()
                 if (::etTitle.isInitialized) {
-                    etTitle.paperWallpaper = null
+                    etTitle.paperWallpaper = sample
                     etTitle.paperBaseColor = paper
                     etTitle.paperScrimPct = scrimPct
-                    etTitle.paperAuto = false
+                    etTitle.paperAuto = Settings.notePaperBackdrop(noteId) && sample != null
                     etTitle.invalidate()
                 }
             }
@@ -5082,9 +5121,16 @@ class EditActivity : AppCompatActivity() {
         releaseEditPlayer()
         try {
             val mp = android.media.MediaPlayer()
+            mp.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
             mp.setDataSource(path)
             mp.isLooping = true
-            mp.setVolume(0f, 0f)
+            // 笔记内部视频默认带声音（尊重系统媒体音量）；首页动态壁纸仍保持静音
+            mp.setVolume(1f, 1f)
             mp.setSurface(android.view.Surface(st))
             mp.setOnVideoSizeChangedListener { _, w, h ->
                 wallVideoW = w
@@ -5138,6 +5184,35 @@ class EditActivity : AppCompatActivity() {
         releaseEditPlayer()
         wallVideoPath = null
         if (hide) video.visibility = View.GONE
+    }
+
+    /**
+     * 编辑页也改成 edge-to-edge：壁纸/视频铺满到状态栏和导航栏后面；
+     * 主内容通过 insets 自己让开状态栏、导航栏与输入法（键盘高度 -> bottom padding）。
+     */
+    private fun applyEditEdgeInsets() {
+        try {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            val main = findViewById<View>(R.id.editMain)
+            val baseL = main.paddingLeft
+            val baseT = main.paddingTop
+            val baseR = main.paddingRight
+            val baseB = main.paddingBottom
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(main) { v, insets ->
+                val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+                v.setPadding(
+                    baseL + bars.left,
+                    baseT + bars.top,
+                    baseR + bars.right,
+                    baseB + maxOf(bars.bottom, ime.bottom)
+                )
+                insets
+            }
+            main.requestApplyInsets()
+        } catch (t: Throwable) {
+            Logs.e("EditActivity", t, "编辑页 edge-to-edge 设置失败")
+        }
     }
 
     /** 纸底参数/开关变化后，让标题和正文一起即时重绘（不改壁纸与颜色，开销很小） */
