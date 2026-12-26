@@ -460,3 +460,29 @@ class AutoSpaceFilter(private val enabled: () -> Boolean = { true }) : InputFilt
         return true
     }
 }
+
+class ShadowSpan : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        val d = android.content.res.Resources.getSystem().displayMetrics.density
+        val rgb = Settings.shadowColor() and 0x00FFFFFF
+        val alpha = (Settings.shadowAlpha().coerceIn(0, 100) * 255 / 100) shl 24
+        tp.setShadowLayer(
+            Settings.shadowRadiusDp() * d,
+            Settings.shadowDxDp() * d,
+            Settings.shadowDyDp() * d,
+            rgb or alpha
+        )
+    }
+}
+
+/** 线条加粗：保持原字面宽度，只加描边厚度；weight 约 1.0–1.6。 */
+class BoldSpan(var weight: Float = 1f) : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        // ★ 不换 BOLD 字面：BOLD 会把字面变宽、整体面积变大。
+        //   这里保留原字面，只把笔画描粗。
+        tp.isFakeBoldText = false
+        tp.style = android.graphics.Paint.Style.FILL_AND_STROKE
+        tp.strokeWidth = (tp.textSize * (0.045f + 0.030f * weight.coerceIn(0f, 1.8f)))
+            .coerceAtLeast(0.4f)
+    }
+}

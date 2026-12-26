@@ -1052,29 +1052,3 @@ object Settings {
         scrimView.alpha = scrim(target) / 100f
     }
 }
-
-/** 等比裁切绘制（center-crop）：无论容器比例怎么变，都只裁切、不拉伸 */
-class WallDrawable(val bmp: Bitmap) : Drawable() {
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-
-    override fun draw(canvas: Canvas) {
-        val b = bounds
-        if (b.isEmpty || bmp.isRecycled) return
-        val scale = max(b.width().toFloat() / bmp.width, b.height().toFloat() / bmp.height)
-        val dw = bmp.width * scale
-        val dh = bmp.height * scale
-        val l = b.left + (b.width() - dw) / 2f
-        val t = b.top + (b.height() - dh) / 2f
-        canvas.drawBitmap(bmp, null, RectF(l, t, l + dw, t + dh), paint)
-    }
-
-    override fun setAlpha(alpha: Int) {
-        paint.alpha = alpha
-    }
-
-    override fun setColorFilter(colorFilter: ColorFilter?) {
-        paint.colorFilter = colorFilter
-    }
-
-    override fun getOpacity(): Int = PixelFormat.OPAQUE
-}
