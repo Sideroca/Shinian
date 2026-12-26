@@ -151,6 +151,15 @@ interface NoteDao {
     @Query("UPDATE notes SET folder = :folder WHERE id IN (:ids)")
     fun moveTo(ids: List<Long>, folder: String)
 
+    @Query("UPDATE notes SET folder = :newName WHERE folder = :oldName")
+    fun renameFolderInNotes(oldName: String, newName: String)
+
+    @Query("UPDATE folders SET parent = :newName WHERE parent = :oldName")
+    fun renameFolderInParents(oldName: String, newName: String)
+
+    @Query("UPDATE folders SET name = :newName WHERE name = :oldName")
+    fun renameFolderRow(oldName: String, newName: String)
+
     @Query("DELETE FROM notes WHERE id IN (:ids)")
     fun deleteByIds(ids: List<Long>)
 

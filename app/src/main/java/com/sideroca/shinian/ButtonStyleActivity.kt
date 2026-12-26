@@ -1,15 +1,21 @@
 package com.sideroca.shinian
 
+import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import java.io.File
 
 /** 文件夹按钮 · 外观设置页：形状 / 大小 / 颜色（色库点选），实时预览。 */
 class ButtonStyleActivity : AppCompatActivity() {
@@ -23,10 +29,51 @@ class ButtonStyleActivity : AppCompatActivity() {
         "triangle" to "三角", "rect" to "竖长方", "pill" to "胶囊",
         "diamond" to "菱形", "hexagon" to "六边形", "trapezoid" to "梯形",
         "parallelogram" to "平行四边", "arch" to "拱形", "bookmark" to "书签",
-        "dogear" to "折角", "bubble" to "气泡", "stack" to "双卡叠", "stamp" to "邮票"
+        "dogear" to "折角", "bubble" to "气泡", "stack" to "双卡叠", "stamp" to "邮票",
+        "image" to "自定义图片"
     )
 
     private lateinit var previewBox: FrameLayout
+
+    /** 选一张图 → 居中裁成正方形 512 → folder_icon.png，并启用自定义文件夹图标 */
+    private val pickFolderIcon =
+        registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+            if (uri != null) saveFolderIcon(uri)
+        }
+
+    private fun launchFolderIconPicker() {
+        try {
+            pickFolderIcon.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (t: Throwable) {
+            Logs.e("ButtonStyleActivity", t, "打开相册失败")
+            Toast.makeText(this, "打开相册失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveFolderIcon(uri: Uri) {
+        try {
+            val src = File(cacheDir, "folder_icon_src")
+            contentResolver.openInputStream(uri)?.use { input ->
+                src.outputStream().use { out -> input.copyTo(out) }
+            } ?: throw IllegalStateException("无法读取图片")
+            val bmp = Settings.decode(src.absolutePath, 1024) ?: throw IllegalStateException("图片解码失败")
+            val side = minOf(bmp.width, bmp.height).coerceAtLeast(1)
+            val sx = (bmp.width - side) / 2
+            val sy = (bmp.height - side) / 2
+            val sq = Bitmap.createBitmap(bmp, sx, sy, side, side)
+            val out = Bitmap.createScaledBitmap(sq, 512, 512, true)
+            Settings.folderIconFile(this).outputStream().use { os ->
+                out.compress(Bitmap.CompressFormat.PNG, 100, os)
+            }
+            Settings.setFolderShape("image")
+            buildShapeGrid()
+            refreshPreview()
+            Toast.makeText(this, "已应用自定义文件夹图标", Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            Logs.e("ButtonStyleActivity", t, "保存文件夹图标失败")
+            Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.applyTheme(this)
@@ -68,21 +115,62 @@ class ButtonStyleActivity : AppCompatActivity() {
                 background = cellBg(value == sel)
                 isClickable = true
                 setOnClickListener {
-                    Settings.setFolderShape(value)
-                    buildShapeGrid()
-                    refreshPreview()
+                    if (value == "image") {
+                        val f = Settings.folderIconFile(this@ButtonStyleActivity)
+                        if (f.exists() && f.length() > 100 && Settings.folderShape() != "image") {
+                            Settings.setFolderShape("image")
+                            buildShapeGrid()
+                            refreshPreview()
+                        } else {
+                            launchFolderIconPicker()
+                        }
+                    } else {
+                        Settings.setFolderShape(value)
+                        buildShapeGrid()
+                        refreshPreview()
+                    }
                 }
             }
-            val icon = android.view.View(this)
             val iconSize = dp(32f)
             val ilp = LinearLayout.LayoutParams(iconSize, iconSize)
             ilp.gravity = Gravity.CENTER_HORIZONTAL
-            icon.layoutParams = ilp
-            icon.background = if (value.isEmpty()) {
-                FolderShapeDrawable("bar", color, dp(1f).toFloat())
+            val icon: android.view.View = if (value == "image") {
+                val f = Settings.folderIconFile(this@ButtonStyleActivity)
+                val bmp = if (f.exists()) Settings.decode(f.absolutePath, 160) else null
+                if (bmp != null) {
+                    ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setImageBitmap(bmp)
+                        clipToOutline = true
+                        outlineProvider = object : android.view.ViewOutlineProvider() {
+                            override fun getOutline(v: android.view.View, o: android.graphics.Outline) {
+                                o.setRoundRect(0, 0, v.width, v.height, 0.22f * v.width)
+                            }
+                        }
+                    }
+                } else {
+                    TextView(this).apply {
+                        text = "＋"
+                        textSize = 17f
+                        gravity = Gravity.CENTER
+                        setTextColor(Themes.color(this@ButtonStyleActivity, R.attr.cSub))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(8f).toFloat()
+                            setColor(Themes.color(this@ButtonStyleActivity, R.attr.cCard))
+                            setStroke(dp(1f), Themes.color(this@ButtonStyleActivity, R.attr.cLine))
+                        }
+                    }
+                }
             } else {
-                FolderShapeDrawable(value, color, dp(1f).toFloat())
+                android.view.View(this).apply {
+                    background = if (value.isEmpty()) {
+                        FolderShapeDrawable("bar", color, dp(1f).toFloat())
+                    } else {
+                        FolderShapeDrawable(value, color, dp(1f).toFloat())
+                    }
+                }
             }
+            icon.layoutParams = ilp
             val tv = TextView(this).apply {
                 text = label
                 textSize = 9f
@@ -185,17 +273,48 @@ class ButtonStyleActivity : AppCompatActivity() {
         val basePx = dp(S.toFloat()).toFloat()
 
         val v = LinearLayout(this)
+        if (shape == "image") {
+            // 自定义图片图标预览
+            v.orientation = LinearLayout.VERTICAL
+            v.gravity = Gravity.CENTER
+            val iconSide = dp(S.toFloat()).coerceAtLeast(1)
+            val iv = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(vv: android.view.View, o: android.graphics.Outline) {
+                        o.setRoundRect(0, 0, vv.width, vv.height, 0.22f * vv.width)
+                    }
+                }
+                val f = Settings.folderIconFile(this@ButtonStyleActivity)
+                val bmp = if (f.exists()) Settings.decode(f.absolutePath, 512) else null
+                if (bmp != null) setImageBitmap(bmp)
+                else background = FolderShapeDrawable("roundrect", color, dp(1f).toFloat())
+            }
+            v.addView(iv, LinearLayout.LayoutParams(iconSide, iconSide))
+            val tv = TextView(this).apply {
+                text = name
+                gravity = Gravity.CENTER
+                maxLines = 1
+                typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
+                setTextColor(Themes.color(this@ButtonStyleActivity, R.attr.cInk))
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, (basePx * 0.24f).coerceAtLeast(10f))
+            }
+            v.addView(tv)
+            val fp = FolderStyle.iconFootprint(basePx, "image", name)
+            val lp = FrameLayout.LayoutParams(fp[0], fp[1])
+            lp.gravity = Gravity.CENTER
+            previewBox.addView(v, lp)
+            return
+        }
         if (shape.isEmpty()) {
-            // 长条（吃颜色与大小；默认 = 素笺观感）
+            // 长条（吃颜色与大小；默认 = 素笺观感；不显示数字计数）
             val basePx = dp(S.toFloat()).toFloat()
             v.orientation = LinearLayout.HORIZONTAL
             v.gravity = Gravity.CENTER_VERTICAL
             v.background = FolderShapeDrawable("bar", color, dp(1f).toFloat())
             v.setPadding(dp(S * 0.42f), 0, dp(S * 0.30f), 0)
             val nameColor = FolderStyle.textColor(color)
-            val countColor =
-                if (color == 0) Themes.color(this@ButtonStyleActivity, R.attr.cSub)
-                else (nameColor and 0x00FFFFFF) or (0xC8 shl 24)
             val nm = TextView(this).apply {
                 text = name
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, FolderStyle.fontPx(basePx, "bar", name))
@@ -203,14 +322,7 @@ class ButtonStyleActivity : AppCompatActivity() {
                 maxLines = 1
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             }
-            val ct = TextView(this).apply {
-                text = "05"
-                setTextSize(TypedValue.COMPLEX_UNIT_PX, basePx * 0.19f)
-                setTextColor(countColor)
-                letterSpacing = 0.1f
-            }
             v.addView(nm, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            v.addView(ct)
             val fp = FolderStyle.barFootprint(basePx, name)
             val lp = FrameLayout.LayoutParams(fp[0], fp[1])
             lp.gravity = Gravity.CENTER

@@ -188,6 +188,25 @@ object Repo {
         names.forEach { d().noteDao().deleteFolder(it) }
     }
 
+    /** 重命名文件夹：同时迁移它名下的笔记、子文件夹的 parent；允许改成空/纯空格名 */
+    fun renameFolder(oldName: String, newName: String): Boolean {
+        val n = newName
+        if (n.length > 16) return false
+        if (n == oldName) return true
+        if (folders().any { it.name == n }) return false
+        return try {
+            transaction {
+                d().noteDao().renameFolderInNotes(oldName, n)
+                d().noteDao().renameFolderInParents(oldName, n)
+                d().noteDao().renameFolderRow(oldName, n)
+            }
+            true
+        } catch (t: Throwable) {
+            Logs.e("Repo", t, "重命名文件夹失败")
+            false
+        }
+    }
+
     fun addFolder(name: String, pageId: Long = 1L, parent: String = ROOT_PARENT): Boolean {
         // 标题允许为空或纯空格，不再自动改名叫「未命名」/也不 trim 掉空格
         val n = name

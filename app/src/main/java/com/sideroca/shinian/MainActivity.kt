@@ -420,7 +420,10 @@ class MainActivity : AppCompatActivity() {
         Diagnostics.event("MainActivity onPause")
         canvasAnim?.cancel()
         directTarget = null
-        if (this::holeView.isInitialized) holeView.cancelTransient()
+        if (this::holeView.isInitialized) {
+            tempHole = false
+            holeView.cancelTransient()
+        }
         if (dragGhost != null) endDrag(0f, 0f, true)
         getSharedPreferences("canvas", MODE_PRIVATE).edit()
             .putFloat("s", canvasScale)
@@ -1087,15 +1090,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun makeNoteBlock(n: Note): FrameLayout {
-        val wallIdx = n.wall.toIntOrNull()
-        val presetLightCard = wallIdx != null && wallIdx != 0
-        val inkColor = if (presetLightCard) 0xFF23201A.toInt() else Themes.color(this, R.attr.cInk)
-        val subColor = if (presetLightCard) 0xFF8D8370.toInt() else Themes.color(this, R.attr.cSub)
+        val wall = n.wall
+        val wallIdx = wall.toIntOrNull()
+        val customWall = File(filesDir, "wallnote_" + n.id + ".jpg")
+        val openIdx = Settings.openIndex(wall)
+        val bmp: android.graphics.Bitmap? = when {
+            wall == "custom" && customWall.exists() -> Settings.decode(customWall.absolutePath, 720)
+            openIdx >= 0 -> Settings.assetBitmap(this, openIdx, 720)
+            else -> null
+        }
+        var scrimColor = 0
+        if (bmp != null) {
+            val sa = (Settings.noteScrim(n.id) * 255 / 100).coerceIn(0, 255)
+            scrimColor = (sa shl 24) or (Settings.paperColor("note") and 0x00FFFFFF)
+        }
+        val darkImage = if (bmp != null) {
+            CardWallDrawable.blendedIsDark(wall + "@" + n.id + "@" + scrimColor, bmp, scrimColor)
+        } else false
+        val presetLightCard = bmp == null && wallIdx != null && wallIdx != 0
+        val inkColor = when {
+            bmp != null -> if (darkImage) 0xFFFFFDF7.toInt() else 0xFF23201A.toInt()
+            presetLightCard -> 0xFF23201A.toInt()
+            else -> Themes.color(this, R.attr.cInk)
+        }
+        val subColor = when {
+            bmp != null -> if (darkImage) 0xCCFFFDF7.toInt() else 0xFF8D8370.toInt()
+            presetLightCard -> 0xFF8D8370.toInt()
+            else -> Themes.color(this, R.attr.cSub)
+        }
         val block = FrameLayout(this).apply {
             tag = n.id
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
-            // 单篇笔记选了纸色预设时，卡片也跟着显示该颜色（只影响这一篇）
-            if (wallIdx != null) {
+            // 笔记的壁纸跟着上卡片：图片壁纸 / 预设纸色 / 默认卡
+            if (bmp != null) {
+                background = CardWallDrawable(
+                    bmp,
+                    dp(12f).toFloat(),
+                    scrimColor,
+                    Themes.color(this@MainActivity, R.attr.cLine),
+                    dp(1f).toFloat()
+                )
+            } else if (wallIdx != null) {
                 val d = Settings.presetDrawable(wallIdx, "note")
                 d.cornerRadius = dp(12f).toFloat()
                 d.setStroke(dp(1f), Themes.color(this@MainActivity, R.attr.cLine))
@@ -1238,7 +1273,17 @@ class MainActivity : AppCompatActivity() {
                         v.scaleY = 1f
                         false
                     } else if (dragGhost != null) {
-                        endDrag(e.rawX, e.rawY, false)
+                        val moved = abs(e.rawX - downX) > slop || abs(e.rawY - downY) > slop
+                        val pendingNote = dragNote
+                        val pendingFolder = dragFolder
+                        if (!moved) {
+                            // 长按后原地松手 = 打开删除菜单（不再依赖黑洞也能删）
+                            endDrag(e.rawX, e.rawY, true)
+                            if (pendingNote != null) showNoteActions(pendingNote)
+                            else if (pendingFolder != null) showFolderActions(pendingFolder)
+                        } else {
+                            endDrag(e.rawX, e.rawY, false)
+                        }
                         true
                     } else {
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
@@ -1290,16 +1335,15 @@ class MainActivity : AppCompatActivity() {
         dragGhost = ghost
 
         view.visibility = View.INVISIBLE
-        if (!Settings.bhHidden()) {
-            val chipV = findViewById<View>(R.id.trashChip)
-            chipV.visibility = View.VISIBLE
-            chipV.alpha = 0f
-            chipV.scaleX = 0.86f
-            chipV.scaleY = 0.86f
-            chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
-                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-            chipV.post { alignTrashChipToHole() }
-        }
+        showTempHoleIfHidden()
+        val chipV = findViewById<View>(R.id.trashChip)
+        chipV.visibility = View.VISIBLE
+        chipV.alpha = 0f
+        chipV.scaleX = 0.86f
+        chipV.scaleY = 0.86f
+        chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        chipV.post { alignTrashChipToHole() }
         findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
@@ -1308,6 +1352,86 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** @param restore 用户点了取消时，要把这个块**放回去**（黑洞已经把它藏起来了） */
+    private fun showNoteActions(n: Note) {
+        val title = n.title.ifBlank { "笔记" }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(arrayOf("重命名", "删除笔记")) { _, which ->
+                if (which == 0) renameNoteDialog(n) else confirmDeleteNote(n)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun renameNoteDialog(n: Note) {
+        val input = EditText(this).apply {
+            setText(n.title)
+            hint = "笔记标题（可留空）"
+            isSingleLine = true
+            filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(40))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@MainActivity, R.attr.cSub))
+        }
+        val wrap = LinearLayout(this).apply {
+            setPadding(dp(20f), dp(10f), dp(20f), 0)
+            addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("重命名笔记")
+            .setView(wrap)
+            .setPositiveButton("确定") { _, _ ->
+                val row = Repo.byId(n.id) ?: return@setPositiveButton
+                Repo.update(row.copy(title = input.text.toString(), updatedAt = System.currentTimeMillis()))
+                fillRows()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showFolderActions(f: FolderEntity) {
+        val title = if (f.name.isBlank()) "空名文件夹" else "文件夹「" + f.name + "」"
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(arrayOf("重命名", "删除文件夹")) { _, which ->
+                if (which == 0) renameFolderDialog(f) else confirmDeleteFolder(f.name)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun renameFolderDialog(f: FolderEntity) {
+        val input = EditText(this).apply {
+            setText(f.name)
+            hint = "文件夹名（可留空）"
+            isSingleLine = true
+            filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(16))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@MainActivity, R.attr.cSub))
+        }
+        val wrap = LinearLayout(this).apply {
+            setPadding(dp(20f), dp(10f), dp(20f), 0)
+            addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("重命名文件夹")
+            .setView(wrap)
+            .setPositiveButton("确定") { _, _ ->
+                if (!Repo.renameFolder(f.name, input.text.toString())) {
+                    Toast.makeText(this, "文件夹名最多 16 字且不能重复", Toast.LENGTH_SHORT).show()
+                } else {
+                    fillRows()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun confirmDeleteNote(n: Note, restore: View? = null) {
         AlertDialog.Builder(this)
             .setTitle("删除「" + viewLabel(n) + "」？")
@@ -1749,6 +1873,51 @@ class MainActivity : AppCompatActivity() {
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             }
             block.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        } else if (shape == "image") {
+            // 自定义图标图片：圆角方形图片 + 下方名字（和自定义形状同一套排版）
+            val S = Settings.folderSizeDp()
+            val basePx = dp(S.toFloat()).toFloat()
+            val iconSide = dp(S.toFloat()).coerceAtLeast(1)
+            block.orientation = LinearLayout.VERTICAL
+            block.gravity = Gravity.CENTER_HORIZONTAL
+            block.setPadding(dp(2f), 0, dp(2f), 0)
+            val icon = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) {
+                        o.setRoundRect(0, 0, v.width, v.height, 0.22f * v.width)
+                    }
+                }
+                val f = Settings.folderIconFile(this@MainActivity)
+                val bmp = if (f.exists()) Settings.decode(f.absolutePath, 512) else null
+                if (bmp != null) setImageBitmap(bmp)
+                else background = FolderShapeDrawable("roundrect", Settings.folderColor(), dp(1f).toFloat())
+                alpha = (Settings.cardOpacity("page") * 255 / 100).coerceIn(26, 255) / 255f
+            }
+            block.addView(icon, LinearLayout.LayoutParams(iconSide, iconSide))
+
+            val labelPx = (basePx * 0.24f).coerceAtLeast(10f)
+            val labelW = (widthPx - dp(4f)).coerceAtLeast(dp(30f))
+            val labelTextW = labelW * 2
+            val namePx = FolderStyle.fitTextPx(name, labelPx, labelTextW)
+            val nameView = TextView(this).apply {
+                text = name
+                gravity = Gravity.CENTER
+                maxLines = 2
+                ellipsize = null
+                includeFontPadding = false
+                setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
+                setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, namePx)
+                textScaleX = FolderStyle.fitTextScale(name, namePx, labelTextW)
+                setLineSpacing(0f, 0.95f)
+            }
+            val labelH = (labelPx * 2.55f).toInt()
+            block.addView(
+                nameView,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, labelH)
+            )
         } else {
             // 自定义形状：**形状保持原尺寸，名字放到下方一行**。
             // 这样圆/方/菱形再小，长标题也能完整显示，不会被裁成两个字。
@@ -1881,7 +2050,17 @@ class MainActivity : AppCompatActivity() {
                         v.scaleY = 1f
                         false
                     } else if (dragGhost != null) {
-                        endDrag(e.rawX, e.rawY, false)
+                        val moved = abs(e.rawX - downX) > slop || abs(e.rawY - downY) > slop
+                        val pendingNote = dragNote
+                        val pendingFolder = dragFolder
+                        if (!moved) {
+                            // 长按后原地松手 = 打开删除菜单（不再依赖黑洞也能删）
+                            endDrag(e.rawX, e.rawY, true)
+                            if (pendingNote != null) showNoteActions(pendingNote)
+                            else if (pendingFolder != null) showFolderActions(pendingFolder)
+                        } else {
+                            endDrag(e.rawX, e.rawY, false)
+                        }
                         true
                     } else {
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
@@ -1957,16 +2136,15 @@ class MainActivity : AppCompatActivity() {
         dragGhost = ghost
 
         view.visibility = View.INVISIBLE
-        if (!Settings.bhHidden()) {
-            val chipV = findViewById<View>(R.id.trashChip)
-            chipV.visibility = View.VISIBLE
-            chipV.alpha = 0f
-            chipV.scaleX = 0.86f
-            chipV.scaleY = 0.86f
-            chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
-                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-            chipV.post { alignTrashChipToHole() }
-        }
+        showTempHoleIfHidden()
+        val chipV = findViewById<View>(R.id.trashChip)
+        chipV.visibility = View.VISIBLE
+        chipV.alpha = 0f
+        chipV.scaleX = 0.86f
+        chipV.scaleY = 0.86f
+        chipV.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        chipV.post { alignTrashChipToHole() }
         findViewById<View>(R.id.btnSearchBar).visibility = View.INVISIBLE
         findViewById<View>(R.id.pageBar).visibility = View.INVISIBLE
         trashHot = false
@@ -1989,25 +2167,50 @@ class MainActivity : AppCompatActivity() {
 
     // ===== 首页那颗「固定黑洞」（垃圾桶的替身）=====
     private lateinit var holeView: HoleView
+    /** 设置里隐藏了黑洞时：长按拖拽期间临时显示在底部中间的洞 */
+    private var tempHole = false
 
     /**
      * 按设置应用主页黑洞的显示 / 完全隐藏。
      * 返回 true = 当前已隐藏（不绘制、不接触摸、不响应拖放删除）。
      */
     private fun applyHoleHiddenState(): Boolean {
-        if (!this::holeView.isInitialized) return Settings.bhHidden()
+        if (!this::holeView.isInitialized) return Settings.bhHidden() && !tempHole
         val hidden = Settings.bhHidden()
-        if (hidden) {
+        if (hidden && !tempHole) {
             if (holeView.visibility != View.GONE) {
                 holeView.cancelTransient()
                 holeView.visibility = View.GONE
             }
             holeView.hot = false
             holeView.active = false
-        } else if (holeView.visibility != View.VISIBLE) {
-            holeView.visibility = View.VISIBLE
+            return true
         }
-        return hidden
+        if (holeView.visibility != View.VISIBLE) holeView.visibility = View.VISIBLE
+        return false
+    }
+
+    /** 隐藏状态下开始长按拖拽：把洞临时放到屏幕下中部，拖完/取消后再收起 */
+    private fun showTempHoleIfHidden() {
+        if (!Settings.bhHidden() || !this::holeView.isInitialized) return
+        tempHole = true
+        holeView.visibility = View.VISIBLE
+        holeView.hot = false
+        holeView.active = false
+        placeHole(forceBottomCenter = true)
+    }
+
+    private fun hideTempHole() {
+        if (!tempHole) return
+        tempHole = false
+        if (Settings.bhHidden() && this::holeView.isInitialized) {
+            holeView.hot = false
+            holeView.active = false
+            if (holeView.visibility != View.GONE) {
+                holeView.cancelTransient()
+                holeView.visibility = View.GONE
+            }
+        }
     }
 
     /**
@@ -2015,7 +2218,7 @@ class MainActivity : AppCompatActivity() {
      * （= 16dp 外边距 + 112dp 圆盘的一半。垃圾桶不显示时它的坐标是失效的，所以直接算。）
      * 颜色直接取黑洞的 5 个语义槽 —— 和编辑器里那颗是同一套。
      */
-    private fun placeHole() {
+    private fun placeHole(forceBottomCenter: Boolean = false) {
         if (applyHoleHiddenState()) return
         val root = findViewById<View>(android.R.id.content)
         val w = if (root.width > 0) root.width else resources.displayMetrics.widthPixels
@@ -2049,9 +2252,10 @@ class MainActivity : AppCompatActivity() {
         val defY = (box.top + canvasH(box)).toFloat() - need - dp(20f)
         val fx = Settings.bhPosX()
         val fy = Settings.bhPosY()
+        val centerBottom = forceBottomCenter || tempHole
         hole.moveTo(
-            if (fx >= 0f) w * fx else w / 2f,
-            if (fy >= 0f) h * fy else defY
+            if (centerBottom) w / 2f else if (fx >= 0f) w * fx else w / 2f,
+            if (centerBottom) defY else if (fy >= 0f) h * fy else defY
         )
         // ★ 保证整颗（含吸积盘）都在视野里 —— 否则贴边会被切掉（用户实测"黑洞不是完整的"）
         hole.clampInto(w, h, dp(4f).toFloat())
@@ -2066,7 +2270,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun holeGrabAt(px: Float, py: Float): Boolean {
         if (!this::holeView.isInitialized) return false
-        if (Settings.bhHidden() || holeView.visibility != View.VISIBLE) return false
+        if (holeView.visibility != View.VISIBLE) return false
         val loc = IntArray(2)
         holeView.getLocationOnScreen(loc)
         val cx = loc[0] + holeView.hole.visualCx()
@@ -2083,7 +2287,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun holeHotAt(px: Float, py: Float): Boolean {
         if (!this::holeView.isInitialized) return false
-        if (Settings.bhHidden() || holeView.visibility != View.VISIBLE) return false
+        if (holeView.visibility != View.VISIBLE) return false
         val loc = IntArray(2)
         holeView.getLocationOnScreen(loc)
         val cx = loc[0] + holeView.hole.visualCx()
@@ -2117,7 +2321,7 @@ class MainActivity : AppCompatActivity() {
         // 幽灵的 scaleX/scaleY = 1.06 × canvasScale，画布缩到 0.3× 时若仍按 width/2 算，
         // 中心会偏出近 200px，正好把「放到洞口」判成没放中 —— 这就是拖到黑洞没反应的根因。
         val g = dragGhost
-        val hot = if (Settings.bhHidden()) false else if (g != null) {
+        val hot = if (holeView.visibility != View.VISIBLE) false else if (g != null) {
             val c = dragGhostCenterScreen(g)
             holeHotAt(c.first, c.second)
         } else {
@@ -2133,7 +2337,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 把隐藏的垃圾桶锚点搬到黑洞中心（视觉上早已不画垃圾桶，但判定/缩放仍以它为中心） */
     private fun alignTrashChipToHole() {
-        if (Settings.bhHidden()) return
+        if (!this::holeView.isInitialized || holeView.visibility != View.VISIBLE) return
         val chip = findViewById<View>(R.id.trashChip)
         if (chip.width <= 0) return
         val loc = IntArray(2)
@@ -2163,7 +2367,7 @@ class MainActivity : AppCompatActivity() {
      * （原来那套"变红 + 换背景图"作废 —— 现在"热"的表现是黑洞变大、光晕更亮。）
      */
     private fun applyTrashColors() {
-        holeView.hot = if (Settings.bhHidden()) false else trashHot
+        holeView.hot = if (!this::holeView.isInitialized || holeView.visibility != View.VISIBLE) false else trashHot
         // ★ 不再把 active 跟 hot 绑在一起。
         //   active 会让 HoleFx 开启 drift（洞心每秒左右漂），松手时 settle 还会把
         //   漂移量写进洞的 cx/cy —— 于是拖笔记靠近洞口时，看起来就像笔记把洞“挤”走了。
@@ -2209,11 +2413,15 @@ class MainActivity : AppCompatActivity() {
         dragFolder = null
         dragNote = null
 
-        if (orig == null || (folder == null && note == null)) return
+        if (orig == null || (folder == null && note == null)) {
+            hideTempHole()
+            return
+        }
         orig.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
 
         if (cancel) {
             orig.visibility = View.VISIBLE
+            hideTempHole()
             return
         }
         if (droppedOnTrash) {
@@ -2227,6 +2435,7 @@ class MainActivity : AppCompatActivity() {
                 dropScreen.first - hl[0],
                 dropScreen.second - hl[1]
             ) {
+                hideTempHole()
                 if (note != null) {
                     confirmDeleteNote(note, target)
                 } else if (folder != null) {
@@ -2242,6 +2451,7 @@ class MainActivity : AppCompatActivity() {
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         val parent = box.parent as? View ?: run {
             orig.visibility = View.VISIBLE
+            hideTempHole()
             return
         }
         val pl = IntArray(2)
@@ -2266,6 +2476,7 @@ class MainActivity : AppCompatActivity() {
         } else if (folder != null) {
             Repo.setFolderXY(folder.name, nx, ny)
         }
+        hideTempHole()
     }
 
     // ===== 首页内搜索（不切页）=====

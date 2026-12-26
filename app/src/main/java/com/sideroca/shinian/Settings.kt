@@ -196,6 +196,9 @@ object Settings {
         sp.edit().putInt("folder_color", v).apply()
     }
 
+    /** 文件夹自定义图标图片（保存在 App 私有目录；folderShape() == "image" 时使用） */
+    fun folderIconFile(c: Context): File = File(c.filesDir, "folder_icon.png")
+
     // ===== 正文字体：sans（默认，知乎式系统黑体）/ serif / mono / 内置字体 =====
     fun editorFont(): String = sp.getString("editor_font", "sans") ?: "sans"
 
