@@ -106,6 +106,11 @@ class LookActivity : AppCompatActivity() {
             setPadding(dp(22f), dp(18f), dp(22f), dp(40f))
         }
 
+        // 配色主题放最上面，一眼能看到（下面才是壁纸/遮罩等外观项）
+        body.addView(entry("配色主题 · 64 套", R.attr.cAccent) {
+            startActivity(Intent(this, ThemeActivity::class.java))
+        })
+
         // 壁纸条 + 遮罩 / 卡片浓度（LookBar 自己会建，含顶部实时预览）
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(inner)
@@ -121,9 +126,6 @@ class LookActivity : AppCompatActivity() {
         )
         lookBar.attach(inner)
 
-        body.addView(entry("配色主题 · 64 套", R.attr.cInk) {
-            startActivity(Intent(this, ThemeActivity::class.java))
-        })
         body.addView(entry("文件夹按钮 · 形状 / 大小 / 颜色", R.attr.cInk) {
             startActivity(Intent(this, ButtonStyleActivity::class.java))
         })

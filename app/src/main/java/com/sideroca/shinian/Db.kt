@@ -9,6 +9,9 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Update
 
+/** 顶层文件夹的 parent 标记（用控制字符，避免和“名字为空的文件夹”冲突） */
+const val ROOT_PARENT = "\u0001"
+
 @Entity(tableName = "notes")
 data class Note(
     @PrimaryKey(autoGenerate = true) var id: Long = 0,
@@ -50,9 +53,9 @@ data class FolderEntity(
     /** 是否拖过自定义位置：不再用 fx>=0 当哨兵，允许负坐标 */
     @androidx.room.ColumnInfo(defaultValue = "0")
     var hasCustom: Boolean = false,
-    /** 父文件夹名；空 = 首页顶层文件夹 */
+    /** 父文件夹名；ROOT_PARENT = 首页顶层文件夹（空字符串可用于名字为空的文件夹） */
     @androidx.room.ColumnInfo(defaultValue = "")
-    var parent: String = ""
+    var parent: String = ROOT_PARENT
 )
 
 /** 首页分页：每个页面 = 一块独立屏幕（照小米笔记的胶囊切换做法） */
@@ -109,7 +112,7 @@ interface NoteDao {
     @Query("SELECT * FROM folders ORDER BY pos ASC, createdAt ASC")
     fun folders(): List<FolderEntity>
 
-    @Query("SELECT * FROM folders WHERE pageId = :pageId AND parent = '' ORDER BY pos ASC, createdAt ASC")
+    @Query("SELECT * FROM folders WHERE pageId = :pageId AND parent = char(1) ORDER BY pos ASC, createdAt ASC")
     fun topFolders(pageId: Long): List<FolderEntity>
 
     @Query("SELECT * FROM folders WHERE parent = :parent ORDER BY pos ASC, createdAt ASC")
@@ -191,7 +194,7 @@ interface NoteDao {
     fun insertNoteReplace(n: Note): Long
 }
 
-@Database(entities = [Note::class, FolderEntity::class, PageEntity::class], version = 13, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class, PageEntity::class], version = 14, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun pageDao(): PageDao

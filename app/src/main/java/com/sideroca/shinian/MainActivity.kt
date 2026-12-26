@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity() {
      *   纸只有一屏大时，把块往屏幕边缘拖会被 `coerceIn` **硬夹回来**；
      *   缩放之后更明显（scale=2 时屏幕右半边的局部坐标必然超界 → 拖到右半屏必被夹）。
      */
-    private val paperSpan = 2f
+    private val paperSpan = 100f
     private lateinit var scaleDetector: android.view.ScaleGestureDetector
     /** ScaleGestureDetector 的真实进行状态；不用 isInProgress 直接判断，避免复杂交互后残留 true */
     private var scaleGestureActive = false
@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity() {
         // 这是“状态栏继续显示壁纸、又不出现两层错位重影”的正解。
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         Settings.init(this)
-        folderScope = intent.getStringExtra("folder")?.takeIf { it.isNotBlank() }
+        folderScope = if (intent.hasExtra("folder")) (intent.getStringExtra("folder") ?: "") else null
         if (!initRepoWithRecovery()) return
         if (folderScope != null && Repo.folders().none { it.name == folderScope }) {
             finish()
@@ -738,8 +738,10 @@ class MainActivity : AppCompatActivity() {
         for (p in pages) {
             val active = p.id == curPage
             val chip = TextView(this).apply {
-                text = p.name
+                text = p.name.ifEmpty { " " }
                 textSize = 13.5f
+                minWidth = dp(44f)
+                gravity = Gravity.CENTER
                 setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
                 isClickable = true
                 setTextColor(Themes.color(this@MainActivity, if (active) R.attr.cInk else R.attr.cSub))
@@ -799,7 +801,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun askNewPage() {
         val input = EditText(this).apply {
-            hint = "页面名（最多 8 个字）"
+            hint = "页面名（可留空，最多 8 个字）"
             isSingleLine = true
             setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
             setHintTextColor(Themes.color(this@MainActivity, R.attr.cSub))
@@ -823,7 +825,7 @@ class MainActivity : AppCompatActivity() {
                     Settings.setCurrentPage(id)
                     fillRows()
                 } else {
-                    Toast.makeText(this, "名字不行（空 / 重复 / 超过 8 字）", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "名字不行（重复 / 超过 8 字）", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("取消", null)
@@ -845,7 +847,7 @@ class MainActivity : AppCompatActivity() {
                         .setView(et)
                         .setPositiveButton("确定") { _, _ ->
                             if (!Repo.renamePage(p.id, et.text.toString())) {
-                                Toast.makeText(this, "页面名需 1–8 字且不重复", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, "页面名最多 8 字且不能重复", Toast.LENGTH_SHORT).show()
                             }
                             buildPageBar()
                         }
@@ -1033,7 +1035,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 网格排布（每行最多 4 个、宽度自适应、行内居中）：没拖过的和「整理」都用它 */
     // ===== 首页笔记块：渲染 / 触摸 / 拖拽 =====
-    private fun viewLabel(n: Note) = n.title.ifBlank { "无标题" }
+    private fun viewLabel(n: Note) = if (n.title.isEmpty()) " " else n.title
 
     private fun layoutNotes(box: FrameLayout, list: List<Note>) {
         for ((i, n) in list.withIndex()) {
@@ -1488,43 +1490,30 @@ class MainActivity : AppCompatActivity() {
             .map { n -> TidyItem(n, null, dp(150f), dp(138f)) }
 
         val padX = dp(12f).toFloat()
-        val maxW = (deskW - padX * 2f).coerceAtLeast(dp(120f).toFloat())
         val gapX = dp(12f).toFloat()
         val gapY = dp(16f).toFloat()
         var y = (deskH * 0.06f).coerceAtLeast(dp(8f).toFloat())
-        var row = ArrayList<TidyItem>()
-        var rowW = 0f
 
-        fun flushRow() {
-            if (row.isEmpty()) return
-            val rowH = row.maxOf { it.h }.toFloat()
+        // 固定两排：文件夹一排在上，笔记一排在下；每排都从左到右按创建时间排，绝不换行
+        if (folderItems.isNotEmpty()) {
+            val rowH = folderItems.maxOf { it.h }.toFloat()
             var x = padX
-            for (it in row) {
+            for (it in folderItems) {
                 val iy = (y + (rowH - it.h) / 2f).toInt()
-                if (it.note != null) {
-                    noteXY[it.note.id] = intArrayOf(x.toInt(), iy)
-                } else if (it.folder != null) {
-                    folderXY[it.folder.name] = intArrayOf(x.toInt(), iy)
-                }
+                it.folder?.let { f -> folderXY[f.name] = intArrayOf(x.toInt(), iy) }
                 x += it.w + gapX
             }
             y += rowH + gapY
-            row = ArrayList()
-            rowW = 0f
         }
-
-        fun placeSection(items: List<TidyItem>) {
-            for (it in items) {
-                val needed = if (row.isEmpty()) it.w.toFloat() else rowW + gapX + it.w
-                if (row.isNotEmpty() && needed > maxW) flushRow()
-                rowW = if (row.isEmpty()) it.w.toFloat() else rowW + gapX + it.w
-                row.add(it)
+        if (noteItems.isNotEmpty()) {
+            val rowH = noteItems.maxOf { it.h }.toFloat()
+            var x = padX
+            for (it in noteItems) {
+                val iy = (y + (rowH - it.h) / 2f).toInt()
+                it.note?.let { n -> noteXY[n.id] = intArrayOf(x.toInt(), iy) }
+                x += it.w + gapX
             }
-            // 换区必换行：保证笔记区整体在文件夹区下方
-            flushRow()
         }
-        placeSection(folderItems)
-        placeSection(noteItems)
         return TidyPlan(noteXY, folderXY)
     }
 
@@ -1743,13 +1732,8 @@ class MainActivity : AppCompatActivity() {
                 dp(S * FolderStyle.BAR_PAD_L), 0, dp(S * FolderStyle.BAR_PAD_R), 0
             )
             val nameColor = FolderStyle.textColor(fill)
-            val countColor =
-                if (fill == 0) Themes.color(this@MainActivity, R.attr.cSub)
-                else (nameColor and 0x00FFFFFF) or (0xC8 shl 24)
-            // ★ 名字必须完整显示：宽度不够就缩小字号，绝不省略成“两个字”
-            val countText = String.format("%02d", count)
-            val countPx = FolderStyle.measureText(countText, basePx * 0.19f) + (basePx * 0.05f).toInt()
-            val maxTextW = (widthPx - dp(S * FolderStyle.BAR_PAD_L) - dp(S * FolderStyle.BAR_PAD_R) - countPx)
+            // 长条不显示 01/02 之类计数；名字完整显示占满可用宽度
+            val maxTextW = (widthPx - dp(S * FolderStyle.BAR_PAD_L) - dp(S * FolderStyle.BAR_PAD_R))
                 .coerceAtLeast(dp(24f))
             val baseFont = FolderStyle.fontPx(basePx, "bar", name)
             val namePx = FolderStyle.fitTextPx(name, baseFont, maxTextW)
@@ -1764,15 +1748,7 @@ class MainActivity : AppCompatActivity() {
                 includeFontPadding = false
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
             }
-            val countView = TextView(this).apply {
-                text = countText
-                setTextColor(countColor)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, basePx * 0.19f)
-                letterSpacing = 0.1f
-            }
             block.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            block.addView(countView)
-            folderCountViews[name] = countView
         } else {
             // 自定义形状：**形状保持原尺寸，名字放到下方一行**。
             // 这样圆/方/菱形再小，长标题也能完整显示，不会被裁成两个字。
@@ -1927,7 +1903,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildGhost(name: String, count: Int): LinearLayout {
+    private fun buildGhost(name: String): LinearLayout {
         val g = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1945,14 +1921,7 @@ class MainActivity : AppCompatActivity() {
             maxLines = 1
             typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
         }
-        val countView = TextView(this).apply {
-            text = String.format("%02d", count)
-            setTextColor(Themes.color(this@MainActivity, R.attr.cSub))
-            textSize = 10.5f
-            letterSpacing = 0.1f
-        }
         g.addView(nameView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        g.addView(countView)
         return g
     }
 
@@ -1973,7 +1942,7 @@ class MainActivity : AppCompatActivity() {
         dragOriginal = view
         dragFolder = folder
 
-        val ghost = buildGhost(folder.name, Repo.subtreeNoteCount(folder.name))
+        val ghost = buildGhost(folder.name)
         ghost.tag = "drag_ghost"
         val lp = FrameLayout.LayoutParams(view.width, view.height)
         host.addView(ghost, lp)
@@ -2426,7 +2395,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val title = TextView(this).apply {
-                text = n.title.ifBlank { "无标题" }
+                text = if (n.title.isEmpty()) " " else n.title
                 setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
                 textSize = 14f
                 maxLines = 1
@@ -2532,7 +2501,7 @@ class MainActivity : AppCompatActivity() {
         fun applyMode() {
             if (mode == 0) {
                 titleTv.text = if (folderScope != null) "新建子文件夹" else "新建文件夹"
-                input.hint = "文件夹名（可留空，自动叫未命名）"
+                input.hint = "文件夹名（可留空）"
                 input.filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(16))
             } else {
                 titleTv.text = "新建笔记"
@@ -2566,7 +2535,7 @@ class MainActivity : AppCompatActivity() {
 
         dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
             if (mode == 0) {
-                val parent = folderScope ?: ""
+                val parent = folderScope ?: ROOT_PARENT
                 val pageId = if (parent.isNotEmpty()) {
                     Repo.folders().firstOrNull { it.name == parent }?.pageId ?: curPage
                 } else curPage
@@ -2574,7 +2543,7 @@ class MainActivity : AppCompatActivity() {
                     dlg.dismiss()
                     fillRows()
                 } else {
-                    Toast.makeText(this, "文件夹名需 1–16 字且不重复", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "文件夹名最多 16 字且不能重复", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 val box = findViewById<FrameLayout>(R.id.rowsBox)
@@ -2596,12 +2565,12 @@ class MainActivity : AppCompatActivity() {
                 val id: Long
                 if (folderScope != null) {
                     // 文件夹画布页：新笔记只属于这个文件夹
-                    id = Repo.createFolderNote(folderScope!!, input.text.toString().trim(), x, y)
+                    id = Repo.createFolderNote(folderScope!!, input.text.toString(), x, y)
                 } else {
                     // 优先用当前页的顶层文件夹；没有再退回全库第一个，最后才是老默认「剧情」
                     val folder = Repo.topFolders(curPage).firstOrNull()?.name
                         ?: Repo.folders().firstOrNull()?.name ?: "剧情"
-                    id = Repo.createHomeNote(folder, input.text.toString().trim(), x, y, curPage)
+                    id = Repo.createHomeNote(folder, input.text.toString(), x, y, curPage)
                 }
                 dlg.dismiss()
                 fillRows()

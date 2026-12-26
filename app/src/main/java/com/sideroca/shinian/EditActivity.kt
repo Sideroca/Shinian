@@ -164,13 +164,20 @@ class EditActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.tvChip3).text = note.folder
         etTitle.setText(note.title)
-        var loaded: CharSequence = RichText.fromJson(this, note.content, d)
-        // ★ 最后一道保险：格式层万一解析失败，也把正文原文捞回来，绝不能让编辑框空着
-        //   （空着 → 自动保存会把整篇覆盖成空 → 用户的笔记就真的没了）
-        if (loaded.isEmpty() && note.content.isNotBlank()) {
+        // ★ 只有 JSON 本身解析失败才算格式错误；
+        //   合法空正文 {"t":"","s":[]} 也会解析成空 Spannable，不能误报“格式有问题”
+        val parsed = RichText.fromJsonOrNull(this, note.content, d)
+        val loaded: CharSequence
+        if (parsed == null) {
+            // 最后一道保险：把正文原文捞回来，绝不能让编辑框空着
+            // （空着 → 自动保存会把整篇覆盖成空 → 用户的笔记就真的没了）
             loaded = android.text.SpannableStringBuilder(RichText.rawText(note.content))
-            Toast.makeText(this, "这篇笔记的格式有点问题，已按纯文本打开（正文未丢）", Toast.LENGTH_LONG).show()
-            Logs.w("EditActivity", "正文格式解析为空 → 已回退纯文本，id=" + noteId)
+            if (note.content.isNotBlank()) {
+                Toast.makeText(this, "这篇笔记的格式有点问题，已按纯文本打开（正文未丢）", Toast.LENGTH_LONG).show()
+                Logs.w("EditActivity", "正文 JSON 解析失败 → 已回退纯文本，id=" + noteId)
+            }
+        } else {
+            loaded = parsed
         }
         etContent.setTextProgrammatic(loaded)
         etContent.setSelection(etContent.text.length)

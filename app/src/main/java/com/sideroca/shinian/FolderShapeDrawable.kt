@@ -312,10 +312,10 @@ object FolderStyle {
     const val BAR_PAD_R = 0.30f
     const val BAR_COUNT = 0.26f      // 两位计数（0.19·base 字号 ×2 + letterSpacing）的余量
 
-    /** 长条占位（宽随文字） */
+    /** 长条占位（宽随文字；不再预留右侧数字计数位） */
     fun barFootprint(basePx: Float, name: String): IntArray {
         val h = (basePx * 0.88f).toInt()
-        val chrome = (basePx * (BAR_PAD_L + BAR_PAD_R + BAR_COUNT)).toInt()
+        val chrome = (basePx * (BAR_PAD_L + BAR_PAD_R)).toInt()
         val w = measureText(name, fontPx(basePx, "bar", name)) + chrome
         return intArrayOf(maxOf(w, (basePx * 1.2f).toInt()), h)
     }

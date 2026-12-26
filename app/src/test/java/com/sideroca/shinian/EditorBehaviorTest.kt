@@ -114,6 +114,16 @@ class EditorBehaviorTest {
     }
 
     @Test
+    fun validEmptyJsonIsNotTreatedAsFormatError() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val parsed = RichText.fromJsonOrNull(ctx, "{\"t\":\"\",\"s\":[]}", 2f)
+        assertTrue("合法空正文不应判成解析失败", parsed != null)
+        assertEquals(0, parsed!!.length)
+        assertTrue(RichText.fromJsonOrNull(ctx, "not a json", 2f) == null)
+        assertEquals(0, RichText.fromJsonOrNull(ctx, "", 2f)!!.length)
+    }
+
+    @Test
     fun formatRowInflatesAndUnderlineSerializes() {
         val ctx = RuntimeEnvironment.getApplication()
         Settings.init(ctx)

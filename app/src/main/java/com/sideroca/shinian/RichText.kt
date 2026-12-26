@@ -165,13 +165,17 @@ object RichText {
         return a
     }
 
-    fun fromJson(c: Context, json: String, density: Float): CharSequence {
-        // ● 第一层：JSON 本身都解析不了 → 只能返回空（保留原内容由上层负责）
+    /**
+     * 解析正文 JSON。**null 只表示 JSON 本身解析失败**；
+     * 合法的空正文（"" 或 {"t":"","s":[]}）返回空 Spannable，不算错误。
+     */
+    fun fromJsonOrNull(c: Context, json: String, density: Float): CharSequence? {
+        if (json.isBlank()) return SpannableStringBuilder("")
         val j = try {
             JSONObject(json)
         } catch (e: Exception) {
             Logs.e("RichText", e, "正文 JSON 解析失败")
-            return SpannableStringBuilder("")
+            return null
         }
 
         // ★ 关键：先无条件取回正文文字。后面的 span 哪怕有一条坏掉，
@@ -267,6 +271,9 @@ object RichText {
         }
         return sb
     }
+
+    fun fromJson(c: Context, json: String, density: Float): CharSequence =
+        fromJsonOrNull(c, json, density) ?: SpannableStringBuilder("")
 
     /** 应急：不解析 span，只把 JSON 里的 `t` 原样捞出来；连 JSON 都不是就直接返回原文。 */
     fun rawText(json: String): String {

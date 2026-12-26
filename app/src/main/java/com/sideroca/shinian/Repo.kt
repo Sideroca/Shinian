@@ -102,6 +102,13 @@ object Repo {
         }
     }
 
+    private val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // 顶层文件夹改用 ROOT_PARENT（\u0001），把空字符串留给“名字为空的文件夹”
+            db.execSQL("UPDATE folders SET parent = char(1) WHERE parent = ''")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
@@ -110,7 +117,8 @@ object Repo {
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                     MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
-                    MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13
+                    MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+                    MIGRATION_13_14
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -180,10 +188,9 @@ object Repo {
         names.forEach { d().noteDao().deleteFolder(it) }
     }
 
-    fun addFolder(name: String, pageId: Long = 1L, parent: String = ""): Boolean {
-        // 允许空标题：给一个可读的占位名（不是拒绝创建）
-        var n = name.trim()
-        if (n.isEmpty()) n = nextUntitledFolderName()
+    fun addFolder(name: String, pageId: Long = 1L, parent: String = ROOT_PARENT): Boolean {
+        // 标题允许为空或纯空格，不再自动改名叫「未命名」/也不 trim 掉空格
+        val n = name
         if (n.length > 16) return false
         if (folders().any { it.name == n }) return false
         val nextPos = (folders().maxOfOrNull { it.pos } ?: -1L) + 1L
@@ -298,17 +305,18 @@ object Repo {
     }
 
     fun addPage(name: String): Long? {
-        val n = name.trim()
-        if (n.isEmpty() || n.length > 8) return null
-        if (pages().any { it.name == n }) return null
+        val n = name
+        if (n.length > 8) return null
+        // 空/纯空格页面名允许重复；普通名字仍要求不重复
+        if (n.isNotBlank() && pages().any { it.name == n }) return null
         val nextPos = (pages().maxOfOrNull { it.pos } ?: -1L) + 1L
         return d().pageDao().insertPage(PageEntity(name = n, pos = nextPos, createdAt = System.currentTimeMillis()))
     }
 
     fun renamePage(id: Long, name: String): Boolean {
-        val n = name.trim()
-        if (n.isEmpty() || n.length > 8) return false
-        if (pages().any { it.name == n && it.id != id }) return false
+        val n = name
+        if (n.length > 8) return false
+        if (n.isNotBlank() && pages().any { it.name == n && it.id != id }) return false
         d().pageDao().renamePage(id, n)
         return true
     }

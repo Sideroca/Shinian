@@ -115,7 +115,7 @@ object Backup {
             root.put("notes", notesArr)
             root.put("folders", foldersArr)
             root.put("pages", pagesArr)
-            root.put("version", 4)
+            root.put("version", 5)
             zos.putNextEntry(java.util.zip.ZipEntry("shinian.json"))
             zos.write(root.toString().toByteArray(Charsets.UTF_8))
             zos.closeEntry()
@@ -206,7 +206,7 @@ object Backup {
                 return 0
             }
             val ver = root.optInt("version", 1)
-            if (ver > 4) Logs.w("Backup", "备份版本 " + ver + " 高于当前 4，按已知字段导入")
+            if (ver > 5) Logs.w("Backup", "备份版本 " + ver + " 高于当前 5，按已知字段导入")
 
             // ★ 导入前先自动快照当前库：导入本身失败也能回到导入前
             autoNow(ctx)
@@ -233,6 +233,7 @@ object Backup {
                         val o = foldersArr.getJSONObject(i)
                         val fx = o.optDouble("fx", -1.0).toFloat()
                         val fy = o.optDouble("fy", -1.0).toFloat()
+                        val rawParent = o.optString("parent", "")
                         Repo.importFolder(
                             FolderEntity(
                                 name = o.getString("name"),
@@ -242,7 +243,7 @@ object Backup {
                                 fy = fy,
                                 pageId = o.optLong("pageId", 1L),
                                 hasCustom = o.optBoolean("hasCustom", fx >= 0f && fy >= 0f),
-                                parent = o.optString("parent", "")
+                                parent = if (rawParent.isEmpty()) ROOT_PARENT else rawParent
                             )
                         )
                     }
