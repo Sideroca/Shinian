@@ -114,6 +114,10 @@ class MainActivity : AppCompatActivity() {
 
     private val cardVideos = HashMap<Long, CardVideoHolder>()
     private var activeCardAudioId = -1L
+    /** 最近一次出声的卡片：点空白静音后记住它，按音量上键可以恢复出声 */
+    private var lastAudibleCardId = -1L
+    private var cardAudioMutedByBlank = false
+    private var volumeUpUnmuteHandled = false
     // 同时解码播放的可见卡片视频上限（用户要求 8 张；超过设备解码器能力时 MediaPlayer 会报错跳过，不会崩）
     private val maxCardVideos = 8
     private val folderCountViews = HashMap<String, TextView>()
@@ -226,6 +230,8 @@ class MainActivity : AppCompatActivity() {
             refreshCardVideos()
         }
         canvasView.onDoubleTap = { fitCanvas(canvasView) }
+        // 点击卡片以外的空白区域：把所有卡片视频静音（继续播放，不暂停、不改进度）
+        canvasView.onTapEmpty = { muteCardAudioByBlankTap() }
         findViewById<ImageView>(R.id.bgImage)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             applyWallpaperPanMatrix()
         }
@@ -540,6 +546,52 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return false
+    }
+
+    /**
+     * 耳机/手机音量键：当卡片被「点空白」静音后，按一下音量加键直接把声音恢复到
+     * 当前系统媒体音量（不把系统媒体音量从 0 往上加），并吞掉这一次音量键；
+     * 没有处于「点空白静音」状态时音量键完全交还系统正常调音量。
+     */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && !volumeUpUnmuteHandled) {
+                if (tryUnmuteCardByVolumeUp()) {
+                    volumeUpUnmuteHandled = true
+                    return true
+                }
+            } else if (volumeUpUnmuteHandled) {
+                if (event.action == android.view.KeyEvent.ACTION_UP) {
+                    volumeUpUnmuteHandled = false
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun muteCardAudioByBlankTap() {
+        if (activeCardAudioId > 0) {
+            lastAudibleCardId = activeCardAudioId
+            cardAudioMutedByBlank = true
+        }
+        activeCardAudioId = -1L
+        syncCardVideoVolumes()
+    }
+
+    private fun tryUnmuteCardByVolumeUp(): Boolean {
+        if (!cardAudioMutedByBlank) return false
+        val id = lastAudibleCardId
+        if (id <= 0) {
+            cardAudioMutedByBlank = false
+            return false
+        }
+        val h = cardVideos[id] ?: return false
+        if (h.kind != "video" || !h.visible) return false
+        activeCardAudioId = id
+        cardAudioMutedByBlank = false
+        syncCardVideoVolumes()
+        return true
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -1769,6 +1821,8 @@ class MainActivity : AppCompatActivity() {
                     lastX = downX
                     lastY = downY
                     // 触碰/拖动哪张卡片，声音就切到哪张卡片（同时只有一个出声）
+                    lastAudibleCardId = note.id
+                    cardAudioMutedByBlank = false
                     if (activeCardAudioId != note.id) {
                         activeCardAudioId = note.id
                         syncCardVideoVolumes()

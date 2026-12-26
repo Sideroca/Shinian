@@ -81,4 +81,34 @@ class CanvasViewTest {
 
         down.recycle(); moveDuringScale.recycle(); moveAfterScale.recycle()
     }
+
+    @Test
+    fun emptyTapCallbackFiresOnlyForTapNotDrag() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val v = CanvasView(ctx)
+        v.measure(
+            View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY)
+        )
+        v.layout(0, 0, 400, 800)
+        var taps = 0
+        v.onTapEmpty = { taps++ }
+
+        val t = android.os.SystemClock.uptimeMillis()
+        val down = ev(t, MotionEvent.ACTION_DOWN, 100f, 100f)
+        val up = ev(t + 30, MotionEvent.ACTION_UP, 100f, 100f)
+        v.onTouchEvent(down)
+        v.onTouchEvent(up)
+        assertEquals(1, taps)
+
+        val down2 = ev(t + 500, MotionEvent.ACTION_DOWN, 100f, 100f)
+        val move2 = ev(t + 520, MotionEvent.ACTION_MOVE, 160f, 130f)
+        val up2 = ev(t + 540, MotionEvent.ACTION_UP, 160f, 130f)
+        v.onTouchEvent(down2)
+        v.onTouchEvent(move2)
+        v.onTouchEvent(up2)
+        assertEquals("拖动空白不能当成轻点", 1, taps)
+
+        down.recycle(); up.recycle(); down2.recycle(); move2.recycle(); up2.recycle()
+    }
 }

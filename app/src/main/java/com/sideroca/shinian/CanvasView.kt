@@ -27,6 +27,8 @@ class CanvasView @JvmOverloads constructor(
     /** 平移/双击后通知宿主：夹边界、落盘、诊断 */
     var onTransformChanged: (() -> Unit)? = null
     var onDoubleTap: (() -> Unit)? = null
+    /** 空白处轻点（未拖动、未长按）；首页用它把卡片声音静音但继续播放 */
+    var onTapEmpty: (() -> Unit)? = null
     /** 空白处长按（原始屏幕坐标）；用于进入自定义模式 */
     var onLongPressAt: ((Float, Float) -> Unit)? = null
 
@@ -179,6 +181,7 @@ class CanvasView @JvmOverloads constructor(
                     return true
                 }
                 if (!moved) {
+                    onTapEmpty?.invoke()
                     val now = android.os.SystemClock.uptimeMillis()
                     if (now - lastTapAt in 1..320 &&
                         abs(e.rawX - lastTapX) < 28f * resources.displayMetrics.density &&
