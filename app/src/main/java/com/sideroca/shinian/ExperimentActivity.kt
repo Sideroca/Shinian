@@ -14,6 +14,7 @@ class ExperimentActivity : AppCompatActivity() {
     private var web: WebView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         val w = WebView(this)
         w.setBackgroundColor(0xFFF6F2E8.toInt())

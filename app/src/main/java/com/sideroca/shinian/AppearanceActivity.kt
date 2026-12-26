@@ -39,6 +39,7 @@ class AppearanceActivity : AppCompatActivity() {
     private fun dp(v: Float) = (v * d).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
         target = intent.getStringExtra("target") ?: "page"
@@ -109,7 +110,7 @@ class AppearanceActivity : AppCompatActivity() {
     private fun label(text: String) = TextView(this).apply {
         this.text = text
         textSize = 10.5f
-        setTextColor(ContextCompat.getColor(this@AppearanceActivity, R.color.ink))
+        setTextColor(Themes.color(this@AppearanceActivity, R.attr.cInk))
         gravity = Gravity.CENTER
     }
 
@@ -176,7 +177,7 @@ class AppearanceActivity : AppCompatActivity() {
             val plus = TextView(this).apply {
                 this.text = "＋"
                 textSize = 18f
-                setTextColor(ContextCompat.getColor(this@AppearanceActivity, R.color.sub))
+                setTextColor(Themes.color(this@AppearanceActivity, R.attr.cSub))
                 gravity = Gravity.CENTER
             }
             holder.addView(plus, FrameLayout.LayoutParams(

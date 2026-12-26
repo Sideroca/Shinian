@@ -29,6 +29,7 @@ class ButtonStyleActivity : AppCompatActivity() {
     private lateinit var previewBox: FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
         setContentView(R.layout.activity_button_style)
@@ -44,11 +45,11 @@ class ButtonStyleActivity : AppCompatActivity() {
     private fun cellBg(selected: Boolean): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(10f).toFloat()
         if (selected) {
-            setColor(0xFFF6F2E8.toInt())
-            setStroke(dp(2f), 0xFFB08D4F.toInt())
+            setColor(Themes.color(this@ButtonStyleActivity, R.attr.cBg))
+            setStroke(dp(2f), Themes.color(this@ButtonStyleActivity, R.attr.cAccent))
         } else {
-            setColor(0xFFFBF8F0.toInt())
-            setStroke(dp(1f), 0xFFE6DDC6.toInt())
+            setColor(Themes.color(this@ButtonStyleActivity, R.attr.cCard))
+            setStroke(dp(1f), Themes.color(this@ButtonStyleActivity, R.attr.cLine))
         }
     }
 
@@ -85,7 +86,7 @@ class ButtonStyleActivity : AppCompatActivity() {
             val tv = TextView(this).apply {
                 text = label
                 textSize = 9f
-                setTextColor(0xFF8D8370.toInt())
+                setTextColor(Themes.color(this@ButtonStyleActivity, R.attr.cSub))
                 gravity = Gravity.CENTER
                 maxLines = 1
             }
@@ -109,7 +110,7 @@ class ButtonStyleActivity : AppCompatActivity() {
             val tv = TextView(this).apply {
                 text = pair.second + " " + pair.first
                 textSize = 13f
-                setTextColor(0xFF23201A.toInt())
+                setTextColor(Themes.color(this@ButtonStyleActivity, R.attr.cInk))
                 gravity = Gravity.CENTER
                 setPadding(dp(18f), dp(8f), dp(18f), dp(8f))
                 background = cellBg(pair.first == cur)
@@ -150,8 +151,8 @@ class ButtonStyleActivity : AppCompatActivity() {
             sw.background = GradientDrawable().apply {
                 cornerRadius = dp(9f).toFloat()
                 if (color == 0) {
-                    setColor(0xFFFFFDF7.toInt())
-                    setStroke(dp(1f), 0xFFE6DDC6.toInt())
+                    setColor(Themes.color(this@ButtonStyleActivity, R.attr.cCard))
+                    setStroke(dp(1f), Themes.color(this@ButtonStyleActivity, R.attr.cLine))
                 } else {
                     setColor(color)
                 }
@@ -193,7 +194,7 @@ class ButtonStyleActivity : AppCompatActivity() {
             v.setPadding(dp(S * 0.42f), 0, dp(S * 0.30f), 0)
             val nameColor = FolderStyle.textColor(color)
             val countColor =
-                if (color == 0) 0xFF8D8370.toInt()
+                if (color == 0) Themes.color(this@ButtonStyleActivity, R.attr.cSub)
                 else (nameColor and 0x00FFFFFF) or (0xC8 shl 24)
             val nm = TextView(this).apply {
                 text = name

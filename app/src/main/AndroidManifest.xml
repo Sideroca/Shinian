@@ -80,6 +80,11 @@
             android:name=".LookActivity"
             android:exported="false" />
 
+        <!-- 配色主题（64 套 palette） -->
+        <activity
+            android:name=".ThemeActivity"
+            android:exported="false" />
+
 
         <provider
             android:name="androidx.core.content.FileProvider"

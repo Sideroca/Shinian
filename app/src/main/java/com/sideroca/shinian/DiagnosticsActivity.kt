@@ -26,6 +26,7 @@ class DiagnosticsActivity : AppCompatActivity() {
     private lateinit var preview: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
 
@@ -44,7 +45,7 @@ class DiagnosticsActivity : AppCompatActivity() {
                 text = "运行监测"
                 textSize = 20f
                 typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
-                setTextColor(ContextCompat.getColor(this@DiagnosticsActivity, R.color.ink))
+                setTextColor(Themes.color(this@DiagnosticsActivity, R.attr.cInk))
             },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
@@ -61,7 +62,7 @@ class DiagnosticsActivity : AppCompatActivity() {
                     "3. 或者删除一张笔记/文件夹 → 立刻滑动；\n" +
                     "4. 等 12 秒结束，回到这里点「导出诊断包」。"
                 textSize = 12f
-                setTextColor(ContextCompat.getColor(this@DiagnosticsActivity, R.color.sub))
+                setTextColor(Themes.color(this@DiagnosticsActivity, R.attr.cSub))
                 setLineSpacing(dp(2f).toFloat(), 1f)
                 setPadding(0, dp(14f), 0, dp(12f))
             }
@@ -96,7 +97,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         status = TextView(this).apply {
             textSize = 11f
             typeface = android.graphics.Typeface.MONOSPACE
-            setTextColor(ContextCompat.getColor(this@DiagnosticsActivity, R.color.sub))
+            setTextColor(Themes.color(this@DiagnosticsActivity, R.attr.cSub))
             setPadding(0, dp(16f), 0, dp(6f))
         }
         root.addView(status)
@@ -137,7 +138,7 @@ class DiagnosticsActivity : AppCompatActivity() {
             text = t
             textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(this@DiagnosticsActivity, R.color.ink))
+            setTextColor(Themes.color(this@DiagnosticsActivity, R.attr.cInk))
             background = ContextCompat.getDrawable(this@DiagnosticsActivity, R.drawable.bg_btn_line)
             setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
             isClickable = true

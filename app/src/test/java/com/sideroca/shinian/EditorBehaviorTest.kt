@@ -117,7 +117,8 @@ class EditorBehaviorTest {
     fun formatRowInflatesAndUnderlineSerializes() {
         val ctx = RuntimeEnvironment.getApplication()
         Settings.init(ctx)
-        val view = android.view.LayoutInflater.from(ctx).inflate(R.layout.activity_edit, null)
+        val themed = android.view.ContextThemeWrapper(ctx, R.style.Theme_Shinian)
+        val view = android.view.LayoutInflater.from(themed).inflate(R.layout.activity_edit, null)
         assertTrue(view.findViewById<FormatRow>(R.id.fmtRow) != null)
 
         val sb = SpannableStringBuilder("下划线")

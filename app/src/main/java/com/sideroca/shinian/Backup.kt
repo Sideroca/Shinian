@@ -78,6 +78,7 @@ object Backup {
                 o.put("isPrivate", n.isPrivate)
                 o.put("wall", n.wall)
                 o.put("updatedAt", n.updatedAt)
+                o.put("createdAt", n.createdAt)
                 o.put("deletedAt", n.deletedAt)
                 o.put("col", n.col)
                 o.put("hx", n.hx.toDouble())
@@ -114,7 +115,7 @@ object Backup {
             root.put("notes", notesArr)
             root.put("folders", foldersArr)
             root.put("pages", pagesArr)
-            root.put("version", 3)
+            root.put("version", 4)
             zos.putNextEntry(java.util.zip.ZipEntry("shinian.json"))
             zos.write(root.toString().toByteArray(Charsets.UTF_8))
             zos.closeEntry()
@@ -205,7 +206,7 @@ object Backup {
                 return 0
             }
             val ver = root.optInt("version", 1)
-            if (ver > 3) Logs.w("Backup", "备份版本 " + ver + " 高于当前 3，按已知字段导入")
+            if (ver > 4) Logs.w("Backup", "备份版本 " + ver + " 高于当前 4，按已知字段导入")
 
             // ★ 导入前先自动快照当前库：导入本身失败也能回到导入前
             autoNow(ctx)
@@ -264,6 +265,7 @@ object Backup {
                                 isPrivate = o.optBoolean("isPrivate"),
                                 wall = o.optString("wall"),
                                 updatedAt = o.optLong("updatedAt", 0L),
+                                createdAt = o.optLong("createdAt", o.optLong("updatedAt", 0L)),
                                 deletedAt = o.optLong("deletedAt", 0L),
                                 col = o.optInt("col", -1),
                                 hx = hx,

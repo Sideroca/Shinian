@@ -9,7 +9,7 @@
         android:id="@+id/bgBase"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/bg" />
+        android:background="?attr/cBg" />
 
     <ImageView
         android:id="@+id/bgImage"
@@ -49,7 +49,7 @@
                 android:paddingEnd="8dp"
                 android:paddingBottom="8dp"
                 android:text="‹"
-                android:textColor="@color/ink"
+                android:textColor="?attr/cInk"
                 android:textSize="26sp"
                 android:visibility="gone" />
 
@@ -66,7 +66,7 @@
                     android:fontFamily="serif"
                     android:letterSpacing="0.06"
                     android:text="拾念"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="26sp" />
 
                 <TextView
@@ -76,7 +76,7 @@
                     android:layout_marginTop="4dp"
                     android:letterSpacing="0.1"
                     android:text="v0.15"
-                    android:textColor="@color/sub"
+                    android:textColor="?attr/cSub"
                     android:textSize="10sp" />
             </LinearLayout>
 
@@ -98,7 +98,7 @@
                 android:paddingEnd="14dp"
                 android:paddingBottom="7dp"
                 android:text="整理"
-                android:textColor="@color/ink"
+                android:textColor="?attr/cInk"
                 android:textSize="13sp" />
 
             <TextView
@@ -111,7 +111,7 @@
                 android:paddingEnd="14dp"
                 android:paddingBottom="7dp"
                 android:text="外观"
-                android:textColor="@color/ink"
+                android:textColor="?attr/cInk"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -161,7 +161,7 @@
             android:layout_height="wrap_content"
             android:alpha="0.55"
             android:text="×"
-            android:textColor="#FFE0523F"
+            android:textColor="?attr/cRed"
             android:textSize="30sp" />
 
         <FrameLayout
@@ -221,7 +221,7 @@
             android:paddingStart="18dp"
             android:paddingEnd="18dp"
             android:text="搜索笔记"
-            android:textColor="@color/sub"
+            android:textColor="?attr/cSub"
             android:textSize="13sp" />
 
         <TextView
@@ -235,7 +235,7 @@
             android:gravity="center"
             android:paddingBottom="4dp"
             android:text="＋"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="22sp" />
     </LinearLayout>
 
@@ -286,8 +286,8 @@
                 android:paddingStart="18dp"
                 android:paddingEnd="18dp"
                 android:singleLine="true"
-                android:textColor="@color/ink"
-                android:textColorHint="@color/sub"
+                android:textColor="?attr/cInk"
+                android:textColorHint="?attr/cSub"
                 android:textSize="14sp" />
 
             <TextView
@@ -301,7 +301,7 @@
                 android:gravity="center"
                 android:paddingBottom="4dp"
                 android:text="＋"
-                android:textColor="@color/ink"
+                android:textColor="?attr/cInk"
                 android:textSize="22sp" />
         </LinearLayout>
     </LinearLayout>

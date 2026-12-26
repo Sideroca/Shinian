@@ -80,6 +80,7 @@ class FolderActivity : AppCompatActivity() {
     private fun minStep() = dp(28f).toFloat()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         Settings.init(this)
@@ -118,8 +119,7 @@ class FolderActivity : AppCompatActivity() {
             { Settings.customFile(this, wallKey) },
             { applyLook(); updateCardAlpha() },
             { pickWall.launch("image/*") },
-            wallKey,
-            wallKey
+            cardOpTarget = wallKey
         )
         lookBar.attach(findViewById(R.id.lookInnerF))
 
@@ -186,7 +186,7 @@ class FolderActivity : AppCompatActivity() {
         if (notes.isEmpty()) {
             val hint = TextView(this).apply {
                 text = "这里还空着 · 点右下角「＋」写第一条"
-                setTextColor(ContextCompat.getColor(this@FolderActivity, R.color.sub))
+                setTextColor(Themes.color(this@FolderActivity, R.attr.cSub))
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setPadding(dp(20f), dp(34f), dp(20f), dp(20f))
@@ -259,8 +259,8 @@ class FolderActivity : AppCompatActivity() {
         card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, cardH)
         val look = cardLook(n)
         // 文字色随「壁纸 + 蒙层」的明度自动选：深底 → 纸白；浅底 → 墨
-        val inkC = if (look.dark) 0xFFFFFDF7.toInt() else 0xFF23201A.toInt()
-        val subC = if (look.dark) 0xCCFFFDF7.toInt() else 0xFF8D8370.toInt()
+        val inkC = if (look.dark) 0xFFFFFDF7.toInt() else Themes.color(this@FolderActivity, R.attr.cInk)
+        val subC = if (look.dark) 0xCCFFFDF7.toInt() else Themes.color(this@FolderActivity, R.attr.cSub)
         val bg = look.bg ?: ContextCompat.getDrawable(this, R.drawable.bg_card)
         if (bg != null) {
             bg.mutate()
@@ -325,8 +325,8 @@ class FolderActivity : AppCompatActivity() {
         card.addView(circle, clp)
         circles[card] = circle
 
-        if (n.isPrivate) card.addView(badge("私", R.color.red))
-        if (n.pinned) card.addView(badge("钉", R.color.accent))
+        if (n.isPrivate) card.addView(badge("私", R.attr.cRed))
+        if (n.pinned) card.addView(badge("钉", R.attr.cAccent))
 
         card.translationZ = dp(1.2f).toFloat()
         card.setOnClickListener { if (selecting) toggle(card) else openEditor(n) }
@@ -434,22 +434,22 @@ class FolderActivity : AppCompatActivity() {
             // 预设纸色之类：浅底 → 墨字
             val d = Settings.presetDrawable(w.toIntOrNull() ?: 0, "page")
             d.cornerRadius = dp(9f).toFloat()
-            d.setStroke(dp(1f), 0xFFE6DDC6.toInt())
+            d.setStroke(dp(1f), Themes.color(this@FolderActivity, R.attr.cLine))
             return CardLook(d, false)
         }
 
         val dark = CardWallDrawable.blendedIsDark(w + "@" + n.id, bmp, scrim)
         return CardLook(
-            CardWallDrawable(bmp, dp(9f).toFloat(), scrim, 0xFFE6DDC6.toInt(), dp(1f).toFloat()),
+            CardWallDrawable(bmp, dp(9f).toFloat(), scrim, Themes.color(this@FolderActivity, R.attr.cLine), dp(1f).toFloat()),
             dark
         )
     }
 
-    private fun badge(text: String, colorRes: Int): TextView {
+    private fun badge(text: String, colorAttr: Int): TextView {
         val b = TextView(this).apply {
             this.text = text
             textSize = 9f
-            setTextColor(ContextCompat.getColor(this@FolderActivity, colorRes))
+            setTextColor(Themes.color(this@FolderActivity, colorAttr))
             setPadding(dp(5f), dp(1f), dp(5f), dp(1f))
             background = ContextCompat.getDrawable(this@FolderActivity, R.drawable.bg_badge)
         }
@@ -584,7 +584,7 @@ class FolderActivity : AppCompatActivity() {
             .show()
         // 「直接删除」放最左边，红色；其余保持原有语义色
         dlg.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
-            ?.setTextColor(ContextCompat.getColor(this, R.color.red))
+            ?.setTextColor(Themes.color(this, R.attr.cRed))
         try {
             val w = (resources.displayMetrics.widthPixels - dp(48f)).coerceAtLeast(dp(240f))
             dlg.window?.setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT)

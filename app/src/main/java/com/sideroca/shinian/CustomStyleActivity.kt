@@ -72,6 +72,7 @@ class CustomStyleActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
         setContentView(R.layout.activity_custom_style)
@@ -174,6 +175,17 @@ class CustomStyleActivity : AppCompatActivity() {
         }
     }
 
+    /** 点“自定义图片”但还没有图时：直接让用户选导入方式，保证这一点有反馈 */
+    private fun chooseCustomBhImage() {
+        AlertDialog.Builder(this)
+            .setTitle("自定义黑洞图片")
+            .setItems(arrayOf("圆形截取并导入", "原图不裁切")) { _, which ->
+                if (which == 0) pickBhCircle.launch("image/*") else pickBhOriginal.launch("image/*")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun buildBlackHoleSection(body: LinearLayout) {
         body.addView(sectionLabel("主页黑洞"))
 
@@ -191,10 +203,7 @@ class CustomStyleActivity : AppCompatActivity() {
                     if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line
                 )
                 tv.setTextColor(
-                    ContextCompat.getColor(
-                        this@CustomStyleActivity,
-                        if (on) R.color.accent else R.color.ink
-                    )
+                    Themes.color(this@CustomStyleActivity, if (on) R.attr.cAccent else R.attr.cInk)
                 )
             }
         }
@@ -229,8 +238,9 @@ class CustomStyleActivity : AppCompatActivity() {
 
         body.addView(sectionLabel("黑洞样式"))
 
-        val styleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // 三枚样式芯片按 2 + 1 两行摆放：原来的单行会被挤到“自定义图片”折成两行
+        val styleWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8f), 0, dp(4f))
         }
         val styleChips = LinkedHashMap<String, TextView>()
@@ -242,10 +252,7 @@ class CustomStyleActivity : AppCompatActivity() {
                     if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line
                 )
                 tv.setTextColor(
-                    ContextCompat.getColor(
-                        this@CustomStyleActivity,
-                        if (on) R.color.accent else R.color.ink
-                    )
+                    Themes.color(this@CustomStyleActivity, if (on) R.attr.cAccent else R.attr.cInk)
                 )
             }
         }
@@ -253,29 +260,52 @@ class CustomStyleActivity : AppCompatActivity() {
             "星环 · 蓝色星尘" to "cosmic",
             "莲华 · 水彩莲花" to "lotus",
             "自定义图片" to "custom"
-        ).forEach { (label, id) ->
-            val chip = TextView(this).apply {
-                text = label
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
-                isClickable = true
-                setOnClickListener {
-                    Settings.setBhStyle(id)
-                    refreshStyle()
-                }
+        ).chunked(2).forEach { chunk ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 0, 0, dp(6f))
             }
-            Touch.press(chip, 0.95f)
-            styleChips[id] = chip
-            styleRow.addView(
-                chip,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(8f) }
-            )
+            chunk.forEach { (label, id) ->
+                val chip = TextView(this).apply {
+                    text = label
+                    textSize = 12.5f
+                    gravity = Gravity.CENTER
+                    isSingleLine = true
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+                    isClickable = true
+                    setOnClickListener {
+                        if (id == "custom") {
+                            val f = bhCustomFile()
+                            if (f.exists() && f.length() > 200) {
+                                Settings.setBhStyle("custom")
+                                refreshStyle()
+                                updateBhCustomState()
+                                Toast.makeText(this@CustomStyleActivity, "已应用自定义黑洞", Toast.LENGTH_SHORT).show()
+                            } else {
+                                // 没有自定义图时点“自定义图片”= 直接进入选图流程，而不是静默改成不可见状态
+                                chooseCustomBhImage()
+                            }
+                        } else {
+                            Settings.setBhStyle(id)
+                            refreshStyle()
+                        }
+                    }
+                }
+                Touch.press(chip, 0.95f)
+                styleChips[id] = chip
+                row.addView(
+                    chip,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(8f) }
+                )
+            }
+            styleWrap.addView(row)
         }
-        body.addView(styleRow)
+        body.addView(styleWrap)
         bhStyleRefresh = { refreshStyle() }
         refreshStyle()
         body.addView(hint(
@@ -286,7 +316,7 @@ class CustomStyleActivity : AppCompatActivity() {
         ))
         bhCustomState = TextView(this).apply {
             textSize = 12f
-            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.sub))
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
             setPadding(0, dp(8f), 0, dp(2f))
         }
         body.addView(bhCustomState)
@@ -297,10 +327,13 @@ class CustomStyleActivity : AppCompatActivity() {
         fun customButton(label: String, run: () -> Unit): TextView {
             val b = TextView(this).apply {
                 text = label
-                textSize = 12.5f
+                textSize = 12f
                 gravity = Gravity.CENTER
-                setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
-                setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+                isSingleLine = true
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(8f), dp(9f), dp(8f), dp(9f))
+                setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
                 background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
                 isClickable = true
                 setOnClickListener { run() }
@@ -343,10 +376,7 @@ class CustomStyleActivity : AppCompatActivity() {
                     if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line
                 )
                 tv.setTextColor(
-                    ContextCompat.getColor(
-                        this@CustomStyleActivity,
-                        if (on) R.color.accent else R.color.ink
-                    )
+                    Themes.color(this@CustomStyleActivity, if (on) R.attr.cAccent else R.attr.cInk)
                 )
             }
         }
@@ -379,7 +409,7 @@ class CustomStyleActivity : AppCompatActivity() {
         val scaleLabel = TextView(this).apply {
             text = "影响范围 ×" + String.format(Locale.CHINA, "%.2f", Settings.bhLensScale())
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
             setPadding(0, dp(10f), 0, dp(2f))
         }
         body.addView(scaleLabel)
@@ -410,7 +440,7 @@ class CustomStyleActivity : AppCompatActivity() {
         val sizeLabel = TextView(this).apply {
             text = "首页黑洞大小 · 核半径 " + String.format(Locale.CHINA, "%.1f", Settings.bhSizePct()) + "% 屏高"
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
             setPadding(0, dp(14f), 0, dp(2f))
         }
         body.addView(sizeLabel)
@@ -434,7 +464,7 @@ class CustomStyleActivity : AppCompatActivity() {
         val strengthLabel = TextView(this).apply {
             text = "影响强度 ×" + String.format(Locale.CHINA, "%.2f", Settings.bhLensStrength())
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
             setPadding(0, dp(14f), 0, dp(2f))
         }
         body.addView(strengthLabel)
@@ -473,7 +503,7 @@ class CustomStyleActivity : AppCompatActivity() {
                     text = p.name
                     textSize = 13f
                     gravity = Gravity.CENTER
-                    setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+                    setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
                     background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
                     isClickable = true
                     setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
@@ -535,7 +565,7 @@ class CustomStyleActivity : AppCompatActivity() {
             val label = TextView(this).apply {
                 text = title + "：" + fmt(get())
                 textSize = 13.5f
-                setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+                setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
                 setPadding(0, dp(10f), 0, dp(1f))
             }
             val sb = android.widget.SeekBar(this).apply {
@@ -593,7 +623,7 @@ class CustomStyleActivity : AppCompatActivity() {
         row.addView(TextView(this).apply {
             text = def.label
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.ink))
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
             setPadding(dp(12f), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -601,7 +631,7 @@ class CustomStyleActivity : AppCompatActivity() {
             text = hex(Settings.bhColor(def.key))
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.sub))
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
         }
         bhValue[def.key] = tv
         row.addView(tv)
@@ -663,7 +693,7 @@ class CustomStyleActivity : AppCompatActivity() {
                     maxLines = 1
                     gravity = Gravity.CENTER
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.sub))
+                    setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
                 })
             }
             row!!.addView(
@@ -680,7 +710,7 @@ class CustomStyleActivity : AppCompatActivity() {
         text = t
         textSize = 11f
         letterSpacing = 0.1f
-        setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.sub))
+        setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
         setPadding(0, dp(24f), 0, 0)
     }
 
@@ -689,7 +719,7 @@ class CustomStyleActivity : AppCompatActivity() {
         textSize = 11f
         // ⚠️ 不能写 `lineSpacingExtra = ...` —— TextView 只有 getter，Kotlin 里它是只读 val
         setLineSpacing(dp(3f).toFloat(), 1f)
-        setTextColor(ContextCompat.getColor(this@CustomStyleActivity, R.color.sub))
+        setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
         setPadding(0, dp(10f), 0, 0)
     }
 

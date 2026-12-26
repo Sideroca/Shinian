@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/bg">
+    android:background="?attr/cBg">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -18,7 +18,7 @@
             android:layout_height="wrap_content"
             android:padding="6dp"
             android:text="‹ 返回"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="14sp" />
 
         <TextView
@@ -26,7 +26,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:text="外观"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="20sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -47,7 +47,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="添加到："
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -66,7 +66,7 @@
                     android:paddingEnd="18dp"
                     android:paddingBottom="7dp"
                     android:text="页面"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="13sp" />
 
                 <TextView
@@ -80,7 +80,7 @@
                     android:paddingEnd="18dp"
                     android:paddingBottom="7dp"
                     android:text="笔记"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -89,7 +89,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="22dp"
                 android:text="壁纸："
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="12sp" />
 
             <HorizontalScrollView
@@ -110,7 +110,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="22dp"
                 android:text="遮罩浓度（把画面压淡一点，字更清楚）："
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -134,7 +134,7 @@
                     android:minWidth="44dp"
                     android:gravity="center"
                     android:text="0%"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -143,7 +143,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:text="选图后可取景裁剪（拖动 / 双指缩放）。壁纸与浓度按「页面 / 笔记」分别保存。"
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="11sp" />
         </LinearLayout>
     </ScrollView>

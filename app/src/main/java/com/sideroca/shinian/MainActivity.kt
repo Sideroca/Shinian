@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
 
     private var firstRows = true
     private var curPage = 1L
+    private var themeVersion = -1
     /** 非空 = 现在打开的是某个文件夹的画布页（新“文件夹首页”）；空 = 普通首页 */
     private var folderScope: String? = null
     private var autoNotePos = HashMap<Long, IntArray>()
@@ -141,6 +142,8 @@ class MainActivity : AppCompatActivity() {
     private var sPending: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
+        themeVersion = Themes.version
         super.onCreate(savedInstanceState)
         // 首页壁纸要铺到状态栏后面：单层 bgImage 画满整窗，状态栏透明。
         // 这是“状态栏继续显示壁纸、又不出现两层错位重影”的正解。
@@ -238,11 +241,10 @@ class MainActivity : AppCompatActivity() {
             }
         })
         // 正文字体 / 备份与恢复 / 回收站 已搬去外观页（它们本来就是"设置"）
-        // 整理：一键归位（清除自定义坐标，动画回网格）
-        findViewById<TextView>(R.id.btnTidy).setOnClickListener { tidyUp() }
-        // 长按「整理」→ 版式预览（架构阶段 3 的验证入口：只读，不写任何数据）
+        // 整理：短按 = 经典整理；长按 = 选择整理方式（经典 / 时间线）
+        findViewById<TextView>(R.id.btnTidy).setOnClickListener { tidyUp(TidyMode.CLASSIC) }
         findViewById<TextView>(R.id.btnTidy).setOnLongClickListener {
-            startActivity(Intent(this, LayoutPreviewActivity::class.java))
+            showTidyModeDialog()
             true
         }
         Touch.press(findViewById(R.id.btnTidy), 0.95f)
@@ -377,6 +379,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (themeVersion != Themes.version) {
+            themeVersion = Themes.version
+            recreate()
+            return
+        }
         if (!repoReady) return
         applyLook()
         if (this::holeView.isInitialized) holeView.cancelTransient()
@@ -735,7 +742,7 @@ class MainActivity : AppCompatActivity() {
                 textSize = 13.5f
                 setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
                 isClickable = true
-                setTextColor(ContextCompat.getColor(this@MainActivity, if (active) R.color.ink else R.color.sub))
+                setTextColor(Themes.color(this@MainActivity, if (active) R.attr.cInk else R.attr.cSub))
                 background = ContextCompat.getDrawable(
                     this@MainActivity,
                     if (active) R.drawable.bg_page_chip_on else R.drawable.bg_page_chip
@@ -771,7 +778,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 15f
             setPadding(dp(13f), dp(8f), dp(13f), dp(8f))
             isClickable = true
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cSub))
         }
         val alp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -794,8 +801,8 @@ class MainActivity : AppCompatActivity() {
         val input = EditText(this).apply {
             hint = "页面名（最多 8 个字）"
             isSingleLine = true
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@MainActivity, R.attr.cSub))
         }
         val wrap = LinearLayout(this)
         wrap.setPadding(dp(20f), dp(10f), dp(20f), 0)
@@ -831,7 +838,7 @@ class MainActivity : AppCompatActivity() {
                     val et = EditText(this).apply {
                         setText(p.name)
                         isSingleLine = true
-                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+                        setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
                     }
                     AlertDialog.Builder(this)
                         .setTitle("重命名页面")
@@ -1078,15 +1085,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun makeNoteBlock(n: Note): FrameLayout {
+        val wallIdx = n.wall.toIntOrNull()
+        val presetLightCard = wallIdx != null && wallIdx != 0
+        val inkColor = if (presetLightCard) 0xFF23201A.toInt() else Themes.color(this, R.attr.cInk)
+        val subColor = if (presetLightCard) 0xFF8D8370.toInt() else Themes.color(this, R.attr.cSub)
         val block = FrameLayout(this).apply {
             tag = n.id
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
             // 单篇笔记选了纸色预设时，卡片也跟着显示该颜色（只影响这一篇）
-            val wallIdx = n.wall.toIntOrNull()
             if (wallIdx != null) {
                 val d = Settings.presetDrawable(wallIdx, "note")
                 d.cornerRadius = dp(12f).toFloat()
-                d.setStroke(dp(1f), 0xFFE4E0D6.toInt())
+                d.setStroke(dp(1f), Themes.color(this@MainActivity, R.attr.cLine))
                 background = d
             }
             isClickable = true
@@ -1104,7 +1114,7 @@ class MainActivity : AppCompatActivity() {
         }
         val nameView = TextView(this).apply {
             text = viewLabel(n)
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+            setTextColor(inkColor)
             textSize = 16f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1115,7 +1125,7 @@ class MainActivity : AppCompatActivity() {
         if (plain.isNotEmpty()) {
             val excerpt = TextView(this).apply {
                 text = plain
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                setTextColor(subColor)
                 textSize = 11f
                 maxLines = 4
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1135,7 +1145,7 @@ class MainActivity : AppCompatActivity() {
         val date = TextView(this).apply {
             val df = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
             text = df.format(java.util.Date(n.updatedAt))
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            setTextColor(subColor)
             textSize = 11f
             letterSpacing = 0.08f
         }
@@ -1371,6 +1381,8 @@ class MainActivity : AppCompatActivity() {
         val folders: HashMap<String, IntArray>
     )
 
+    private enum class TidyMode { CLASSIC, TIMELINE }
+
     private fun computeTidyPlan(
         folders: List<FolderEntity>,
         notes: List<Note>,
@@ -1441,13 +1453,101 @@ class MainActivity : AppCompatActivity() {
         return TidyPlan(noteXY, folderXY)
     }
 
-    /** 整理：清除全部自定义坐标，动画回到网格 */
-    private fun tidyUp() {
+    /**
+     * 时间线整理：笔记和文件夹混在一起按 **创建时间** 升序，
+     * 从左到右（越靠左越早）；一行放不下就换行，行与行也是从上到下越来越晚。
+     */
+    private fun computeTimelinePlan(
+        folders: List<FolderEntity>,
+        notes: List<Note>,
+        deskW: Int,
+        deskH: Int
+    ): TidyPlan {
+        val noteXY = HashMap<Long, IntArray>()
+        val folderXY = HashMap<String, IntArray>()
+        if (deskW <= 0 || deskH <= 0) return TidyPlan(noteXY, folderXY)
+
+        // 分区：文件夹在上，笔记在下；各分区内部都按创建时间从早到晚、左早右晚
+        val folderItems = folders
+            .sortedWith(compareBy<FolderEntity>({ it.createdAt }, { it.name }))
+            .map { f ->
+                val sz = blockSizeOf(f.name, deskW)
+                TidyItem(null, f, sz[0], sz[1])
+            }
+        val noteItems = notes
+            .sortedWith(compareBy<Note>(
+                {
+                    when {
+                        it.createdAt > 0L -> it.createdAt
+                        it.updatedAt > 0L -> it.updatedAt
+                        else -> it.id
+                    }
+                },
+                { it.id }
+            ))
+            .map { n -> TidyItem(n, null, dp(150f), dp(138f)) }
+
+        val padX = dp(12f).toFloat()
+        val maxW = (deskW - padX * 2f).coerceAtLeast(dp(120f).toFloat())
+        val gapX = dp(12f).toFloat()
+        val gapY = dp(16f).toFloat()
+        var y = (deskH * 0.06f).coerceAtLeast(dp(8f).toFloat())
+        var row = ArrayList<TidyItem>()
+        var rowW = 0f
+
+        fun flushRow() {
+            if (row.isEmpty()) return
+            val rowH = row.maxOf { it.h }.toFloat()
+            var x = padX
+            for (it in row) {
+                val iy = (y + (rowH - it.h) / 2f).toInt()
+                if (it.note != null) {
+                    noteXY[it.note.id] = intArrayOf(x.toInt(), iy)
+                } else if (it.folder != null) {
+                    folderXY[it.folder.name] = intArrayOf(x.toInt(), iy)
+                }
+                x += it.w + gapX
+            }
+            y += rowH + gapY
+            row = ArrayList()
+            rowW = 0f
+        }
+
+        fun placeSection(items: List<TidyItem>) {
+            for (it in items) {
+                val needed = if (row.isEmpty()) it.w.toFloat() else rowW + gapX + it.w
+                if (row.isNotEmpty() && needed > maxW) flushRow()
+                rowW = if (row.isEmpty()) it.w.toFloat() else rowW + gapX + it.w
+                row.add(it)
+            }
+            // 换区必换行：保证笔记区整体在文件夹区下方
+            flushRow()
+        }
+        placeSection(folderItems)
+        placeSection(noteItems)
+        return TidyPlan(noteXY, folderXY)
+    }
+
+    private fun showTidyModeDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("选择整理方式")
+            .setItems(arrayOf("经典整理（圣诞树）", "时间线整理（按创建时间 · 左早右晚）")) { _, which ->
+                tidyUp(if (which == 0) TidyMode.CLASSIC else TidyMode.TIMELINE)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 整理：清除全部自定义坐标，按所选方式动画归位 */
+    private fun tidyUp(mode: TidyMode = TidyMode.CLASSIC) {
         val box = findViewById<FrameLayout>(R.id.rowsBox)
         if (box.width == 0) return
         val folders = scopeFolders()
         val notes = scopeNotes()
-        val plan = computeTidyPlan(folders, notes, box.width, canvasH(box))
+        val plan = when (mode) {
+            TidyMode.CLASSIC -> computeTidyPlan(folders, notes, box.width, canvasH(box))
+            TidyMode.TIMELINE -> computeTimelinePlan(folders, notes, box.width, canvasH(box))
+        }
 
         val moves = ArrayList<Triple<View, Float, Float>>()
         for (f in folders) {
@@ -1480,7 +1580,11 @@ class MainActivity : AppCompatActivity() {
         }
         // 整理完把视角收回；延迟要覆盖最后一个动画
         box.postDelayed({ fitCanvas(box) }, (380L + moves.size * 18L))
-        Toast.makeText(this, "已整理", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            if (mode == TidyMode.TIMELINE) "已按时间线整理" else "已整理",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     /**
@@ -1640,7 +1744,7 @@ class MainActivity : AppCompatActivity() {
             )
             val nameColor = FolderStyle.textColor(fill)
             val countColor =
-                if (fill == 0) ContextCompat.getColor(this@MainActivity, R.color.sub)
+                if (fill == 0) Themes.color(this@MainActivity, R.attr.cSub)
                 else (nameColor and 0x00FFFFFF) or (0xC8 shl 24)
             // ★ 名字必须完整显示：宽度不够就缩小字号，绝不省略成“两个字”
             val countText = String.format("%02d", count)
@@ -1704,7 +1808,7 @@ class MainActivity : AppCompatActivity() {
                 setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL))
                 // ★ 名字在形状**下方**的纸面上，不能用形状内部的自动字色
                 //   （绿底会算成白字，白字落在米白纸上 = 看起来标题消失）
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+                setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, namePx)
                 textScaleX = FolderStyle.fitTextScale(name, namePx, labelTextW)
                 setLineSpacing(0f, 0.95f)
@@ -1836,14 +1940,14 @@ class MainActivity : AppCompatActivity() {
         }
         val nameView = TextView(this).apply {
             text = name
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
             textSize = 15f
             maxLines = 1
             typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
         }
         val countView = TextView(this).apply {
             text = String.format("%02d", count)
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cSub))
             textSize = 10.5f
             letterSpacing = 0.1f
         }
@@ -2227,7 +2331,7 @@ class MainActivity : AppCompatActivity() {
         box.removeAllViews()
         val tv = TextView(this).apply {
             text = t
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cSub))
             textSize = 12.5f
             gravity = Gravity.CENTER
             setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
@@ -2267,7 +2371,7 @@ class MainActivity : AppCompatActivity() {
         val head = TextView(this).apply {
             text = if (folderHits.isEmpty()) "找到 " + results.size + " 条笔记"
             else "找到 " + results.size + " 条笔记 · " + folderHits.size + " 个文件夹"
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cSub))
             textSize = 11f
             setPadding(0, dp(6f), 0, dp(8f))
         }
@@ -2287,7 +2391,7 @@ class MainActivity : AppCompatActivity() {
             }
             val title = TextView(this).apply {
                 text = "文件夹 · " + f.name
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+                setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
                 textSize = 14f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -2295,7 +2399,7 @@ class MainActivity : AppCompatActivity() {
             }
             val meta = TextView(this).apply {
                 text = count.toString() + " 条笔记"
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                setTextColor(Themes.color(this@MainActivity, R.attr.cSub))
                 textSize = 10.5f
                 letterSpacing = 0.06f
                 setPadding(0, dp(4f), 0, 0)
@@ -2323,7 +2427,7 @@ class MainActivity : AppCompatActivity() {
             }
             val title = TextView(this).apply {
                 text = n.title.ifBlank { "无标题" }
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+                setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
                 textSize = 14f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -2331,7 +2435,7 @@ class MainActivity : AppCompatActivity() {
             }
             val snip = TextView(this).apply {
                 setText(buildSearchSnippet(n, q), TextView.BufferType.SPANNABLE)
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                setTextColor(Themes.color(this@MainActivity, R.attr.cSub))
                 textSize = 11.5f
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -2339,7 +2443,7 @@ class MainActivity : AppCompatActivity() {
             }
             val meta = TextView(this).apply {
                 text = n.folder
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+                setTextColor(Themes.color(this@MainActivity, R.attr.cSub))
                 textSize = 9f
                 letterSpacing = 0.08f
             }
@@ -2368,12 +2472,13 @@ class MainActivity : AppCompatActivity() {
         val seg = plain.substring(start, end)
         val sp = android.text.SpannableString(seg)
         val rel = idx - start
+        val accent = Themes.color(this@MainActivity, R.attr.cAccent)
         sp.setSpan(
-            android.text.style.BackgroundColorSpan(0x33B08D4F),
+            android.text.style.BackgroundColorSpan((accent and 0x00FFFFFF) or 0x33000000),
             rel, rel + q.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         sp.setSpan(
-            android.text.style.ForegroundColorSpan(0xFF8A6A2F.toInt()),
+            android.text.style.ForegroundColorSpan(accent),
             rel, rel + q.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         val prefix = if (start > 0) "…" else ""
@@ -2391,8 +2496,8 @@ class MainActivity : AppCompatActivity() {
         var mode = if (folderScope != null) 1 else 0
         val input = EditText(this).apply {
             isSingleLine = true
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
-            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.sub))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@MainActivity, R.attr.cSub))
         }
         val wrap = LinearLayout(this)
         wrap.setPadding(dp(20f), dp(10f), dp(20f), 0)
@@ -2411,7 +2516,7 @@ class MainActivity : AppCompatActivity() {
         }
         val titleTv = TextView(this).apply {
             textSize = 18f
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+            setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
             setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD))
         }
         val caret = android.widget.ImageView(this).apply {

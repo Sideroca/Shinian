@@ -27,6 +27,7 @@ import java.io.File
 class LookActivity : AppCompatActivity() {
 
     private lateinit var lookBar: LookBar
+    private var themeVersion = -1
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
@@ -60,6 +61,8 @@ class LookActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
+        themeVersion = Themes.version
         super.onCreate(savedInstanceState)
         Settings.init(this)
         Repo.init(this)
@@ -80,7 +83,7 @@ class LookActivity : AppCompatActivity() {
                 text = "外观"
                 textSize = 20f
                 typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
-                setTextColor(ContextCompat.getColor(this@LookActivity, R.color.ink))
+                setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
             },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
@@ -88,7 +91,7 @@ class LookActivity : AppCompatActivity() {
             TextView(this).apply {
                 text = "完成"
                 textSize = 15f
-                setTextColor(ContextCompat.getColor(this@LookActivity, R.color.accent))
+                setTextColor(Themes.color(this@LookActivity, R.attr.cAccent))
                 setPadding(dp(16f), dp(8f), dp(8f), dp(8f))
                 isClickable = true
                 setOnClickListener { finish() }
@@ -103,7 +106,7 @@ class LookActivity : AppCompatActivity() {
             setPadding(dp(22f), dp(18f), dp(22f), dp(40f))
         }
 
-        // 壁纸条 + 遮罩 / 透明 / 蒙层（LookBar 自己会建，含顶部实时预览）
+        // 壁纸条 + 遮罩 / 卡片浓度（LookBar 自己会建，含顶部实时预览）
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(inner)
         lookBar = LookBar(
@@ -114,32 +117,37 @@ class LookActivity : AppCompatActivity() {
             { Settings.customFile(this, "page") },
             { Settings.applyStatusBar(this, "page") },
             { pickWall.launch("image/*") },
-            "page",
-            "page"
+            cardOpTarget = "page"
         )
         lookBar.attach(inner)
 
-        body.addView(entry("文件夹按钮 · 形状 / 大小 / 颜色", R.color.ink) {
+        body.addView(entry("配色主题 · 64 套", R.attr.cInk) {
+            startActivity(Intent(this, ThemeActivity::class.java))
+        })
+        body.addView(entry("文件夹按钮 · 形状 / 大小 / 颜色", R.attr.cInk) {
             startActivity(Intent(this, ButtonStyleActivity::class.java))
         })
-        body.addView(entry("自定义外观 · 光标 / 音效 / 黑洞配色", R.color.ink) {
+        body.addView(entry("自定义外观 · 光标 / 音效 / 黑洞配色", R.attr.cInk) {
             startActivity(Intent(this, CustomStyleActivity::class.java))
         })
         body.addView(fontEntry())
         body.addView(sizeEntry())
         body.addView(strokeEntry())
-        body.addView(entry("备份与恢复", R.color.ink) { backupDialog() })
-        body.addView(entry("回收站", R.color.ink) {
+        body.addView(entry("备份与恢复", R.attr.cInk) { backupDialog() })
+        body.addView(entry("回收站", R.attr.cInk) {
             startActivity(Intent(this, TrashActivity::class.java))
         })
         // 直接入口，不用再进「备份与恢复」里找
-        body.addView(entry("运行日志 · 复制给 AI", R.color.ink) {
+        body.addView(entry("运行日志 · 复制给 AI", R.attr.cInk) {
             startActivity(Intent(this, LogActivity::class.java))
         })
-        body.addView(entry("✨ 发光实验室 · 正文效果预览", R.color.accent) {
+        body.addView(entry("版式预览 · 曲面实验", R.attr.cAccent) {
+            startActivity(Intent(this, LayoutPreviewActivity::class.java))
+        })
+        body.addView(entry("✨ 发光实验室 · 正文效果预览", R.attr.cAccent) {
             startActivity(Intent(this, GlowLabActivity::class.java))
         })
-        body.addView(entry("🧪 试验田 · 物理实验", R.color.accent) {
+        body.addView(entry("🧪 试验田 · 物理实验", R.attr.cAccent) {
             startActivity(Intent(this, ExperimentActivity::class.java))
         })
 
@@ -153,6 +161,11 @@ class LookActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (themeVersion != Themes.version) {
+            themeVersion = Themes.version
+            recreate()
+            return
+        }
         Settings.applyStatusBar(this, "page")
         updateFontLabel()          // 从字体对话框回来时刷新标签
         updateSizeLabel()
@@ -162,14 +175,14 @@ class LookActivity : AppCompatActivity() {
 
     private fun divider() = View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f))
-        setBackgroundColor(0xFFE6DDC6.toInt())
+        setBackgroundColor(Themes.color(this@LookActivity, R.attr.cLine))
     }
 
-    private fun entry(label: String, colorRes: Int, action: () -> Unit): TextView =
+    private fun entry(label: String, colorAttr: Int, action: () -> Unit): TextView =
         TextView(this).apply {
             text = label
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@LookActivity, colorRes))
+            setTextColor(Themes.color(this@LookActivity, colorAttr))
             setPadding(0, dp(14f), 0, dp(14f))
             isClickable = true
             setOnClickListener { action() }
@@ -197,7 +210,7 @@ class LookActivity : AppCompatActivity() {
     // ───────────────────────── 正文字体 ─────────────────────────
 
     private fun fontEntry(): TextView {
-        val tv = entry("", R.color.ink) { fontDialog() }
+        val tv = entry("", R.attr.cInk) { fontDialog() }
         fontLabel = tv
         updateFontLabel()
         return tv
@@ -230,7 +243,7 @@ class LookActivity : AppCompatActivity() {
     private var sizeLabel: TextView? = null
 
     private fun sizeEntry(): TextView {
-        val tv = entry("", R.color.ink) { sizeDialog() }
+        val tv = entry("", R.attr.cInk) { sizeDialog() }
         sizeLabel = tv
         updateSizeLabel()
         return tv
@@ -250,7 +263,7 @@ class LookActivity : AppCompatActivity() {
         val label = TextView(this).apply {
             text = "默认字号：" + Settings.noteFontSize().toInt() + "sp"
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@LookActivity, R.color.ink))
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
         }
         val seek = android.widget.SeekBar(this).apply {
             max = maxSp - minSp
@@ -261,7 +274,7 @@ class LookActivity : AppCompatActivity() {
         wrap.addView(TextView(this).apply {
             text = "只影响笔记正文的默认大小（12–24sp，默认 15sp）。单篇里用 A+/A- 局部调整不受影响。"
             textSize = 11.5f
-            setTextColor(ContextCompat.getColor(this@LookActivity, R.color.sub))
+            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
             setPadding(0, dp(2f), 0, 0)
         })
         Ratchet.attach(seek, 1, {
@@ -285,7 +298,7 @@ class LookActivity : AppCompatActivity() {
     private var strokeLabel: TextView? = null
 
     private fun strokeEntry(): TextView {
-        val tv = entry("", R.color.ink) { strokeDialog() }
+        val tv = entry("", R.attr.cInk) { strokeDialog() }
         strokeLabel = tv
         updateStrokeLabel()
         return tv
@@ -303,7 +316,7 @@ class LookActivity : AppCompatActivity() {
         val label = TextView(this).apply {
             text = "笔画粗细：" + Settings.bodyStroke() + "%"
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@LookActivity, R.color.ink))
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
         }
         val seek = android.widget.SeekBar(this).apply {
             max = 8
@@ -314,7 +327,7 @@ class LookActivity : AppCompatActivity() {
         wrap.addView(TextView(this).apply {
             text = "0% = 字体原样；2–4% 有轻微重墨感；过高会糊住小字。"
             textSize = 11.5f
-            setTextColor(ContextCompat.getColor(this@LookActivity, R.color.sub))
+            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
             setPadding(0, dp(2f), 0, 0)
         })
         Ratchet.attach(seek, 1, {

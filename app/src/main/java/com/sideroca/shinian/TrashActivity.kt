@@ -17,6 +17,7 @@ class TrashActivity : AppCompatActivity() {
     private lateinit var box: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
         Repo.init(this)
@@ -35,7 +36,7 @@ class TrashActivity : AppCompatActivity() {
         if (list.isEmpty()) {
             val tv = TextView(this).apply {
                 text = "回收站是空的"
-                setTextColor(ContextCompat.getColor(this@TrashActivity, R.color.sub))
+                setTextColor(Themes.color(this@TrashActivity, R.attr.cSub))
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setPadding(dp(20f), dp(40f), dp(20f), dp(20f))
@@ -54,7 +55,7 @@ class TrashActivity : AppCompatActivity() {
             }
             val title = TextView(this).apply {
                 text = n.title.ifBlank { "无标题" }
-                setTextColor(ContextCompat.getColor(this@TrashActivity, R.color.ink))
+                setTextColor(Themes.color(this@TrashActivity, R.attr.cInk))
                 textSize = 14f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -62,7 +63,7 @@ class TrashActivity : AppCompatActivity() {
             }
             val meta = TextView(this).apply {
                 text = "于 " + df.format(java.util.Date(n.deletedAt)) + " 删除 · 原在「" + n.folder + "」"
-                setTextColor(ContextCompat.getColor(this@TrashActivity, R.color.sub))
+                setTextColor(Themes.color(this@TrashActivity, R.attr.cSub))
                 textSize = 9.5f
                 setPadding(0, dp(4f), 0, 0)
             }

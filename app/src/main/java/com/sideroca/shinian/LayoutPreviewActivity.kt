@@ -39,6 +39,7 @@ class LayoutPreviewActivity : AppCompatActivity() {
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
         Repo.init(this)
@@ -79,7 +80,7 @@ class LayoutPreviewActivity : AppCompatActivity() {
 
         tip = TextView(this).apply {
             textSize = 10.5f
-            setTextColor(0xFF8D8370.toInt())
+            setTextColor(Themes.color(this@LayoutPreviewActivity, R.attr.cSub))
             gravity = Gravity.CENTER
             setPadding(dp(8f), 0, dp(8f), dp(6f))
         }
@@ -197,7 +198,7 @@ class LayoutPreviewActivity : AppCompatActivity() {
             text = label
             textSize = 12f
             gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(this@LayoutPreviewActivity, R.color.ink))
+            setTextColor(Themes.color(this@LayoutPreviewActivity, R.attr.cInk))
             background = ContextCompat.getDrawable(this@LayoutPreviewActivity, R.drawable.bg_btn_line)
             isClickable = true
             setOnClickListener { action() }

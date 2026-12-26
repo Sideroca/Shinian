@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 拾念主题语义槽（由 64 套配色主题 / 默认纸色提供） -->
+    <attr name="cBg" format="color" />
+    <attr name="cCard" format="color" />
+    <attr name="cAccent" format="color" />
+    <attr name="cInk" format="color" />
+    <attr name="cSub" format="color" />
+    <attr name="cLine" format="color" />
+    <attr name="cPanel" format="color" />
+    <attr name="cNoteInk" format="color" />
+    <attr name="cRed" format="color" />
+</resources>

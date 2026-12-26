@@ -25,6 +25,7 @@ class LogActivity : AppCompatActivity() {
     private fun dp(v: Float) = (v * d).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
 
@@ -51,7 +52,7 @@ class LogActivity : AppCompatActivity() {
         val head = TextView(this).apply {
             text = Logs.header(this@LogActivity)
             textSize = 10f
-            setTextColor(0xFF8D8370.toInt())
+            setTextColor(Themes.color(this@LogActivity, R.attr.cSub))
             typeface = android.graphics.Typeface.MONOSPACE
             setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
         }
@@ -59,7 +60,7 @@ class LogActivity : AppCompatActivity() {
 
         box = TextView(this).apply {
             textSize = 10f
-            setTextColor(0xFF23201A.toInt())
+            setTextColor(Themes.color(this@LogActivity, R.attr.cInk))
             typeface = android.graphics.Typeface.MONOSPACE
             setTextIsSelectable(true)
             setPadding(dp(4f), dp(2f), dp(4f), dp(20f))
@@ -81,7 +82,7 @@ class LogActivity : AppCompatActivity() {
         text = label
         textSize = 12f
         gravity = Gravity.CENTER
-        setTextColor(0xFF23201A.toInt())
+        setTextColor(Themes.color(this@LogActivity, R.attr.cInk))
         background = ContextCompat.getDrawable(this@LogActivity, R.drawable.bg_btn_line)
         isClickable = true
         setOnClickListener { action() }

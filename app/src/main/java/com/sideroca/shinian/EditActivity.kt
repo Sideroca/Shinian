@@ -46,6 +46,8 @@ class EditActivity : AppCompatActivity() {
 
     private var noteId = -1L
     private var noteWall = ""
+    /** 当前这篇笔记实际采用的正文基准字号（sp）；改过字号的笔记会被冻结，不跟随全局默认 */
+    private var noteBaseSizeSp = 15f
     /** 透传用：原文里「本类读不懂的键」，保存时原样带回去 */
     private var extraJson: org.json.JSONObject? = null
     private lateinit var etTitle: EditText
@@ -138,6 +140,7 @@ class EditActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_edit)
         Settings.init(this)
@@ -201,8 +204,10 @@ class EditActivity : AppCompatActivity() {
         val tfBody = Fonts.typeface(this, Settings.editorFont())
         etTitle.typeface = tfBody
         etContent.typeface = tfBody
-        // 笔记正文默认字号（设置页可调，默认 15sp）
-        etContent.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Settings.noteFontSize())
+        // 笔记正文基准字号：没改过字号的笔记跟随设置页默认；内部改过字号的笔记用冻结值，不受全局默认变化影响
+        noteBaseSizeSp = resolveNoteBaseSize(etContent.text)
+        etContent.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, noteBaseSizeSp)
+        applyEditorTextColors()
         applyBodyStroke()
 
         // 燃烧特效（闪译同款，编辑框内自绘）＋ 轻微噼啪声
@@ -259,6 +264,9 @@ class EditActivity : AppCompatActivity() {
         lookBar.attach(lookInner)
         findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }
         findViewById<ImageView>(R.id.tvRedo).setOnClickListener { redo() }
+        val editIconTint = Themes.color(this, R.attr.cInk)
+        findViewById<ImageView>(R.id.tvUndo).setColorFilter(editIconTint)
+        findViewById<ImageView>(R.id.tvRedo).setColorFilter(editIconTint)
 
         prevSnap = snapshot()
 
@@ -452,7 +460,7 @@ class EditActivity : AppCompatActivity() {
             textSize = (if (single) 17f else 13f) * scale
             maxLines = 1
             gravity = android.view.Gravity.CENTER
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
             // 无衬线：这些是"图标"不是"正文"，衬线会显得像文字
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
             if (single) setPadding(0, 0, 0, dp(2f))      // 给下划线留一点下方空间
@@ -605,7 +613,7 @@ class EditActivity : AppCompatActivity() {
         val label = TextView(this).apply {
             text = title + "：" + value
             textSize = 11.5f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
         }
         val seek = android.widget.SeekBar(this).apply {
             this.max = max
@@ -615,7 +623,7 @@ class EditActivity : AppCompatActivity() {
             text = "▾"
             textSize = 12f
             gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
         }
         wrap.addView(label)
         wrap.addView(seek)
@@ -730,11 +738,38 @@ class EditActivity : AppCompatActivity() {
         }
     }
 
+    /** 这篇笔记的正文是否已经有过相对字号 span（= 内部字号被手动改过） */
+    private fun hasManualFontSize(t: CharSequence?): Boolean {
+        if (t !is Spanned || t.isEmpty()) return false
+        return t.getSpans(0, t.length, RelativeSizeSpan::class.java).isNotEmpty() ||
+            t.getSpans(0, t.length, ParagraphSizeHintSpan::class.java).isNotEmpty()
+    }
+
+    /**
+     * 没改过字号 → 跟随设置页的全局默认；
+     * 改过字号 → 用第一次改动时冻结的基准（旧笔记没有冻结记录时按当时固定的 15sp 处理）。
+     */
+    private fun resolveNoteBaseSize(t: CharSequence?): Float {
+        if (!hasManualFontSize(t)) return Settings.noteFontSize()
+        val stored = Settings.noteFontBase(noteId)
+        if (stored > 0f) return stored
+        Settings.setNoteFontBase(noteId, 15f)
+        return 15f
+    }
+
+    /** 第一次在这篇笔记里改字号时把当前基准冻结，之后全局默认再变也不影响它 */
+    private fun freezeNoteBaseIfNeeded() {
+        if (Settings.noteFontBase(noteId) <= 0f) {
+            Settings.setNoteFontBase(noteId, noteBaseSizeSp)
+        }
+    }
+
     private fun changeSize(up: Boolean) {
         commit()
         val t = etContent.text
         val (a, b) = selRange()
         if (a >= b) return
+        freezeNoteBaseIfNeeded()
         // ★ 基准字号 = **选区起点那个字实际用的字号**（多个 span 同时覆盖时按渲染规则相乘）。
         //   空段落（a==b）没有字可读，才用 curSize 连续加减档。
         val atA = t.getSpans(a, (a + 1).coerceAtMost(t.length), RelativeSizeSpan::class.java)
@@ -901,7 +936,7 @@ class EditActivity : AppCompatActivity() {
             textSize = 13f
             gravity = Gravity.CENTER
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
             setOnClickListener {
@@ -921,7 +956,7 @@ class EditActivity : AppCompatActivity() {
         wrap.addView(TextView(this).apply {
             text = "常用"
             textSize = 11f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
             setPadding(0, dp(6f), 0, 0)
         })
         val quickRow = LinearLayout(this).apply {
@@ -946,7 +981,7 @@ class EditActivity : AppCompatActivity() {
                     textSize = 8.5f
                     maxLines = 1
                     gravity = Gravity.CENTER
-                    setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                    setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
                 })
             }
             quickRow.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -956,7 +991,7 @@ class EditActivity : AppCompatActivity() {
         wrap.addView(TextView(this).apply {
             text = "更多传统色"
             textSize = 11f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
             setPadding(0, dp(2f), 0, 0)
         })
         val perRow = 5
@@ -986,7 +1021,7 @@ class EditActivity : AppCompatActivity() {
                     maxLines = 1
                     gravity = Gravity.CENTER
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                    setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
                 })
             }
             row!!.addView(
@@ -1001,7 +1036,7 @@ class EditActivity : AppCompatActivity() {
             textSize = 13f
             gravity = Gravity.CENTER
             setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.accent))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cAccent))
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
             setOnClickListener {
@@ -1076,7 +1111,7 @@ class EditActivity : AppCompatActivity() {
             row.addView(TextView(this).apply {
                 text = name
                 textSize = 12f
-                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
                 gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(dp(20f), LinearLayout.LayoutParams.WRAP_CONTENT))
             row.addView(bar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1084,7 +1119,7 @@ class EditActivity : AppCompatActivity() {
                 text = "0"
                 textSize = 11f
                 gravity = Gravity.END
-                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
                 tag = name + "_value"
             }, LinearLayout.LayoutParams(dp(36f), LinearLayout.LayoutParams.WRAP_CONTENT))
             return row
@@ -1096,7 +1131,7 @@ class EditActivity : AppCompatActivity() {
         wrap.addView(rg)
         wrap.addView(rb)
 
-        var color = 0xFF23201A.toInt()
+        var color = Themes.color(this@EditActivity, R.attr.cInk)
         var syncing = false
 
         fun valueText(row: LinearLayout, v: Int) {
@@ -1158,7 +1193,7 @@ class EditActivity : AppCompatActivity() {
             wrap.addView(TextView(this).apply {
                 text = "最近使用"
                 textSize = 11.5f
-                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
                 setPadding(0, dp(8f), 0, dp(2f))
             })
             val row = LinearLayout(this).apply {
@@ -1186,9 +1221,9 @@ class EditActivity : AppCompatActivity() {
             etContent.text.getSpans(
                 selectedForColor()!!.first, selectedForColor()!!.second,
                 TextColorSpan::class.java
-            ).firstOrNull()?.color ?: 0xFF262626.toInt()
+            ).firstOrNull()?.color ?: Themes.color(this@EditActivity, R.attr.cNoteInk)
         } else {
-            if (curTextColor != 0) curTextColor else 0xFF262626.toInt()
+            if (curTextColor != 0) curTextColor else Themes.color(this@EditActivity, R.attr.cNoteInk)
         })
 
         val dlg = AlertDialog.Builder(this)
@@ -1236,7 +1271,7 @@ class EditActivity : AppCompatActivity() {
 
     private fun updateTextColorButton() {
         btnTextColor?.setTextColor(
-            if (curTextColor == 0) ContextCompat.getColor(this, R.color.note_ink)
+            if (curTextColor == 0) Themes.color(this, R.attr.cNoteInk)
             else curTextColor
         )
     }
@@ -1362,7 +1397,7 @@ class EditActivity : AppCompatActivity() {
             wrap.addView(TextView(this).apply {
                 text = s
                 textSize = 11.5f
-                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+                setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
                 setPadding(0, dp(2f), 0, dp(6f))
             })
         }
@@ -1372,7 +1407,7 @@ class EditActivity : AppCompatActivity() {
                 textSize = 13.5f
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
-                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+                setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
                 background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
                 isClickable = true
                 setOnClickListener { run() }
@@ -1403,7 +1438,7 @@ class EditActivity : AppCompatActivity() {
         wrap.addView(TextView(this).apply {
             text = "自定义查找替换"
             textSize = 12.5f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
             setPadding(0, dp(10f), 0, dp(4f))
         })
         val find = EditText(this).apply {
@@ -1421,12 +1456,12 @@ class EditActivity : AppCompatActivity() {
         val regex = android.widget.CheckBox(this).apply {
             text = "按正则表达式查找"
             textSize = 12f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
         }
         val countLabel = TextView(this).apply {
             text = "找到 0 处"
             textSize = 11.5f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
             setPadding(0, dp(2f), 0, dp(4f))
         }
         fun updateCount() {
@@ -1454,7 +1489,7 @@ class EditActivity : AppCompatActivity() {
             textSize = 13.5f
             gravity = Gravity.CENTER
             setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.accent))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cAccent))
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
             setOnClickListener {
@@ -1864,7 +1899,7 @@ class EditActivity : AppCompatActivity() {
         val widthLabel = TextView(this).apply {
             text = "宽度"
             textSize = 12f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
             setPadding(0, 0, 0, dp(2f))
         }
         wrap.addView(
@@ -1914,7 +1949,7 @@ class EditActivity : AppCompatActivity() {
                 textSize = 13f
                 gravity = android.view.Gravity.CENTER
                 setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-                setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+                setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
                 background = ContextCompat.getDrawable(
                     this@EditActivity,
                     if (span.mode == value) R.drawable.bg_chip_on else R.drawable.bg_btn_line
@@ -1944,7 +1979,7 @@ class EditActivity : AppCompatActivity() {
             textSize = 13f
             gravity = android.view.Gravity.CENTER
             setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
             background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
             isClickable = true
         }
@@ -1964,14 +1999,14 @@ class EditActivity : AppCompatActivity() {
         val delBtn = TextView(this).apply {
             text = "删除图片"
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.red))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cRed))
             setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
             isClickable = true
         }
         val viewBtn = TextView(this).apply {
             text = "查看全图"
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.accent))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cAccent))
             setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
             isClickable = true
         }
@@ -2172,7 +2207,7 @@ class EditActivity : AppCompatActivity() {
             val tfTitle = android.graphics.Typeface.create(tfBody, android.graphics.Typeface.BOLD)
             val titleTv = TextView(this).apply {
                 text = etTitle.text.toString().ifBlank { "无标题" }
-                setTextColor(0xFF23201A.toInt())
+                setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(30f).toFloat())
                 setTypeface(tfTitle)
                 maxLines = 3
@@ -2192,7 +2227,7 @@ class EditActivity : AppCompatActivity() {
                     }
                 }
                 setText(shareBody, TextView.BufferType.SPANNABLE)
-                setTextColor(0xFF3A352B.toInt())
+                setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(17f).toFloat())
                 setTypeface(tfBody)
                 setLineSpacing(dp(5f).toFloat(), 1.02f)
@@ -2219,7 +2254,7 @@ class EditActivity : AppCompatActivity() {
             bodyTv.draw(c)
             c.restore()
             val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF8D8370.toInt()
+                color = Themes.color(this@EditActivity, R.attr.cSub)
                 textSize = dp(13f).toFloat()
                 typeface = tfBody
             }
@@ -2872,7 +2907,7 @@ class EditActivity : AppCompatActivity() {
         val label = TextView(this).apply {
             text = "段落间距：" + Settings.paraGap()
             textSize = 14f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.ink))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
         }
         val slider = android.widget.SeekBar(this).apply {
             max = 90
@@ -2883,7 +2918,7 @@ class EditActivity : AppCompatActivity() {
         val hint = TextView(this).apply {
             text = "只改回车/空行处，段内行距不变 · 默认 50"
             textSize = 11.5f
-            setTextColor(ContextCompat.getColor(this@EditActivity, R.color.sub))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cSub))
             setPadding(0, dp(2f), 0, 0)
         }
         wrap.addView(hint)
@@ -3026,6 +3061,20 @@ class EditActivity : AppCompatActivity() {
         findViewById<View>(R.id.bgBase).visibility = View.GONE
         findViewById<View>(R.id.bgImage).visibility = View.GONE
         findViewById<View>(R.id.bgScrim).visibility = View.GONE
+        applyEditorTextColors()
+    }
+
+    /** 浅色预设纸（米白/暖黄…）固定配深色字；跟随主题的默认纸（无/主题底）用主题字色 */
+    private fun applyEditorTextColors() {
+        if (!::etContent.isInitialized || !::etTitle.isInitialized) return
+        val w = noteWall.toIntOrNull()
+        val lightFixed = w != null && w != 0
+        val ink = if (lightFixed) 0xFF23201A.toInt() else Themes.color(this, R.attr.cNoteInk)
+        val sub = if (lightFixed) 0xFF8D8370.toInt() else Themes.color(this, R.attr.cSub)
+        etTitle.setTextColor(ink)
+        etContent.setTextColor(ink)
+        etTitle.setHintTextColor(sub)
+        etContent.setHintTextColor(sub)
     }
 
     private var lastLookTap = 0L

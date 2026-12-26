@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
+    android:background="?attr/cBg"
     android:orientation="vertical"
     android:paddingTop="22dp">
 
@@ -20,7 +20,7 @@
             android:layout_height="wrap_content"
             android:padding="8dp"
             android:text="‹ 返回"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="14sp" />
 
         <TextView
@@ -29,7 +29,7 @@
             android:layout_marginStart="6dp"
             android:fontFamily="serif"
             android:text="自定义外观"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="20sp" />
     </LinearLayout>
 
@@ -53,7 +53,7 @@
                 android:layout_height="wrap_content"
                 android:letterSpacing="0.1"
                 android:text="编辑器光标"
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="11sp" />
 
             <LinearLayout
@@ -77,7 +77,7 @@
                     android:layout_marginStart="6dp"
                     android:fontFamily="serif"
                     android:text="拾念"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="22sp" />
             </LinearLayout>
 
@@ -86,7 +86,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="11sp" />
 
             <LinearLayout
@@ -105,7 +105,7 @@
                     android:paddingEnd="14dp"
                     android:paddingBottom="8dp"
                     android:text="导入图片…"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="13sp" />
 
                 <TextView
@@ -119,7 +119,7 @@
                     android:paddingEnd="14dp"
                     android:paddingBottom="8dp"
                     android:text="火把（内置）"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="13sp" />
 
                 <TextView
@@ -133,7 +133,7 @@
                     android:paddingEnd="14dp"
                     android:paddingBottom="8dp"
                     android:text="系统默认"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -143,7 +143,7 @@
                 android:layout_marginTop="10dp"
                 android:lineSpacingExtra="3dp"
                 android:text="提示：光标图片建议用竖长比例（高:宽 ≥ 3:1，如「火焰+木杆」那种）；导入后会等比缩放（高 ≤132px）。"
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="11sp" />
 
             <TextView
@@ -152,7 +152,7 @@
                 android:layout_marginTop="24dp"
                 android:letterSpacing="0.1"
                 android:text="删除音效"
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="11sp" />
 
             <LinearLayout
@@ -171,7 +171,7 @@
                     android:paddingEnd="14dp"
                     android:paddingBottom="8dp"
                     android:text="试听"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="13sp" />
 
                 <TextView
@@ -185,7 +185,7 @@
                     android:paddingEnd="14dp"
                     android:paddingBottom="8dp"
                     android:text="导入音频…"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="13sp" />
 
                 <TextView
@@ -199,7 +199,7 @@
                     android:paddingEnd="14dp"
                     android:paddingBottom="8dp"
                     android:text="恢复默认"
-                    android:textColor="@color/ink"
+                    android:textColor="?attr/cInk"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -208,7 +208,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="11sp" />
 
             <TextView
@@ -217,7 +217,7 @@
                 android:layout_marginTop="10dp"
                 android:lineSpacingExtra="3dp"
                 android:text="支持 mp3 / ogg / wav / m4a；默认音效是「篝火噼啪」。\n练习田里的音效候选文件就在工作区「拾念/垃圾桶参考/第四批-火把与音效/」里，可直接导入。"
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="11sp" />
         </LinearLayout>
     </ScrollView>

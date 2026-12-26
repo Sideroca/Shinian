@@ -7,7 +7,7 @@
         android:id="@+id/bgBase"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/bg" />
+        android:background="?attr/cBg" />
 
     <ImageView
         android:id="@+id/bgImage"
@@ -40,7 +40,7 @@
             android:layout_height="wrap_content"
             android:padding="6dp"
             android:text="‹ 返回"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="14sp" />
 
         <TextView
@@ -50,7 +50,7 @@
             android:layout_marginStart="10dp"
             android:fontFamily="serif"
             android:text="剧情"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="22sp" />
 
         <TextView
@@ -59,7 +59,7 @@
             android:layout_height="wrap_content"
             android:padding="6dp"
             android:text="✕"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="18sp"
             android:visibility="gone" />
 
@@ -69,7 +69,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="已选择 1 项"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="20sp"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -90,7 +90,7 @@
             android:minHeight="48dp"
             android:padding="10dp"
             android:text="外观"
-            android:textColor="@color/ink"
+            android:textColor="?attr/cInk"
             android:textSize="14sp" />
 </LinearLayout>
 
@@ -109,7 +109,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:background="@color/panel"
+        android:background="?attr/cPanel"
         android:paddingTop="8dp"
         android:paddingBottom="10dp"
         android:visibility="gone">
@@ -134,7 +134,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
                 android:text="设为隐私"
-                android:textColor="@color/ink"
+                android:textColor="?attr/cInk"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -158,7 +158,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
                 android:text="置顶"
-                android:textColor="@color/ink"
+                android:textColor="?attr/cInk"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -182,7 +182,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
                 android:text="移动到"
-                android:textColor="@color/ink"
+                android:textColor="?attr/cInk"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -206,7 +206,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
                 android:text="删除"
-                android:textColor="@color/ink"
+                android:textColor="?attr/cInk"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
@@ -224,7 +224,7 @@
         android:gravity="center"
         android:paddingBottom="4dp"
         android:text="＋"
-        android:textColor="@color/ink"
+        android:textColor="?attr/cInk"
         android:textSize="22sp" />
     
 
@@ -233,14 +233,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="#F5FBF8F0"
+        android:background="?attr/cPanel"
         android:orientation="vertical"
         android:visibility="gone">
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="@color/line" />
+            android:background="?attr/cLine" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -256,7 +256,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="外观 · 堆叠页"
-                android:textColor="@color/sub"
+                android:textColor="?attr/cSub"
                 android:textSize="11sp" />
 
             <TextView
@@ -265,7 +265,7 @@
                 android:layout_height="wrap_content"
                 android:padding="8dp"
                 android:text="收起"
-                android:textColor="@color/ink"
+                android:textColor="?attr/cInk"
                 android:textSize="13sp" />
         </LinearLayout>
 

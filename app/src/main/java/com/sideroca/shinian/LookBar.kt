@@ -96,7 +96,7 @@ class LookBar(
             val card = View(activity).apply {
                 background = GradientDrawable().apply {
                     cornerRadius = 9 * d
-                    setColor(Settings.paperColor("note"))
+                    setColor(Themes.color(activity, R.attr.cCard))
                 }
                 alpha = op / 255f
             }
@@ -177,16 +177,18 @@ class LookBar(
         val sr = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10f), 0, 0)
+            setPadding(0, dp(16f), 0, dp(4f))
         }
         val t1 = TextView(activity).apply {
             text = "遮罩"
             textSize = 12f
-            minWidth = dp(40f)
-            setTextColor(ContextCompat.getColor(activity, R.color.sub))
+            minWidth = dp(54f)
+            setTextColor(Themes.color(activity, R.attr.cSub))
         }
         sr.addView(t1)
-        val sb = SeekBar(activity)
+        val sb = SeekBar(activity).apply {
+            setPadding(dp(4f), dp(10f), dp(4f), dp(10f))
+        }
         sb.max = 100
         sb.progress = currentScrim()
         val lpSb = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -195,7 +197,7 @@ class LookBar(
         val tv = TextView(activity).apply {
             text = currentScrim().toString() + "%"
             textSize = 12f
-            setTextColor(ContextCompat.getColor(activity, R.color.ink))
+            setTextColor(Themes.color(activity, R.attr.cInk))
             minWidth = dp(42f)
             gravity = Gravity.CENTER
         }
@@ -213,16 +215,18 @@ class LookBar(
             val cr = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6f), 0, 0)
+                setPadding(0, dp(16f), 0, dp(4f))
             }
             val ct1 = TextView(activity).apply {
-                text = "透明"
+                text = "卡片浓度"
                 textSize = 12f
-                minWidth = dp(40f)
-                setTextColor(ContextCompat.getColor(activity, R.color.sub))
+                minWidth = dp(54f)
+                setTextColor(Themes.color(activity, R.attr.cSub))
             }
             cr.addView(ct1)
-            val cb = SeekBar(activity)
+            val cb = SeekBar(activity).apply {
+                setPadding(dp(4f), dp(10f), dp(4f), dp(10f))
+            }
             cb.max = 100
             cb.progress = Settings.cardOpacity(cardOpTarget)
             val lpCb = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -231,7 +235,7 @@ class LookBar(
             val ctv = TextView(activity).apply {
                 text = Settings.cardOpacity(cardOpTarget).toString() + "%"
                 textSize = 12f
-                setTextColor(ContextCompat.getColor(activity, R.color.ink))
+                setTextColor(Themes.color(activity, R.attr.cInk))
                 minWidth = dp(42f)
                 gravity = Gravity.CENTER
             }
@@ -257,7 +261,7 @@ class LookBar(
                 text = "蒙层"
                 textSize = 12f
                 minWidth = dp(40f)
-                setTextColor(ContextCompat.getColor(activity, R.color.sub))
+                setTextColor(Themes.color(activity, R.attr.cSub))
             }
             mr.addView(mt)
             val mb = SeekBar(activity)
@@ -269,7 +273,7 @@ class LookBar(
             val mtv = TextView(activity).apply {
                 text = Settings.cardScrim(cardScrimTarget).toString() + "%"
                 textSize = 12f
-                setTextColor(ContextCompat.getColor(activity, R.color.ink))
+                setTextColor(Themes.color(activity, R.attr.cInk))
                 minWidth = dp(42f)
                 gravity = Gravity.CENTER
             }
@@ -300,11 +304,15 @@ class LookBar(
         }
         val box = View(activity)
         box.layoutParams = LinearLayout.LayoutParams(dp(92f), dp(164f))
-        box.background = Settings.boxDrawable(i, sel, d, scrimTarget)
+        box.background = Settings.boxDrawable(
+            i, sel, d, scrimTarget,
+            lineColor = Themes.color(activity, R.attr.cLine),
+            accentColor = Themes.color(activity, R.attr.cAccent)
+        )
         val lab = TextView(activity).apply {
             text = name
             textSize = 10f
-            setTextColor(ContextCompat.getColor(activity, if (sel) R.color.accent else R.color.ink))
+            setTextColor(Themes.color(activity, if (sel) R.attr.cAccent else R.attr.cInk))
         }
         lab.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -373,7 +381,7 @@ class LookBar(
         val lab = TextView(activity).apply {
             text = name
             textSize = 10f
-            setTextColor(ContextCompat.getColor(activity, if (sel) R.color.accent else R.color.ink))
+            setTextColor(Themes.color(activity, if (sel) R.attr.cAccent else R.attr.cInk))
         }
         lab.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -428,7 +436,7 @@ class LookBar(
                 text = "＋"
                 textSize = 26f
                 gravity = Gravity.CENTER
-                setTextColor(ContextCompat.getColor(activity, R.color.sub))
+                setTextColor(Themes.color(activity, R.attr.cSub))
             }
             holder.addView(plus, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -438,7 +446,7 @@ class LookBar(
         val lab = TextView(activity).apply {
             text = "相册"
             textSize = 10f
-            setTextColor(ContextCompat.getColor(activity, if (sel) R.color.accent else R.color.ink))
+            setTextColor(Themes.color(activity, if (sel) R.attr.cAccent else R.attr.cInk))
         }
         lab.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,

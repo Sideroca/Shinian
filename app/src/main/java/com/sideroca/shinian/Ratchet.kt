@@ -28,7 +28,7 @@ object Ratchet {
         val d = sb.resources.displayMetrics.density
         val thumb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(ContextCompat.getColor(sb.context, R.color.ink))
+            setColor(Themes.color(sb.context, R.attr.cInk))
             setStroke((d).toInt().coerceAtLeast(1), 0x22000000)
             setSize((14f * d).toInt().coerceAtLeast(1), (14f * d).toInt().coerceAtLeast(1))
         }

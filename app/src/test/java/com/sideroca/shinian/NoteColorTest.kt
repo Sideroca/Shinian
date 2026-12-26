@@ -63,6 +63,16 @@ class NoteColorTest {
     }
 
     @Test
+    fun perNoteFontBaseIsSeparateFromGlobalDefault() {
+        Settings.setNoteFontBase(501L, 18f)
+        Settings.setNoteFontSize(22f)
+        assertEquals(18f, Settings.noteFontBase(501L), 0.001f)
+        assertEquals(0f, Settings.noteFontBase(503L), 0.001f)
+        assertEquals(22f, Settings.noteFontSize(), 0.001f)
+        Settings.setNoteFontSize(15f)
+    }
+
+    @Test
     fun noteScrimIsPerNote() {
         Settings.setScrim("note", 0)
         Settings.setNoteScrim(101L, 40)

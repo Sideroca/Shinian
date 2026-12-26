@@ -1,0 +1,124 @@
+package com.sideroca.shinian
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.util.TypedValue
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+
+/**
+ * 64 套配色主题（唯一数值源：assets/palettes.json，复制自《夕汀前端规范》）。
+ * 每套映射到拾念的语义槽：bg/card/accent/text/subText/cardStroke/panelBg。
+ */
+object Themes {
+
+    data class Palette(
+        val id: String,
+        val name: String,
+        val section: String,
+        val sectionLabel: String,
+        val isDark: Boolean,
+        val colors: Map<String, Int>
+    ) {
+        fun color(key: String, fallback: Int = 0xFF000000.toInt()): Int = colors[key] ?: fallback
+    }
+
+    private var cached: List<Palette>? = null
+
+    /** 选择主题时 +1，已打开的页面在 onResume 里发现变化就 recreate 重刷。 */
+    @Volatile
+    var version: Int = 0
+        private set
+
+    fun palettes(ctx: Context): List<Palette> {
+        cached?.let { return it }
+        val out = ArrayList<Palette>()
+        try {
+            val txt = ctx.assets.open("palettes.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = JSONObject(txt)
+            val arr = root.getJSONArray("palettes")
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val co = o.getJSONObject("colors")
+                val map = HashMap<String, Int>()
+                for (k in co.keys()) {
+                    try {
+                        map[k] = Color.parseColor(co.getString(k))
+                    } catch (t: Throwable) {
+                    }
+                }
+                out.add(
+                    Palette(
+                        id = o.optString("id"),
+                        name = o.optString("name"),
+                        section = o.optString("section"),
+                        sectionLabel = o.optString("sectionLabel"),
+                        isDark = o.optBoolean("isDark", false),
+                        colors = map
+                    )
+                )
+            }
+        } catch (t: Throwable) {
+            Logs.e("Themes", t, "读取 palettes.json 失败")
+        }
+        cached = out
+        return out
+    }
+
+    fun byId(ctx: Context, id: String): Palette? =
+        palettes(ctx).firstOrNull { it.id == id }
+
+    /** 解析当前主题属性（活动必须是已 setTheme 的 Activity）。 */
+    fun color(ctx: Context, attr: Int): Int = attrColor(ctx, attr)
+
+    fun attrColor(ctx: Context, attr: Int): Int {
+        val tv = TypedValue()
+        if (ctx.theme.resolveAttribute(attr, tv, true)) {
+            if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
+                return tv.data
+            }
+            if (tv.resourceId != 0) {
+                try {
+                    return ContextCompat.getColor(ctx, tv.resourceId)
+                } catch (t: Throwable) {
+                }
+            }
+        }
+        return 0xFF000000.toInt()
+    }
+
+    /** 每个 Activity 在 super.onCreate 之前调用：按设置套用 64 套主题之一或默认纸色。 */
+    fun applyTheme(activity: Activity) {
+        try {
+            Settings.init(activity)
+            val id = Settings.themeId()
+            val style = if (id.isEmpty()) R.style.Theme_Shinian
+            else (PaletteStyles.styleRes(id) ?: R.style.Theme_Shinian)
+            activity.setTheme(style)
+        } catch (t: Throwable) {
+            Logs.e("Themes", t, "应用主题失败")
+        }
+    }
+
+    /** 选中一套主题并写入持久化颜色槽；传空字符串 = 恢复拾念原纸色。 */
+    fun select(ctx: Context, id: String) {
+        if (id.isEmpty()) {
+            Settings.clearTheme()
+            version++
+            return
+        }
+        val p = byId(ctx, id) ?: return
+        Settings.setThemePalette(
+            id = p.id,
+            bg = p.color("bg", 0xFFF6F2E8.toInt()),
+            card = p.color("card", 0xFFFFFDF7.toInt()),
+            accent = p.color("accent", 0xFFB08D4F.toInt()),
+            ink = p.color("text", 0xFF23201A.toInt()),
+            sub = p.color("subText", 0xFF8D8370.toInt()),
+            line = p.color("cardStroke", 0xFFE6DDC6.toInt()),
+            panel = p.color("panelBg", p.color("card", 0xFFFBF8F0.toInt()))
+        )
+        version++
+    }
+}

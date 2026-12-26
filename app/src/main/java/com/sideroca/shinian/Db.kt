@@ -19,6 +19,9 @@ data class Note(
     var isPrivate: Boolean = false,
     var wall: String = "",
     var updatedAt: Long = 0L,
+    /** 创建时间；只在新建时写入，编辑不改它。旧数据迁移时用 updatedAt 兜底 */
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    var createdAt: Long = 0L,
     var deletedAt: Long = 0L,
     var col: Int = -1,
     var hx: Float = -1f,
@@ -188,7 +191,7 @@ interface NoteDao {
     fun insertNoteReplace(n: Note): Long
 }
 
-@Database(entities = [Note::class, FolderEntity::class, PageEntity::class], version = 12, exportSchema = false)
+@Database(entities = [Note::class, FolderEntity::class, PageEntity::class], version = 13, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun pageDao(): PageDao

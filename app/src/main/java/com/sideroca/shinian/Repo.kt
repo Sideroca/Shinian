@@ -94,6 +94,14 @@ object Repo {
         }
     }
 
+    private val MIGRATION_12_13 = object : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // 笔记创建时间：旧数据没有真实创建时间，只能用 updatedAt 兜底（新笔记起准确）
+            db.execSQL("ALTER TABLE notes ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE notes SET createdAt = updatedAt WHERE createdAt = 0")
+        }
+    }
+
     private var db: AppDb? = null
 
     fun init(c: Context) {
@@ -102,7 +110,7 @@ object Repo {
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                     MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
-                    MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
+                    MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -202,7 +210,8 @@ object Repo {
     }
 
     fun create(folder: String): Long {
-        val n = Note(title = "", content = "", folder = folder, updatedAt = System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val n = Note(title = "", content = "", folder = folder, updatedAt = now, createdAt = now)
         return d().noteDao().insert(n)
     }
 
@@ -244,11 +253,13 @@ object Repo {
     fun setFolderNoteXY(id: Long, x: Float, y: Float) = d().noteDao().setFolderNoteXY(id, x, y)
 
     fun createHomeNote(folder: String, title: String, x: Float, y: Float, pageId: Long = 1L): Long {
+        val now = System.currentTimeMillis()
         val n = Note(
             title = title,
             content = "",
             folder = folder,
-            updatedAt = System.currentTimeMillis(),
+            updatedAt = now,
+            createdAt = now,
             hx = x,
             hy = y,
             pageId = pageId,
@@ -259,11 +270,13 @@ object Repo {
 
     /** 在文件夹画布页里新建笔记：只属于该文件夹，不自动出现在首页。 */
     fun createFolderNote(folder: String, title: String, x: Float, y: Float): Long {
+        val now = System.currentTimeMillis()
         val n = Note(
             title = title,
             content = "",
             folder = folder,
-            updatedAt = System.currentTimeMillis(),
+            updatedAt = now,
+            createdAt = now,
             fx = x,
             fy = y,
             hasFXY = true
@@ -328,13 +341,15 @@ object Repo {
             Triple("道具与伞", "伞在第 2 章出现三次：遮雨、指路、告别。", "素材"),
             Triple("主题词：雨", "雨 = 记忆的载体。每场雨都要推进一层。", "待遴选")
         )
-        demo.forEach { (t, b, f) ->
+        val baseTime = System.currentTimeMillis()
+        demo.forEachIndexed { i, (t, b, f) ->
             d().noteDao().insert(
                 Note(
                     title = t,
                     content = RichText.fromPlain(b),
                     folder = f,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = baseTime,
+                    createdAt = baseTime + i
                 )
             )
         }

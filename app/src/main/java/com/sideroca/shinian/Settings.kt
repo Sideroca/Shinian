@@ -210,6 +210,17 @@ object Settings {
         sp.edit().putFloat("note_font_size", v.coerceIn(12f, 24f)).apply()
     }
 
+    /**
+     * 某篇笔记在「第一次手动改字号」时冻结下来的基准字号（sp）。
+     * 0 = 还没手动改过字号 → 跟随全局默认 noteFontSize()；
+     * >0 = 这篇笔记内部改过字号 → 以后改全局默认字号不影响它。
+     */
+    fun noteFontBase(noteId: Long): Float = sp.getFloat("note_font_base_$noteId", 0f)
+
+    fun setNoteFontBase(noteId: Long, v: Float) {
+        sp.edit().putFloat("note_font_base_$noteId", v.coerceIn(8f, 48f)).apply()
+    }
+
     // ===== 自动备份的节流标记 =====
     fun autoBackupDay(): String = sp.getString("auto_backup_day", "") ?: ""
 
@@ -382,9 +393,36 @@ object Settings {
         sp.edit().putLong("cur_page", v).apply()
     }
 
-    private fun baseColor(target: String): Int =
+    // ===== 64 套配色主题 =====
+    fun themeId(): String = sp.getString("theme_id", "") ?: ""
+
+    fun setThemePalette(id: String, bg: Int, card: Int, accent: Int, ink: Int, sub: Int, line: Int, panel: Int) {
+        sp.edit()
+            .putString("theme_id", id)
+            .putInt("theme_bg", bg)
+            .putInt("theme_card", card)
+            .putInt("theme_accent", accent)
+            .putInt("theme_ink", ink)
+            .putInt("theme_sub", sub)
+            .putInt("theme_line", line)
+            .putInt("theme_panel", panel)
+            .apply()
+    }
+
+    fun clearTheme() {
+        sp.edit()
+            .remove("theme_id").remove("theme_bg").remove("theme_card")
+            .remove("theme_accent").remove("theme_ink").remove("theme_sub")
+            .remove("theme_line").remove("theme_panel").apply()
+    }
+
+    private fun themeActive(): Boolean = themeId().isNotEmpty()
+
+    private fun baseColor(target: String): Int {
+        if (themeActive()) return sp.getInt("theme_bg", 0xFFF6F2E8.toInt())
         // 笔记默认纸色：用户确认的冷白 #F4F6F9；页面仍为原暖纸色。
-        if (target == "note") 0xFFF4F6F9.toInt() else 0xFFF6F2E8.toInt()
+        return if (target == "note") 0xFFF4F6F9.toInt() else 0xFFF6F2E8.toInt()
+    }
 
     private fun gradientOf(idx: Int, target: String): GradientDrawable {
         val d = GradientDrawable()
@@ -414,11 +452,18 @@ object Settings {
 
     fun presetDrawable(idx: Int, target: String): GradientDrawable = gradientOf(idx, target)
 
-    fun boxDrawable(idx: Int, sel: Boolean, density: Float, target: String = "page"): GradientDrawable {
+    fun boxDrawable(
+        idx: Int,
+        sel: Boolean,
+        density: Float,
+        target: String = "page",
+        lineColor: Int = 0xFFE6DDC6.toInt(),
+        accentColor: Int = 0xFFB08D4F.toInt()
+    ): GradientDrawable {
         val d = gradientOf(idx, target)
         d.cornerRadius = 16 * density
         val w = if (sel) (2.5f * density).toInt() else (1 * density).toInt()
-        d.setStroke(w, if (sel) 0xFFB08D4F.toInt() else 0xFFE6DDC6.toInt())
+        d.setStroke(w, if (sel) accentColor else lineColor)
         return d
     }
 

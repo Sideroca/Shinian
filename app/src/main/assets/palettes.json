@@ -1,0 +1,2111 @@
+{
+ "meta": {
+  "project": "闪译 SpeedTrans",
+  "sourceRepo": "https://github.com/Sideroca/SpeedTrans",
+  "sourceFile": "app/src/main/java/com/speedtrans/app/theme/ThemeEngine.kt",
+  "commit": "c4f8ea559cda13e79302b8008f527452b48c2f3c",
+  "extractedAt": "2026-09-26 06:54",
+  "updatedAt": "2026-10-06",
+  "updateNote": "并入「派生色」（gen/ball/genText/spark/sparkBg，26 套浅色传统色）→ 本文件成为唯一数值源：colors + shape + effects + derived",
+  "total": 64,
+  "sections": [
+   {
+    "key": "modernLight",
+    "label": "现代经典 · 浅色",
+    "group": "modern",
+    "count": 9
+   },
+   {
+    "key": "modernDark",
+    "label": "现代经典 · 暗色",
+    "group": "modern",
+    "count": 9
+   },
+   {
+    "key": "chineseLight",
+    "label": "中国传统色 · 早期两套",
+    "group": "chinese",
+    "count": 2
+   },
+   {
+    "key": "chineseNew",
+    "label": "中国传统色 · 42 套精修",
+    "group": "chinese",
+    "count": 42
+   },
+   {
+    "key": "chineseDark",
+    "label": "中国传统色 · 水墨与国潮",
+    "group": "chinese",
+    "count": 2
+   }
+  ],
+  "roleLabel": {
+   "bg": "页面底",
+   "card": "卡片/输入框底",
+   "accent": "交互色(焦点/选中/导航)",
+   "text": "主文字",
+   "subText": "次文字",
+   "panelBg": "译文面板底",
+   "panelText": "面板主文字",
+   "panelSub": "面板次文字",
+   "barBg": "强调条底",
+   "barText": "强调条字",
+   "cardStroke": "卡片描边"
+  }
+ },
+ "palettes": [
+  {
+   "id": "deepseek",
+   "name": "深海蓝",
+   "group": "modern",
+   "isDark": false,
+   "section": "modernLight",
+   "sectionLabel": "现代经典 · 浅色",
+   "colors": {
+    "bg": "#F7F8FA",
+    "card": "#FFFFFF",
+    "accent": "#4D6BFE",
+    "text": "#1F2329",
+    "subText": "#828A9B",
+    "panelBg": "#FFFFFF",
+    "panelText": "#1F2329",
+    "panelSub": "#828A9B",
+    "barBg": "#F0C239",
+    "barText": "#1F2329",
+    "cardStroke": "#E3E7EF"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 4,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "ios",
+   "name": "iOS 经典",
+   "group": "modern",
+   "isDark": false,
+   "section": "modernLight",
+   "sectionLabel": "现代经典 · 浅色",
+   "colors": {
+    "bg": "#F2F2F7",
+    "card": "#FFFFFF",
+    "accent": "#007AFF",
+    "text": "#000000",
+    "subText": "#8E8E93",
+    "panelBg": "#FFFFFF",
+    "panelText": "#000000",
+    "panelSub": "#8E8E93",
+    "barBg": "#ED5736",
+    "barText": "#FFFFFF",
+    "cardStroke": "#C6C6C8"
+   },
+   "shape": {
+    "cardRadius": 10,
+    "btnRadius": 10
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "kimi",
+   "name": "月白紫",
+   "group": "modern",
+   "isDark": false,
+   "section": "modernLight",
+   "sectionLabel": "现代经典 · 浅色",
+   "colors": {
+    "bg": "#FFFFFF",
+    "card": "#F7F9FC",
+    "accent": "#007CFF",
+    "text": "#002F5B",
+    "subText": "#8A99AC",
+    "panelBg": "#FFFFFF",
+    "panelText": "#002F5B",
+    "panelSub": "#8A99AC",
+    "barBg": "#9D2933",
+    "barText": "#FFFFFF",
+    "cardStroke": "#E3E9F4"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 4,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "qq",
+   "name": "QQ 经典蓝",
+   "group": "modern",
+   "isDark": false,
+   "section": "modernLight",
+   "sectionLabel": "现代经典 · 浅色",
+   "colors": {
+    "bg": "#F0F4F8",
+    "card": "#FFFFFF",
+    "accent": "#12B7F5",
+    "text": "#1A1A1A",
+    "subText": "#86909C",
+    "panelBg": "#FFFFFF",
+    "panelText": "#1A1A1A",
+    "panelSub": "#86909C",
+    "barBg": "#F0C239",
+    "barText": "#1A1A1A",
+    "cardStroke": "#E1E8F0"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 4,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "notion",
+   "name": "Notion 极简",
+   "group": "modern",
+   "isDark": false,
+   "section": "modernLight",
+   "sectionLabel": "现代经典 · 浅色",
+   "colors": {
+    "bg": "#FFFFFF",
+    "card": "#F7F6F3",
+    "accent": "#2EAADC",
+    "text": "#37352F",
+    "subText": "#9B9A97",
+    "panelBg": "#FFFFFF",
+    "panelText": "#37352F",
+    "panelSub": "#9B9A97",
+    "barBg": "#789262",
+    "barText": "#FFFFFF",
+    "cardStroke": "#E9E7E1"
+   },
+   "shape": {
+    "cardRadius": 6,
+    "btnRadius": 6
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "chatgpt",
+   "name": "ChatGPT 极简",
+   "group": "modern",
+   "isDark": false,
+   "section": "modernLight",
+   "sectionLabel": "现代经典 · 浅色",
+   "colors": {
+    "bg": "#FFFFFF",
+    "card": "#F7F7F8",
+    "accent": "#10A37F",
+    "text": "#0D0D0D",
+    "subText": "#8E8EA0",
+    "panelBg": "#FFFFFF",
+    "panelText": "#0D0D0D",
+    "panelSub": "#8E8EA0",
+    "barBg": "#D6ECF0",
+    "barText": "#0D0D0D",
+    "cardStroke": "#ECECF1"
+   },
+   "shape": {
+    "cardRadius": 16,
+    "btnRadius": 24
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "claude",
+   "name": "Claude 米橙",
+   "group": "modern",
+   "isDark": false,
+   "section": "modernLight",
+   "sectionLabel": "现代经典 · 浅色",
+   "colors": {
+    "bg": "#FAF9F5",
+    "card": "#F0EEE6",
+    "accent": "#D97757",
+    "text": "#3D3929",
+    "subText": "#919086",
+    "panelBg": "#FAF9F5",
+    "panelText": "#3D3929",
+    "panelSub": "#919086",
+    "barBg": "#1A2847",
+    "barText": "#FFFFFF",
+    "cardStroke": "#E5E1D6"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": false
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "perplexity",
+   "name": "Perplexity 青",
+   "group": "modern",
+   "isDark": false,
+   "section": "modernLight",
+   "sectionLabel": "现代经典 · 浅色",
+   "colors": {
+    "bg": "#F3F3EE",
+    "card": "#FCFCF9",
+    "accent": "#20808D",
+    "text": "#13343B",
+    "subText": "#7A8B8F",
+    "panelBg": "#FCFCF9",
+    "panelText": "#13343B",
+    "panelSub": "#7A8B8F",
+    "barBg": "#D6ECF0",
+    "barText": "#13343B",
+    "cardStroke": "#E4E4DC"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 4,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "cat_latte",
+   "name": "Catppuccin 拿铁",
+   "group": "modern",
+   "isDark": false,
+   "section": "modernLight",
+   "sectionLabel": "现代经典 · 浅色",
+   "colors": {
+    "bg": "#EFF1F5",
+    "card": "#E6E9EF",
+    "accent": "#1E66F5",
+    "text": "#4C4F69",
+    "subText": "#7C7F93",
+    "panelBg": "#FFFFFF",
+    "panelText": "#4C4F69",
+    "panelSub": "#8C8FA3",
+    "barBg": "#789262",
+    "barText": "#FFFFFF",
+    "cardStroke": "#BCC0CC"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "github",
+   "name": "GitHub 夜",
+   "group": "modern",
+   "isDark": true,
+   "section": "modernDark",
+   "sectionLabel": "现代经典 · 暗色",
+   "colors": {
+    "bg": "#0D1117",
+    "card": "#161B22",
+    "accent": "#2F81F7",
+    "text": "#E6EDF3",
+    "subText": "#8B949E",
+    "panelBg": "#161B22",
+    "panelText": "#E6EDF3",
+    "panelSub": "#8B949E",
+    "barBg": "#D6ECF0",
+    "barText": "#0D1117",
+    "cardStroke": "#30363D"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "discord",
+   "name": "Discord 夜",
+   "group": "modern",
+   "isDark": true,
+   "section": "modernDark",
+   "sectionLabel": "现代经典 · 暗色",
+   "colors": {
+    "bg": "#313338",
+    "card": "#2B2D31",
+    "accent": "#5865F2",
+    "text": "#DBDEE1",
+    "subText": "#949BA4",
+    "panelBg": "#2B2D31",
+    "panelText": "#DBDEE1",
+    "panelSub": "#949BA4",
+    "barBg": "#F0C239",
+    "barText": "#1A1B26",
+    "cardStroke": "#3F4147"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "cyber",
+   "name": "赛博 2077",
+   "group": "modern",
+   "isDark": true,
+   "section": "modernDark",
+   "sectionLabel": "现代经典 · 暗色",
+   "colors": {
+    "bg": "#0D0D10",
+    "card": "#16161A",
+    "accent": "#FCEE0A",
+    "text": "#F2F2EE",
+    "subText": "#9A9A8F",
+    "panelBg": "#101014",
+    "panelText": "#F2F2EE",
+    "panelSub": "#8F8F86",
+    "barBg": "#1A2847",
+    "barText": "#F0C239",
+    "cardStroke": "#33321E"
+   },
+   "shape": {
+    "cardRadius": 6,
+    "btnRadius": 4
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "violet",
+   "name": "紫电夜",
+   "group": "modern",
+   "isDark": true,
+   "section": "modernDark",
+   "sectionLabel": "现代经典 · 暗色",
+   "colors": {
+    "bg": "#170F2B",
+    "card": "#221742",
+    "accent": "#9C5CFF",
+    "text": "#F1EAFE",
+    "subText": "#9E90C4",
+    "panelBg": "#221742",
+    "panelText": "#F1EAFE",
+    "panelSub": "#9E90C4",
+    "barBg": "#F0C239",
+    "barText": "#221742",
+    "cardStroke": "#33265A"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "cat_mocha",
+   "name": "Catppuccin 摩卡",
+   "group": "modern",
+   "isDark": true,
+   "section": "modernDark",
+   "sectionLabel": "现代经典 · 暗色",
+   "colors": {
+    "bg": "#1E1E2E",
+    "card": "#313244",
+    "accent": "#89B4FA",
+    "text": "#CDD6F4",
+    "subText": "#A6ADC8",
+    "panelBg": "#181825",
+    "panelText": "#CDD6F4",
+    "panelSub": "#A6ADC8",
+    "barBg": "#789262",
+    "barText": "#FFFFFF",
+    "cardStroke": "#45475A"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "nord",
+   "name": "Nord 北欧",
+   "group": "modern",
+   "isDark": true,
+   "section": "modernDark",
+   "sectionLabel": "现代经典 · 暗色",
+   "colors": {
+    "bg": "#2E3440",
+    "card": "#3B4252",
+    "accent": "#88C0D0",
+    "text": "#ECEFF4",
+    "subText": "#D8DEE9",
+    "panelBg": "#2E3440",
+    "panelText": "#ECEFF4",
+    "panelSub": "#93A1B5",
+    "barBg": "#D6ECF0",
+    "barText": "#2E3440",
+    "cardStroke": "#4C566A"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "dracula",
+   "name": "Dracula 霓虹",
+   "group": "modern",
+   "isDark": true,
+   "section": "modernDark",
+   "sectionLabel": "现代经典 · 暗色",
+   "colors": {
+    "bg": "#282A36",
+    "card": "#44475A",
+    "accent": "#BD93F9",
+    "text": "#F8F8F2",
+    "subText": "#9AA0C0",
+    "panelBg": "#21222C",
+    "panelText": "#F8F8F2",
+    "panelSub": "#9AA0C0",
+    "barBg": "#F0C239",
+    "barText": "#282A36",
+    "cardStroke": "#6272A4"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "tokyo",
+   "name": "Tokyo Night",
+   "group": "modern",
+   "isDark": true,
+   "section": "modernDark",
+   "sectionLabel": "现代经典 · 暗色",
+   "colors": {
+    "bg": "#1A1B26",
+    "card": "#24283B",
+    "accent": "#7AA2F7",
+    "text": "#C0CAF5",
+    "subText": "#7982A9",
+    "panelBg": "#16161E",
+    "panelText": "#C0CAF5",
+    "panelSub": "#7982A9",
+    "barBg": "#F0C239",
+    "barText": "#1A1B26",
+    "cardStroke": "#292E42"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "ds",
+   "name": "死亡搁浅 · 冷蓝",
+   "group": "modern",
+   "isDark": true,
+   "section": "modernDark",
+   "sectionLabel": "现代经典 · 暗色",
+   "colors": {
+    "bg": "#1E262E",
+    "card": "#262F38",
+    "accent": "#7FB4D9",
+    "text": "#C8D4DC",
+    "subText": "#7A8A96",
+    "panelBg": "#222B33",
+    "panelText": "#C8D4DC",
+    "panelSub": "#7A8A96",
+    "barBg": "#9D2933",
+    "barText": "#F2F3F7",
+    "cardStroke": "#3A465E"
+   },
+   "shape": {
+    "cardRadius": 6,
+    "btnRadius": 6
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": false
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "song",
+   "name": "宋代美学 · 天水碧",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseLight",
+   "sectionLabel": "中国传统色 · 早期两套",
+   "colors": {
+    "bg": "#D6ECF0",
+    "card": "#FFFFFF",
+    "accent": "#5AA4AE",
+    "text": "#33454F",
+    "subText": "#758A99",
+    "panelBg": "#FFFFFF",
+    "panelText": "#33454F",
+    "panelSub": "#758A99",
+    "barBg": "#F0C239",
+    "barText": "#33454F",
+    "cardStroke": "#9FBFBF"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#86CBD5",
+    "ball": "#B4DFE4",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "tea",
+   "name": "茶文化 · 竹青",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseLight",
+   "sectionLabel": "中国传统色 · 早期两套",
+   "colors": {
+    "bg": "#EFF3EA",
+    "card": "#FFFFFF",
+    "accent": "#789262",
+    "text": "#3B4634",
+    "subText": "#9E8368",
+    "panelBg": "#FFFFFF",
+    "panelText": "#3B4634",
+    "panelSub": "#9E8368",
+    "barBg": "#F0C239",
+    "barText": "#3B4634",
+    "cardStroke": "#C5D1BC"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#8FC464",
+    "ball": "#B5CEA1",
+    "genText": "#FFFFFF",
+    "spark": "#778D61",
+    "sparkBg": "#DCE2D4"
+   }
+  },
+  {
+   "id": "ruyao_tianqing",
+   "name": "天青釉 · 汝窑",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#C7F2F9",
+    "card": "#F4FDFE",
+    "accent": "#438894",
+    "text": "#1A2526",
+    "subText": "#4B676B",
+    "panelBg": "#F4FDFE",
+    "panelText": "#1A2526",
+    "panelSub": "#4B676B",
+    "barBg": "#7FA9B0",
+    "barText": "#1A1A1A",
+    "cardStroke": "#A4D3DB"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#86C9D5",
+    "ball": "#B4DDE4",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "longquan_fenqing",
+   "name": "粉青釉 · 龙泉",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#DBF9E9",
+    "card": "#F5FEF9",
+    "accent": "#439467",
+    "text": "#1A261F",
+    "subText": "#4B6B59",
+    "panelBg": "#F5FEF9",
+    "panelText": "#1A261F",
+    "panelSub": "#4B6B59",
+    "barBg": "#A8C3B4",
+    "barText": "#1A1A1A",
+    "cardStroke": "#C0DBCC"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#83D8A9",
+    "ball": "#B1E7C9",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "longquan_meiziqing",
+   "name": "梅子青 · 龙泉",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#C7F9D8",
+    "card": "#F4FEF8",
+    "accent": "#43945E",
+    "text": "#1A261E",
+    "subText": "#4B6B56",
+    "panelBg": "#F4FEF8",
+    "panelText": "#1A261E",
+    "panelSub": "#4B6B56",
+    "barBg": "#6F9E7F",
+    "barText": "#1A1A1A",
+    "cardStroke": "#A2DBB6"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#83D89F",
+    "ball": "#B1E7C3",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "song_yingqing",
+   "name": "影青 · 宋",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9EDED",
+    "card": "#FEFAFA",
+    "accent": "#023291",
+    "text": "#241F1F",
+    "subText": "#6B5C5C",
+    "panelBg": "#FEFAFA",
+    "panelText": "#241F1F",
+    "panelSub": "#6B5C5C",
+    "barBg": "#E0F0E8",
+    "barText": "#1A1A1A",
+    "cardStroke": "#D9C5C5"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#6E8DCC",
+    "ball": "#9BB1DC",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "dingyao_yabai",
+   "name": "牙白 · 定窑",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9EDED",
+    "card": "#FEFAFA",
+    "accent": "#916D37",
+    "text": "#241F1F",
+    "subText": "#6B5C5C",
+    "panelBg": "#FEFAFA",
+    "panelText": "#241F1F",
+    "panelSub": "#6B5C5C",
+    "barBg": "#F2EDDE",
+    "barText": "#1A1A1A",
+    "cardStroke": "#D9C5C5"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#DDB77E",
+    "ball": "#EAD2AE",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "jianzhan_wujin",
+   "name": "乌金釉 · 建盏",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#291F10",
+    "card": "#3A3022",
+    "accent": "#B1A28E",
+    "text": "#F7F3EC",
+    "subText": "#AB9C87",
+    "panelBg": "#3A3022",
+    "panelText": "#F7F3EC",
+    "panelSub": "#AB9C87",
+    "barBg": "#A3BCC7",
+    "barText": "#1A1A1A",
+    "cardStroke": "#50432F"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "jun_tianlan",
+   "name": "钧窑天蓝",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#C7DEF9",
+    "card": "#F4F9FE",
+    "accent": "#436894",
+    "text": "#1A2026",
+    "subText": "#4B5A6B",
+    "panelBg": "#F4F9FE",
+    "panelText": "#1A2026",
+    "panelSub": "#4B5A6B",
+    "barBg": "#6E8FB5",
+    "barText": "#FFFFFF",
+    "cardStroke": "#A2BDDB"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#6291C8",
+    "ball": "#8FB0D8",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "jun_zihong",
+   "name": "钧窑紫红",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#2D1A1F",
+    "card": "#3E2C30",
+    "accent": "#96719E",
+    "text": "#FAF1F2",
+    "subText": "#B2969C",
+    "panelBg": "#3E2C30",
+    "panelText": "#FAF1F2",
+    "panelSub": "#B2969C",
+    "barBg": "#89D1A0",
+    "barText": "#1A1A1A",
+    "cardStroke": "#563D43"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "langyao_hong",
+   "name": "郎窑红 · 清",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#2D1B1A",
+    "card": "#3F2C2B",
+    "accent": "#A97C46",
+    "text": "#FAF1F0",
+    "subText": "#B39794",
+    "panelBg": "#3F2C2B",
+    "panelText": "#FAF1F0",
+    "panelSub": "#B39794",
+    "barBg": "#89D1A0",
+    "barText": "#1A1A1A",
+    "cardStroke": "#573E3C"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "jiangdou_hong",
+   "name": "豇豆红 · 清",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9C7CC",
+    "card": "#FEF4F5",
+    "accent": "#942430",
+    "text": "#261A1B",
+    "subText": "#6B4B4E",
+    "panelBg": "#FEF4F5",
+    "panelText": "#261A1B",
+    "panelSub": "#6B4B4E",
+    "barBg": "#C45A65",
+    "barText": "#FFFFFF",
+    "cardStroke": "#DBA2A8"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#D86D78",
+    "ball": "#E59DA5",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "yanzhi_shui",
+   "name": "胭脂水 · 清",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9C7C7",
+    "card": "#FEF4F4",
+    "accent": "#944343",
+    "text": "#261A1A",
+    "subText": "#6B4B4B",
+    "panelBg": "#FEF4F4",
+    "panelText": "#261A1A",
+    "panelSub": "#6B4B4B",
+    "barBg": "#E7A6A6",
+    "barText": "#1A1A1A",
+    "cardStroke": "#DBA4A4"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#D86E6E",
+    "ball": "#E59E9E",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "ming_tianbai",
+   "name": "甜白 · 明",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9EDED",
+    "card": "#FEFAFA",
+    "accent": "#013F91",
+    "text": "#241F1F",
+    "subText": "#6B5C5C",
+    "panelBg": "#FEFAFA",
+    "panelText": "#241F1F",
+    "panelSub": "#6B5C5C",
+    "barBg": "#F6F3EC",
+    "barText": "#1A1A1A",
+    "cardStroke": "#D9C5C5"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#6490C9",
+    "ball": "#92B0D9",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "ming_jilan",
+   "name": "霁蓝 · 明",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#17212F",
+    "card": "#283240",
+    "accent": "#60A7FF",
+    "text": "#EFF4FA",
+    "subText": "#91A0B4",
+    "panelBg": "#283240",
+    "panelText": "#EFF4FA",
+    "panelSub": "#91A0B4",
+    "barBg": "#E0B027",
+    "barText": "#1A1A1A",
+    "cardStroke": "#384658"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "qing_chayemo",
+   "name": "茶叶末 · 清",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#271F0F",
+    "card": "#383121",
+    "accent": "#B4A37E",
+    "text": "#F6F3EC",
+    "subText": "#A89D87",
+    "panelBg": "#383121",
+    "panelText": "#F6F3EC",
+    "panelSub": "#A89D87",
+    "barBg": "#7FC2DE",
+    "barText": "#1A1A1A",
+    "cardStroke": "#4E442F"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "ming_kongque",
+   "name": "孔雀绿 · 明",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#10251F",
+    "card": "#233630",
+    "accent": "#00C09B",
+    "text": "#EDF6F3",
+    "subText": "#8AA69C",
+    "panelBg": "#233630",
+    "panelText": "#EDF6F3",
+    "panelSub": "#8AA69C",
+    "barBg": "#FF9687",
+    "barText": "#1A1A1A",
+    "cardStroke": "#314B43"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "ming_fanhong",
+   "name": "矾红 · 明",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#2D1B19",
+    "card": "#3F2C2A",
+    "accent": "#997B4B",
+    "text": "#FAF1F0",
+    "subText": "#B39794",
+    "panelBg": "#3F2C2A",
+    "panelText": "#FAF1F0",
+    "panelSub": "#B39794",
+    "barBg": "#DABA70",
+    "barText": "#1A1A1A",
+    "cardStroke": "#573E3B"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "qinghua_lan",
+   "name": "青花钴蓝",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#19202F",
+    "card": "#2B3140",
+    "accent": "#78A1FF",
+    "text": "#F0F3FA",
+    "subText": "#949FB4",
+    "panelBg": "#2B3140",
+    "panelText": "#F0F3FA",
+    "panelSub": "#949FB4",
+    "barBg": "#F3A437",
+    "barText": "#1A1A1A",
+    "cardStroke": "#3C4559"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "qing_shanyuhuang",
+   "name": "鳝鱼黄 · 清",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9E6C7",
+    "card": "#FEFBF4",
+    "accent": "#94723C",
+    "text": "#26221A",
+    "subText": "#6B5F4B",
+    "panelBg": "#FEFBF4",
+    "panelText": "#26221A",
+    "panelSub": "#6B5F4B",
+    "barBg": "#B89A6A",
+    "barText": "#1A1A1A",
+    "cardStroke": "#DBC5A2"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#DDB87E",
+    "ball": "#EAD3AE",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "qin_xuansè",
+   "name": "玄色 · 秦",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#1F1E2E",
+    "card": "#30303F",
+    "accent": "#A3A3B4",
+    "text": "#F2F3FA",
+    "subText": "#9C9CB3",
+    "panelBg": "#30303F",
+    "panelText": "#F2F3FA",
+    "panelSub": "#9C9CB3",
+    "barBg": "#C1B5A8",
+    "barText": "#1A1A1A",
+    "cardStroke": "#434258"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "tang_shiliu",
+   "name": "石榴红 · 唐",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#2D1B19",
+    "card": "#3F2C2A",
+    "accent": "#A87C4C",
+    "text": "#FAF1F0",
+    "subText": "#B39793",
+    "panelBg": "#3F2C2A",
+    "panelText": "#FAF1F0",
+    "panelSub": "#B39793",
+    "barBg": "#8AD1A0",
+    "barText": "#1A1A1A",
+    "cardStroke": "#573E3B"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "tang_feihong",
+   "name": "绯红 · 唐",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#2D1B18",
+    "card": "#3F2C2A",
+    "accent": "#A47E4E",
+    "text": "#FAF1F0",
+    "subText": "#B39793",
+    "panelBg": "#3F2C2A",
+    "panelText": "#FAF1F0",
+    "panelSub": "#B39793",
+    "barBg": "#E8B275",
+    "barText": "#1A1A1A",
+    "cardStroke": "#573E3A"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "tang_zhehuang",
+   "name": "柘黄 · 唐",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9E9C7",
+    "card": "#FEFBF4",
+    "accent": "#946503",
+    "text": "#26221A",
+    "subText": "#6B614B",
+    "panelBg": "#FEFBF4",
+    "panelText": "#26221A",
+    "panelSub": "#6B614B",
+    "barBg": "#C89B3C",
+    "barText": "#1A1A1A",
+    "cardStroke": "#DBC9A2"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#DDBE7E",
+    "ball": "#EAD6AE",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "gugong_hongqiang",
+   "name": "故宫红墙",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#2D1B1A",
+    "card": "#3F2C2B",
+    "accent": "#9E7943",
+    "text": "#FAF1F0",
+    "subText": "#B39795",
+    "panelBg": "#3F2C2B",
+    "panelText": "#FAF1F0",
+    "panelSub": "#B39795",
+    "barBg": "#8AD1A0",
+    "barText": "#1A1A1A",
+    "cardStroke": "#573E3C"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "yuebai",
+   "name": "月白",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9EDED",
+    "card": "#FEFAFA",
+    "accent": "#416091",
+    "text": "#241F1F",
+    "subText": "#6B5C5C",
+    "panelBg": "#FEFAFA",
+    "panelText": "#241F1F",
+    "panelSub": "#6B5C5C",
+    "barBg": "#D6ECF0",
+    "barText": "#1A1A1A",
+    "cardStroke": "#D9C5C5"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#698FCA",
+    "ball": "#96B0DA",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "shilv",
+   "name": "石绿",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#C7F9F9",
+    "card": "#F4FEFE",
+    "accent": "#219493",
+    "text": "#1A2626",
+    "subText": "#4B6B6B",
+    "panelBg": "#F4FEFE",
+    "panelText": "#1A2626",
+    "panelSub": "#4B6B6B",
+    "barBg": "#57C3C2",
+    "barText": "#1A1A1A",
+    "cardStroke": "#A2DBDB"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#86D5D4",
+    "ball": "#B4E4E4",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "shiqing",
+   "name": "石青",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#10232B",
+    "card": "#22353C",
+    "accent": "#00B5E7",
+    "text": "#EDF5F9",
+    "subText": "#89A3AF",
+    "panelBg": "#22353C",
+    "panelText": "#EDF5F9",
+    "panelSub": "#89A3AF",
+    "barBg": "#E0B027",
+    "barText": "#1A1A1A",
+    "cardStroke": "#304954"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "dailan",
+   "name": "黛蓝",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#18212F",
+    "card": "#293240",
+    "accent": "#8BA6D1",
+    "text": "#EFF4FA",
+    "subText": "#929FB4",
+    "panelBg": "#293240",
+    "panelText": "#EFF4FA",
+    "panelSub": "#929FB4",
+    "barBg": "#D3B18A",
+    "barText": "#1A1A1A",
+    "cardStroke": "#3A4659"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "yaqing",
+   "name": "鸦青",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#0F242B",
+    "card": "#22353C",
+    "accent": "#95A8B0",
+    "text": "#EDF5F8",
+    "subText": "#88A3AE",
+    "panelBg": "#22353C",
+    "panelText": "#EDF5F8",
+    "panelSub": "#88A3AE",
+    "barBg": "#BEB7A7",
+    "barText": "#1A1A1A",
+    "cardStroke": "#2F4953"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "xuanqing",
+   "name": "玄青",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#201E2E",
+    "card": "#312F3F",
+    "accent": "#A39FC7",
+    "text": "#F3F2FA",
+    "subText": "#9D9BB3",
+    "panelBg": "#312F3F",
+    "panelText": "#F3F2FA",
+    "panelSub": "#9D9BB3",
+    "barBg": "#C7B690",
+    "barText": "#1A1A1A",
+    "cardStroke": "#444257"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "jiangzi",
+   "name": "绛紫",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#2D1A1E",
+    "card": "#3E2C30",
+    "accent": "#9675A0",
+    "text": "#FAF1F2",
+    "subText": "#B2969B",
+    "panelBg": "#3E2C30",
+    "panelText": "#FAF1F2",
+    "panelSub": "#B2969B",
+    "barBg": "#89D1A1",
+    "barText": "#1A1A1A",
+    "cardStroke": "#563D42"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "ouhe",
+   "name": "藕荷",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9EDED",
+    "card": "#FEFAFA",
+    "accent": "#912340",
+    "text": "#241F1F",
+    "subText": "#6B5C5C",
+    "panelBg": "#FEFAFA",
+    "panelText": "#241F1F",
+    "panelSub": "#6B5C5C",
+    "barBg": "#E4C6D0",
+    "barText": "#1A1A1A",
+    "cardStroke": "#D9C5C5"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#D86A87",
+    "ball": "#E49BAE",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "taohong",
+   "name": "桃红",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9C7D3",
+    "card": "#FEF4F7",
+    "accent": "#944356",
+    "text": "#261A1D",
+    "subText": "#6B4B52",
+    "panelBg": "#FEF4F7",
+    "panelText": "#261A1D",
+    "panelSub": "#6B4B52",
+    "barBg": "#F4A7B9",
+    "barText": "#1A1A1A",
+    "cardStroke": "#DBA2B0"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#D86B85",
+    "ball": "#E59CAD",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "haitang_hong",
+   "name": "海棠红",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9C7CE",
+    "card": "#FEF4F6",
+    "accent": "#941A2A",
+    "text": "#261A1C",
+    "subText": "#6B4B4F",
+    "panelBg": "#FEF4F6",
+    "panelText": "#261A1C",
+    "panelSub": "#6B4B4F",
+    "barBg": "#DB5A6B",
+    "barText": "#FFFFFF",
+    "cardStroke": "#DBA2AA"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#D86D7B",
+    "ball": "#E59DA6",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "zhusha",
+   "name": "朱砂",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9D6C7",
+    "card": "#FEF7F4",
+    "accent": "#942C00",
+    "text": "#261E1A",
+    "subText": "#6B554B",
+    "panelBg": "#FEF7F4",
+    "panelText": "#261E1A",
+    "panelSub": "#6B554B",
+    "barBg": "#FF4C00",
+    "barText": "#FFFFFF",
+    "cardStroke": "#DBB3A2"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#D0754F",
+    "ball": "#DD9B7F",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "xiangse",
+   "name": "缃色",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9EDC7",
+    "card": "#FEFCF4",
+    "accent": "#946F00",
+    "text": "#26231A",
+    "subText": "#6B634B",
+    "panelBg": "#FEFCF4",
+    "panelText": "#26231A",
+    "panelSub": "#6B634B",
+    "barBg": "#F0C239",
+    "barText": "#1A1A1A",
+    "cardStroke": "#DBCDA2"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#DDC57E",
+    "ball": "#EADBAE",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "chijin",
+   "name": "赤金",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9EAC7",
+    "card": "#FEFBF4",
+    "accent": "#946700",
+    "text": "#26231A",
+    "subText": "#6B614B",
+    "panelBg": "#FEFBF4",
+    "panelText": "#26231A",
+    "panelSub": "#6B614B",
+    "barBg": "#F2BE45",
+    "barText": "#1A1A1A",
+    "cardStroke": "#DBCAA2"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#DDC07E",
+    "ball": "#EAD8AE",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "zheshi",
+   "name": "赭石",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#2D1C15",
+    "card": "#3E2D26",
+    "accent": "#D1947A",
+    "text": "#FAF1EE",
+    "subText": "#B2988E",
+    "panelBg": "#3E2D26",
+    "panelText": "#FAF1EE",
+    "panelSub": "#B2988E",
+    "barBg": "#5DD38A",
+    "barText": "#1A1A1A",
+    "cardStroke": "#563F35"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "tanse",
+   "name": "檀",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9CFC7",
+    "card": "#FEF6F4",
+    "accent": "#944335",
+    "text": "#261C1A",
+    "subText": "#6B504B",
+    "panelBg": "#FEF6F4",
+    "panelText": "#261C1A",
+    "panelSub": "#6B504B",
+    "barBg": "#B36D61",
+    "barText": "#FFFFFF",
+    "cardStroke": "#DBABA2"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#D57260",
+    "ball": "#E29D91",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "wanse",
+   "name": "绾",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9D3C7",
+    "card": "#FEF7F4",
+    "accent": "#945543",
+    "text": "#261D1A",
+    "subText": "#6B524B",
+    "panelBg": "#FEF7F4",
+    "panelText": "#261D1A",
+    "panelSub": "#6B524B",
+    "barBg": "#A98175",
+    "barText": "#FFFFFF",
+    "cardStroke": "#DBAFA2"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#D37458",
+    "ball": "#E09C89",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "hupo",
+   "name": "琥珀",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9DCC7",
+    "card": "#FEF9F4",
+    "accent": "#943D00",
+    "text": "#261F1A",
+    "subText": "#6B584B",
+    "panelBg": "#FEF9F4",
+    "panelText": "#261F1A",
+    "panelSub": "#6B584B",
+    "barBg": "#CA6924",
+    "barText": "#FFFFFF",
+    "cardStroke": "#DBBAA2"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#CC793E",
+    "ball": "#D99A6E",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "yanxia",
+   "name": "烟霞",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#F9CFD7",
+    "card": "#FEF4F6",
+    "accent": "#944353",
+    "text": "#261A1D",
+    "subText": "#6B4B52",
+    "panelBg": "#FEF4F6",
+    "panelText": "#261A1D",
+    "panelSub": "#6B4B52",
+    "barBg": "#D8A7B1",
+    "barText": "#1A1A1A",
+    "cardStroke": "#DBAFB8"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#D86B81",
+    "ball": "#E59CAA",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "ailv",
+   "name": "艾绿",
+   "group": "chinese",
+   "isDark": false,
+   "section": "chineseNew",
+   "sectionLabel": "中国传统色 · 42 套精修",
+   "colors": {
+    "bg": "#E3F9DB",
+    "card": "#F7FEF4",
+    "accent": "#589443",
+    "text": "#1D261A",
+    "subText": "#536B4B",
+    "panelBg": "#F7FEF4",
+    "panelText": "#1D261A",
+    "panelSub": "#536B4B",
+    "barBg": "#A8BFA0",
+    "barText": "#1A1A1A",
+    "cardStroke": "#C4DBBB"
+   },
+   "shape": {
+    "cardRadius": 8,
+    "btnRadius": 8
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true,
+   "derived": {
+    "gen": "#99D883",
+    "ball": "#BFE7B1",
+    "genText": "#FFFFFF"
+   }
+  },
+  {
+   "id": "ink",
+   "name": "水墨 · 朱砂",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseDark",
+   "sectionLabel": "中国传统色 · 水墨与国潮",
+   "colors": {
+    "bg": "#2D1C15",
+    "card": "#3E2D26",
+    "accent": "#D1947B",
+    "text": "#FAF1EE",
+    "subText": "#B2988E",
+    "panelBg": "#3E2D26",
+    "panelText": "#FAF1EE",
+    "panelSub": "#B2988E",
+    "barBg": "#18C9FF",
+    "barText": "#1A1A1A",
+    "cardStroke": "#563F36"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  },
+  {
+   "id": "guochao",
+   "name": "国潮 · 描金",
+   "group": "chinese",
+   "isDark": true,
+   "section": "chineseDark",
+   "sectionLabel": "中国传统色 · 水墨与国潮",
+   "colors": {
+    "bg": "#2D1C14",
+    "card": "#3E2D26",
+    "accent": "#D09579",
+    "text": "#FAF2EE",
+    "subText": "#B1988D",
+    "panelBg": "#3E2D26",
+    "panelText": "#FAF2EE",
+    "panelSub": "#B1988D",
+    "barBg": "#E0B027",
+    "barText": "#1A1A1A",
+    "cardStroke": "#563F35"
+   },
+   "shape": {
+    "cardRadius": 12,
+    "btnRadius": 12
+   },
+   "effects": {
+    "elev": 0,
+    "solidBtn": true
+   },
+   "alphaClean": true
+  }
+ ]
+}
