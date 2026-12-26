@@ -1,5 +1,6 @@
 *.iml
 .gradle/
+.kotlin/
 build/
 local.properties
 .idea/
@@ -7,3 +8,13 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+# 个人数据 / 构建产物：绝不入库
+*.apk
+*.aab
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+autobackup/
+backups/

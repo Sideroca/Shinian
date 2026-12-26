@@ -367,14 +367,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 文件夹画布页：隐藏分页条，标题改成文件夹名，左上角给返回 */
+    /** 文件夹画布页：隐藏分页条，标题改成文件夹名，左上角给返回；点左上角标题空白处可重命名当前文件夹 */
     private fun setupFolderScopeUi() {
         val scope = folderScope ?: return
         findViewById<View>(R.id.pageBar).visibility = View.GONE
         val back = findViewById<TextView>(R.id.tvScopeBack)
         back.visibility = View.VISIBLE
         back.setOnClickListener { finish() }
-        findViewById<TextView>(R.id.tvTitle).text = scope
+        val title = findViewById<TextView>(R.id.tvTitle)
+        title.text = scope
+        // 空名文件夹时标题为空，必须给最小尺寸才有可点击的“空白按钮”
+        title.minWidth = dp(140f)
+        title.minHeight = dp(34f)
+        title.isClickable = true
+        title.isFocusable = true
+        title.contentDescription = if (scope.isBlank()) "文件夹名，点击重命名" else "文件夹名 " + scope + "，点击重命名"
+        title.setOnClickListener {
+            val old = folderScope ?: return@setOnClickListener
+            renameFolderDialog(old) { newName ->
+                folderScope = newName
+                intent.putExtra("folder", newName)
+                setupFolderScopeUi()
+                updateInfo()
+            }
+        }
     }
 
     override fun onResume() {
@@ -1274,16 +1290,8 @@ class MainActivity : AppCompatActivity() {
                         false
                     } else if (dragGhost != null) {
                         val moved = abs(e.rawX - downX) > slop || abs(e.rawY - downY) > slop
-                        val pendingNote = dragNote
-                        val pendingFolder = dragFolder
-                        if (!moved) {
-                            // 长按后原地松手 = 打开删除菜单（不再依赖黑洞也能删）
-                            endDrag(e.rawX, e.rawY, true)
-                            if (pendingNote != null) showNoteActions(pendingNote)
-                            else if (pendingFolder != null) showFolderActions(pendingFolder)
-                        } else {
-                            endDrag(e.rawX, e.rawY, false)
-                        }
+                        // 原地松手只是取消拖拽（不弹菜单）；拖动过才落位
+                        endDrag(e.rawX, e.rawY, !moved)
                         true
                     } else {
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
@@ -1351,60 +1359,9 @@ class MainActivity : AppCompatActivity() {
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
-    /** @param restore 用户点了取消时，要把这个块**放回去**（黑洞已经把它藏起来了） */
-    private fun showNoteActions(n: Note) {
-        val title = n.title.ifBlank { "笔记" }
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setItems(arrayOf("重命名", "删除笔记")) { _, which ->
-                if (which == 0) renameNoteDialog(n) else confirmDeleteNote(n)
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun renameNoteDialog(n: Note) {
+    private fun renameFolderDialog(oldName: String, onRenamed: (String) -> Unit = {}) {
         val input = EditText(this).apply {
-            setText(n.title)
-            hint = "笔记标题（可留空）"
-            isSingleLine = true
-            filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(40))
-            setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
-            setHintTextColor(Themes.color(this@MainActivity, R.attr.cSub))
-        }
-        val wrap = LinearLayout(this).apply {
-            setPadding(dp(20f), dp(10f), dp(20f), 0)
-            addView(input, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("重命名笔记")
-            .setView(wrap)
-            .setPositiveButton("确定") { _, _ ->
-                val row = Repo.byId(n.id) ?: return@setPositiveButton
-                Repo.update(row.copy(title = input.text.toString(), updatedAt = System.currentTimeMillis()))
-                fillRows()
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showFolderActions(f: FolderEntity) {
-        val title = if (f.name.isBlank()) "空名文件夹" else "文件夹「" + f.name + "」"
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setItems(arrayOf("重命名", "删除文件夹")) { _, which ->
-                if (which == 0) renameFolderDialog(f) else confirmDeleteFolder(f.name)
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun renameFolderDialog(f: FolderEntity) {
-        val input = EditText(this).apply {
-            setText(f.name)
+            setText(oldName)
             hint = "文件夹名（可留空）"
             isSingleLine = true
             filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(16))
@@ -1422,9 +1379,11 @@ class MainActivity : AppCompatActivity() {
             .setTitle("重命名文件夹")
             .setView(wrap)
             .setPositiveButton("确定") { _, _ ->
-                if (!Repo.renameFolder(f.name, input.text.toString())) {
+                val newName = input.text.toString()
+                if (!Repo.renameFolder(oldName, newName)) {
                     Toast.makeText(this, "文件夹名最多 16 字且不能重复", Toast.LENGTH_SHORT).show()
                 } else {
+                    onRenamed(newName)
                     fillRows()
                 }
             }
@@ -2051,16 +2010,8 @@ class MainActivity : AppCompatActivity() {
                         false
                     } else if (dragGhost != null) {
                         val moved = abs(e.rawX - downX) > slop || abs(e.rawY - downY) > slop
-                        val pendingNote = dragNote
-                        val pendingFolder = dragFolder
-                        if (!moved) {
-                            // 长按后原地松手 = 打开删除菜单（不再依赖黑洞也能删）
-                            endDrag(e.rawX, e.rawY, true)
-                            if (pendingNote != null) showNoteActions(pendingNote)
-                            else if (pendingFolder != null) showFolderActions(pendingFolder)
-                        } else {
-                            endDrag(e.rawX, e.rawY, false)
-                        }
+                        // 原地松手只是取消拖拽（不弹菜单）；拖动过才落位
+                        endDrag(e.rawX, e.rawY, !moved)
                         true
                     } else {
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
