@@ -266,7 +266,9 @@ class EditActivity : AppCompatActivity() {
             { File(filesDir, "wallnote_" + noteId + ".jpg") }, { applyLook() }, { pickWall.launch("image/*") },
             showPreview = false,
             scrimGet = { Settings.noteScrim(noteId) },
-            scrimSet = { Settings.setNoteScrim(noteId, it) }
+            scrimSet = { Settings.setNoteScrim(noteId, it) },
+            textAlphaGet = { Settings.noteTextAlpha(noteId) },
+            textAlphaSet = { Settings.setNoteTextAlpha(noteId, it) }
         )
         lookBar.attach(lookInner)
         findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }
@@ -326,6 +328,7 @@ class EditActivity : AppCompatActivity() {
         fmtButton("折叠") { foldSelection() }
         fmtButton("黑洞·预览") { holeSuck(true) }      // 只演，不删
         fmtButton("黑洞·吞噬") { holeSuck(false) }     // 真的删（undo 可救）
+        fmtButton("缩进") { indentParagraphs() }      // 自然段首行缩进两格（放在格式栏最右）
     }
 
     /** 键盘唤出：连续两次「轻点」就出（不限速度、不限位置）；单击只放光标/浏览 */
@@ -1548,6 +1551,78 @@ class EditActivity : AppCompatActivity() {
      * 做法：把光标留在虚线**末尾、换行符之前**；下一次点击检测到「这一行全是 ─」
      * 就在行尾续接，于是永远不会另起一段。
      */
+    /**
+     * 格式栏最右「缩进」：给自然段首行加两个全角空格（作文两格）。
+     * 有选区时只处理与选区相交的段落；没选区时处理全文段落。
+     * 空行、纯图片行、分割线行和已经以两个全角空格开头的段落跳过。
+     */
+    private fun indentParagraphs() {
+        commit()
+        val t = etContent.text
+        val len = t.length
+        val sel = effectiveSelection()
+        val a = sel?.first?.coerceIn(0, len) ?: 0
+        val b = sel?.second?.coerceIn(0, len) ?: len
+        val cursor = etContent.selectionStart.coerceIn(0, len)
+
+        val paras = ArrayList<IntArray>()
+        var ps = 0
+        while (ps <= len) {
+            var pe = ps
+            while (pe < len && t[pe] != '\n') pe++
+            paras.add(intArrayOf(ps, pe))
+            if (pe >= len) break
+            ps = pe + 1
+        }
+
+        val targets = ArrayList<Int>()
+        for (p in paras) {
+            val s = p[0]
+            val e = p[1]
+            val hit = if (sel != null) {
+                if (e > s) maxOf(s, a) < minOf(e, b) else a <= s && s < b
+            } else {
+                true
+            }
+            if (!hit || e <= s) continue
+            // 空行 / 纯图片 / 分割线不是要缩进的文字段落
+            var hasText = false
+            for (i in s until e) {
+                val c = t[i]
+                if (!c.isWhitespace() && c != '\uFFFC' && c != '─') {
+                    hasText = true
+                    break
+                }
+            }
+            if (!hasText) continue
+            if (s + 2 <= e && t[s] == '\u3000' && t[s + 1] == '\u3000') continue
+            targets.add(s)
+        }
+        if (targets.isEmpty()) {
+            Toast.makeText(
+                this,
+                if (sel != null) "选中的段落没有可缩进的正文（或已经缩进）" else "没有需要缩进的段落",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val ins = "\u3000\u3000"
+        etContent.runWithoutFx {
+            for (p in targets.sortedDescending()) t.insert(p, ins)
+        }
+        fun mapPos(x: Int): Int = x + ins.length * targets.count { it <= x }
+        if (sel != null) {
+            val na = mapPos(a).coerceIn(0, t.length)
+            val nb = mapPos(b).coerceIn(0, t.length)
+            etContent.setSelection(na, nb)
+        } else {
+            etContent.setSelection(mapPos(cursor).coerceIn(0, t.length))
+        }
+        scheduleFloatRefresh(true)
+        Toast.makeText(this, "已为首行缩进 " + targets.size + " 段（两格）", Toast.LENGTH_SHORT).show()
+    }
+
     private fun insertDivider() {
         commit()
         val t = etContent.text
@@ -3082,6 +3157,9 @@ class EditActivity : AppCompatActivity() {
         etContent.setTextColor(ink)
         etTitle.setHintTextColor(sub)
         etContent.setHintTextColor(sub)
+        val alpha = Settings.noteTextAlpha(noteId).coerceIn(0, 100) / 100f
+        etTitle.alpha = alpha
+        etContent.alpha = alpha
     }
 
     private var lastLookTap = 0L

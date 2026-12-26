@@ -28,6 +28,8 @@ class LookActivity : AppCompatActivity() {
 
     private lateinit var lookBar: LookBar
     private var themeVersion = -1
+    private var scopeEditSession: ScopeEditSession? = null
+    private var uiEditBall: UiEditBall? = null
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
@@ -78,15 +80,17 @@ class LookActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(22f), dp(24f), dp(14f), dp(14f))
         }
+        val titleView = TextView(this).apply {
+            text = "外观"
+            textSize = 20f
+            typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+        }
         bar.addView(
-            TextView(this).apply {
-                text = "外观"
-                textSize = 20f
-                typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
-                setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
-            },
+            titleView,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
+        bindLongPressScopeEdit(titleView)
         bar.addView(
             TextView(this).apply {
                 text = "完成"
@@ -142,6 +146,9 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("运行日志 · 复制给 AI", R.attr.cInk) {
             startActivity(Intent(this, LogActivity::class.java))
         })
+        body.addView(entry("自定义模式 · 自由 UI 编辑（狙击镜）", R.attr.cAccent) {
+            startScopeEdit()
+        })
         body.addView(entry("版式预览 · 曲面实验", R.attr.cAccent) {
             startActivity(Intent(this, LayoutPreviewActivity::class.java))
         })
@@ -158,6 +165,55 @@ class LookActivity : AppCompatActivity() {
         )
         setContentView(root)
         Settings.applyStatusBar(this, "page")
+        findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }
+    }
+
+    override fun onBackPressed() {
+        if (scopeEditSession != null) {
+            scopeEditSession?.finish()
+            return
+        }
+        super.onBackPressed()
+    }
+
+    private fun bindLongPressScopeEdit(v: View) {
+        var downX = -1f
+        v.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) downX = ev.rawX
+            false
+        }
+        v.setOnLongClickListener {
+            val w = resources.displayMetrics.widthPixels
+            val edge = dp(40f)
+            if (downX < 0f || downX <= edge || downX >= w - edge) return@setOnLongClickListener false
+            startScopeEdit()
+            true
+        }
+    }
+
+    private fun startScopeEdit() {
+        if (scopeEditSession != null) return
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
+        removeUiEditBall()
+        val ball = UiEditBall(this)
+        ball.contentDescription = "显示/隐藏编辑工具条"
+        ball.tag = "ui_edit_ball"
+        ball.onTap = { scopeEditSession?.toggleChrome() }
+        val size = dp(44f)
+        content.addView(ball, android.widget.FrameLayout.LayoutParams(size, size))
+        uiEditBall = ball
+        val s = ScopeEditSession(this, content) {
+            scopeEditSession = null
+            removeUiEditBall()
+        }
+        scopeEditSession = s
+        s.start()
+        ball.post { ball.restorePosition() }
+    }
+
+    private fun removeUiEditBall() {
+        uiEditBall?.let { b -> (b.parent as? android.view.ViewGroup)?.removeView(b) }
+        uiEditBall = null
     }
 
     override fun onResume() {
@@ -170,6 +226,7 @@ class LookActivity : AppCompatActivity() {
         Settings.applyStatusBar(this, "page")
         updateFontLabel()          // 从字体对话框回来时刷新标签
         updateSizeLabel()
+        findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }
     }
 
     // ───────────────────────── 小工具 ─────────────────────────

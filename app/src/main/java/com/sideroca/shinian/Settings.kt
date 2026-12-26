@@ -163,6 +163,14 @@ object Settings {
         sp.edit().putInt("scrim_note_$noteId", v.coerceIn(0, 100)).apply()
     }
 
+    /** 单篇笔记内部的文字透明度（0..100，默认 100）；与壁纸「遮罩」互不替代 */
+    fun noteTextAlpha(noteId: Long): Int =
+        sp.getInt("note_text_alpha_$noteId", 100).coerceIn(0, 100)
+
+    fun setNoteTextAlpha(noteId: Long, v: Int) {
+        sp.edit().putInt("note_text_alpha_$noteId", v.coerceIn(0, 100)).apply()
+    }
+
     fun cardOpacity(target: String): Int = sp.getInt("cardop_" + target, 100)
 
     fun setCardOpacity(target: String, v: Int) {

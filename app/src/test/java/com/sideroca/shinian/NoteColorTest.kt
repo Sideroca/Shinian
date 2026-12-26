@@ -82,4 +82,16 @@ class NoteColorTest {
         assertEquals("改一篇笔记的遮罩不能动到全局默认/其它笔记", 0, Settings.scrim("note"))
         assertEquals(0, Settings.noteScrim(103L))
     }
+
+    @Test
+    fun noteTextAlphaDefaultsTo100ClampsAndIsPerNote() {
+        assertEquals(100, Settings.noteTextAlpha(201L))
+        Settings.setNoteTextAlpha(201L, 35)
+        Settings.setNoteTextAlpha(202L, 999)
+        assertEquals(35, Settings.noteTextAlpha(201L))
+        assertEquals(100, Settings.noteTextAlpha(202L))
+        assertEquals(100, Settings.noteTextAlpha(203L))
+        Settings.setNoteTextAlpha(201L, -10)
+        assertEquals(0, Settings.noteTextAlpha(201L))
+    }
 }

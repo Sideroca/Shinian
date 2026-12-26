@@ -37,6 +37,8 @@ class MainActivity : AppCompatActivity() {
     private var folderScope: String? = null
     private var autoNotePos = HashMap<Long, IntArray>()
     private var autoFolderPos = HashMap<String, IntArray>()
+    private var scopeEditSession: ScopeEditSession? = null
+    private var uiEditBall: UiEditBall? = null
 
     private fun scopeFolders(): List<FolderEntity> =
         folderScope?.let { Repo.childFolders(it) } ?: Repo.topFolders(curPage)
@@ -167,9 +169,14 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         applyEdgeInsets()
         setupFolderScopeUi()
+        bindLongPressScopeEdit(findViewById(R.id.tvTitle))
         canvasView = findViewById(R.id.rowsBox)
         canvasView.onTransformChanged = { applyCanvas() }
         canvasView.onDoubleTap = { fitCanvas(canvasView) }
+        canvasView.onLongPressAt = { rawX, _ ->
+            val w = resources.displayMetrics.widthPixels
+            if (rawX > dp(40f) && rawX < w - dp(40f)) startScopeEdit()
+        }
         // 双指缩放期间禁止 CanvasView 再用单指流平移：split-motion 会把第一根手指
         // 作为单指事件送来，和 ScaleGestureDetector 同时改 tx/ty，缩放时位置会来回闪。
         canvasView.isScaleInProgress = { scaleGestureActive }
@@ -417,6 +424,7 @@ class MainActivity : AppCompatActivity() {
         applyHoleHiddenState()
         holeView.post { placeHole() }
         applyCanvas()
+        applyUiEdits()
         if (Diagnostics.enabled) {
             Diagnostics.stats(this)
             diagInvariants("resume")
@@ -424,6 +432,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
+        if (scopeEditSession != null) {
+            scopeEditSession?.finish()
+            return
+        }
         if (searchMode) {
             exitSearch()
             return
@@ -763,6 +775,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
                 isClickable = true
+                setTag(R.id.ui_edit_key, "page_chip_" + p.id)
                 setTextColor(Themes.color(this@MainActivity, if (active) R.attr.cInk else R.attr.cSub))
                 background = ContextCompat.getDrawable(
                     this@MainActivity,
@@ -815,7 +828,9 @@ class MainActivity : AppCompatActivity() {
                 findViewById<android.widget.HorizontalScrollView>(R.id.pageBar)
                     .smoothScrollTo((c.left - dp(40f)).coerceAtLeast(0), 0)
             }
+            applyUiEdits()
         }
+        applyUiEdits()
     }
 
     private fun askNewPage() {
@@ -936,6 +951,7 @@ class MainActivity : AppCompatActivity() {
         lastRenderSig = dataSig()
         // 布局完立刻按内容包围盒夹一次：旧 prefs 里可能存着上千万的 tx/ty
         applyCanvas()
+        applyUiEdits()
         Diagnostics.event("renderFolders children=" + box.childCount + " notes=" + noteViews.size + " folders=" + blockViews.size)
     }
 
@@ -1136,6 +1152,7 @@ class MainActivity : AppCompatActivity() {
         }
         val block = FrameLayout(this).apply {
             tag = n.id
+            setTag(R.id.ui_edit_key, "note_card_" + n.id)
             background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
             // 笔记的壁纸跟着上卡片：图片壁纸 / 预设纸色 / 默认卡
             if (bmp != null) {
@@ -1802,6 +1819,7 @@ class MainActivity : AppCompatActivity() {
         val block = LinearLayout(this).apply {
             isClickable = true
             isFocusable = true
+            setTag(R.id.ui_edit_key, "folder_block_" + name)
         }
         if (shape.isEmpty()) {
             // 长条（吃颜色与大小；默认 = 原来的素笺观感）
@@ -2831,6 +2849,52 @@ class MainActivity : AppCompatActivity() {
         val deco = w == "none" || w == "0"
         findViewById<View>(R.id.markView).visibility = if (deco) View.VISIBLE else View.GONE
         findViewById<View>(R.id.hairLine).visibility = if (deco) View.VISIBLE else View.GONE
+    }
+
+    // ===== 自定义模式（自由 UI 编辑 / 狙击镜）=====
+    private fun applyUiEdits() {
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
+        UiEdit.applyAll(content)
+    }
+
+    private fun bindLongPressScopeEdit(v: View) {
+        var downX = -1f
+        v.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) downX = ev.rawX
+            false
+        }
+        v.setOnLongClickListener {
+            val w = resources.displayMetrics.widthPixels
+            val edge = dp(40f)
+            if (downX < 0f || downX <= edge || downX >= w - edge) return@setOnLongClickListener false
+            startScopeEdit()
+            true
+        }
+    }
+
+    private fun startScopeEdit() {
+        if (scopeEditSession != null) return
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
+        removeUiEditBall()
+        val ball = UiEditBall(this)
+        ball.contentDescription = "显示/隐藏编辑工具条"
+        ball.tag = "ui_edit_ball"
+        ball.onTap = { scopeEditSession?.toggleChrome() }
+        val size = dp(44f)
+        content.addView(ball, FrameLayout.LayoutParams(size, size))
+        uiEditBall = ball
+        val s = ScopeEditSession(this, content) {
+            scopeEditSession = null
+            removeUiEditBall()
+        }
+        scopeEditSession = s
+        s.start()
+        ball.post { ball.restorePosition() }
+    }
+
+    private fun removeUiEditBall() {
+        uiEditBall?.let { b -> (b.parent as? android.view.ViewGroup)?.removeView(b) }
+        uiEditBall = null
     }
 
     private fun showCrashDialog(trace: String) {

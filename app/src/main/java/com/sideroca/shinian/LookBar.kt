@@ -31,7 +31,10 @@ class LookBar(
     private val showPreview: Boolean = true,
     /** 可选：遮罩读写的自定义入口（单篇笔记用它存到自己的 scrim_note_<id>） */
     private val scrimGet: (() -> Int)? = null,
-    private val scrimSet: ((Int) -> Unit)? = null
+    private val scrimSet: ((Int) -> Unit)? = null,
+    /** 可选：单篇笔记内部「文字透明度」0..100（不传就不显示这个滑杆） */
+    private val textAlphaGet: (() -> Int)? = null,
+    private val textAlphaSet: ((Int) -> Unit)? = null
 ) {
 
     private fun currentScrim(): Int = scrimGet?.invoke() ?: Settings.scrim(scrimTarget)
@@ -177,7 +180,7 @@ class LookBar(
         val sr = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(16f), 0, dp(4f))
+            setPadding(0, dp(8f), 0, 0)
         }
         val t1 = TextView(activity).apply {
             text = "遮罩"
@@ -187,7 +190,7 @@ class LookBar(
         }
         sr.addView(t1)
         val sb = SeekBar(activity).apply {
-            setPadding(dp(4f), dp(10f), dp(4f), dp(10f))
+            setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
         }
         sb.max = 100
         sb.progress = currentScrim()
@@ -211,11 +214,49 @@ class LookBar(
         })
         c.addView(sr)
 
+        if (textAlphaGet != null && textAlphaSet != null) {
+            val ar = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8f), 0, 0)
+            }
+            val at = TextView(activity).apply {
+                text = "文字透明"
+                textSize = 12f
+                minWidth = dp(54f)
+                setTextColor(Themes.color(activity, R.attr.cSub))
+            }
+            ar.addView(at)
+            val ab = SeekBar(activity).apply {
+                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+            }
+            ab.max = 100
+            ab.progress = textAlphaGet().coerceIn(0, 100)
+            val alp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            alp.marginStart = dp(8f)
+            ar.addView(ab, alp)
+            val atv = TextView(activity).apply {
+                text = ab.progress.toString() + "%"
+                textSize = 12f
+                setTextColor(Themes.color(activity, R.attr.cInk))
+                minWidth = dp(42f)
+                gravity = Gravity.CENTER
+            }
+            ar.addView(atv)
+            Ratchet.attach(ab, 5, {
+                val p = ab.progress
+                atv.text = p.toString() + "%"
+                textAlphaSet(p)
+                onChange()
+            })
+            c.addView(ar)
+        }
+
         if (cardOpTarget != null) {
             val cr = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(16f), 0, dp(4f))
+                setPadding(0, dp(8f), 0, 0)
             }
             val ct1 = TextView(activity).apply {
                 text = "卡片浓度"
@@ -225,7 +266,7 @@ class LookBar(
             }
             cr.addView(ct1)
             val cb = SeekBar(activity).apply {
-                setPadding(dp(4f), dp(10f), dp(4f), dp(10f))
+                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
             }
             cb.max = 100
             cb.progress = Settings.cardOpacity(cardOpTarget)

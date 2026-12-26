@@ -27,6 +27,18 @@ class CanvasView @JvmOverloads constructor(
     /** 平移/双击后通知宿主：夹边界、落盘、诊断 */
     var onTransformChanged: (() -> Unit)? = null
     var onDoubleTap: (() -> Unit)? = null
+    /** 空白处长按（原始屏幕坐标）；用于进入自定义模式 */
+    var onLongPressAt: ((Float, Float) -> Unit)? = null
+
+    private val longPressHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var longPressRunnable: Runnable? = null
+    private var longPressed = false
+    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+
+    private fun cancelLongPressCheck() {
+        longPressRunnable?.let { longPressHandler.removeCallbacks(it) }
+        longPressRunnable = null
+    }
 
     /**
      * 宿主注入：双指缩放（ScaleGestureDetector）是否正在进行。
@@ -115,6 +127,7 @@ class CanvasView @JvmOverloads constructor(
         if (e.pointerCount > 1 || scaling()) {
             syncPanAnchor(e)
             moved = true
+            cancelLongPressCheck()
             return false
         }
 
@@ -126,15 +139,31 @@ class CanvasView @JvmOverloads constructor(
                 downX = panLX
                 downY = panLY
                 moved = false
+                longPressed = false
+                cancelLongPressCheck()
+                val lx = panLX
+                val ly = panLY
+                val r = Runnable {
+                    if (!moved && panId >= 0 && !longPressed && onLongPressAt != null) {
+                        longPressed = true
+                        onLongPressAt?.invoke(lx, ly)
+                    }
+                }
+                longPressRunnable = r
+                longPressHandler.postDelayed(r, longPressTimeout)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (longPressed) return true
                 if (panId < 0) return false
                 val i = idxOf(e, panId)
                 if (i < 0) return false
                 val x = rawXOf(e, i)
                 val y = rawYOf(e, i)
-                if (abs(x - downX) > slop || abs(y - downY) > slop) moved = true
+                if (abs(x - downX) > slop || abs(y - downY) > slop) {
+                    moved = true
+                    cancelLongPressCheck()
+                }
                 state = state.copy(tx = state.tx + (x - panLX), ty = state.ty + (y - panLY))
                 panLX = x
                 panLY = y
@@ -143,6 +172,12 @@ class CanvasView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                cancelLongPressCheck()
+                if (longPressed) {
+                    longPressed = false
+                    panId = -1
+                    return true
+                }
                 if (!moved) {
                     val now = android.os.SystemClock.uptimeMillis()
                     if (now - lastTapAt in 1..320 &&
@@ -161,6 +196,8 @@ class CanvasView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                cancelLongPressCheck()
+                longPressed = false
                 panId = -1
                 moved = false
                 return true
