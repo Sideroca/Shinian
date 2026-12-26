@@ -25,7 +25,8 @@ object Settings {
 
     private lateinit var sp: SharedPreferences
 
-    val presetNames = listOf("无", "米白", "暖黄", "雾蓝", "暮金", "天水碧", "竹青", "汝窑", "龙泉")
+    /** 新增项只往末尾加，保证旧版保存的墙纸索引不变 */
+    val presetNames = listOf("无", "米白", "暖黄", "雾蓝", "暮金", "天水碧", "竹青", "汝窑", "龙泉", "冷白")
 
     /* 壁纸来源：
      *  · 书布 — "Book cover fabric" — Delany Dean — CC BY 2.0 — 维基共享资源
@@ -368,7 +369,8 @@ object Settings {
     }
 
     private fun baseColor(target: String): Int =
-        if (target == "note") 0xFFFBF8F0.toInt() else 0xFFF6F2E8.toInt()
+        // 笔记默认纸色：DeepSeek 浅色表面 #F6F8FB（比纯白稍暗、微冷）；页面仍为原暖纸色。
+        if (target == "note") 0xFFF6F8FB.toInt() else 0xFFF6F2E8.toInt()
 
     private fun gradientOf(idx: Int, target: String): GradientDrawable {
         val d = GradientDrawable()
@@ -390,6 +392,7 @@ object Settings {
             6 -> d.setColor(0xFFEFF3EA.toInt())
             7 -> d.setColor(0xFFC7F2F9.toInt())
             8 -> d.setColor(0xFFDBF9E9.toInt())
+            9 -> d.setColor(0xFFF6F8FB.toInt())
             else -> d.setColor(baseColor(target))
         }
         return d
@@ -397,8 +400,8 @@ object Settings {
 
     fun presetDrawable(idx: Int, target: String): GradientDrawable = gradientOf(idx, target)
 
-    fun boxDrawable(idx: Int, sel: Boolean, density: Float): GradientDrawable {
-        val d = gradientOf(idx, "page")
+    fun boxDrawable(idx: Int, sel: Boolean, density: Float, target: String = "page"): GradientDrawable {
+        val d = gradientOf(idx, target)
         d.cornerRadius = 16 * density
         val w = if (sel) (2.5f * density).toInt() else (1 * density).toInt()
         d.setStroke(w, if (sel) 0xFFB08D4F.toInt() else 0xFFE6DDC6.toInt())

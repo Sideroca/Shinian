@@ -126,7 +126,7 @@ class AppearanceActivity : AppCompatActivity() {
         }
         val box = View(this)
         box.layoutParams = LinearLayout.LayoutParams(dp(46f), dp(58f))
-        box.background = Settings.boxDrawable(i, sel, d)
+        box.background = Settings.boxDrawable(i, sel, d, target)
         val lab = label(name)
         lab.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,

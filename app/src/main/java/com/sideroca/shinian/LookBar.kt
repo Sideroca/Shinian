@@ -88,7 +88,7 @@ class LookBar(
             val card = View(activity).apply {
                 background = GradientDrawable().apply {
                     cornerRadius = 9 * d
-                    setColor(0xFFFBF8F0.toInt())
+                    setColor(Settings.paperColor("note"))
                 }
                 alpha = op / 255f
             }
@@ -285,7 +285,7 @@ class LookBar(
         }
         val box = View(activity)
         box.layoutParams = LinearLayout.LayoutParams(dp(92f), dp(164f))
-        box.background = Settings.boxDrawable(i, sel, d)
+        box.background = Settings.boxDrawable(i, sel, d, scrimTarget)
         val lab = TextView(activity).apply {
             text = name
             textSize = 10f
@@ -349,7 +349,7 @@ class LookBar(
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
         } else {
-            holder.background = Settings.boxDrawable(0, false, d)
+            holder.background = Settings.boxDrawable(0, false, d, scrimTarget)
         }
         holder.addView(ringView(sel, d), FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -408,7 +408,7 @@ class LookBar(
                 FrameLayout.LayoutParams.MATCH_PARENT
             ))
         } else {
-            holder.background = Settings.boxDrawable(0, sel, d)
+            holder.background = Settings.boxDrawable(0, sel, d, scrimTarget)
             val plus = TextView(activity).apply {
                 text = "＋"
                 textSize = 26f
