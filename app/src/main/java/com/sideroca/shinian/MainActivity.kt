@@ -1133,9 +1133,14 @@ class MainActivity : AppCompatActivity() {
         val wallIdx = wall.toIntOrNull()
         val customWall = File(filesDir, "wallnote_" + n.id + ".jpg")
         val openIdx = Settings.openIndex(wall)
+        val cropX = Settings.noteCardCropX(n.id)
+        val cropY = Settings.noteCardCropY(n.id)
+        val cardAspect = 150f / 138f
         val bmp: android.graphics.Bitmap? = when {
-            wall == "custom" && customWall.exists() -> Settings.decode(customWall.absolutePath, 720)
-            openIdx >= 0 -> Settings.assetBitmap(this, openIdx, 720)
+            wall == "custom" && customWall.exists() ->
+                Settings.decodeCardWall(this, wall, customWall, cropX, cropY, cardAspect, 1600)
+            openIdx >= 0 ->
+                Settings.decodeCardWall(this, wall, null, cropX, cropY, cardAspect, 1600)
             else -> null
         }
         var scrimColor = 0
@@ -1144,7 +1149,11 @@ class MainActivity : AppCompatActivity() {
             scrimColor = (sa shl 24) or (Settings.paperColor("note") and 0x00FFFFFF)
         }
         val darkImage = if (bmp != null) {
-            CardWallDrawable.blendedIsDark(wall + "@" + n.id + "@" + scrimColor, bmp, scrimColor)
+            CardWallDrawable.blendedIsDark(
+                wall + "@" + n.id + "@" + scrimColor + "@" + cropX + "@" + cropY +
+                    "@" + bmp.width + "x" + bmp.height,
+                bmp, scrimColor
+            )
         } else false
         val presetLightCard = bmp == null && wallIdx != null && wallIdx != 0
         val rawInk = when {
@@ -1177,8 +1186,9 @@ class MainActivity : AppCompatActivity() {
                     scrimColor,
                     Themes.color(this@MainActivity, R.attr.cLine),
                     dp(1f).toFloat(),
-                    Settings.noteCardCropX(n.id) / 100f,
-                    Settings.noteCardCropY(n.id) / 100f
+                    0.5f,
+                    0.5f,
+                    fillBounds = true
                 )
             } else if (wallIdx != null) {
                 val d = Settings.presetDrawable(wallIdx, "note")

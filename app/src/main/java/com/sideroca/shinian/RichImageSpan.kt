@@ -20,6 +20,11 @@ class RichImageSpan(
     var lines: Float = 0f
 ) : ImageSpan(BitmapDrawable(context.resources, bmp), ALIGN_BOTTOM) {
 
+    init {
+        // 缩放绘制时开双线性过滤，避免缩小/放大时锯齿或马赛克
+        (getDrawable() as? BitmapDrawable)?.setFilterBitmap(true)
+    }
+
     /** 旁排中：收起为 0 尺寸（图片改由 FloatImageSpan 画在左边距） */
     var collapsed = false
 

@@ -237,7 +237,8 @@ object RichText {
                         val mode = e.optString(5, Doc.FloatMode.INLINE)
                         val lines = e.optDouble(6, 0.0).toFloat()
                         if (w > 0 && path.isNotEmpty()) {
-                            val bmp = Settings.decode(path, 1400)
+                            // 按正文实际显示宽度解码，避免竖图被 1400 长边限制压窄后再拉伸
+                            val bmp = Settings.decodeToWidth(path, w)
                             if (bmp != null) {
                                 sb.setSpan(
                                     RichImageSpan(c, bmp, path, w, mode, lines),

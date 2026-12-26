@@ -1673,14 +1673,16 @@ class EditActivity : AppCompatActivity() {
             val bmp = contentResolver.openInputStream(uri)?.use { input ->
                 val tmp = File(cacheDir, "note_img_src.jpg")
                 tmp.outputStream().use { out -> input.copyTo(out) }
-                Settings.decodeUpright(tmp.absolutePath, 1600)
+                // 保留原图分辨率（4096 上限覆盖常见手机原图），不提前缩到 1600
+                Settings.decodeUpright(tmp.absolutePath, 4096)
             }
             if (bmp == null) {
                 Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
                 return
             }
-            val file = File(filesDir, "image_" + System.currentTimeMillis() + ".jpg")
-            file.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 88, out) }
+            // 无损 PNG 保存正文插图（不再 JPEG 88 二压）
+            val file = File(filesDir, "image_" + System.currentTimeMillis() + ".png")
+            file.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
             commit()
             val pos = etContent.selectionStart.coerceIn(0, etContent.text.length)
             // 行内：不加换行 → 图就留在句子中间（"这是一股 [图] 暗潮汹涌的局势。"）

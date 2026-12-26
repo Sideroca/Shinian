@@ -267,7 +267,7 @@ class LayoutView @JvmOverloads constructor(
         }
         if (badPaths.contains(path)) return null
         return try {
-            val b = Settings.decode(path, 900)
+            val b = Settings.decode(path, 1600)
             if (b == null) {
                 if (badPaths.size > 64) badPaths.clear()
                 badPaths.add(path)

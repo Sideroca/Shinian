@@ -19,7 +19,9 @@ class CardWallDrawable(
     private val borderWidth: Float,
     /** 取景焦点：0=左/上，0.5=居中，1=右/下（笔记内可调） */
     cropX: Float = 0.5f,
-    cropY: Float = 0.5f
+    cropY: Float = 0.5f,
+    /** true = 传入的 bmp 已经按卡片比例裁好，直接铺满 bounds（避免二次裁切/缩放） */
+    private val fillBounds: Boolean = false
 ) : Drawable() {
 
     private val cropX = cropX.coerceIn(0f, 1f)
@@ -43,12 +45,20 @@ class CardWallDrawable(
         )
         canvas.save()
         canvas.clipPath(path)
-        val scale = maxOf(b.width().toFloat() / bmp.width, b.height().toFloat() / bmp.height)
-        val dw = bmp.width * scale
-        val dh = bmp.height * scale
-        val l = b.left - (dw - b.width()) * cropX
-        val t = b.top - (dh - b.height()) * cropY
-        canvas.drawBitmap(bmp, null, RectF(l, t, l + dw, t + dh), paint)
+        if (fillBounds) {
+            canvas.drawBitmap(
+                bmp, null,
+                RectF(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat()),
+                paint
+            )
+        } else {
+            val scale = maxOf(b.width().toFloat() / bmp.width, b.height().toFloat() / bmp.height)
+            val dw = bmp.width * scale
+            val dh = bmp.height * scale
+            val l = b.left - (dw - b.width()) * cropX
+            val t = b.top - (dh - b.height()) * cropY
+            canvas.drawBitmap(bmp, null, RectF(l, t, l + dw, t + dh), paint)
+        }
         if (Color.alpha(scrim) > 0) canvas.drawColor(scrim)
         canvas.restore()
         border.strokeWidth = borderWidth

@@ -89,7 +89,9 @@ class CropActivity : AppCompatActivity() {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, o)
         var smp = 1
-        while ((o.outWidth / smp > 2560 || o.outHeight / smp > 2560) && smp < 32) smp *= 2
+        val longSide = maxOf(o.outWidth, o.outHeight)
+        // 4096 上限：常见手机原图不降采样；超大图才按 2 倍步进，仍保留约 4000px
+        while (smp < 64 && longSide / smp > 4096) smp *= 2
         val o2 = BitmapFactory.Options().apply { inSampleSize = smp }
         val b = BitmapFactory.decodeFile(path, o2) ?: return null
         val ori = try {
@@ -246,21 +248,43 @@ class CropActivity : AppCompatActivity() {
         val iw = (fw / s).toInt().coerceIn(1, b.width - ix)
         val ih = (fh / s).toInt().coerceIn(1, b.height - iy)
         val cropped = Bitmap.createBitmap(b, ix, iy, iw, ih)
-        val outW = 1080
-        val outH = if (cropShape == "circle") 1080 else max(1, (outW * (fh / fw)).toInt())
-        val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
-        val baked = if (cropShape == "circle") circleMask(scaled) else scaled
+        val baked: Bitmap
+        if (cropShape == "circle") {
+            // 黑洞自定义图：保留到 2048（内置皮肤本来就是 2048），输出带透明羽化 PNG
+            val side = minOf(iw, ih).coerceAtLeast(1)
+            val target = minOf(side, 2048)
+            val scaled = if (target < side) {
+                Bitmap.createScaledBitmap(cropped, target, target, true).also {
+                    if (it !== cropped) cropped.recycle()
+                }
+            } else cropped
+            baked = circleMask(scaled)
+            if (baked !== scaled) scaled.recycle()
+        } else {
+            // 壁纸：不再固定压到 1080 宽；保留裁剪原尺寸，最多到本机屏幕长边
+            val maxLong = maxOf(
+                resources.displayMetrics.widthPixels,
+                resources.displayMetrics.heightPixels
+            ).coerceAtLeast(1080)
+            val longSide = maxOf(iw, ih)
+            if (longSide > maxLong) {
+                val ratio = maxLong.toFloat() / longSide
+                val outW = max(1, (iw * ratio).toInt())
+                val outH = max(1, (ih * ratio).toInt())
+                val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
+                if (scaled !== cropped) cropped.recycle()
+                baked = scaled
+            } else {
+                baked = cropped
+            }
+        }
         try {
             val outFile = intent.getStringExtra("outPath")?.let { File(it) }
                 ?: Settings.customFile(this, target)
             outFile.parentFile?.mkdirs()
-            val png = cropShape == "circle" || outFile.name.endsWith(".png", true)
+            // 统一无损 PNG（后缀沿用原文件名，BitmapFactory 按文件头识别）
             outFile.outputStream().use { out ->
-                if (png) {
-                    baked.compress(Bitmap.CompressFormat.PNG, 100, out)
-                } else {
-                    baked.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                }
+                baked.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
             // 黑洞自定义图：原图要留着以后重裁，不能在这里删掉
             if (intent.getBooleanExtra("deleteSrc", true)) File(srcPath).delete()

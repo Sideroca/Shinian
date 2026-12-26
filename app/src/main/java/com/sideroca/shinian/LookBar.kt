@@ -455,7 +455,7 @@ class LookBar(
                 o.setRoundRect(0, 0, v.width, v.height, 16 * d)
             }
         }
-        val bmp = Settings.assetBitmap(activity, i, 360)
+        val bmp = Settings.assetBitmap(activity, i, 800)
         if (bmp != null) {
             val im = ImageView(activity)
             im.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -514,7 +514,7 @@ class LookBar(
             }
             val im = ImageView(activity)
             im.scaleType = ImageView.ScaleType.CENTER_CROP
-            im.setImageBitmap(Settings.decode(f.absolutePath, 512))
+            im.setImageBitmap(Settings.decode(f.absolutePath, 800))
             holder.addView(im, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT

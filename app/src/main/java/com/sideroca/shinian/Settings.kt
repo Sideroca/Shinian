@@ -55,7 +55,8 @@ object Settings {
                     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
                     var smp = 1
-                    while ((o.outWidth / smp > maxDim || o.outHeight / smp > maxDim) && smp < 32) smp *= 2
+                    val longSide = maxOf(o.outWidth, o.outHeight)
+                    while (smp < 32 && longSide / smp > maxDim) smp *= 2
                     val o2 = BitmapFactory.Options().apply { inSampleSize = smp }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o2)
                 }
@@ -493,13 +494,140 @@ object Settings {
         return d
     }
 
-    fun decode(path: String, maxDim: Int = 2048): Bitmap? {
+    /**
+     * 解码图片。采样时保证结果长边尽量 >= maxDim（旧的 2 倍幂上取整会把 1440x3200 直接压到 180x400）。
+     * 默认 4096：覆盖本机 1440x3200 屏幕与常见手机原图，不主动丢分辨率。
+     */
+    fun decode(path: String, maxDim: Int = 4096): Bitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, o)
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null
+        val longSide = maxOf(o.outWidth, o.outHeight)
         var s = 1
-        while ((o.outWidth / s > maxDim || o.outHeight / s > maxDim) && s < 64) s *= 2
+        while (s < 64 && longSide / s > maxDim) s *= 2
         val o2 = BitmapFactory.Options().apply { inSampleSize = s }
         return BitmapFactory.decodeFile(path, o2)
+    }
+
+    /** 正文插图用：按实际显示宽度解码，先尽量保留 ≥ 需要宽度的像素，再缩到需要的宽度 */
+    fun decodeToWidth(path: String, reqW: Int): Bitmap? {
+        if (reqW <= 0) return decode(path)
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, o)
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null
+        var s = 1
+        while (s < 64 && o.outWidth / (s * 2) >= reqW) s *= 2
+        val b = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+        if (b.width <= reqW) return b
+        val h = (b.height.toLong() * reqW / b.width).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(b, reqW, h, true)
+        if (scaled !== b) b.recycle()
+        return scaled
+    }
+
+    /**
+     * 笔记卡片缩略图：按卡片长宽比取景（cropX/cropY 0..100）直接从原图区域解码，
+     * 再最多缩到 maxOutW，避免先整张缩成 180px 宽再放大。
+     */
+    fun decodeCardWall(
+        c: Context,
+        wall: String,
+        custom: File?,
+        cropX: Int,
+        cropY: Int,
+        targetAspect: Float,
+        maxOutW: Int = 1600
+    ): Bitmap? {
+        val aspect = targetAspect.coerceAtLeast(0.01f)
+        val oi = openIndex(wall)
+        var dec: android.graphics.BitmapRegionDecoder? = null
+        var stream: java.io.InputStream? = null
+        try {
+            when {
+                wall == "custom" && custom != null && custom.exists() -> {
+                    dec = android.graphics.BitmapRegionDecoder.newInstance(custom.absolutePath, false)
+                }
+                oi >= 0 -> {
+                    stream = c.assets.open(assetPath(oi))
+                    dec = android.graphics.BitmapRegionDecoder.newInstance(stream, false)
+                }
+            }
+            if (dec != null) {
+                val sw = dec.width
+                val sh = dec.height
+                if (sw > 0 && sh > 0) {
+                    val srcAspect = sw.toFloat() / sh
+                    var cw: Int
+                    var ch: Int
+                    if (srcAspect > aspect) {
+                        ch = sh
+                        cw = (sh * aspect).toInt().coerceIn(1, sw)
+                    } else {
+                        cw = sw
+                        ch = (sw / aspect).toInt().coerceIn(1, sh)
+                    }
+                    val left = ((sw - cw) * (cropX.coerceIn(0, 100) / 100f))
+                        .toInt().coerceIn(0, sw - cw)
+                    val top = ((sh - ch) * (cropY.coerceIn(0, 100) / 100f))
+                        .toInt().coerceIn(0, sh - ch)
+                    val raw = dec.decodeRegion(
+                        android.graphics.Rect(left, top, left + cw, top + ch),
+                        BitmapFactory.Options()
+                    )
+                    if (raw != null) {
+                        val ow = minOf(cw, maxOutW).coerceAtLeast(1)
+                        val oh = (ow / aspect).toInt().coerceAtLeast(1)
+                        if (ow < raw.width || oh < raw.height) {
+                            val scaled = Bitmap.createScaledBitmap(raw, ow, oh, true)
+                            if (scaled !== raw) raw.recycle()
+                            return scaled
+                        }
+                        return raw
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // 某些格式 region decoder 不支持 → 走下面完整解码再裁
+        } finally {
+            try {
+                dec?.recycle()
+            } catch (_: Throwable) {
+            }
+            try {
+                stream?.close()
+            } catch (_: Throwable) {
+            }
+        }
+        // 兜底：完整解码后按同一套取景逻辑裁
+        val full = when {
+            wall == "custom" && custom != null && custom.exists() -> decode(custom.absolutePath)
+            oi >= 0 -> assetBitmap(c, oi, 0)
+            else -> null
+        } ?: return null
+        val sw = full.width
+        val sh = full.height
+        if (sw <= 0 || sh <= 0) return null
+        var cw: Int
+        var ch: Int
+        val srcAspect = sw.toFloat() / sh
+        if (srcAspect > aspect) {
+            ch = sh
+            cw = (sh * aspect).toInt().coerceIn(1, sw)
+        } else {
+            cw = sw
+            ch = (sw / aspect).toInt().coerceIn(1, sh)
+        }
+        val left = ((sw - cw) * (cropX.coerceIn(0, 100) / 100f)).toInt().coerceIn(0, sw - cw)
+        val top = ((sh - ch) * (cropY.coerceIn(0, 100) / 100f)).toInt().coerceIn(0, sh - ch)
+        val crop = Bitmap.createBitmap(full, left, top, cw, ch)
+        if (crop !== full) full.recycle()
+        val ow = minOf(cw, maxOutW).coerceAtLeast(1)
+        val oh = (ow / aspect).toInt().coerceAtLeast(1)
+        return if (ow < crop.width || oh < crop.height) {
+            val scaled = Bitmap.createScaledBitmap(crop, ow, oh, true)
+            if (scaled !== crop) crop.recycle()
+            scaled
+        } else crop
     }
 
     /** 给「窗口背景」用的合成壁纸（壁纸 + 遮罩），键盘弹出也不会跟着缩放 */
