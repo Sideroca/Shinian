@@ -201,6 +201,8 @@ class EditActivity : AppCompatActivity() {
         val tfBody = Fonts.typeface(this, Settings.editorFont())
         etTitle.typeface = tfBody
         etContent.typeface = tfBody
+        // 笔记正文默认字号（设置页可调，默认 15sp）
+        etContent.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Settings.noteFontSize())
         applyBodyStroke()
 
         // 燃烧特效（闪译同款，编辑框内自绘）＋ 轻微噼啪声

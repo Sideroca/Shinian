@@ -50,6 +50,19 @@ class NoteColorTest {
     }
 
     @Test
+    fun noteFontSizeDefaultsAndClamps() {
+        Settings.setNoteFontSize(15f)
+        assertEquals(15f, Settings.noteFontSize(), 0.001f)
+        Settings.setNoteFontSize(20f)
+        assertEquals(20f, Settings.noteFontSize(), 0.001f)
+        Settings.setNoteFontSize(99f)
+        assertEquals(24f, Settings.noteFontSize(), 0.001f)
+        Settings.setNoteFontSize(1f)
+        assertEquals(12f, Settings.noteFontSize(), 0.001f)
+        Settings.setNoteFontSize(15f)
+    }
+
+    @Test
     fun noteScrimIsPerNote() {
         Settings.setScrim("note", 0)
         Settings.setNoteScrim(101L, 40)

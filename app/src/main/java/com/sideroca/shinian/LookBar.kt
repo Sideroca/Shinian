@@ -153,8 +153,15 @@ class LookBar(
         }
         // 「相册」（自定义）放整排最左
         row.addView(buildCustomTile(d))
-        Settings.presetNames.forEachIndexed { i, nm ->
-            row.addView(buildTile(i, nm, d))
+        // 展示顺序：冷白（索引 9）放到米白后面，首页外观不用横滑到最后才看见
+        val order = ArrayList<Int>()
+        val last = Settings.presetNames.lastIndex
+        order.add(0)
+        if (last >= 1) order.add(1)
+        if (last >= 9) order.add(9)
+        for (i in 2..last) if (i != 9) order.add(i)
+        for (i in order) {
+            if (i in Settings.presetNames.indices) row.addView(buildTile(i, Settings.presetNames[i], d))
         }
         Settings.openNames.forEachIndexed { i, nm ->
             row.addView(buildOpenTile(i, nm, d))

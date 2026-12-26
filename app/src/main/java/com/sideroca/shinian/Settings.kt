@@ -203,6 +203,13 @@ object Settings {
         sp.edit().putString("editor_font", v).apply()
     }
 
+    // ===== 笔记正文默认字号（sp），设置页可改 =====
+    fun noteFontSize(): Float = sp.getFloat("note_font_size", 15f).coerceIn(12f, 24f)
+
+    fun setNoteFontSize(v: Float) {
+        sp.edit().putFloat("note_font_size", v.coerceIn(12f, 24f)).apply()
+    }
+
     // ===== 自动备份的节流标记 =====
     fun autoBackupDay(): String = sp.getString("auto_backup_day", "") ?: ""
 

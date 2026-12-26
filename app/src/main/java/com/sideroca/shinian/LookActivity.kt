@@ -126,6 +126,7 @@ class LookActivity : AppCompatActivity() {
             startActivity(Intent(this, CustomStyleActivity::class.java))
         })
         body.addView(fontEntry())
+        body.addView(sizeEntry())
         body.addView(strokeEntry())
         body.addView(entry("备份与恢复", R.color.ink) { backupDialog() })
         body.addView(entry("回收站", R.color.ink) {
@@ -154,6 +155,7 @@ class LookActivity : AppCompatActivity() {
         super.onResume()
         Settings.applyStatusBar(this, "page")
         updateFontLabel()          // 从字体对话框回来时刷新标签
+        updateSizeLabel()
     }
 
     // ───────────────────────── 小工具 ─────────────────────────
@@ -221,6 +223,61 @@ class LookActivity : AppCompatActivity() {
 
     private fun updateFontLabel() {
         fontLabel?.text = "正文字体 · " + Fonts.label(Settings.editorFont())
+    }
+
+    // ───────────────────────── 笔记默认字号 ─────────────────────────
+
+    private var sizeLabel: TextView? = null
+
+    private fun sizeEntry(): TextView {
+        val tv = entry("", R.color.ink) { sizeDialog() }
+        sizeLabel = tv
+        updateSizeLabel()
+        return tv
+    }
+
+    private fun updateSizeLabel() {
+        sizeLabel?.text = "笔记默认字号 · " + Settings.noteFontSize().toInt() + "sp"
+    }
+
+    private fun sizeDialog() {
+        val minSp = 12
+        val maxSp = 24
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22f), dp(10f), dp(22f), 0)
+        }
+        val label = TextView(this).apply {
+            text = "默认字号：" + Settings.noteFontSize().toInt() + "sp"
+            textSize = 14f
+            setTextColor(ContextCompat.getColor(this@LookActivity, R.color.ink))
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = maxSp - minSp
+            progress = (Settings.noteFontSize().toInt() - minSp).coerceIn(0, maxSp - minSp)
+        }
+        wrap.addView(label)
+        wrap.addView(seek)
+        wrap.addView(TextView(this).apply {
+            text = "只影响笔记正文的默认大小（12–24sp，默认 15sp）。单篇里用 A+/A- 局部调整不受影响。"
+            textSize = 11.5f
+            setTextColor(ContextCompat.getColor(this@LookActivity, R.color.sub))
+            setPadding(0, dp(2f), 0, 0)
+        })
+        Ratchet.attach(seek, 1, {
+            val v = minSp + seek.progress.coerceIn(0, maxSp - minSp)
+            Settings.setNoteFontSize(v.toFloat())
+            label.text = "默认字号：" + v + "sp"
+        }) {
+            updateSizeLabel()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("笔记默认字号")
+            .setView(wrap)
+            .setPositiveButton("完成") { _, _ -> updateSizeLabel() }
+            .setNegativeButton("取消", null)
+            .create()
+            .show()
     }
 
     // ───────────────────────── 正文笔画粗细 ─────────────────────────
