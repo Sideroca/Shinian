@@ -187,6 +187,76 @@ object Settings {
         sp.edit().putInt("note_card_crop_y_$noteId", v.coerceIn(0, 100)).apply()
     }
 
+    /**
+     * 单篇笔记「卡片缩略图遮罩」：独立于笔记内部的 scrim_note_<id>。
+     * 没单独改过时跟随内部遮罩；拖过「缩略图遮罩」后存自己的值，不再跟内部联动。
+     */
+    fun noteCardScrim(noteId: Long): Int =
+        sp.getInt("note_card_scrim_$noteId", noteScrim(noteId)).coerceIn(0, 100)
+
+    fun setNoteCardScrim(noteId: Long, v: Int) {
+        sp.edit().putInt("note_card_scrim_$noteId", v.coerceIn(0, 100)).apply()
+    }
+
+    /** 各页面常驻的「自定」悬浮入口球（点击进入自定义模式；长按可隐藏，外观页可重开） */
+    fun uiEditEntryBall(): Boolean = sp.getBoolean("ui_edit_entry_ball", true)
+
+    fun setUiEditEntryBall(on: Boolean) {
+        sp.edit().putBoolean("ui_edit_entry_ball", on).apply()
+    }
+
+    // ===== 多布局方案（独立于 64 配色；未来绘画 AI 主题可各自绑定一个布局方案） =====
+    fun uiLayoutProfile(): String {
+        val p = sp.getString("ui_layout_profile", "默认") ?: "默认"
+        return p.ifBlank { "默认" }
+    }
+
+    fun setUiLayoutProfile(name: String) {
+        sp.edit().putString("ui_layout_profile", name.ifBlank { "默认" }).apply()
+    }
+
+    fun uiLayoutProfiles(): List<String> {
+        val raw = sp.getString("ui_layout_profiles", "") ?: ""
+        val list = ArrayList<String>()
+        if (raw.isNotBlank()) {
+            try {
+                val arr = org.json.JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val n = arr.optString(i, "").trim()
+                    if (n.isNotEmpty() && n !in list) list.add(n)
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        if ("默认" !in list) list.add(0, "默认")
+        return list
+    }
+
+    private fun saveUiLayoutProfiles(list: List<String>) {
+        val arr = org.json.JSONArray()
+        list.distinct().forEach { arr.put(it) }
+        sp.edit().putString("ui_layout_profiles", arr.toString()).apply()
+    }
+
+    fun addUiLayoutProfile(name: String): Boolean {
+        val n = name.trim()
+        if (n.isEmpty() || n.length > 24) return false
+        val list = uiLayoutProfiles().toMutableList()
+        if (n in list) return false
+        list.add(n)
+        saveUiLayoutProfiles(list)
+        return true
+    }
+
+    fun deleteUiLayoutProfile(name: String): Boolean {
+        if (name == "默认") return false
+        val list = uiLayoutProfiles().toMutableList()
+        if (!list.remove(name)) return false
+        saveUiLayoutProfiles(list)
+        if (uiLayoutProfile() == name) setUiLayoutProfile("默认")
+        return true
+    }
+
     fun cardOpacity(target: String): Int = sp.getInt("cardop_" + target, 100)
 
     fun setCardOpacity(target: String, v: Int) {

@@ -3,6 +3,7 @@ package com.sideroca.shinian
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -13,12 +14,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /**
- * 自定义模式内的悬浮编辑球（不依赖系统悬浮窗权限）：
- *  - 只在模式内存在，可拖到任意边缘（位置按屏幕比例保存）；
- *  - 点击收起/展开顶部提示与底部工具条。
+ * 自定义模式入口/工具球（不依赖系统悬浮窗权限）：
+ *  - 普通页面上点击进入自定义模式；模式内点击收起/展开顶部提示与底部工具条；
+ *  - 可拖到任意边缘（位置按屏幕比例保存）；长按可隐藏入口球；
+ *  - 外观是带「自定」文字的普通圆形按钮，不再是第二个狙击镜。
  */
 class UiEditBall(context: Context) : View(context) {
     var onTap: (() -> Unit)? = null
+    var onLongClick: (() -> Unit)? = null
 
     private val density = context.resources.displayMetrics.density
     private fun dp(v: Float): Int = (v * density).toInt()
@@ -32,13 +35,15 @@ class UiEditBall(context: Context) : View(context) {
     }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = (cAcc and 0x00FFFFFF) or (0xE6 shl 24)
+        color = (cAcc and 0x00FFFFFF) or (0xCC shl 24)
     }
-    private val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = (cAcc and 0x00FFFFFF) or (0xA8 shl 24)
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = cAcc
+        textAlign = Paint.Align.CENTER
+        textSize = 10.5f * density
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        isFakeBoldText = true
     }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cAcc }
 
     private var downRawX = 0f
     private var downRawY = 0f
@@ -78,17 +83,11 @@ class UiEditBall(context: Context) : View(context) {
         val cy = h / 2f
         val r = minOf(w, h) / 2f - 1.5f * density
         canvas.drawCircle(cx, cy, r, fill)
-        ring.strokeWidth = 1.6f * density
+        ring.strokeWidth = 1.4f * density
         canvas.drawCircle(cx, cy, r, ring)
-        inner.strokeWidth = 1f * density
-        canvas.drawCircle(cx, cy, r * 0.56f, inner)
-        val gap = 3.5f * density
-        inner.strokeWidth = 1.2f * density
-        canvas.drawLine(cx - r, cy, cx - r * 0.56f - gap, cy, inner)
-        canvas.drawLine(cx + r, cy, cx + r * 0.56f + gap, cy, inner)
-        canvas.drawLine(cx, cy - r, cx, cy - r * 0.56f - gap, inner)
-        canvas.drawLine(cx, cy + r, cx, cy + r * 0.56f + gap, inner)
-        canvas.drawCircle(cx, cy, 1.7f * density, dot)
+        val fm = labelPaint.fontMetrics
+        val baseline = cy - (fm.ascent + fm.descent) / 2f
+        canvas.drawText("自定", cx, baseline, labelPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -137,9 +136,15 @@ class UiEditBall(context: Context) : View(context) {
                         .putFloat("fx", if (maxX > 0) nx.toFloat() / maxX else 0f)
                         .putFloat("fy", if (maxY > 0) ny.toFloat() / maxY else 0f)
                         .apply()
-                } else if (!dragging && System.currentTimeMillis() - downTime < 600) {
-                    performClick()
-                    onTap?.invoke()
+                } else if (!dragging) {
+                    val held = System.currentTimeMillis() - downTime
+                    if (held >= 500) {
+                        performLongClick()
+                        onLongClick?.invoke()
+                    } else if (held < 600) {
+                        performClick()
+                        onTap?.invoke()
+                    }
                 }
                 return true
             }

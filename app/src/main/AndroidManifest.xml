@@ -41,6 +41,11 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <activity
+            android:name=".ReadabilityLabActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- 发光实验室：正文效果预览，不改正式笔记 -->
         <activity
             android:name=".GlowLabActivity"

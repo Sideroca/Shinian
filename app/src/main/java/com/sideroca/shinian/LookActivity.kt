@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -28,8 +29,6 @@ class LookActivity : AppCompatActivity() {
 
     private lateinit var lookBar: LookBar
     private var themeVersion = -1
-    private var scopeEditSession: ScopeEditSession? = null
-    private var uiEditBall: UiEditBall? = null
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
@@ -149,11 +148,35 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("自定义模式 · 自由 UI 编辑（狙击镜）", R.attr.cAccent) {
             startScopeEdit()
         })
+        body.addView(entry(
+            if (Settings.uiEditEntryBall()) "自定义入口球 · 已开启（点击关闭）"
+            else "自定义入口球 · 已关闭（点击开启）",
+            R.attr.cInk
+        ) {
+            Settings.setUiEditEntryBall(!Settings.uiEditEntryBall())
+            UiEditHost.syncBall(this)
+            recreate()
+        })
+        body.addView(entry("布局方案 · " + Settings.uiLayoutProfile() + "（点击切换 / 新建）", R.attr.cAccent) {
+            layoutProfilesDialog()
+        })
+        body.addView(entry("界面自定义数据 · 复制 JSON（发给 AI）", R.attr.cInk) {
+            exportUiEditJson()
+        })
+        body.addView(entry("界面自定义数据 · 导入 JSON", R.attr.cInk) {
+            importUiEditDialog()
+        })
+        body.addView(entry("清空全部界面自定义", R.attr.cRed) {
+            confirmClearUiEdit()
+        })
         body.addView(entry("版式预览 · 曲面实验", R.attr.cAccent) {
             startActivity(Intent(this, LayoutPreviewActivity::class.java))
         })
         body.addView(entry("✨ 发光实验室 · 正文效果预览", R.attr.cAccent) {
             startActivity(Intent(this, GlowLabActivity::class.java))
+        })
+        body.addView(entry("🧪 可读性实验室 · 壁纸文字自适应（四方案）", R.attr.cAccent) {
+            startActivity(Intent(this, ReadabilityLabActivity::class.java))
         })
         body.addView(entry("🧪 试验田 · 物理实验", R.attr.cAccent) {
             startActivity(Intent(this, ExperimentActivity::class.java))
@@ -169,10 +192,7 @@ class LookActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
-        if (scopeEditSession != null) {
-            scopeEditSession?.finish()
-            return
-        }
+        if (UiEditHost.finishIfEditing(this)) return
         super.onBackPressed()
     }
 
@@ -192,28 +212,7 @@ class LookActivity : AppCompatActivity() {
     }
 
     private fun startScopeEdit() {
-        if (scopeEditSession != null) return
-        val content = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
-        removeUiEditBall()
-        val ball = UiEditBall(this)
-        ball.contentDescription = "显示/隐藏编辑工具条"
-        ball.tag = "ui_edit_ball"
-        ball.onTap = { scopeEditSession?.toggleChrome() }
-        val size = dp(44f)
-        content.addView(ball, android.widget.FrameLayout.LayoutParams(size, size))
-        uiEditBall = ball
-        val s = ScopeEditSession(this, content) {
-            scopeEditSession = null
-            removeUiEditBall()
-        }
-        scopeEditSession = s
-        s.start()
-        ball.post { ball.restorePosition() }
-    }
-
-    private fun removeUiEditBall() {
-        uiEditBall?.let { b -> (b.parent as? android.view.ViewGroup)?.removeView(b) }
-        uiEditBall = null
+        UiEditHost.startScope(this)
     }
 
     override fun onResume() {
@@ -245,6 +244,143 @@ class LookActivity : AppCompatActivity() {
             isClickable = true
             setOnClickListener { action() }
         }
+
+    // ───────────────────────── 布局方案 / 界面自定义数据 ─────────────────────────
+
+    private fun layoutProfilesDialog() {
+        val profiles = Settings.uiLayoutProfiles()
+        val cur = Settings.uiLayoutProfile()
+        val items = ArrayList<String>()
+        for (p in profiles) items.add(if (p == cur) "✓ $p（当前）" else p)
+        items.add("＋ 新建布局…")
+        if (cur != "默认") items.add("删除当前布局「$cur」")
+        AlertDialog.Builder(this)
+            .setTitle("布局方案 · 独立于 64 配色")
+            .setItems(items.toTypedArray()) { _, which ->
+                when {
+                    which < profiles.size -> {
+                        val p = profiles[which]
+                        if (p != cur) {
+                            Settings.setUiLayoutProfile(p)
+                            recreate()
+                        }
+                    }
+                    which == profiles.size -> newLayoutProfileDialog()
+                    else -> confirmDeleteLayoutProfile(cur)
+                }
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun newLayoutProfileDialog() {
+        val input = EditText(this).apply {
+            hint = "布局名称（如：AI主题·雪山）"
+            isSingleLine = true
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+        }
+        val wrap = LinearLayout(this).apply {
+            setPadding(dp(20f), dp(10f), dp(20f), 0)
+            addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("新建布局方案")
+            .setView(wrap)
+            .setPositiveButton("创建") { _, _ ->
+                val n = input.text.toString().trim()
+                if (!Settings.addUiLayoutProfile(n)) {
+                    toast("布局名不能为空/重复/超过24字")
+                } else {
+                    Settings.setUiLayoutProfile(n)
+                    recreate()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun confirmDeleteLayoutProfile(name: String) {
+        AlertDialog.Builder(this)
+            .setTitle("删除布局「$name」？")
+            .setMessage("会删除这个布局方案下的所有界面自定义（位置/文字/透明度等），不影响默认布局与其它布局。")
+            .setPositiveButton("删除") { _, _ ->
+                UiEdit.removeProfile(this, name)
+                Settings.deleteUiLayoutProfile(name)
+                Settings.setUiLayoutProfile("默认")
+                recreate()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun exportUiEditJson() {
+        try {
+            val json = UiEdit.exportJson(this)
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("拾念界面自定义", json))
+            toast("已复制界面自定义 JSON（" + json.length + " 字符），可直接发给 AI")
+        } catch (t: Throwable) {
+            toast("导出失败：" + t.message)
+        }
+    }
+
+    private fun importUiEditDialog() {
+        val input = EditText(this).apply {
+            hint = "粘贴界面自定义 JSON"
+            textSize = 11.5f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+            minLines = 6
+            maxLines = 12
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setTextIsSelectable(true)
+        }
+        // 如果剪贴板里已经有 JSON，自动填入
+        try {
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+            if (!clip.isNullOrEmpty() && clip.startsWith("{")) input.setText(clip)
+        } catch (_: Throwable) {
+        }
+        val wrap = LinearLayout(this).apply {
+            setPadding(dp(20f), dp(8f), dp(20f), 0)
+            addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(180f)
+            ))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("导入界面自定义 JSON")
+            .setView(wrap)
+            .setPositiveButton("导入") { _, _ ->
+                val n = UiEdit.importJson(this, input.text.toString())
+                if (n < 0) {
+                    toast("导入失败：JSON 格式不对")
+                } else {
+                    toast("已导入 " + n + " 项界面自定义")
+                    recreate()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun confirmClearUiEdit() {
+        AlertDialog.Builder(this)
+            .setTitle("清空全部界面自定义？")
+            .setMessage("会清除所有布局方案里的位置/文字/透明度/缩放/旋转/字号/字色/隐藏设置；不影响笔记数据与 64 配色。")
+            .setPositiveButton("清空") { _, _ ->
+                UiEdit.clearAll(this)
+                toast("已清空界面自定义")
+                recreate()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
 
     // ───────────────────────── 壁纸裁切 ─────────────────────────
 

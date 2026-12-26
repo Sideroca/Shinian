@@ -37,8 +37,6 @@ class MainActivity : AppCompatActivity() {
     private var folderScope: String? = null
     private var autoNotePos = HashMap<Long, IntArray>()
     private var autoFolderPos = HashMap<String, IntArray>()
-    private var scopeEditSession: ScopeEditSession? = null
-    private var uiEditBall: UiEditBall? = null
 
     private fun scopeFolders(): List<FolderEntity> =
         folderScope?.let { Repo.childFolders(it) } ?: Repo.topFolders(curPage)
@@ -432,10 +430,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
-        if (scopeEditSession != null) {
-            scopeEditSession?.finish()
-            return
-        }
+        if (UiEditHost.finishIfEditing(this)) return
         if (searchMode) {
             exitSearch()
             return
@@ -967,7 +962,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun noteAppearanceSig(n: Note): String =
         n.id.toString() + "," + n.wall + "," + Settings.noteScrim(n.id) + "," +
-            Settings.noteTextAlpha(n.id) + "," +
+            Settings.noteCardScrim(n.id) + "," + Settings.noteTextAlpha(n.id) + "," +
             Settings.noteCardCropX(n.id) + "," + Settings.noteCardCropY(n.id)
 
     /** onResume 用：只有数据或会影响首页版式的设置变了，才值得整页重建 */
@@ -1145,7 +1140,7 @@ class MainActivity : AppCompatActivity() {
         }
         var scrimColor = 0
         if (bmp != null) {
-            val sa = (Settings.noteScrim(n.id) * 255 / 100).coerceIn(0, 255)
+            val sa = (Settings.noteCardScrim(n.id) * 255 / 100).coerceIn(0, 255)
             scrimColor = (sa shl 24) or (Settings.paperColor("note") and 0x00FFFFFF)
         }
         val darkImage = if (bmp != null) {
@@ -2900,28 +2895,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startScopeEdit() {
-        if (scopeEditSession != null) return
-        val content = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
-        removeUiEditBall()
-        val ball = UiEditBall(this)
-        ball.contentDescription = "显示/隐藏编辑工具条"
-        ball.tag = "ui_edit_ball"
-        ball.onTap = { scopeEditSession?.toggleChrome() }
-        val size = dp(44f)
-        content.addView(ball, FrameLayout.LayoutParams(size, size))
-        uiEditBall = ball
-        val s = ScopeEditSession(this, content) {
-            scopeEditSession = null
-            removeUiEditBall()
-        }
-        scopeEditSession = s
-        s.start()
-        ball.post { ball.restorePosition() }
-    }
-
-    private fun removeUiEditBall() {
-        uiEditBall?.let { b -> (b.parent as? android.view.ViewGroup)?.removeView(b) }
-        uiEditBall = null
+        UiEditHost.startScope(this)
     }
 
     private fun showCrashDialog(trace: String) {

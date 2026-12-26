@@ -483,6 +483,128 @@ class ScopeEditSession(
         return b
     }
 
+    /** 自定义模式：一个浮卡 + 一条滑杆，实时修改选中控件的扩展属性 */
+    private fun showPropSlider(
+        anchor: View,
+        title: String,
+        min: Int,
+        max: Int,
+        value: Int,
+        step: Int,
+        unit: String,
+        onChange: (Int) -> Unit
+    ) {
+        val wrap = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = pillBg(cCard, cLine, 13f, 1f)
+            setPadding(dp(12f), dp(8f), dp(12f), dp(4f))
+            elevation = 8f * density
+        }
+        val tv = TextView(act).apply {
+            text = title + "：" + value + unit
+            textSize = 12.5f
+            setTextColor(cTxt)
+        }
+        val seek = android.widget.SeekBar(act).apply {
+            this.max = (max - min).coerceAtLeast(1)
+            progress = (value.coerceIn(min, max) - min)
+            setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
+        }
+        wrap.addView(tv)
+        wrap.addView(seek)
+        Ratchet.attach(seek, step.coerceAtLeast(1), {
+            val v = min + seek.progress
+            tv.text = title + "：" + v + unit
+            onChange(v)
+        })
+        val w = dp(220f)
+        val pop = android.widget.PopupWindow(
+            wrap, w, LinearLayout.LayoutParams.WRAP_CONTENT, true
+        ).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = false
+            elevation = 8f * density
+            setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+        }
+        wrap.post {
+            wrap.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            pop.showAsDropDown(anchor, (anchor.width - w) / 2, -wrap.measuredHeight - dp(6f))
+        }
+    }
+
+    private fun showTextColorPopup(anchor: View, t: TextView) {
+        val colorMap = TextPalette.COLORS.toMap()
+        val scroll = HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false }
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+        }
+        val w = dp(288f)
+        val pop = android.widget.PopupWindow(
+            scroll, w, LinearLayout.LayoutParams.WRAP_CONTENT, true
+        ).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = false
+            elevation = 8f * density
+            setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+        }
+        fun closeAndRefresh() {
+            pop.dismiss()
+            refreshHighlight()
+            scopeView.invalidate()
+        }
+        val def = TextView(act).apply {
+            text = "默认"
+            textSize = 12.5f
+            setTextColor(cText())
+            background = pillBg(cCard, cLine, 100f, 1f)
+            setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+            isClickable = true
+            setOnClickListener {
+                UiEdit.clearTextColor(act, t)
+                closeAndRefresh()
+            }
+        }
+        row.addView(def, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { rightMargin = dp(8f) })
+        for (name in TextPalette.DISTINCT) {
+            val color = colorMap[name] ?: continue
+            val chip = View(act).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(color)
+                    setStroke(dp(1f), 0x55000000)
+                }
+                contentDescription = name
+                isClickable = true
+                setOnClickListener {
+                    UiEdit.setTextColor(act, t, color)
+                    closeAndRefresh()
+                }
+            }
+            row.addView(chip, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply {
+                leftMargin = dp(3f); rightMargin = dp(3f)
+            })
+        }
+        scroll.addView(row)
+        val bg = pillBg(cCard, cLine, 100f, 1f)
+        scroll.background = bg
+        scroll.post {
+            pop.showAsDropDown(anchor, (anchor.width - w) / 2, -dp(54f))
+        }
+    }
+
+    private fun cText(): Int = cTxt
+
     /** 支持按住连发的按钮（方向键用） */
     private fun setRepeatClick(v: View, action: () -> Unit) {
         val handler = Handler(Looper.getMainLooper())
@@ -669,6 +791,78 @@ class ScopeEditSession(
                 bottomPanel.addView(presetRow, LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(6f) })
+
+                // 扩展属性行（透明度 / 缩放 / 旋转 / 字号 / 字色 / 隐藏）
+                if (t != null) {
+                    val propScroll = HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false }
+                    val propRow = LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    propScroll.addView(propRow)
+                    fun propPill(label: String, onClick: (TextView) -> Unit): TextView {
+                        val b = makeBtn(label, 12f, false)
+                        b.setOnClickListener { onClick(b) }
+                        val lp = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                        lp.leftMargin = dp(4f); lp.rightMargin = dp(4f)
+                        propRow.addView(b, lp)
+                        return b
+                    }
+                    propPill("透明度") { b ->
+                        val cur = UiEdit.alpha(act, t) ?: 100
+                        showPropSlider(anchor = b, title = "透明度", min = 0, max = 100,
+                            value = cur, step = 5, unit = "%") { v ->
+                            UiEdit.setAlpha(act, t, v)
+                            refreshHighlight()
+                            scopeView.invalidate()
+                        }
+                    }
+                    propPill("缩放") { b ->
+                        val cur = UiEdit.scale(act, t) ?: 100
+                        showPropSlider(anchor = b, title = "缩放", min = 30, max = 300,
+                            value = cur, step = 10, unit = "%") { v ->
+                            UiEdit.setScale(act, t, v)
+                            refreshHighlight()
+                            scopeView.invalidate()
+                        }
+                    }
+                    propPill("旋转") { b ->
+                        val cur = UiEdit.rotation(act, t) ?: 0
+                        showPropSlider(anchor = b, title = "旋转", min = -180, max = 180,
+                            value = cur, step = 5, unit = "°") { v ->
+                            UiEdit.setRotation(act, t, v)
+                            refreshHighlight()
+                            scopeView.invalidate()
+                        }
+                    }
+                    if (t is TextView && t !is EditText) {
+                        propPill("字号") { b ->
+                            val cur = UiEdit.textScale(act, t) ?: 100
+                            showPropSlider(anchor = b, title = "字号", min = 50, max = 200,
+                                value = cur, step = 5, unit = "%") { v ->
+                                UiEdit.setTextScale(act, t, v)
+                                refreshHighlight()
+                                scopeView.invalidate()
+                            }
+                        }
+                        propPill("字色") { b ->
+                            showTextColorPopup(anchor = b, t = t)
+                        }
+                    }
+                    val hid = UiEdit.hidden(act, t)
+                    propPill(if (hid) "显示" else "隐藏") {
+                        UiEdit.setHidden(act, t, !hid)
+                        refreshHighlight()
+                        updateHint()
+                        rebuildBar()
+                        scopeView.invalidate()
+                    }
+                    bottomPanel.addView(propScroll, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(6f) })
+                }
 
                 // 操作行（横向可滚）
                 val scroll = HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false }

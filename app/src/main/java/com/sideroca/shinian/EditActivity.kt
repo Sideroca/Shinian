@@ -272,7 +272,9 @@ class EditActivity : AppCompatActivity() {
             cropXGet = { Settings.noteCardCropX(noteId) },
             cropXSet = { Settings.setNoteCardCropX(noteId, it) },
             cropYGet = { Settings.noteCardCropY(noteId) },
-            cropYSet = { Settings.setNoteCardCropY(noteId, it) }
+            cropYSet = { Settings.setNoteCardCropY(noteId, it) },
+            thumbScrimGet = { Settings.noteCardScrim(noteId) },
+            thumbScrimSet = { Settings.setNoteCardScrim(noteId, it) }
         )
         lookBar.attach(lookInner)
         findViewById<ImageView>(R.id.tvUndo).setOnClickListener { undo() }
@@ -311,8 +313,9 @@ class EditActivity : AppCompatActivity() {
         fmtButton("阴影", Fmt.SHADOW) { toggleSimple(ShadowSpan::class.java) { ShadowSpan() } }
         btnTextColor = fmtButton("字色") { showTextColorDialog() }
         updateTextColorButton()
-        fmtButton("A-", Fmt.PLAIN, 1.1f) { changeSize(false) }
-        fmtButton("A+", Fmt.PLAIN, 1.1f) { changeSize(true) }
+        fmtButton("透明") { showTextOpacityDialog() }
+        fmtButton("A-", Fmt.PLAIN, 1.1f, holdMs = 500L, onHold = { b -> showSizeStrokePanel(b) }) { changeSize(false) }
+        fmtButton("A+", Fmt.PLAIN, 1.1f, holdMs = 500L, onHold = { b -> showSizeStrokePanel(b) }) { changeSize(true) }
         fmtButton("❝") { toggleQuote() }
         fmtButton("—") { insertDivider() }
         fmtButton("段距") { showParaGapDialog() }
@@ -459,7 +462,14 @@ class EditActivity : AppCompatActivity() {
      */
     private enum class Fmt { PLAIN, BOLD, ITALIC, UNDER, STRIKE, SHADOW }
 
-    private fun fmtButton(label: String, fmt: Fmt = Fmt.PLAIN, scale: Float = 1f, action: () -> Unit): TextView {
+    private fun fmtButton(
+        label: String,
+        fmt: Fmt = Fmt.PLAIN,
+        scale: Float = 1f,
+        holdMs: Long = 0L,
+        onHold: ((TextView) -> Unit)? = null,
+        action: () -> Unit
+    ): TextView {
         val row = findViewById<LinearLayout>(R.id.fmtRow)
         val single = label.length == 1
         // 「S」用一个自绘的标签：系统那条删除线太细太短（下面有 StrikeLabel 的说明）
@@ -519,6 +529,13 @@ class EditActivity : AppCompatActivity() {
                 onDown = { captureToolbarSelection() },
                 holdMs = 1500L,
                 onHold = { showBoldPanel(b) }
+            )
+        } else if (onHold != null && holdMs > 0L) {
+            Touch.press(
+                b, 0.95f,
+                onDown = { captureToolbarSelection() },
+                holdMs = holdMs,
+                onHold = { onHold(b) }
             )
         } else {
             Touch.press(b, 0.95f) { captureToolbarSelection() }
@@ -673,6 +690,79 @@ class EditActivity : AppCompatActivity() {
             )
             val dy = -wrap.measuredHeight - dp(6f)
             popup.showAsDropDown(a, (a.width - dp(188f)) / 2, dy)
+        }
+    }
+
+    /** 长按 A+/A-：一张卡片里放「笔记默认字号」和「正文笔画粗细」两条滑杆 */
+    private fun showSizeStrokePanel(anchor: TextView?) {
+        val a = anchor ?: return
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_card)
+            setPadding(dp(14f), dp(10f), dp(14f), dp(9f))
+            elevation = dp(10f).toFloat()
+        }
+        // ── 笔记默认字号 ──
+        val minSp = 12
+        val maxSp = 24
+        val sizeLabel = TextView(this).apply {
+            text = "笔记默认字号 · " + Settings.noteFontSize().toInt() + "sp"
+            textSize = 12f
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+        }
+        val sizeSeek = android.widget.SeekBar(this).apply {
+            max = maxSp - minSp
+            progress = (Settings.noteFontSize().toInt() - minSp).coerceIn(0, maxSp - minSp)
+        }
+        wrap.addView(sizeLabel)
+        wrap.addView(sizeSeek)
+        // ── 正文笔画粗细 ──
+        val strokeLabel = TextView(this).apply {
+            text = "正文笔画粗细 · " + Settings.bodyStroke() + "%"
+            textSize = 12f
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+            setPadding(0, dp(8f), 0, 0)
+        }
+        val strokeSeek = android.widget.SeekBar(this).apply {
+            max = 8
+            progress = Settings.bodyStroke().coerceIn(0, 8)
+        }
+        wrap.addView(strokeLabel)
+        wrap.addView(strokeSeek)
+        Ratchet.attach(sizeSeek, 1, {
+            val sp = minSp + sizeSeek.progress.coerceIn(0, maxSp - minSp)
+            Settings.setNoteFontSize(sp.toFloat())
+            sizeLabel.text = "笔记默认字号 · " + sp + "sp"
+            // 没有手动改过字号的笔记实时跟随新默认；已有局部字号 span 的笔记保持冻结
+            if (!hasManualFontSize(etContent.text)) {
+                noteBaseSizeSp = sp.toFloat()
+                etContent.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, noteBaseSizeSp)
+                applyBodyStroke()
+                scheduleFloatRefresh(true)
+            }
+        })
+        Ratchet.attach(strokeSeek, 1, {
+            val p = strokeSeek.progress.coerceIn(0, 8)
+            Settings.setBodyStroke(p)
+            strokeLabel.text = "正文笔画粗细 · " + p + "%"
+            applyBodyStroke()
+        })
+        val w = dp(252f)
+        val popup = PopupWindow(
+            wrap, w, LinearLayout.LayoutParams.WRAP_CONTENT, true
+        ).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = false
+            elevation = dp(10f).toFloat()
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        }
+        wrap.post {
+            wrap.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val dy = -wrap.measuredHeight - dp(6f)
+            popup.showAsDropDown(a, (a.width - w) / 2, dy)
         }
     }
 
@@ -921,7 +1011,7 @@ class EditActivity : AppCompatActivity() {
                 .forEach { t.removeSpan(it) }
         } else {
             t.setSpan(QuoteBarSpan(dp(4f), RichText.QUOTE_BAR), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            val priority = 0xFF shl 16
+            val priority = 0xFE shl 16
             t.setSpan(
                 QuoteTextSpan(), a, b,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or priority
@@ -1287,6 +1377,103 @@ class EditActivity : AppCompatActivity() {
         btnTextColor?.setTextColor(
             if (curTextColor == 0) Themes.color(this, R.attr.cNoteInk)
             else curTextColor
+        )
+    }
+
+    /** 选中一部分文字 → 调这一部分的透明度（0..100%，100% 即清除局部透明） */
+    private fun showTextOpacityDialog() {
+        val sel = selectedForColor()
+        if (sel == null) {
+            Toast.makeText(this, "先选中要调整透明度的文字", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(8f), dp(18f), dp(4f))
+        }
+        val preview = TextView(this).apply {
+            text = "选中文字透明度预览"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setPadding(dp(12f), dp(14f), dp(12f), dp(14f))
+            setTextColor(Themes.color(this@EditActivity, R.attr.cNoteInk))
+            background = ContextCompat.getDrawable(this@EditActivity, R.drawable.bg_btn_line)
+        }
+        wrap.addView(preview)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(14f), 0, 0)
+        }
+        val bar = android.widget.SeekBar(this).apply {
+            setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+            max = 100
+        }
+        val t = etContent.text
+        val hit = t.getSpans(sel.first, sel.second, TextAlphaSpan::class.java)
+        val initAlpha = hit.firstOrNull()?.alpha ?: 255
+        val initPct = ((initAlpha * 100 + 127) / 255).coerceIn(0, 100)
+        bar.progress = initPct
+        val valTv = TextView(this).apply {
+            text = initPct.toString() + "%"
+            textSize = 13f
+            minWidth = dp(44f)
+            gravity = Gravity.CENTER
+            setTextColor(Themes.color(this@EditActivity, R.attr.cInk))
+        }
+        row.addView(bar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(valTv)
+        wrap.addView(row)
+        preview.alpha = initPct / 100f
+        Ratchet.attach(bar, 5, {
+            val p = bar.progress
+            valTv.text = p.toString() + "%"
+            preview.alpha = p / 100f
+        })
+        AlertDialog.Builder(this)
+            .setTitle("选中文字透明度")
+            .setView(wrap)
+            .setPositiveButton("应用") { _, _ ->
+                val alpha = (bar.progress * 255 / 100).coerceIn(0, 255)
+                applyTextAlpha(sel, alpha)
+            }
+            .setNeutralButton("恢复 100%") { _, _ ->
+                applyTextAlpha(sel, 255)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun applyTextAlpha(range: Pair<Int, Int>, alpha: Int) {
+        val a = alpha.coerceIn(0, 255)
+        val t = etContent.text ?: return
+        val s0 = range.first.coerceIn(0, t.length)
+        val e0 = range.second.coerceIn(s0, t.length)
+        if (e0 <= s0) return
+        commit()
+        val hit = t.getSpans(s0, e0, TextAlphaSpan::class.java)
+        val keep = hit.map { Triple(t.getSpanStart(it), t.getSpanEnd(it), it.alpha) }
+        hit.forEach { t.removeSpan(it) }
+        for ((s, e, al) in keep) {
+            if (s < s0 && s >= 0) putTextAlpha(t, s, s0, al)
+            if (e > e0) putTextAlpha(t, e0, e, al)
+        }
+        if (a < 255) putTextAlpha(t, s0, e0, a)
+        etContent.invalidate()
+        autoSave()
+        Toast.makeText(
+            this,
+            if (a >= 255) "已恢复选中文字 100% 不透明" else "选中文字透明度：" + (a * 100 / 255) + "%",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun putTextAlpha(t: Editable, a: Int, b: Int, alpha: Int) {
+        if (b <= a || alpha >= 255) return
+        // 255 优先级：排在 TextColorSpan(0) / QuoteTextSpan(254) 之后乘 alpha
+        t.setSpan(
+            TextAlphaSpan(alpha), a, b,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0xFF shl 16)
         )
     }
 

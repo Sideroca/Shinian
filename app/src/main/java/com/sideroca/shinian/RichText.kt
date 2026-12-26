@@ -83,6 +83,7 @@ object RichText {
                     is ShadowSpan -> arr.put(entry("SH", st, en, 0f))
                     is RelativeSizeSpan -> arr.put(entry("SZ", st, en, s.sizeChange))
                     is TextColorSpan -> arr.put(colorEntry("C", st, en, s.color))
+                    is TextAlphaSpan -> arr.put(colorEntry("A", st, en, s.alpha))
                     // QuoteTextSpan 是 QuoteBarSpan 的「颜色搭档」，只写一条 Q；
                     // 否则读回来会变成两层引用。
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
@@ -215,10 +216,21 @@ object RichText {
                             sb.setSpan(TextColorSpan(color), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         }
                     }
+                    "A" -> {
+                        val a = e.optInt(3, 255).coerceIn(0, 255)
+                        if (a < 255) {
+                            // 最高优先级：在字色/引用灰之后再乘透明度
+                            sb.setSpan(
+                                TextAlphaSpan(a), st, en,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0xFF shl 16)
+                            )
+                        }
+                    }
                     "Q" -> {
                         sb.setSpan(QuoteBarSpan((4 * density).toInt(), QUOTE_BAR), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         // 高优先级：确保引用灰盖过正文自定义字色（小米笔记的引用就是灰的）
-                        val priority = 0xFF shl 16
+                        // 254：留给 TextAlphaSpan(255) 在其后乘透明度
+                        val priority = 0xFE shl 16
                         sb.setSpan(
                             QuoteTextSpan(), st, en,
                             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or priority

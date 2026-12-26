@@ -2,4 +2,13 @@
 <resources>
     <!-- 自定义模式：给动态控件挂稳定 key，避免增删/重排后路径失效 -->
     <item name="ui_edit_key" type="id" />
+    <item name="ui_edit_base_alpha" type="id" />
+    <item name="ui_edit_base_textsize" type="id" />
+    <item name="ui_edit_base_textcolor" type="id" />
+    <item name="ui_edit_base_text" type="id" />
+    <item name="ui_edit_base_tx" type="id" />
+    <item name="ui_edit_base_ty" type="id" />
+    <item name="ui_edit_base_sx" type="id" />
+    <item name="ui_edit_base_sy" type="id" />
+    <item name="ui_edit_base_rot" type="id" />
 </resources>

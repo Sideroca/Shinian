@@ -39,7 +39,10 @@ class LookBar(
     private val cropXGet: (() -> Int)? = null,
     private val cropXSet: ((Int) -> Unit)? = null,
     private val cropYGet: (() -> Int)? = null,
-    private val cropYSet: ((Int) -> Unit)? = null
+    private val cropYSet: ((Int) -> Unit)? = null,
+    /** 可选：单篇笔记卡片缩略图自己的遮罩（0..100；不传就不显示） */
+    private val thumbScrimGet: (() -> Int)? = null,
+    private val thumbScrimSet: ((Int) -> Unit)? = null
 ) {
 
     private fun currentScrim(): Int = scrimGet?.invoke() ?: Settings.scrim(scrimTarget)
@@ -190,7 +193,7 @@ class LookBar(
         val t1 = TextView(activity).apply {
             text = "遮罩"
             textSize = 12f
-            minWidth = dp(66f)
+            minWidth = dp(72f)
             setTextColor(Themes.color(activity, R.attr.cSub))
         }
         sr.addView(t1)
@@ -228,7 +231,7 @@ class LookBar(
             val at = TextView(activity).apply {
                 text = "文字透明"
                 textSize = 12f
-                minWidth = dp(66f)
+                minWidth = dp(72f)
                 setTextColor(Themes.color(activity, R.attr.cSub))
             }
             ar.addView(at)
@@ -271,7 +274,8 @@ class LookBar(
             val lt = TextView(activity).apply {
                 text = label
                 textSize = 12f
-                minWidth = dp(66f)
+                maxLines = 1
+                minWidth = dp(72f)
                 setTextColor(Themes.color(activity, R.attr.cSub))
             }
             r.addView(lt)
@@ -300,6 +304,8 @@ class LookBar(
             c.addView(r)
         }
         if (isImageWall()) {
+            if (thumbScrimGet != null && thumbScrimSet != null)
+                addCropRow("缩略图遮罩", thumbScrimGet, thumbScrimSet)
             if (cropXGet != null && cropXSet != null) addCropRow("缩略图左右", cropXGet, cropXSet)
             if (cropYGet != null && cropYSet != null) addCropRow("缩略图上下", cropYGet, cropYSet)
         }
@@ -313,7 +319,7 @@ class LookBar(
             val ct1 = TextView(activity).apply {
                 text = "卡片浓度"
                 textSize = 12f
-                minWidth = dp(66f)
+                minWidth = dp(72f)
                 setTextColor(Themes.color(activity, R.attr.cSub))
             }
             cr.addView(ct1)

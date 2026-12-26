@@ -12,6 +12,9 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Settings.init(this)
+        // 自定义模式（狙击镜）的跨页面入口球 + 自动还原 + 返回键拦截
+        UiEditHost.install(this)
         // ★ 在 Repo.init 打开数据库之前，先把旧库原样复制一份（升级迁移的最后保险）
         Backup.snapshotDbBeforeOpen(this)
         val old = Thread.getDefaultUncaughtExceptionHandler()

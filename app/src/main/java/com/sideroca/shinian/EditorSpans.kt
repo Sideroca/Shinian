@@ -39,6 +39,18 @@ class TextColorSpan(val color: Int) : CharacterStyle() {
 }
 
 /**
+ * 局部文字透明度：在任意字色（主题默认色 / TextColorSpan / 引用灰）之后乘一层 alpha。
+ * 0..255，255=不透明（不保存该 span）。随 RichText 序列化成 "A" 条目。
+ */
+class TextAlphaSpan(val alpha: Int) : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        val a = (tp.color ushr 24) and 0xFF
+        val na = (a * alpha.coerceIn(0, 255) / 255f).toInt().coerceIn(0, 255)
+        tp.color = (tp.color and 0x00FFFFFF) or (na shl 24)
+    }
+}
+
+/**
  * 引用文字色。单独一种 span，不跟 [TextColorSpan] 抢同一层：
  * 引用是「段落样式」，无论正文原本选了什么字色，引用时都应该是灰色；
  * 去掉引用后，原来的 [TextColorSpan] 还在，字色会自己回来。
