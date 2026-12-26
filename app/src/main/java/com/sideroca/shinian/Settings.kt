@@ -198,8 +198,8 @@ object Settings {
         sp.edit().putInt("note_card_scrim_$noteId", v.coerceIn(0, 100)).apply()
     }
 
-    /** 各页面常驻的「自定」悬浮入口球（点击进入自定义模式；长按可隐藏，外观页可重开） */
-    fun uiEditEntryBall(): Boolean = sp.getBoolean("ui_edit_entry_ball", true)
+    /** 外观页「自定义模式」开关：开启后各页面显示「自定」悬浮球（默认关闭；点击球进入狙击镜） */
+    fun uiEditEntryBall(): Boolean = sp.getBoolean("ui_edit_entry_ball", false)
 
     fun setUiEditEntryBall(on: Boolean) {
         sp.edit().putBoolean("ui_edit_entry_ball", on).apply()

@@ -89,7 +89,6 @@ class LookActivity : AppCompatActivity() {
             titleView,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
-        bindLongPressScopeEdit(titleView)
         bar.addView(
             TextView(this).apply {
                 text = "完成"
@@ -146,12 +145,12 @@ class LookActivity : AppCompatActivity() {
             startActivity(Intent(this, LogActivity::class.java))
         })
         body.addView(entry("自定义模式 · 自由 UI 编辑（狙击镜）", R.attr.cAccent) {
-            startScopeEdit()
+            UiEditHost.startScope(this)
         })
         body.addView(entry(
-            if (Settings.uiEditEntryBall()) "自定义入口球 · 已开启（点击关闭）"
-            else "自定义入口球 · 已关闭（点击开启）",
-            R.attr.cInk
+            if (Settings.uiEditEntryBall()) "自定义模式 · 已开启（显示悬浮球，点击关闭）"
+            else "自定义模式 · 已关闭（点击开启后显示悬浮球）",
+            R.attr.cAccent
         ) {
             Settings.setUiEditEntryBall(!Settings.uiEditEntryBall())
             UiEditHost.syncBall(this)
@@ -194,25 +193,6 @@ class LookActivity : AppCompatActivity() {
     override fun onBackPressed() {
         if (UiEditHost.finishIfEditing(this)) return
         super.onBackPressed()
-    }
-
-    private fun bindLongPressScopeEdit(v: View) {
-        var downX = -1f
-        v.setOnTouchListener { _, ev ->
-            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) downX = ev.rawX
-            false
-        }
-        v.setOnLongClickListener {
-            val w = resources.displayMetrics.widthPixels
-            val edge = dp(40f)
-            if (downX < 0f || downX <= edge || downX >= w - edge) return@setOnLongClickListener false
-            startScopeEdit()
-            true
-        }
-    }
-
-    private fun startScopeEdit() {
-        UiEditHost.startScope(this)
     }
 
     override fun onResume() {

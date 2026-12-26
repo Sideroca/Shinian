@@ -167,14 +167,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         applyEdgeInsets()
         setupFolderScopeUi()
-        bindLongPressScopeEdit(findViewById(R.id.tvTitle))
         canvasView = findViewById(R.id.rowsBox)
         canvasView.onTransformChanged = { applyCanvas() }
         canvasView.onDoubleTap = { fitCanvas(canvasView) }
-        canvasView.onLongPressAt = { rawX, _ ->
-            val w = resources.displayMetrics.widthPixels
-            if (rawX > dp(40f) && rawX < w - dp(40f)) startScopeEdit()
-        }
         // 双指缩放期间禁止 CanvasView 再用单指流平移：split-motion 会把第一根手指
         // 作为单指事件送来，和 ScaleGestureDetector 同时改 tx/ty，缩放时位置会来回闪。
         canvasView.isScaleInProgress = { scaleGestureActive }
@@ -2877,25 +2872,6 @@ class MainActivity : AppCompatActivity() {
     private fun applyUiEdits() {
         val content = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
         UiEdit.applyAll(content)
-    }
-
-    private fun bindLongPressScopeEdit(v: View) {
-        var downX = -1f
-        v.setOnTouchListener { _, ev ->
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) downX = ev.rawX
-            false
-        }
-        v.setOnLongClickListener {
-            val w = resources.displayMetrics.widthPixels
-            val edge = dp(40f)
-            if (downX < 0f || downX <= edge || downX >= w - edge) return@setOnLongClickListener false
-            startScopeEdit()
-            true
-        }
-    }
-
-    private fun startScopeEdit() {
-        UiEditHost.startScope(this)
     }
 
     private fun showCrashDialog(trace: String) {

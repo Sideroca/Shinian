@@ -138,15 +138,14 @@ object UiEditHost {
             if (s != null) s.toggleChrome() else startScope(act)
         }
         ball.onLongClick = {
-            if (h.session == null) {
-                Settings.setUiEditEntryBall(false)
-                removeBall(act)
-                Toast.makeText(
-                    act,
-                    "已隐藏自定义入口球，可在「外观」页重新开启",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+            // 普通模式与自定义模式内都可以长按隐藏
+            Settings.setUiEditEntryBall(false)
+            removeBall(act)
+            Toast.makeText(
+                act,
+                "已隐藏自定义入口球，可在「外观」页重新开启",
+                Toast.LENGTH_SHORT
+            ).show()
         }
         content.addView(ball, FrameLayout.LayoutParams(size, size))
         h.ball = ball
