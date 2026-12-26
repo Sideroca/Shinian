@@ -95,10 +95,11 @@ class EditActivity : AppCompatActivity() {
     private val paperBackdropButtons = ArrayList<TextView>()
     private lateinit var mathRenderer: MathRenderer
     private var animatedWall: android.graphics.drawable.AnimatedImageDrawable? = null
-    private var wallPlayer: android.media.MediaPlayer? = null
     private var wallVideoPath: String? = null
     private var wallVideoW = 0
     private var wallVideoH = 0
+    private var noteVideoToken = -1L
+    private var handedOffToHome = false
 
     /** 系统相册页（图片+视频合一）：图片裁剪，GIF/动态图/视频作为本笔记动态壁纸 */
     private val pickWall = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
@@ -1138,8 +1139,12 @@ class EditActivity : AppCompatActivity() {
     private var toolbarSelB = -1
     /** 这次抢存的选区是不是按钮按下时真实存在的选区（false = 只是旧 lastRealSelection 兜底） */
     private var toolbarSelReal = false
+    /** 最近一次手指落点是不是标题；格式栏按下时据此判断字色/清色作用在标题还是正文 */
+    private var lastTouchedTitle = false
+    private var toolbarTitleTarget = false
 
     private fun captureToolbarSelection() {
+        toolbarTitleTarget = (::etTitle.isInitialized && etTitle.hasFocus()) || lastTouchedTitle
         val s = etContent.selectionStart
         val e = etContent.selectionEnd
         if (s >= 0 && e > s) {
@@ -1199,8 +1204,14 @@ class EditActivity : AppCompatActivity() {
             } else {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        // 手指回到正文：之前给格式栏抢存的旧选区作废
-                        if (et === etContent) clearToolbarSelection()
+                        // 手指回到正文/标题：记录作用对象，之前给格式栏抢存的旧选区作废
+                        if (et === etContent) {
+                            lastTouchedTitle = false
+                            toolbarTitleTarget = false
+                            clearToolbarSelection()
+                        } else if (et === etTitle) {
+                            lastTouchedTitle = true
+                        }
                         tapDownX = e.rawX
                         tapDownY = e.rawY
                         false
@@ -3009,6 +3020,15 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun applyTextColor(color: Int, name: String) {
+        if (toolbarTitleTarget) {
+            // 标题是独立 EditText（不是正文 RichText），改的是整篇笔记的标题字色
+            Settings.setNoteTitleColor(noteId, color)
+            lastTouchedTitle = true
+            applyEditorTextColors()
+            updateTextColorButton()
+            Toast.makeText(this, "标题字色：$name", Toast.LENGTH_SHORT).show()
+            return
+        }
         val range = selectedForColor()
         curTextColor = color
         updateTextColorButton()
@@ -3024,6 +3044,13 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun clearTextColorSelection() {
+        if (toolbarTitleTarget) {
+            Settings.setNoteTitleColor(noteId, 0)
+            applyEditorTextColors()
+            updateTextColorButton()
+            Toast.makeText(this, "已恢复标题默认字色", Toast.LENGTH_SHORT).show()
+            return
+        }
         val range = selectedForColor()
         curTextColor = 0
         updateTextColorButton()
@@ -3039,6 +3066,11 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun updateTextColorButton() {
+        val titleCol = if (::etTitle.isInitialized) Settings.noteTitleColor(noteId) else 0
+        if (toolbarTitleTarget && titleCol != 0) {
+            btnTextColor?.setTextColor(titleCol)
+            return
+        }
         btnTextColor?.setTextColor(
             if (curTextColor == 0) Themes.color(this, R.attr.cNoteInk)
             else curTextColor
@@ -5073,9 +5105,17 @@ class EditActivity : AppCompatActivity() {
 
     override fun onPause() {
         DynamicWall.stopAnimated(animatedWall)
-        try {
-            if (wallPlayer?.isPlaying == true) wallPlayer?.pause()
-        } catch (_: Throwable) {
+        // 视频会话：按返回键离开时把同一个播放器交还给首页对应卡片（音乐/进度不断）；
+        // 只是切后台/去选图时暂停，不交接。
+        val pth = wallVideoPath
+        if (pth != null) {
+            val owner = "note:$noteId"
+            if (isFinishing && VideoPlayback.handoff(owner, "card:$noteId", pth)) {
+                noteVideoToken = -1L
+                handedOffToHome = true
+            } else {
+                VideoPlayback.setPlaying(owner, false)
+            }
         }
         flushPendingHoleDelete()
         holeEatToken++
@@ -5097,6 +5137,7 @@ class EditActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        handedOffToHome = false
         Diagnostics.attach(this)
         applyLook()
         if (::etContent.isInitialized) applyBodyStroke()
@@ -5124,7 +5165,10 @@ class EditActivity : AppCompatActivity() {
     override fun onDestroy() {
         DynamicWall.stopAnimated(animatedWall)
         animatedWall = null
-        releaseEditPlayer()
+        if (wallVideoPath != null && !handedOffToHome) {
+            VideoPlayback.release("note:$noteId", noteVideoToken.takeIf { it >= 0 })
+        }
+        noteVideoToken = -1L
         if (::mathRenderer.isInitialized) mathRenderer.destroy()
         fmtDrawerAnimator?.cancel()
         fmtDrawerAnimator = null
@@ -5248,13 +5292,15 @@ class EditActivity : AppCompatActivity() {
         val video = findViewById<android.view.TextureView>(R.id.bgVideo)
         video.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
-                if (wallVideoPath != null && wallPlayer == null) prepareEditVideo()
+                if (wallVideoPath != null) bindEditVideoSurface()
             }
             override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
                 applyEditVideoMatrix()
             }
             override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
-                releaseEditPlayer()
+                // 只解绑输出 Surface，不释放播放器（可能在交接给首页卡片的路上）
+                VideoPlayback.detachSurface("note:$noteId", noteVideoToken)
+                noteVideoToken = -1L
                 return true
             }
             override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
@@ -5263,65 +5309,34 @@ class EditActivity : AppCompatActivity() {
     }
 
     private fun bindEditVideo(video: android.view.TextureView, file: File) {
-        val path = file.absolutePath
-        if (wallVideoPath == path && wallPlayer != null) {
-            video.visibility = View.VISIBLE
-            try {
-                if (wallPlayer?.isPlaying == false) wallPlayer?.start()
-            } catch (_: Throwable) {
-            }
-            applyEditVideoMatrix()
-            return
-        }
-        wallVideoPath = path
+        wallVideoPath = file.absolutePath
         video.visibility = View.VISIBLE
-        if (video.isAvailable) prepareEditVideo()
+        if (video.isAvailable) bindEditVideoSurface()
     }
 
-    private fun prepareEditVideo() {
+    /** 绑定/复用 "note:<id>" 的视频会话；从首页卡片交接来时同一个 MediaPlayer 直接换 Surface，不重建 */
+    private fun bindEditVideoSurface() {
         val video = findViewById<android.view.TextureView>(R.id.bgVideo)
         val st = video.surfaceTexture ?: return
         val path = wallVideoPath ?: return
-        releaseEditPlayer()
-        try {
-            val mp = android.media.MediaPlayer()
-            mp.setAudioAttributes(
-                android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
-                    .build()
-            )
-            mp.setDataSource(path)
-            mp.isLooping = true
-            // 笔记内部视频默认带声音（尊重系统媒体音量）；首页动态壁纸仍保持静音
-            mp.setVolume(1f, 1f)
-            mp.setSurface(android.view.Surface(st))
-            mp.setOnVideoSizeChangedListener { _, w, h ->
+        if (!File(path).exists()) return
+        val owner = "note:$noteId"
+        val token = VideoPlayback.bind(owner, path, android.view.Surface(st), object : VideoPlayback.Listener {
+            override fun onVideoReady(w: Int, h: Int) {
                 wallVideoW = w
                 wallVideoH = h
                 applyEditVideoMatrix()
             }
-            mp.setOnPreparedListener { p ->
-                // 有些机型不会回调 onVideoSizeChanged；在 onPrepared 里再兜底取一次宽高，
-                // 否则 videoW/H=0 → 矩阵永远不生效 → 视频缩在左上角、右下露灰底
-                if (p.videoWidth > 0 && p.videoHeight > 0) {
-                    wallVideoW = p.videoWidth
-                    wallVideoH = p.videoHeight
-                }
-                applyEditVideoMatrix()
-                try {
-                    if (!isFinishing && !isDestroyed) p.start()
-                } catch (_: Throwable) {
-                }
+            override fun onVideoError(what: Int, extra: Int) {
+                Logs.w("EditActivity", "笔记视频会话错误 what=$what extra=$extra")
+                wallVideoW = 0
+                wallVideoH = 0
             }
-            mp.setOnErrorListener { _, _, _ -> true }
-            mp.prepareAsync()
-            wallPlayer = mp
-        } catch (t: Throwable) {
-            Logs.e("EditActivity", t, "笔记视频壁纸启动失败")
-            wallVideoPath = null
-            video.visibility = View.GONE
-        }
+        })
+        noteVideoToken = token
+        // 笔记内部视频默认出声，且作为当前唯一 active 音频会话
+        VideoPlayback.setActiveAudio(owner)
+        VideoPlayback.setPlaying(owner, true)
     }
 
     private fun applyEditVideoMatrix() {
@@ -5337,24 +5352,14 @@ class EditActivity : AppCompatActivity() {
         )
     }
 
-    private fun releaseEditPlayer() {
-        val p = wallPlayer
-        wallPlayer = null
-        if (p != null) {
-            try {
-                if (p.isPlaying) p.stop()
-            } catch (_: Throwable) {
-            }
-            try {
-                p.release()
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
     private fun stopEditVideo(video: android.view.TextureView, hide: Boolean) {
-        releaseEditPlayer()
+        if (wallVideoPath != null) {
+            VideoPlayback.release("note:$noteId", noteVideoToken.takeIf { it >= 0 })
+        }
+        noteVideoToken = -1L
         wallVideoPath = null
+        wallVideoW = 0
+        wallVideoH = 0
         if (hide) video.visibility = View.GONE
     }
 
@@ -5407,7 +5412,8 @@ class EditActivity : AppCompatActivity() {
         val lightFixed = w != null && w != 0
         val ink = if (lightFixed) 0xFF23201A.toInt() else Themes.color(this, R.attr.cNoteInk)
         val sub = if (lightFixed) 0xFF8D8370.toInt() else Themes.color(this, R.attr.cSub)
-        etTitle.setTextColor(ink)
+        val titleColor = Settings.noteTitleColor(noteId)
+        etTitle.setTextColor(if (titleColor != 0) titleColor else ink)
         etContent.setTextColor(ink)
         etTitle.setHintTextColor(sub)
         etContent.setHintTextColor(sub)

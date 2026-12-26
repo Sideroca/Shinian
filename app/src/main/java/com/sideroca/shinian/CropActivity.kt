@@ -1,6 +1,7 @@
 package com.sideroca.shinian
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -243,12 +244,49 @@ class CropActivity : AppCompatActivity() {
 
     private fun confirm() {
         val b = bmp ?: return
+        var focusX = 0.5f
+        var focusY = 0.5f
+        val cropped: Bitmap
+        val baked: Bitmap
+        if (target == "page" && cropShape == "rect") {
+            // ★ 首页壁纸不裁掉图片：保存完整原图（长边最多 4096），
+            //   只把这次取景框在整图上的位置换算成初始 wallPanX/focusY。
+            //   这样首页滑条拖到最左/最右才能真的看到整张图的最左/最右，
+            //   之前先按取景框裁成小图，图片两侧在保存时就被永久删掉了。
+            val dispW = b.width * s
+            val dispH = b.height * s
+            focusX = if (dispW > fw + 1f) ((fx - tx) / (dispW - fw)).coerceIn(0f, 1f) else 0.5f
+            focusY = if (dispH > fh + 1f) ((fy - ty) / (dispH - fh)).coerceIn(0f, 1f) else 0.5f
+            val maxLong = 4096
+            val longSide = maxOf(b.width, b.height)
+            baked = if (longSide > maxLong) {
+                val ratio = maxLong.toFloat() / longSide
+                Bitmap.createScaledBitmap(
+                    b, max(1, (b.width * ratio).toInt()), max(1, (b.height * ratio).toInt()), true
+                )
+            } else b
+            try {
+                val outFile = intent.getStringExtra("outPath")?.let { File(it) }
+                    ?: Settings.customFile(this, target)
+                outFile.parentFile?.mkdirs()
+                outFile.outputStream().use { out ->
+                    baked.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                if (intent.getBooleanExtra("deleteSrc", true)) File(srcPath).delete()
+                setResult(RESULT_OK, Intent()
+                    .putExtra("focusX", focusX)
+                    .putExtra("focusY", focusY))
+                finish()
+            } catch (e: Exception) {
+                Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val ix = ((fx - tx) / s).toInt().coerceIn(0, b.width - 1)
         val iy = ((fy - ty) / s).toInt().coerceIn(0, b.height - 1)
         val iw = (fw / s).toInt().coerceIn(1, b.width - ix)
         val ih = (fh / s).toInt().coerceIn(1, b.height - iy)
-        val cropped = Bitmap.createBitmap(b, ix, iy, iw, ih)
-        val baked: Bitmap
+        cropped = Bitmap.createBitmap(b, ix, iy, iw, ih)
         if (cropShape == "circle") {
             // 黑洞自定义图：保留到 2048（内置皮肤本来就是 2048），输出带透明羽化 PNG
             val side = minOf(iw, ih).coerceAtLeast(1)
@@ -288,7 +326,9 @@ class CropActivity : AppCompatActivity() {
             }
             // 黑洞自定义图：原图要留着以后重裁，不能在这里删掉
             if (intent.getBooleanExtra("deleteSrc", true)) File(srcPath).delete()
-            setResult(RESULT_OK)
+            setResult(RESULT_OK, Intent()
+                .putExtra("focusX", focusX)
+                .putExtra("focusY", focusY))
             finish()
         } catch (e: Exception) {
             Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show()

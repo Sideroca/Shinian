@@ -107,7 +107,11 @@ class LookActivity : AppCompatActivity() {
     private val cropResult =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             if (res.resultCode == RESULT_OK) {
+                val fx = res.data?.getFloatExtra("focusX", 0.5f) ?: 0.5f
                 Settings.setWall("page", "custom")
+                // 取景框中心在整张图上的位置 → 首页初始 pan 位置（滑条/边缘平移从这里开始）
+                Settings.setWallPanPos(fx.coerceIn(0f, 1f))
+                Settings.applyStatusBar(this, "page")
                 lookBar.rebuild()
             }
         }

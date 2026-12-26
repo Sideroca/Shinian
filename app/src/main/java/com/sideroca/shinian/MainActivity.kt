@@ -101,21 +101,21 @@ class MainActivity : AppCompatActivity() {
     ) {
         var texture: android.view.TextureView? = null
         var image: android.widget.ImageView? = null
-        var player: android.media.MediaPlayer? = null
         var anim: android.graphics.drawable.AnimatedImageDrawable? = null
         var videoW = 0
         var videoH = 0
         var visible = false
-        var prepared = false
         var cropX = 0.5f
         var cropY = 0.5f
         var cropZ = 1f
         var matrixApplied = false
+        var videoToken = -1L
     }
 
     private val cardVideos = HashMap<Long, CardVideoHolder>()
     private var activeCardAudioId = -1L
-    private val maxCardVideos = 4
+    // 同时解码播放的可见卡片视频上限（用户要求 8 张；超过设备解码器能力时 MediaPlayer 会报错跳过，不会崩）
+    private val maxCardVideos = 8
     private val folderCountViews = HashMap<String, TextView>()
     /** 上次渲染时的数据/设置签名：onResume 没变化就不整页重建，避免“回来一滑就分裂/闪” */
     private var lastRenderSig = ""
@@ -492,13 +492,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        for (h in cardVideos.values) {
-            try {
-                if (h.player?.isPlaying == true) h.player?.pause()
-            } catch (_: Throwable) {
-            }
-            DynamicWall.stopAnimated(h.anim)
-        }
+        // 注意：不能无差别暂停所有视频会话——如果刚把某张卡片交接给笔记，
+        // 那个会话 owner 已变成 "note:<id>"，这里只暂停仍属于首页卡片的会话（已交接的会自动 no-op）。
+        for (h in cardVideos.values) pauseCardVideo(h)
         DynamicWall.stopAnimated(animatedWall)
         try {
             if (wallPlayer?.isPlaying == true) wallPlayer?.pause()
@@ -1322,6 +1318,8 @@ class MainActivity : AppCompatActivity() {
         // 布局完立刻按内容包围盒夹一次：旧 prefs 里可能存着上千万的 tx/ty
         applyCanvas()
         applyUiEdits()
+        // 清掉不属于当前页的卡片会话（比如从笔记返回后对应卡片已不在当前页，避免隐形播放）
+        VideoPlayback.releaseCardSessionsNotIn(notes.map { it.id }.toSet())
         canvasView.post { refreshCardVideos() }
         Diagnostics.event("renderFolders children=" + box.childCount + " notes=" + noteViews.size + " folders=" + blockViews.size)
     }
@@ -1606,14 +1604,16 @@ class MainActivity : AppCompatActivity() {
                 holder.texture = tv
                 tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
-                        prepareCardVideo(holder)
-                        applyCardVideoMatrix(holder)
+                        bindCardVideo(holder)
                     }
                     override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                        holder.matrixApplied = false
                         applyCardVideoMatrix(holder)
                     }
                     override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
-                        releaseCardVideo(holder)
+                        // 只解绑画面输出，不释放播放器（播放器交给 VideoPlayback 会话池管理）
+                        VideoPlayback.detachSurface("card:${holder.noteId}", holder.videoToken)
+                        holder.texture = null
                         return true
                     }
                     override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {
@@ -1709,6 +1709,15 @@ class MainActivity : AppCompatActivity() {
         lp2.bottomMargin = dp(10f)
         block.addView(date, lp2)
         block.setOnClickListener {
+            // 封面与笔记内部是同一个视频时：把正在播放的 MediaPlayer 会话直接交接给笔记，
+            // 只换 Surface/取景，不重建播放器、不重置进度、音频不断。
+            val hv = cardVideos[n.id]
+            if (hv != null && hv.kind == "video") {
+                val path = hv.file.absolutePath
+                if (VideoPlayback.handoff("card:${n.id}", "note:${n.id}", path)) {
+                    hv.videoToken = -1L   // 旧卡片回调失效，不能释放已交接会话
+                }
+            }
             startActivity(Intent(this, EditActivity::class.java).putExtra("id", n.id))
         }
         block.background?.let {
@@ -3380,59 +3389,33 @@ class MainActivity : AppCompatActivity() {
     // ───────────────────────── 首页卡片视频封面（多路 60fps 摘要播放） ─────────────────────────
 
     private fun syncCardVideoVolumes() {
-        for (h in cardVideos.values) {
-            try {
-                h.player?.setVolume(if (h.noteId == activeCardAudioId) 1f else 0f,
-                    if (h.noteId == activeCardAudioId) 1f else 0f)
-            } catch (_: Throwable) {
-            }
-        }
+        // AudioPolicy：首页同一时刻只允许被触碰/拖动的卡片出声
+        VideoPlayback.setActiveAudio(if (activeCardAudioId > 0) "card:$activeCardAudioId" else null)
     }
 
-    private fun prepareCardVideo(h: CardVideoHolder) {
+    /** 把卡片的 TextureView Surface 绑到 VideoPlayback 里 "card:<id>" 的会话上 */
+    private fun bindCardVideo(h: CardVideoHolder) {
         if (h.kind != "video") return
-        if (h.player != null) return
         val tv = h.texture ?: return
         val st = tv.surfaceTexture ?: return
         if (!h.file.exists() || h.file.length() <= 0) return
-        try {
-            val mp = android.media.MediaPlayer()
-            mp.setAudioAttributes(
-                android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
-                    .build()
-            )
-            mp.setDataSource(h.file.absolutePath)
-            mp.isLooping = true
-            val vol = if (h.noteId == activeCardAudioId) 1f else 0f
-            mp.setVolume(vol, vol)
-            mp.setSurface(android.view.Surface(st))
-            mp.setOnVideoSizeChangedListener { _, w, hh ->
-                h.videoW = w
-                h.videoH = hh
-                h.matrixApplied = false
-                applyCardVideoMatrix(h)
-            }
-            mp.setOnPreparedListener { p ->
-                if (p.videoWidth > 0 && p.videoHeight > 0) {
-                    h.videoW = p.videoWidth
-                    h.videoH = p.videoHeight
+        val owner = "card:${h.noteId}"
+        val token = VideoPlayback.bind(owner, h.file.absolutePath,
+            android.view.Surface(st), object : VideoPlayback.Listener {
+                override fun onVideoReady(w: Int, hh: Int) {
+                    if (h.texture !== tv) return
+                    h.videoW = w
+                    h.videoH = hh
+                    h.matrixApplied = false
+                    applyCardVideoMatrix(h)
                 }
-                h.prepared = true
-                applyCardVideoMatrix(h)
-                try {
-                    if (h.visible && !isFinishing && !isDestroyed) p.start()
-                } catch (_: Throwable) {
+                override fun onVideoError(what: Int, extra: Int) {
+                    Logs.w("MainActivity", "卡片视频错误 note=${h.noteId} what=$what extra=$extra")
+                    h.videoW = 0
+                    h.videoH = 0
                 }
-            }
-            mp.setOnErrorListener { _, _, _ -> true }
-            h.player = mp
-            mp.prepareAsync()
-        } catch (t: Throwable) {
-            Logs.e("MainActivity", t, "卡片视频初始化失败")
-            h.prepared = false
-        }
+            })
+        h.videoToken = token
     }
 
     private fun applyCardVideoMatrix(h: CardVideoHolder) {
@@ -3449,16 +3432,8 @@ class MainActivity : AppCompatActivity() {
     private fun startCardVideo(h: CardVideoHolder) {
         if (!h.visible) return
         if (h.kind == "video") {
-            if (h.player == null) prepareCardVideo(h)
-            if (h.prepared) {
-                try {
-                    val p = h.player
-                    val vol = if (h.noteId == activeCardAudioId) 1f else 0f
-                    p?.setVolume(vol, vol)
-                    if (p?.isPlaying == false) p.start()
-                } catch (_: Throwable) {
-                }
-            }
+            if (h.videoToken < 0) bindCardVideo(h)
+            VideoPlayback.setPlaying("card:${h.noteId}", true)
         } else {
             if (h.anim == null) {
                 val d = DynamicWall.decodeDrawable(h.file)
@@ -3471,9 +3446,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pauseCardVideo(h: CardVideoHolder) {
-        try {
-            if (h.player?.isPlaying == true) h.player?.pause()
-        } catch (_: Throwable) {
+        if (h.kind == "video") {
+            VideoPlayback.setPlaying("card:${h.noteId}", false)
         }
         DynamicWall.stopAnimated(h.anim)
     }
@@ -3481,18 +3455,9 @@ class MainActivity : AppCompatActivity() {
     private fun releaseCardVideo(h: CardVideoHolder) {
         DynamicWall.stopAnimated(h.anim)
         h.anim = null
-        val p = h.player
-        h.player = null
-        h.prepared = false
-        if (p != null) {
-            try {
-                if (p.isPlaying) p.stop()
-            } catch (_: Throwable) {
-            }
-            try {
-                p.release()
-            } catch (_: Throwable) {
-            }
+        if (h.kind == "video" && h.videoToken >= 0) {
+            VideoPlayback.release("card:${h.noteId}", h.videoToken)
+            h.videoToken = -1L
         }
     }
 

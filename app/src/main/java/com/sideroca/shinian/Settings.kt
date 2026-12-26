@@ -202,6 +202,14 @@ object Settings {
     }
 
     /** 单篇笔记内部的文字透明度（0..100，默认 100）；与壁纸「遮罩」互不替代 */
+    /** 单篇笔记标题字色：0 = 跟随主题/笔记默认；否则 ARGB 颜色（可与正文字色不同） */
+    fun noteTitleColor(noteId: Long): Int = sp.getInt("note_title_color_$noteId", 0)
+
+    fun setNoteTitleColor(noteId: Long, v: Int) {
+        if (v == 0) sp.edit().remove("note_title_color_$noteId").apply()
+        else sp.edit().putInt("note_title_color_$noteId", v).apply()
+    }
+
     fun noteTextAlpha(noteId: Long): Int =
         sp.getInt("note_text_alpha_$noteId", 100).coerceIn(0, 100)
 
