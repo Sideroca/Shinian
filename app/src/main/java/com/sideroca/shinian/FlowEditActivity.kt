@@ -54,7 +54,8 @@ class FlowEditActivity : AppCompatActivity() {
         val text: android.text.SpannableStringBuilder,
         val selStart: Int,
         val selEnd: Int,
-        val mediaStates: List<MediaState> = emptyList()
+        val mediaStates: List<MediaState> = emptyList(),
+        val title: String = ""
     )
     private val undoStack = ArrayDeque<Snapshot>()
     private val redoStack = ArrayDeque<Snapshot>()
@@ -78,6 +79,32 @@ class FlowEditActivity : AppCompatActivity() {
     private lateinit var magic: MagicPaperView
     private var pendingTargetPage = -1
     private var selectionMenuPopup: android.widget.PopupWindow? = null
+    private var lookBar: LookBar? = null
+    private val lastFolds = HashMap<FoldSpan, Int>()
+    private var foldFixing = false
+    private var openedId = -1L
+    private var openedTitle: String? = null
+    private var openedContent: String? = null
+    private var pendingTitleSnapshot: Snapshot? = null
+    private var autoPaperBmp: android.graphics.Bitmap? = null
+    private var autoPaperKey: String = ""
+    private val wallVisualPicker = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? -> if (uri != null) handlePickedWall(uri) }
+    private val noteVideoCropResult = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val i = res.data
+            Settings.setNoteDynCrop(
+                noteId,
+                i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("zoom", 1f) ?: 1f
+            )
+            applyBackground()
+        }
+    }
     private val wallPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) setWallpaperFromUri(uri)
     }
@@ -175,12 +202,26 @@ class FlowEditActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
             addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                    if (!restoring) pendingTitleSnapshot = takeSnapshot()
+                }
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) { scheduleSave() }
+                override fun afterTextChanged(s: Editable?) {
+                    if (!restoring) pendingTitleSnapshot?.let { pushUndo(it) }
+                    pendingTitleSnapshot = null
+                    scheduleSave()
+                }
             })
         }
         bar.addView(titleView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val shareBtn = TextView(this).apply {
+            text = "分享"
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            setOnClickListener { showShareDialog() }
+        }
+        bar.addView(shareBtn)
         val appear = TextView(this).apply {
             text = "外观"
             textSize = 14f
@@ -207,12 +248,13 @@ class FlowEditActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(12f), 0, dp(12f), dp(8f))
         }
-        fun tool(label: String, action: () -> Unit): TextView = TextView(this).apply {
+        fun tool(label: String, onLong: ((TextView) -> Unit)? = null, action: () -> Unit): TextView = TextView(this).apply {
             text = label
             textSize = 15f
             setTextColor(ink)
             setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
             setOnClickListener { action() }
+            if (onLong != null) setOnLongClickListener { onLong(this); true }
             setBackgroundResource(R.drawable.bg_btn_line)
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -222,27 +264,34 @@ class FlowEditActivity : AppCompatActivity() {
         tools.addView(tool("↶") { undo() })
         tools.addView(tool("↷") { redo() })
         tools.addView(tool("新页") { insertPageBreak() })
-        val bB = tool("B") { withUndo { editor.toggleBold() }; scheduleSave() }
+        val bB = tool("B", onLong = { v -> showBoldWeightDialog(v) }) { withUndo { editor.toggleBold() }; scheduleSave() }
         bB.typeface = android.graphics.Typeface.DEFAULT_BOLD
         tools.addView(bB)
-        val bI = tool("I") { withUndo { editor.toggleItalic() }; scheduleSave() }
+        val bI = tool("I", onLong = { v -> showItalicDialog(v) }) { withUndo { editor.toggleItalic() }; scheduleSave() }
         bI.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.ITALIC)
         tools.addView(bI)
-        tools.addView(tool("U") { withUndo { editor.toggleUnderline() }; scheduleSave() })
-        tools.addView(tool("S") { withUndo { editor.toggleStrike() }; scheduleSave() })
-        tools.addView(tool("A-") { withUndo { editor.scaleSelectionSize(0.9f) }; scheduleSave() })
-        tools.addView(tool("A+") { withUndo { editor.scaleSelectionSize(1.12f) }; scheduleSave() })
+        tools.addView(tool("U", onLong = { v -> showUnderlineDialog(v) }) { withUndo { editor.toggleUnderline() }; scheduleSave() })
+        tools.addView(tool("S", onLong = { v -> showStrikeDialog(v) }) { withUndo { editor.toggleStrike() }; scheduleSave() })
+        tools.addView(tool("阴影", onLong = { v -> showShadowDialog(v) }) { withUndo { editor.toggleShadow() }; scheduleSave() })
+        tools.addView(tool("A-", onLong = { v -> showDefaultFontDialog(v) }) { withUndo { editor.scaleSelectionSize(0.9f) }; scheduleSave() })
+        tools.addView(tool("A+", onLong = { v -> showDefaultFontDialog(v) }) { withUndo { editor.scaleSelectionSize(1.12f) }; scheduleSave() })
         tools.addView(tool("字色") { showColorDialog() })
-        tools.addView(tool("引用") { withUndo { editor.toggleQuote() }; scheduleSave() })
-        tools.addView(tool("透明") { showAlphaDialog() })
-        tools.addView(tool("—") { insertDivider() })
-        tools.addView(tool("段距") { showParaGapDialog() })
+        tools.addView(tool("引用", onLong = { v -> showQuoteDialog(v) }) { withUndo { editor.toggleQuote() }; scheduleSave() })
+        tools.addView(tool("透明", onLong = { v -> showNoteTextAlphaDialog(v) }) { showAlphaDialog() })
+        tools.addView(tool("—", onLong = { v -> showDividerDialog(v) }) { insertDivider() })
+        tools.addView(tool("段距", onLong = { v -> showParaGapDialog(v) }) { showParaGapDialog() })
+        tools.addView(tool("缩进", onLong = { v -> showIndentDialog(v) }) {
+            if (editor.indentParagraphs()) scheduleSave()
+            else Toast.makeText(this, "没有需要缩进的正文段落", Toast.LENGTH_SHORT).show()
+        })
+        tools.addView(tool("纸底", onLong = { v -> showPaperBackdropDialog(v) }) { onPaperBackdropButton() })
+        tools.addView(tool("清理", onLong = { v -> showCleanupDialog(v) }) { showCleanupDialog() })
         tools.addView(tool("黑洞") { toggleHolePreview() })
         tools.addView(tool("吞噬") { eatSelectionWithHole() })
-        tools.addView(tool("插图") { imagePicker.launch("image/*") })
+        tools.addView(tool("插图", onLong = { v -> showImageOptionDialog(v) }) { imagePicker.launch("image/*") })
         tools.addView(tool("视频") { videoPicker.launch("video/*") })
         tools.addView(tool("公式") { showFormulaDialog(null) })
-        tools.addView(tool("折叠") { foldSelection() })
+        tools.addView(tool("折叠", onLong = { v -> showFoldOptionDialog(v) }) { foldSelection() })
         barScroll.addView(tools)
         root.addView(barScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -280,8 +329,9 @@ class FlowEditActivity : AppCompatActivity() {
                     }
                 } catch (_: Throwable) {}
             }
-            setText(loaded)
+            setTextProgrammatic(loaded)
             setSelection(0)
+            rebuildFolds()
             onElementTap = { showElementDialog(it) }
             onElementLongPress = { showElementDialog(it) }
             onElementResized = { scheduleSave() }
@@ -303,14 +353,15 @@ class FlowEditActivity : AppCompatActivity() {
             post { scheduleMathRenders(); revealSelection() }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
-                    if (!restoring) pendingBeforeSnapshot = takeSnapshot()
+                    if (!restoring && !foldFixing) pendingBeforeSnapshot = takeSnapshot()
                 }
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
-                    if (!restoring) {
+                    if (!restoring && !foldFixing) {
                         pendingBeforeSnapshot?.let { pushUndo(it) }
                     }
                     pendingBeforeSnapshot = null
+                    guardFolds()
                     scheduleSave()
                     pageHost.post { if (!pageTurning) updateRestMedia() }
                 }
@@ -368,6 +419,22 @@ class FlowEditActivity : AppCompatActivity() {
         ))
         setContentView(rootOuter)
         applyBackground()
+        openedId = noteId
+        openedTitle = note.title
+        openedContent = note.content
+        // 跨进出撤销：把上次离开前的状态放到撤销栈底
+        try {
+            Settings.prevNoteContent(noteId)?.let { pc ->
+                val parsedPrev = RichText.fromJsonOrNull(this, pc, d)
+                val prevText = if (parsedPrev != null) SpannableStringBuilder(parsedPrev) else SpannableStringBuilder(RichText.rawText(pc))
+                val states = ArrayList<MediaState>()
+                for (m in prevText.getSpans(0, prevText.length, FlowElementSpan::class.java)) {
+                    states.add(MediaState(m, m.flowWidthPx(), m.flowMode()))
+                }
+                undoStack.addLast(Snapshot(prevText, 0, 0, states, Settings.prevNoteTitle(noteId) ?: note.title))
+                Settings.setPrevNote(noteId, null, null)
+            }
+        } catch (e: Throwable) { Logs.w("FlowEditActivity", "读取上次撤销快照失败: ${e.message}") }
         pageHost.postDelayed({ updateRestMedia(); try { if (::magic.isInitialized) magic.enterRest() } catch (_: Throwable) {} }, 220L)
     }
 
@@ -478,6 +545,24 @@ class FlowEditActivity : AppCompatActivity() {
         }
         val scrimPct = try { Settings.noteScrim(noteId) } catch (_: Throwable) { 0 }
         bgScrim.setBackgroundColor(PaperBackdropPainter.withAlpha(bg, (scrimPct.coerceIn(0, 100) * 255 / 100)))
+        applyEditorAlpha()
+        try {
+            if (::editor.isInitialized) {
+                editor.paperBaseColor = bg
+                editor.paperScrimPct = scrimPct
+                editor.autoPaperEnabled = Settings.notePaperBackdrop(noteId)
+                val wallFile = if (DynamicWall.kind(noteWall).isNotEmpty()) DynamicWall.noteFile(filesDir, noteWall, noteId)
+                    else java.io.File(filesDir, "wallnote_$noteId.jpg")
+                val key = noteWall + ":" + wallFile.length() + ":" + wallFile.lastModified()
+                if (key != autoPaperKey) {
+                    val old = autoPaperBmp
+                    autoPaperBmp = captureWallBitmap(bg)
+                    autoPaperKey = key
+                    editor.paperWallBmp = autoPaperBmp
+                    try { if (old != null && old !== autoPaperBmp) old.recycle() } catch (_: Throwable) {}
+                }
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun bindBackgroundVideo(file: java.io.File) {
@@ -549,19 +634,889 @@ class FlowEditActivity : AppCompatActivity() {
             noteWall = "custom"
             applyBackground()
             saveNow()
+            lookBar?.rebuild()
         } catch (e: Throwable) {
             Logs.e("FlowEditActivity", e, "设置笔记壁纸失败")
             Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show()
         }
     }
 
+    private fun handlePickedWall(uri: Uri) {
+        val mime = contentResolver.getType(uri) ?: ""
+        when {
+            mime.startsWith("video/") -> setNoteDynamicWall(uri, "video")
+            isAnimatedUri(uri) -> setNoteDynamicWall(uri, "gif")
+            else -> setWallpaperFromUri(uri)
+        }
+    }
+
+    private fun setNoteDynamicWall(uri: Uri, kind: String) {
+        try {
+            val w = DynamicWall.wallValue(kind)
+            val dest = DynamicWall.noteFile(filesDir, w, noteId)
+            stopBackgroundVideo()
+            VideoPlayback.release(backgroundOwner(), null)
+            VideoPlayback.release("card:$noteId", null)
+            if (!DynamicWall.copyUri(this, uri, dest)) {
+                Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show()
+                return
+            }
+            noteWall = w
+            applyBackground()
+            saveNow()
+            lookBar?.rebuild()
+            Toast.makeText(
+                this,
+                if (kind == "video") "已设置本笔记视频壁纸" else "已设置本笔记动态图壁纸",
+                Toast.LENGTH_SHORT
+            ).show()
+            if (kind == "video") {
+                noteVideoCropResult.launch(
+                    android.content.Intent(this, VideoCropActivity::class.java)
+                        .putExtra("video", dest.absolutePath)
+                        .putExtra("aspect", DynamicWall.windowAspect(this))
+                        .putExtra("focusX", Settings.noteDynCropX(noteId))
+                        .putExtra("focusY", Settings.noteDynCropY(noteId))
+                        .putExtra("zoom", Settings.noteDynCropZ(noteId))
+                )
+            }
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "设置动态壁纸失败")
+            Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ───────────────────────── 分享（文本 / 长图）─────────────────────────
+
+    private fun showShareDialog() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("分享这篇笔记")
+            .setItems(arrayOf("分享为文本", "生成长图并分享")) { _, w ->
+                if (w == 0) shareFlowText() else shareFlowLongImage()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun shareFlowText() {
+        try {
+            val body = StringBuilder()
+            val title = titleView.text.toString().trim()
+            if (title.isNotEmpty()) body.append(title).append("\n\n")
+            val t = editor.text
+            body.append(if (t != null) flowSelectionPlainText(0, t.length) else "")
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, body.toString())
+            }
+            startActivity(android.content.Intent.createChooser(i, "分享"))
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "分享文本失败")
+            Toast.makeText(this, "分享失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareFlowLongImage() {
+        val t = editor.text ?: return
+        try {
+            val W = 1080
+            val pad = dp(56f)
+            val innerW = (W - pad * 2).coerceAtLeast(120)
+            val contentW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight).coerceAtLeast(1)
+            val scale = innerW.toFloat() / contentW.toFloat()
+            val ink = try { Themes.color(this, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK }
+            val sub = try { Themes.color(this, R.attr.cSub) } catch (_: Throwable) { 0xFF888888.toInt() }
+            val paper = try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFFBF8F0.toInt() }
+            val typeface = editor.typeface
+            val basePaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = ink
+                this.typeface = typeface
+                this.textSize = editor.baseFontPx
+            }
+            val measurer = AndroidFlowMeasurer(basePaint, editor.baseFontPx)
+            val layout = FlowLayout(measurer)
+            val res = layout.layout(
+                t,
+                FlowLayout.Config(contentW.toFloat(), editor.baseFontPx, editor.flowLineSpacing)
+            )
+            val painter = FlowTextPainter(basePaint, editor.baseFontPx)
+
+            val titleTv = TextView(this).apply {
+                text = titleView.text.toString().ifBlank { "无标题" }
+                setTextColor(ink)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp(28f).toFloat())
+                setTypeface(android.graphics.Typeface.create(typeface, android.graphics.Typeface.BOLD))
+                maxLines = 3
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            val specW = View.MeasureSpec.makeMeasureSpec(innerW, View.MeasureSpec.EXACTLY)
+            val specH = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            titleTv.measure(specW, specH)
+            val headH = titleTv.measuredHeight
+            val footH = dp(46f)
+            val pageGap = dp(10f)
+            val pages = res.pages
+            var bodyH = 0f
+            for (p in pages) bodyH += p.height * scale
+            if (pages.size > 1) bodyH += pageGap * (pages.size - 1)
+            var H = pad + headH + dp(20f) + bodyH.toInt() + dp(18f) + footH + pad
+            val truncated = H > 16000
+            if (truncated) H = 16000
+            val bmp = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            c.drawColor(paper)
+            c.save()
+            c.translate(pad.toFloat(), pad.toFloat())
+            titleTv.layout(0, 0, innerW, headH)
+            titleTv.draw(c)
+            c.restore()
+            var yPx = (pad + headH + dp(20f)).toFloat()
+            for (p in pages) {
+                val ph = p.height * scale
+                if (yPx >= H - pad - footH) break
+                c.save()
+                c.translate(pad.toFloat(), yPx)
+                c.scale(scale, scale)
+                painter.drawPage(c, res, p)
+                c.restore()
+                yPx += ph + pageGap
+            }
+            val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = sub
+                textSize = dp(13f).toFloat()
+                setTypeface(typeface)
+            }
+            val df = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
+            c.drawText(
+                "拾念 · " + df.format(java.util.Date()),
+                pad.toFloat(), (H - pad - footH + dp(30f)).toFloat(), fp
+            )
+            val f = java.io.File(cacheDir, "share_note_" + noteId + ".png")
+            java.io.FileOutputStream(f).use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "com.sideroca.shinian.files", f)
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(android.content.Intent.createChooser(i, "分享长图"))
+            if (truncated) Toast.makeText(this, "内容较长，长图已截断（可分段分享）", Toast.LENGTH_SHORT).show()
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "生成长图失败")
+            Toast.makeText(this, "长图生成失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ───────────────────────── 迁移：旧编辑器格式/外观工具 ─────────────────────────
+
+    private fun tabLabel(parent: LinearLayout, text: String) {
+        parent.addView(TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(try { Themes.color(this@FlowEditActivity, R.attr.cSub) } catch (_: Throwable) { 0xFF888888.toInt() })
+            setPadding(0, dp(8f), 0, dp(2f))
+        })
+    }
+
+    private fun addSliderRow(
+        parent: LinearLayout,
+        title: String,
+        minV: Int,
+        maxV: Int,
+        value: Int,
+        fmt: (Int) -> String = { it.toString() },
+        onChange: (Int) -> Unit
+    ): android.widget.SeekBar {
+        val label = TextView(this).apply {
+            text = "$title：${fmt(value)}"
+            textSize = 12.5f
+            setTextColor(try { Themes.color(this@FlowEditActivity, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK })
+        }
+        parent.addView(label)
+        val seek = android.widget.SeekBar(this).apply {
+            max = (maxV - minV).coerceAtLeast(1)
+            progress = (value - minV).coerceIn(0, maxV - minV)
+        }
+        parent.addView(seek)
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val v = minV + progress
+                label.text = "$title：${fmt(v)}"
+                onChange(v)
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        return seek
+    }
+
+    private fun dialogBox(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
+    }
+
+    /** 长按工具卡：非焦点全屏透明 PopupWindow，键盘不收起、点外部关闭（延续旧编辑器手感）。 */
+    private fun showNonFocusCard(anchor: View, content: LinearLayout, onDismiss: (() -> Unit)? = null): android.widget.PopupWindow? {
+        val root = FrameLayout(this)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_card)
+            elevation = dp(12f).toFloat()
+            setPadding(dp(8f), dp(6f), dp(8f), dp(8f))
+            isClickable = true
+            setOnClickListener { }
+        }
+        wrap.addView(content, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        val cardLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+        root.addView(wrap, cardLp)
+        var popup: android.widget.PopupWindow? = null
+        root.isClickable = true
+        root.setOnClickListener { popup?.dismiss() }
+        popup = android.widget.PopupWindow(
+            root,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            false
+        ).apply {
+            isOutsideTouchable = false
+            isClippingEnabled = false
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setOnDismissListener { onDismiss?.invoke() }
+        }
+        anchor.post {
+            val sw = resources.displayMetrics.widthPixels
+            val sh = resources.displayMetrics.heightPixels
+            val margin = dp(8f)
+            val w = dp(304f).coerceAtMost(sw - margin * 2)
+            wrap.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val measuredH = wrap.measuredHeight.coerceAtMost((sh * 0.62f).toInt())
+            cardLp.width = w
+            cardLp.height = FrameLayout.LayoutParams.WRAP_CONTENT
+            val loc = IntArray(2)
+            anchor.getLocationOnScreen(loc)
+            val ax = loc[0] + anchor.width / 2
+            val x = (ax - w / 2).coerceIn(margin, (sw - w - margin).coerceAtLeast(margin))
+            var y = loc[1] - measuredH - dp(8f)
+            if (y < dp(26f)) y = (loc[1] + anchor.height + dp(8f)).coerceAtMost((sh - measuredH - margin).coerceAtLeast(dp(26f)))
+            cardLp.leftMargin = x
+            cardLp.topMargin = y
+            wrap.layoutParams = cardLp
+            try { popup.showAtLocation(anchor, Gravity.NO_GRAVITY, 0, 0) } catch (_: Throwable) {}
+        }
+        return popup
+    }
+
+    private fun showSliderSettings(title: String, anchor: TextView? = null, build: (LinearLayout) -> Unit) {
+        val box = dialogBox()
+        build(box)
+        if (anchor != null) {
+            showNonFocusCard(anchor, box)
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("完成", null)
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun showColorPaletteDialog(title: String, onPick: (Int) -> Unit) {
+        val box = dialogBox()
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 5
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+        }
+        val dlgHolder = arrayOfNulls<android.app.AlertDialog>(1)
+        fun swatch(c: Int, name: String) {
+            val v = TextView(this).apply {
+                text = ""
+                contentDescription = name
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(c)
+                    setStroke(dp(1f), 0x55000000)
+                }
+                setOnClickListener {
+                    onPick(c)
+                    dlgHolder[0]?.dismiss()
+                }
+            }
+            grid.addView(v, android.widget.GridLayout.LayoutParams().apply {
+                width = dp(38f); height = dp(38f); marginEnd = dp(8f); bottomMargin = dp(8f)
+            })
+        }
+        TextPalette.DISTINCT.forEach { name -> TextPalette.colorOf(name)?.let { swatch(it, name) } }
+        TextPalette.COLORS.forEach { (name, c) -> swatch(c, name) }
+        box.addView(android.widget.HorizontalScrollView(this).apply { addView(grid) })
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(box)
+            .setNeutralButton("默认颜色", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlgHolder[0] = dlg
+        dlg.setOnShowListener {
+            dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                onPick(0)
+                dlg.dismiss()
+            }
+        }
+        dlg.show()
+    }
+
+    private fun showBoldWeightDialog(anchor: TextView? = null) {
+        showSliderSettings("加粗力度（B 长按）", anchor) { box ->
+            addSliderRow(box, "力度", 0, 160, (Settings.boldWeight() * 100).toInt(), { String.format("%.2f", it / 100f) }) { v ->
+                val w = v / 100f
+                Settings.setBoldWeight(w)
+                editor.updateBoldWeight(w)
+            }
+        }
+    }
+
+    private fun showItalicDialog(anchor: TextView? = null) {
+        showSliderSettings("斜体倾斜（I 长按）", anchor) { box ->
+            addSliderRow(box, "倾斜", 0, 80, (Settings.italicSkew() * 100).toInt(), { String.format("%.2f", it / 100f) }) { v ->
+                val s = v / 100f
+                Settings.setItalicSkew(s)
+                editor.updateItalicSkew(s)
+            }
+        }
+    }
+
+    private fun showUnderlineDialog(anchor: TextView? = null) {
+        showSliderSettings("下划线（U 长按）", anchor) { box ->
+            addSliderRow(box, "粗细", 5, 35, (Settings.underlineWidthDp() * 10).toInt(), { String.format("%.1f dp", it / 10f) }) { v ->
+                Settings.setUnderlineWidthDp(v / 10f); editor.refreshFlowLayout()
+            }
+            addSliderRow(box, "离字距离", 5, 90, (Settings.underlineGapDp() * 10).toInt(), { String.format("%.1f dp", it / 10f) }) { v ->
+                Settings.setUnderlineGapDp(v / 10f); editor.refreshFlowLayout()
+            }
+            val cb = android.widget.CheckBox(this).apply {
+                text = "知乎风虚线"
+                isChecked = Settings.underlineStyle() == 1
+                setTextColor(try { Themes.color(this@FlowEditActivity, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK })
+                setOnCheckedChangeListener { _, on -> Settings.setUnderlineStyle(if (on) 1 else 0); editor.refreshFlowLayout() }
+            }
+            box.addView(cb)
+            box.addView(TextView(this).apply {
+                text = "颜色：点击选择"; textSize = 12.5f
+                setPadding(0, dp(8f), 0, dp(4f))
+                setOnClickListener { showColorPaletteDialog("下划线颜色") { c -> Settings.setUnderlineColor(c); editor.refreshFlowLayout() } }
+            })
+        }
+    }
+
+    private fun showStrikeDialog(anchor: TextView? = null) {
+        showSliderSettings("删除线（S 长按）", anchor) { box ->
+            addSliderRow(box, "粗细", 5, 40, (Settings.strikeWidthDp() * 10).toInt(), { String.format("%.1f dp", it / 10f) }) { v ->
+                Settings.setStrikeWidthDp(v / 10f); editor.refreshFlowLayout()
+            }
+            addSliderRow(box, "位置", -30, 30, Settings.strikePosPct(), { "$it%" }) { v ->
+                Settings.setStrikePosPct(v); editor.refreshFlowLayout()
+            }
+            box.addView(TextView(this).apply {
+                text = "颜色：点击选择"; textSize = 12.5f
+                setPadding(0, dp(8f), 0, dp(4f))
+                setOnClickListener { showColorPaletteDialog("删除线颜色") { c -> Settings.setStrikeColor(c); editor.refreshFlowLayout() } }
+            })
+        }
+    }
+
+    private fun showShadowDialog(anchor: TextView? = null) {
+        showSliderSettings("阴影（长按）", anchor) { box ->
+            addSliderRow(box, "模糊", 0, 160, (Settings.shadowRadiusDp() * 10).toInt(), { String.format("%.1f dp", it / 10f) }) { v ->
+                Settings.setShadowRadiusDp(v / 10f); editor.refreshFlowLayout()
+            }
+            addSliderRow(box, "X 偏移", -100, 100, (Settings.shadowDxDp() * 10).toInt(), { String.format("%.1f dp", it / 10f) }) { v ->
+                Settings.setShadowDxDp(v / 10f); editor.refreshFlowLayout()
+            }
+            addSliderRow(box, "Y 偏移", -100, 100, (Settings.shadowDyDp() * 10).toInt(), { String.format("%.1f dp", it / 10f) }) { v ->
+                Settings.setShadowDyDp(v / 10f); editor.refreshFlowLayout()
+            }
+            addSliderRow(box, "透明度", 0, 100, Settings.shadowAlpha()) { v ->
+                Settings.setShadowAlpha(v); editor.refreshFlowLayout()
+            }
+            box.addView(TextView(this).apply {
+                text = "颜色：点击选择"; textSize = 12.5f
+                setPadding(0, dp(8f), 0, dp(4f))
+                setOnClickListener { showColorPaletteDialog("阴影颜色") { c -> Settings.setShadowColor(c); editor.refreshFlowLayout() } }
+            })
+        }
+    }
+
+    private fun showQuoteDialog(anchor: TextView? = null) {
+        showSliderSettings("引用样式（长按）", anchor) { box ->
+            addSliderRow(box, "竖条宽度", 10, 100, (Settings.quoteBarWidthDp() * 10).toInt(), { String.format("%.1f dp", it / 10f) }) { v ->
+                Settings.setQuoteBarWidthDp(v / 10f); editor.refreshFlowLayout()
+            }
+            addSliderRow(box, "左侧留白", 4, 40, Settings.quoteGapDp().toInt(), { "$it dp" }) { v ->
+                Settings.setQuoteGapDp(v.toFloat()); editor.refreshFlowLayout()
+            }
+            addSliderRow(box, "文字淡化", 20, 100, Settings.quoteTextAlphaPct(), { "$it%" }) { v ->
+                Settings.setQuoteTextAlphaPct(v); editor.refreshFlowLayout()
+            }
+            box.addView(TextView(this).apply {
+                text = "竖条颜色：点击选择"; textSize = 12.5f
+                setPadding(0, dp(8f), 0, dp(4f))
+                setOnClickListener { showColorPaletteDialog("引用竖条颜色") { c -> Settings.setQuoteBarColor(c); editor.refreshFlowLayout() } }
+            })
+        }
+    }
+
+    private fun showDefaultFontDialog(anchor: TextView? = null) {
+        showSliderSettings("默认字号 / 笔画", anchor) { box ->
+            addSliderRow(box, "笔记默认字号", 12, 24, baseSizeSp.roundToInt()) { v ->
+                baseSizeSp = v.toFloat()
+                Settings.setNoteFontSize(v.toFloat())
+                Settings.setNoteFontBase(noteId, v.toFloat())
+                editor.baseFontPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v.toFloat(), resources.displayMetrics)
+            }
+            addSliderRow(box, "正文笔画粗细", 0, 8, Settings.bodyStroke()) { v ->
+                Settings.setBodyStroke(v)
+                editor.requestLayout(); editor.invalidate()
+            }
+        }
+    }
+
+    private fun showNoteTextAlphaDialog(anchor: TextView? = null) {
+        showSliderSettings("整篇文字透明度", anchor) { box ->
+            addSliderRow(box, "文字透明", 0, 100, Settings.noteTextAlpha(noteId), { "$it%" }) { v ->
+                Settings.setNoteTextAlpha(noteId, v)
+                applyEditorAlpha()
+            }
+        }
+    }
+
+    private fun applyEditorAlpha() {
+        val a = try { Settings.noteTextAlpha(noteId).coerceIn(0, 100) / 100f } catch (_: Throwable) { 1f }
+        try { if (::editor.isInitialized) editor.alpha = a } catch (_: Throwable) {}
+        try { if (::titleView.isInitialized) {
+            titleView.alpha = a
+            val tc = Settings.noteTitleColor(noteId)
+            if (tc != 0) titleView.setTextColor(tc)
+            if (::editor.isInitialized) titleView.typeface = editor.typeface
+        } } catch (_: Throwable) {}
+    }
+
+    private fun showParaGapDialog(anchor: TextView? = null) {
+        showSliderSettings("段落间距", anchor) { box ->
+            addSliderRow(box, "段距（只影响回车处）", 10, 100, Settings.paraGap()) { v ->
+                Settings.setParaGap(v)
+                editor.applyParagraphGaps()
+                editor.refreshFlowLayout()
+                scheduleSave()
+            }
+        }
+    }
+
+    private fun showIndentDialog(anchor: TextView? = null) {
+        showSliderSettings("缩进（长按）", anchor) { box ->
+            addSliderRow(box, "缩进字符数", 1, 6, Settings.indentCount()) { v -> Settings.setIndentCount(v) }
+            val cb = android.widget.CheckBox(this).apply {
+                text = "半角空格（默认全角）"
+                isChecked = Settings.indentHalfWidth()
+                setTextColor(try { Themes.color(this@FlowEditActivity, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK })
+                setOnCheckedChangeListener { _, on -> Settings.setIndentHalfWidth(on) }
+            }
+            box.addView(cb)
+        }
+    }
+
+    private fun captureWallBitmap(fallback: Int): android.graphics.Bitmap? {
+        try {
+            val w = resources.displayMetrics.widthPixels
+            val h = resources.displayMetrics.heightPixels
+            if (::bgVideo.isInitialized && bgVideo.visibility == View.VISIBLE) {
+                try { bgVideo.getBitmap(w, h)?.let { return it } } catch (_: Throwable) {}
+            }
+            if (::bgImage.isInitialized && bgImage.visibility == View.VISIBLE) {
+                val dr = bgImage.drawable ?: return null
+                val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(bmp)
+                c.drawColor(fallback)
+                val iw = dr.intrinsicWidth; val ih = dr.intrinsicHeight
+                if (iw > 0 && ih > 0) {
+                    val sc = maxOf(w.toFloat() / iw, h.toFloat() / ih)
+                    val dw = (iw * sc).toInt(); val dh = (ih * sc).toInt()
+                    dr.setBounds((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2)
+                } else {
+                    dr.setBounds(0, 0, w, h)
+                }
+                dr.draw(c)
+                return bmp
+            }
+        } catch (_: Throwable) {}
+        return null
+    }
+
+    private fun onPaperBackdropButton() {
+        val (a, b) = editor.selectedRange()
+        if (b > a) {
+            showPaperBackdropDialog()
+            return
+        }
+        val on = !try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false }
+        Settings.setNotePaperBackdrop(noteId, on)
+        editor.autoPaperEnabled = on
+        Toast.makeText(this, if (on) "已开启整篇自动纸底" else "已关闭整篇自动纸底", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showPaperBackdropDialog(anchor: TextView? = null) {
+        var chosenColor = try {
+            val c = Settings.paperVeilColor()
+            if (c == 0) Settings.paperColor("note") else c
+        } catch (_: Throwable) { 0xFFF7F2E6.toInt() }
+        var chosenHeight = try { Settings.paperVeilHeight() } catch (_: Throwable) { 35 }
+        val box = dialogBox()
+        addSliderRow(box, "纸底高度", 10, 100, chosenHeight, { "$it%" }) { v ->
+            chosenHeight = v
+            Settings.setPaperVeilHeight(v)
+        }
+        box.addView(TextView(this).apply {
+            text = "纸底颜色：点击选择"
+            textSize = 12.5f
+            setPadding(0, dp(8f), 0, dp(4f))
+            setOnClickListener {
+                showColorPaletteDialog("纸底颜色") { c ->
+                    chosenColor = if (c == 0) try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFFFFFFF.toInt() } else c
+                    try { Settings.setPaperVeilColor(c) } catch (_: Throwable) {}
+                }
+            }
+        })
+        val autoCb = android.widget.CheckBox(this).apply {
+            text = "整篇自动纸底（按壁纸对比度）"
+            isChecked = try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false }
+            setTextColor(try { Themes.color(this@FlowEditActivity, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK })
+            setOnCheckedChangeListener { _, on ->
+                Settings.setNotePaperBackdrop(noteId, on)
+                editor.autoPaperEnabled = on
+            }
+        }
+        box.addView(autoCb)
+        box.addView(TextView(this).apply {
+            text = "应用到选中文字（长按纸底可调高度/颜色；无选区先选文字）"
+            textSize = 11.5f
+            setPadding(0, dp(6f), 0, dp(2f))
+            setTextColor(try { Themes.color(this@FlowEditActivity, R.attr.cSub) } catch (_: Throwable) { 0xFF888888.toInt() })
+        })
+        if (anchor != null) {
+            val popupRef = arrayOfNulls<android.widget.PopupWindow>(1)
+            fun action(label: String, run: () -> Unit) {
+                box.addView(TextView(this).apply {
+                    text = label
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
+                    background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_btn_line)
+                    setOnClickListener { run() }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+            }
+            action("应用到选区") {
+                if (editor.applyManualPaperBackdrop(chosenColor, chosenHeight)) {
+                    scheduleSave(); popupRef[0]?.dismiss()
+                } else Toast.makeText(this, "先选中要加纸底的文字", Toast.LENGTH_SHORT).show()
+            }
+            action("清除选区纸底") {
+                if (editor.clearPaperBackdropSelection()) {
+                    scheduleSave(); Toast.makeText(this, "已清除选区纸底", Toast.LENGTH_SHORT).show(); popupRef[0]?.dismiss()
+                } else Toast.makeText(this, "选区没有手动纸底", Toast.LENGTH_SHORT).show()
+            }
+            popupRef[0] = showNonFocusCard(anchor, box)
+            return
+        }
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle("纸底（手动选区）")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("应用到选区", null)
+            .setNeutralButton("清除选区纸底", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (editor.applyManualPaperBackdrop(chosenColor, chosenHeight)) {
+                    scheduleSave(); dlg.dismiss()
+                } else Toast.makeText(this, "先选中要加纸底的文字", Toast.LENGTH_SHORT).show()
+            }
+            dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                if (editor.clearPaperBackdropSelection()) {
+                    scheduleSave(); Toast.makeText(this, "已清除选区纸底", Toast.LENGTH_SHORT).show(); dlg.dismiss()
+                } else Toast.makeText(this, "选区没有手动纸底", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dlg.show()
+    }
+
+    private fun showDividerDialog(anchor: TextView? = null) {
+        val box = dialogBox()
+        tabLabel(box, "线条样式")
+        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val styles = arrayOf("─", "━", "═", "┈", "┄")
+        val styleBtns = ArrayList<TextView>()
+        for (i in styles.indices) {
+            val btn = TextView(this).apply {
+                text = styles[i]
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+                background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_btn_line)
+                setOnClickListener {
+                    Settings.setDividerStyle(i)
+                    for (j in styleBtns.indices) styleBtns[j].alpha = if (j == i) 1f else 0.55f
+                }
+            }
+            styleRow.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = if (i < styles.lastIndex) dp(4f) else 0
+            })
+            styleBtns.add(btn)
+        }
+        box.addView(styleRow)
+        val curStyle = try { Settings.dividerStyle() } catch (_: Throwable) { 0 }
+        for (j in styleBtns.indices) styleBtns[j].alpha = if (j == curStyle) 1f else 0.55f
+        addSliderRow(box, "单次长度", 20, 100, try { Settings.dividerStepPct() } catch (_: Throwable) { 33 }, { "$it% 行宽" }) {
+            Settings.setDividerStepPct(it)
+        }
+        box.addView(TextView(this).apply {
+            text = "把光标所在的分割线换成此样式"
+            textSize = 13f
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_btn_line)
+            setOnClickListener { restyleCurrentDivider() }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        if (anchor != null) { showNonFocusCard(anchor, box); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("分割线样式")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun restyleCurrentDivider() {
+        val t = editor.text ?: return
+        val pos = editor.selectionStart.coerceIn(0, t.length)
+        var a = pos
+        while (a > 0 && t[a - 1] != '\n') a--
+        var b = pos
+        while (b < t.length && t[b] != '\n') b++
+        val line = t.subSequence(a, b).toString()
+        if (line.isEmpty() || !line.all { "─━═┈┄".contains(it) }) {
+            Toast.makeText(this, "光标不在分割线所在行", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val snap = takeSnapshot()
+        val ch = Settings.dividerChar()
+        t.replace(a, b, ch.repeat(line.length))
+        editor.setSelection((a + line.length).coerceIn(0, t.length))
+        if (snap != null) pushUndo(snap)
+        editor.refreshFlowLayout()
+        scheduleSave()
+    }
+
+    private fun showImageOptionDialog(anchor: TextView? = null) {
+        val dims = intArrayOf(1600, 2560, 4096, 8192)
+        val labels = arrayOf("1600（省空间）", "2560", "4096（默认）", "8192（原图优先）")
+        val current = Settings.insertImageMaxDim()
+        val checked = dims.indexOfFirst { it >= current }.let { if (it < 0) 2 else it }
+        val opts = arrayOf(
+            "默认插入方式：" + (if (Settings.insertImageInlineDefault()) "随文" else "左浮（推荐）"),
+            "保留分辨率：" + labels[checked.coerceIn(0, labels.lastIndex)]
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("插图设置（长按）")
+            .setItems(opts) { _, which ->
+                if (which == 0) {
+                    Settings.setInsertImageInlineDefault(!Settings.insertImageInlineDefault())
+                } else {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("插图保留分辨率")
+                        .setItems(labels) { _, i -> Settings.setInsertImageMaxDim(dims[i]) }
+                        .show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showFoldOptionDialog(anchor: TextView? = null) {
+        val t = editor.text ?: return
+        val folds = t.getSpans(0, t.length, FoldSpan::class.java)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("折叠（长按）")
+            .setItems(arrayOf("展开全部折叠（${folds.size} 个）")) { _, _ ->
+                if (folds.isEmpty()) return@setItems
+                for (fold in folds.sortedByDescending { t.getSpanStart(it) }) {
+                    val start = t.getSpanStart(fold)
+                    val end = t.getSpanEnd(fold)
+                    if (start >= 0 && end > start) {
+                        val hidden = android.text.SpannableStringBuilder(fold.hidden)
+                        t.removeSpan(fold)
+                        t.replace(start, end, hidden)
+                    }
+                }
+                editor.refreshFlowLayout(); rebuildFolds(); scheduleSave()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    // ───────────────────────── 清理（迁移旧编辑器规则）─────────────────────────
+
+    private fun applyCleanRule(t: Editable, rule: CleanTextRule): Int {
+        val matches = rule.regex.findAll(t.toString()).toList()
+        if (matches.isEmpty()) return 0
+        var n = 0
+        val protected = setOf(Doc.PH, RichText.FOLD_MARK, RichText.MATH_MARK, FlowLayout.PAGE_BREAK)
+        for (m in matches.asReversed()) {
+            val s = m.range.first; val e = m.range.last + 1
+            if (s < 0 || e <= s || e > t.length) continue
+            var touchesProtected = false
+            for (i in s until e) {
+                val c = t[i]
+                if (c in protected) { touchesProtected = true; break }
+            }
+            if (touchesProtected) continue
+            t.replace(s, e, rule.replacement)
+            n++
+        }
+        return n
+    }
+
+    private fun applyCleanRules(rules: List<CleanTextRule>): Int {
+        val t = editor.text ?: return 0
+        if (rules.isEmpty()) return 0
+        var total = 0
+        try {
+            for (r in rules) total += applyCleanRule(t, r)
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "批量清理失败")
+        }
+        editor.refreshFlowLayout()
+        if (total > 0) scheduleSave()
+        return total
+    }
+
+    private fun confirmCleanup(label: String, rules: List<CleanTextRule>) {
+        val t = editor.text ?: return
+        val n = Cleanup.count(t.toString(), rules)
+        if (n <= 0) {
+            Toast.makeText(this, "没有找到需要清理的内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(label)
+            .setMessage("将修改约 $n 处。\n只作用于当前笔记，执行后可撤销。")
+            .setPositiveButton("执行") { _, _ ->
+                val snap = takeSnapshot()
+                val oldRestoring = restoring
+                restoring = true
+                val done = try { applyCleanRules(rules) } finally { restoring = oldRestoring }
+                if (snap != null && done > 0) pushUndo(snap)
+                Toast.makeText(this, "已清理 $done 处", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showCleanupDialog(anchor: TextView? = null) {
+        val box = dialogBox()
+        fun action(label: String, run: () -> Unit) {
+            box.addView(TextView(this).apply {
+                text = label
+                textSize = 13.5f
+                setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+                setTextColor(try { Themes.color(this@FlowEditActivity, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK })
+                background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_btn_line)
+                setOnClickListener { run() }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6f) })
+        }
+        action("AI 粘贴清理（去行首 > / 特殊空格 / 多余空格）") { confirmCleanup("AI 粘贴清理", Cleanup.aiPaste()) }
+        action("只去掉每行开头的 >") { confirmCleanup("去掉行首 >", listOf(Cleanup.geminiQuote())) }
+        action("只清特殊空格 / 零宽字符") { confirmCleanup("清理特殊空格", Cleanup.spacesOnly()) }
+        action("去掉 Markdown 标记") { confirmCleanup("去 Markdown 标记", Cleanup.markdown()) }
+        action("去掉行首列表符号") { confirmCleanup("去行首列表符号", listOf(Cleanup.listBullets())) }
+        action("清除选区/全文文字格式（保留图片/折叠/公式）") {
+            val t = editor.text ?: return@action
+            val (sa, sb) = editor.selectedRange()
+            val a = if (sb > sa) sa else 0
+            val b = if (sb > sa) sb else t.length
+            val snap = takeSnapshot()
+            for (cls in listOf(
+                BoldSpan::class.java, ItalicSpan::class.java, UnderlineGapSpan::class.java,
+                StrikeStyleSpan::class.java, ShadowSpan::class.java, TextColorSpan::class.java,
+                TextAlphaSpan::class.java, QuoteTextSpan::class.java, QuoteBarSpan::class.java
+            )) {
+                t.getSpans(a, b, cls).forEach { sp ->
+                    val ss = t.getSpanStart(sp); val ee = t.getSpanEnd(sp)
+                    t.removeSpan(sp)
+                    // 部分选区的格式 span 可能跨出选区；简化处理为整段移除（旧编辑器也只在选区上生效）
+                    if (ss >= 0 && ee >= 0) { /* no-op */ }
+                }
+            }
+            t.getSpans(a, b, android.text.style.RelativeSizeSpan::class.java)
+                .filter { t.getSpanStart(it) >= a && t.getSpanEnd(it) <= b }
+                .forEach { t.removeSpan(it) }
+            if (snap != null) pushUndo(snap)
+            editor.refreshFlowLayout(); scheduleSave()
+            Toast.makeText(this, "已清除格式", Toast.LENGTH_SHORT).show()
+        }
+        if (anchor != null) {
+            showNonFocusCard(anchor, box)
+            return
+        }
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle("清理")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setNegativeButton("关闭", null)
+            .create()
+        dlg.show()
+    }
+
     private fun showAppearanceDialog() {
         if (!this::rootOuter.isInitialized) return
-        fun dp(v: Float) = (v * d).toInt()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(10f), dp(20f), dp(4f))
+            setPadding(dp(18f), dp(6f), dp(18f), dp(4f))
         }
+        // 复用旧编辑器的外观条：预设壁纸/相册选图或视频/遮罩/文字透明度
+        val lookHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val lb = LookBar(
+            this,
+            { noteWall },
+            { noteWall = it },
+            "note",
+            { java.io.File(filesDir, "wallnote_$noteId.jpg") },
+            { applyBackground(); scheduleSave() },
+            {
+                wallVisualPicker.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                    )
+                )
+            },
+            showPreview = false,
+            scrimGet = { Settings.noteScrim(noteId) },
+            scrimSet = { Settings.setNoteScrim(noteId, it) },
+            textAlphaGet = { Settings.noteTextAlpha(noteId) },
+            textAlphaSet = { Settings.setNoteTextAlpha(noteId, it) }
+        )
+        lookBar = lb
+        lb.attach(lookHost)
+        box.addView(lookHost, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
         fun action(label: String, run: () -> Unit): TextView = TextView(this).apply {
             text = label
             textSize = 14f
@@ -571,16 +1526,12 @@ class FlowEditActivity : AppCompatActivity() {
             setOnClickListener { run() }
         }
         val dlgHolder = arrayOfNulls<android.app.AlertDialog>(1)
-        box.addView(action("选择壁纸图片") {
-            wallPicker.launch("image/*")
-            dlgHolder[0]?.dismiss()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) })
         box.addView(action("清除壁纸") {
             noteWall = ""
             applyBackground()
             saveNow()
-            dlgHolder[0]?.dismiss()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) })
+            lb.rebuild()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10f); bottomMargin = dp(8f) })
         box.addView(action("字体：${Fonts.label(try { Settings.editorFont() } catch (_: Throwable) { "serif" })}") {
             val keys = arrayOf("serif", "sans", "mono", "wenkai", "xingshu", "xiaowei", "smiley")
             val labels = keys.map { Fonts.label(it) }.toTypedArray()
@@ -588,7 +1539,9 @@ class FlowEditActivity : AppCompatActivity() {
                 .setTitle("正文字体")
                 .setItems(labels) { _, which ->
                     Settings.setEditorFont(keys[which])
-                    editor.setEditorTypeface(Fonts.typeface(this, keys[which]))
+                    val tf = Fonts.typeface(this, keys[which])
+                    editor.setEditorTypeface(tf)
+                    titleView.typeface = tf
                     scheduleSave()
                 }
                 .show()
@@ -628,6 +1581,7 @@ class FlowEditActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .create()
+        dlg.setOnDismissListener { if (lookBar === lb) lookBar = null }
         dlgHolder[0] = dlg
         dlg.show()
     }
@@ -664,7 +1618,11 @@ class FlowEditActivity : AppCompatActivity() {
             val t = editor.text ?: return
             val pos = editor.selectionStart.coerceIn(0, t.length)
             val atLineStart = pos == 0 || t[pos - 1] == '\n'
-            val mode = if (atLineStart) Doc.FloatMode.LEFT else Doc.FloatMode.INLINE
+            val mode = if (try { Settings.insertImageInlineDefault() } catch (_: Throwable) { false }) {
+                Doc.FloatMode.INLINE
+            } else {
+                Doc.FloatMode.LEFT
+            }
 
             if (isAnimatedUri(uri)) {
                 // 动态图片：保留原始文件（GIF/动态 WebP/APNG），交给 FlowGifSpan 按帧播放
@@ -1088,19 +2046,15 @@ class FlowEditActivity : AppCompatActivity() {
         val (a, b) = editor.selectedRange()
         if (b <= a) return
         val mediaOnly = editor.selectedMediaOnly()
-        // 纯文字选区先不弹操作条（避免挡住格式栏）；选区覆盖到媒体才弹复制/分享/改尺寸
-        val hasMedia = mediaOnly != null || try {
-            editor.text?.getSpans(a, b, FlowElementSpan::class.java)?.any {
-                val ss = editor.text?.getSpanStart(it) ?: -1
-                val se = editor.text?.getSpanEnd(it) ?: -1
-                ss < b && se > a
-            } == true
-        } catch (_: Throwable) { false }
-        if (!hasMedia) return
         val items = ArrayList<Pair<String, () -> Unit>>()
         items.add("复制" to {
             dismissSelectionMenu()
             copyFlowSelection(a, b, mediaOnly)
+        })
+        items.add("剪切" to {
+            dismissSelectionMenu()
+            copyFlowSelection(a, b, mediaOnly)
+            deleteFlowSelection(a, b)
         })
         items.add("分享" to {
             dismissSelectionMenu()
@@ -1113,6 +2067,11 @@ class FlowEditActivity : AppCompatActivity() {
                 showElementDialog(mediaOnly)
             })
         }
+        items.add("全选" to {
+            dismissSelectionMenu()
+            editor.selectAll()
+            editor.post { showSelectionMenuForSelection() }
+        })
         items.add("删除" to {
             dismissSelectionMenu()
             deleteFlowSelection(a, b)
@@ -1353,6 +2312,46 @@ class FlowEditActivity : AppCompatActivity() {
         scheduleSave()
     }
 
+    /** 重新登记当前所有折叠标记及位置。 */
+    private fun rebuildFolds() {
+        try {
+            val t = editor.text ?: return
+            lastFolds.clear()
+            t.getSpans(0, t.length, FoldSpan::class.java).forEach {
+                lastFolds[it] = t.getSpanStart(it)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /** 删掉折叠占位符 = 展开并放回隐藏原文，绝不能一下退格毁掉一段话。 */
+    private fun guardFolds() {
+        if (foldFixing) return
+        val t = editor?.text ?: return
+        if (lastFolds.isEmpty()) {
+            rebuildFolds()
+            return
+        }
+        val gone = ArrayList<Pair<FoldSpan, Int>>()
+        for ((sp, at) in lastFolds) {
+            if (t.getSpanStart(sp) < 0) gone.add(sp to at)
+        }
+        if (gone.isNotEmpty()) {
+            foldFixing = true
+            try {
+                for ((sp, at) in gone.sortedByDescending { it.second }) {
+                    t.insert(at.coerceIn(0, t.length), sp.hidden)
+                }
+                Logs.w("FlowEditActivity", "折叠标记被删 → 已自动展开放回 ${gone.size} 处原文")
+            } catch (e: Throwable) {
+                Logs.e("FlowEditActivity", e, "折叠回填失败")
+            } finally {
+                foldFixing = false
+            }
+        }
+        lastFolds.clear()
+        rebuildFolds()
+    }
+
     private fun takeSnapshot(): Snapshot? {
         val t = editor.text ?: return null
         val s = editor.selectionStart.coerceIn(0, t.length)
@@ -1363,7 +2362,8 @@ class FlowEditActivity : AppCompatActivity() {
                 states.add(MediaState(m, m.flowWidthPx(), m.flowMode()))
             }
         } catch (_: Throwable) {}
-        return Snapshot(android.text.SpannableStringBuilder(t), minOf(s, e), maxOf(s, e), states)
+        val title = if (::titleView.isInitialized) titleView.text.toString() else ""
+        return Snapshot(android.text.SpannableStringBuilder(t), minOf(s, e), maxOf(s, e), states, title)
     }
 
     private fun pushUndo(snap: Snapshot) {
@@ -1381,6 +2381,9 @@ class FlowEditActivity : AppCompatActivity() {
         restoring = true
         try {
             val t = android.text.SpannableStringBuilder(snap.text)
+            if (::titleView.isInitialized && titleView.text.toString() != snap.title) {
+                titleView.setText(snap.title)
+            }
             editor.suppressBurnFx = true
             editor.setText(t)
             editor.suppressBurnFx = false
@@ -1395,6 +2398,7 @@ class FlowEditActivity : AppCompatActivity() {
             editor.setSelection(a, b)
             editor.refreshFlowLayout()
             editor.bindMediaHosts()
+            rebuildFolds()
             editor.post { editor.revealSelection() }
         } finally {
             restoring = false
@@ -1414,17 +2418,31 @@ class FlowEditActivity : AppCompatActivity() {
         restoreSnapshot(snap)
     }
 
-    private fun mediaSpecs(pageIdx: Int, scrollY: Int, vw: Int, vh: Int, onlyVideo: Boolean): List<LiveMediaSpec> {
+    private fun mediaSpecs(pageIdx: Int, pageScroll: Int, onlyVideo: Boolean): List<LiveMediaSpec> {
         val out = ArrayList<LiveMediaSpec>()
-        for (mr in editor.mediaRectsInViewport(pageIdx, scrollY, vw, vh)) {
+        val locE = IntArray(2)
+        val locM = IntArray(2)
+        editor.getLocationOnScreen(locE)
+        magic.getLocationOnScreen(locM)
+        val dx = (locE[0] - locM[0]).toFloat()
+        // editor 在窗口里的位置已包含父 ScrollView 当前滚动；加回当前滚动、减去目标页的滚动量，
+        // 得到“该页视口坐标”在 GL overlay 里的位置（rest 当前页/翻页旧页=当前 scroll，翻页新页=0）。
+        val dy = (locE[1] - locM[1]).toFloat() + scrollView.scrollY - pageScroll
+        val vw = magic.width.coerceAtLeast(1)
+        val vh = magic.height.coerceAtLeast(1)
+        for (mr in editor.mediaRectsInLocal(pageIdx)) {
             if (onlyVideo && mr.kind != "video") continue
+            val el = android.graphics.RectF(mr.rect)
+            el.offset(dx, dy)
+            val cl = android.graphics.RectF(el)
+            if (!cl.intersect(0f, 0f, vw.toFloat(), vh.toFloat())) continue
             val kind = if (mr.kind == "video") LIVE_KIND_VIDEO else LIVE_KIND_GIF
             out.add(
                 LiveMediaSpec(
                     kind = kind,
                     path = mr.path,
-                    elL = mr.rect.left, elT = mr.rect.top, elR = mr.rect.right, elB = mr.rect.bottom,
-                    clL = mr.clip.left, clT = mr.clip.top, clR = mr.clip.right, clB = mr.clip.bottom,
+                    elL = el.left, elT = el.top, elR = el.right, elB = el.bottom,
+                    clL = cl.left, clT = cl.top, clR = cl.right, clB = cl.bottom,
                     mediaW = mr.mediaW, mediaH = mr.mediaH,
                     loop = true, volume = 0f, rotation = mr.rotation,
                     bufferW = mr.bufferW, bufferH = mr.bufferH
@@ -1440,7 +2458,9 @@ class FlowEditActivity : AppCompatActivity() {
         val vh = scrollView.height
         if (vw <= 0 || vh <= 0) return
         try {
-            magic.setRestMedia(mediaSpecs(editor.visiblePage, scrollView.scrollY, vw, vh, onlyVideo = true))
+            val specs = mediaSpecs(editor.visiblePage, scrollView.scrollY, onlyVideo = true)
+            magic.setRestMedia(specs)
+            editor.setLiveVideoPaths(specs.filter { it.kind == LIVE_KIND_VIDEO }.map { it.path }.toSet())
         } catch (_: Throwable) {}
     }
 
@@ -1471,8 +2491,8 @@ class FlowEditActivity : AppCompatActivity() {
             }
             val oldPage = PagePaperBaker.bake(oldContent, vw, vh, paper, scrimColor, bgDrawable, bgFrame)
             val newPage = PagePaperBaker.bake(newContent, vw, vh, paper, scrimColor, bgDrawable, bgFrame)
-            val oldLive = mediaSpecs(cur, oldScroll, vw, vh, onlyVideo = false)
-            val newLive = mediaSpecs(target, 0, vw, vh, onlyVideo = false)
+            val oldLive = mediaSpecs(cur, oldScroll, onlyVideo = false)
+            val newLive = mediaSpecs(target, 0, onlyVideo = false)
             try { oldContent.recycle() } catch (_: Throwable) {}
             try { newContent.recycle() } catch (_: Throwable) {}
             pendingTargetPage = target
@@ -1538,70 +2558,40 @@ class FlowEditActivity : AppCompatActivity() {
     private fun insertDivider() {
         val t = editor.text ?: return
         val pos = editor.selectionStart.coerceIn(0, t.length)
-        var lineStart = pos
-        while (lineStart > 0 && t[lineStart - 1] != '\n') lineStart--
-        var lineEnd = pos
-        while (lineEnd < t.length && t[lineEnd] != '\n') lineEnd++
-        val line = t.subSequence(lineStart, lineEnd).toString()
+        var a = pos
+        while (a > 0 && t[a - 1] != '\n') a--
+        var b = pos
+        while (b < t.length && t[b] != '\n') b++
+        val line = t.subSequence(a, b).toString().trim()
+        val dashW = try { editor.paint.measureText("─").coerceAtLeast(1f) } catch (_: Throwable) { editor.baseFontPx * 0.8f }
+        val contentW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight).coerceAtLeast(1).toFloat()
+        val fullCols = DividerMath.fullCols(contentW, dashW)
+        val pct = try { Settings.dividerStepPct() } catch (_: Throwable) { 33 }
+        val unit = ((fullCols * pct + 50) / 100).coerceIn(3, fullCols)
         val ch = try { Settings.dividerChar() } catch (_: Throwable) { "─" }
-        val contentW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight)
-            .coerceAtLeast(1).toFloat()
-        val cols = DividerMath.fullCols(contentW, editor.baseFontPx * 0.95f).coerceIn(6, 80)
-        val divider = ch.repeat(cols)
-        if (line.isBlank()) {
-            t.replace(lineStart, lineEnd, divider)
-            editor.setSelection((lineStart + divider.length).coerceAtMost(t.length))
+        val dividerChars = "─━═┈┄"
+        val snap = takeSnapshot()
+        if (line.isNotEmpty() && line.all { dividerChars.contains(it) }) {
+            val have = t.subSequence(a, b).toString().trim().length
+            val remain = fullCols - have
+            if (remain <= 0) {
+                Toast.makeText(this, "这一行已经铺满了", Toast.LENGTH_SHORT).show()
+                editor.setSelection((a + have).coerceIn(0, t.length))
+                return
+            }
+            val addN = if (pct >= 100 || remain <= unit + 2) remain else minOf(unit, remain)
+            val add = ch.repeat(addN)
+            t.insert((a + have).coerceIn(0, t.length), add)
+            editor.setSelection((a + have + addN).coerceIn(0, t.length))
         } else {
-            val ins = "\n" + divider + "\n"
-            t.insert(pos, ins)
-            editor.setSelection((pos + ins.length).coerceAtMost(t.length))
+            val lead = if (pos == 0 || t[pos - 1] == '\n') "" else "\n"
+            val seg = lead + ch.repeat(unit) + "\n"
+            t.insert(pos.coerceIn(0, t.length), seg)
+            editor.setSelection((pos + lead.length + unit).coerceIn(0, t.length))
         }
+        if (snap != null) pushUndo(snap)
         editor.refreshFlowLayout()
         scheduleSave()
-    }
-
-    private fun showParaGapDialog() {
-        fun dp(v: Float) = (v * d).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(10f), dp(20f), dp(4f))
-        }
-        val label = TextView(this).apply {
-            text = "段落间距：${Settings.paraGap()}"
-            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
-        }
-        val seek = android.widget.SeekBar(this).apply {
-            max = 90
-            progress = (Settings.paraGap() - 10).coerceIn(0, 90)
-        }
-        var value = Settings.paraGap()
-        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                value = progress + 10
-                label.text = "段落间距：$value"
-            }
-            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
-        })
-        box.addView(label)
-        box.addView(seek)
-        android.app.AlertDialog.Builder(this)
-            .setTitle("段落间距（只影响回车/空行处）")
-            .setView(box)
-            .setPositiveButton("确定") { _, _ ->
-                Settings.setParaGap(value)
-                editor.applyParagraphGaps()
-                editor.refreshFlowLayout()
-                scheduleSave()
-            }
-            .setNeutralButton("恢复默认 50") { _, _ ->
-                Settings.setParaGap(50)
-                editor.applyParagraphGaps()
-                editor.refreshFlowLayout()
-                scheduleSave()
-            }
-            .setNegativeButton("取消", null)
-            .show()
     }
 
     private fun showColorDialog() {
@@ -1722,6 +2712,7 @@ class FlowEditActivity : AppCompatActivity() {
                     t.removeSpan(fold)
                     t.replace(start, end, hidden)
                     editor.refreshFlowLayout()
+                    rebuildFolds()
                     scheduleSave()
                 }
                 dlg.dismiss()
@@ -1732,22 +2723,40 @@ class FlowEditActivity : AppCompatActivity() {
 
     private fun foldSelection() {
         val t = editor.text ?: return
-        val (a, b) = editor.selectedRange()
-        if (b <= a) {
+        val (a0, b) = editor.selectedRange()
+        if (b - a0 < 2) {
             Toast.makeText(this, "先选中要折叠的内容", Toast.LENGTH_SHORT).show()
             return
         }
+        // 保留第一行（视觉行）：折叠从选区起点所在视觉行的行尾开始
+        val a = editor.visualLineEndAt(a0).coerceAtMost(b)
         if (b - a < 2) {
-            Toast.makeText(this, "选中内容太短", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "这段只有一行，没什么可折的", Toast.LENGTH_SHORT).show()
             return
         }
         val hidden = android.text.SpannableStringBuilder(t.subSequence(a, b))
-        t.replace(a, b, RichText.FOLD_MARK.toString())
+        if (hidden.isBlank()) return
+        if (hidden.toString().indexOf(RichText.FOLD_MARK) >= 0) {
+            Toast.makeText(this, "选中的内容里已经有折叠标记了", Toast.LENGTH_SHORT).show()
+            return
+        }
         val fold = FoldSpan(hidden, d, "")
-        t.setSpan(fold, a, a + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        editor.setSelection((a + 1).coerceAtMost(t.length))
+        val snap = takeSnapshot()
+        val oldRestoring = restoring
+        restoring = true
+        try {
+            t.replace(a, b, RichText.FOLD_MARK.toString())
+            t.setSpan(fold, a, a + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            editor.setSelection((a + 1).coerceAtMost(t.length))
+        } finally {
+            restoring = oldRestoring
+        }
+        if (snap != null) pushUndo(snap)
         editor.refreshFlowLayout()
+        rebuildFolds()
         scheduleSave()
+        Toast.makeText(this, "已折叠（首行保留）· 点气泡展开，长按改标题", Toast.LENGTH_SHORT).show()
+        if (try { Settings.foldAskTitle() } catch (_: Throwable) { false }) showFoldDialog(fold)
     }
 
     private fun showFormulaDialog(editSpan: MathSpan?) {
@@ -1781,8 +2790,14 @@ class FlowEditActivity : AppCompatActivity() {
             textSize = 11f
             setTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
         }
+        val preview = ImageView(this).apply {
+            adjustViewBounds = true
+            maxHeight = dp(180f)
+            setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
+        }
         box.addView(input)
         box.addView(displayCb)
+        box.addView(preview)
         box.addView(status)
 
         val handler = Handler(Looper.getMainLooper())
@@ -1794,9 +2809,10 @@ class FlowEditActivity : AppCompatActivity() {
                 val tex = input.text.toString().trim()
                 if (tex.isEmpty()) { status.text = "输入 LaTeX 后显示预览"; return@Runnable }
                 val color = try { Themes.color(this, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK }
-                mathRenderer.render(tex, displayCb.isChecked, color, editor.baseFontPx) { _, err ->
+                mathRenderer.render(tex, displayCb.isChecked, color, editor.baseFontPx) { bmp, err ->
                     if (dlgRef?.isShowing != true) return@render
-                    status.text = if (err != null) "⚠ " + err else "预览渲染完成"
+                    preview.setImageBitmap(bmp)
+                    status.text = if (err != null) "⚠ " + err else if (bmp != null) "预览渲染完成" else "预览为空"
                 }
             }
             runnable = r
@@ -1831,18 +2847,29 @@ class FlowEditActivity : AppCompatActivity() {
     private fun applyFormula(editSpan: MathSpan?, latex: String, display: Boolean) {
         val t = editor.text ?: return
         if (editSpan != null) {
+            val snap = takeSnapshot()
             editSpan.latex = latex
             editSpan.display = display
             editSpan.bitmap = null
             editSpan.error = null
             editSpan.renderedColor = 0
             editSpan.queued = false
+            if (snap != null) pushUndo(snap)
         } else {
-            val pos = editor.selectionStart.coerceIn(0, t.length)
-            t.insert(pos, RichText.MATH_MARK.toString())
+            val ss = editor.selectionStart.coerceIn(0, t.length)
+            val se = editor.selectionEnd.coerceIn(0, t.length)
+            val a = minOf(ss, se)
+            val b = maxOf(ss, se)
+            val mark = RichText.MATH_MARK.toString()
+            val ins = if (!display) mark else {
+                val pre = if (a > 0 && t[a - 1] != '\n') "\n" else ""
+                pre + mark + "\n"
+            }
+            t.replace(a, b, ins)
+            val pos = a + ins.indexOf(RichText.MATH_MARK)
             val ns = MathSpan(latex, display, d)
             t.setSpan(ns, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            editor.setSelection(pos + 1)
+            editor.setSelection((pos + 1).coerceAtMost(t.length))
         }
         editor.refreshFlowLayout()
         scheduleMathRenders()
@@ -1904,6 +2931,17 @@ class FlowEditActivity : AppCompatActivity() {
         try { if (::magic.isInitialized) magic.onPause() } catch (_: Throwable) {}
         hideHolePreview()
         if (wallVideoPath != null) VideoPlayback.setPlaying(backgroundOwner(), false)
+        // 内容变了 → 留下“打开时的样子”，下次进来能撤回上次修改
+        try {
+            if (openedId > 0 && openedContent != null && ::editor.isInitialized) {
+                val nowContent = RichText.toJsonKeeping(editor.text ?: "", d, extraJson)
+                if (nowContent != openedContent) {
+                    Settings.setPrevNote(openedId, openedTitle ?: titleView.text.toString(), openedContent)
+                } else {
+                    Settings.setPrevNote(openedId, null, null)
+                }
+            }
+        } catch (e: Throwable) { Logs.w("FlowEditActivity", "离页留快照失败: ${e.message}") }
         saveNow()
         super.onPause()
     }

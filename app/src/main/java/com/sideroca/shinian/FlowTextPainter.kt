@@ -24,13 +24,14 @@ class FlowTextPainter(
 
     /** 页面本地坐标绘制；调用方负责 translate/裁剪/页面背景。 */
     fun drawPage(
-        canvas: Canvas, result: FlowLayout.Result, page: FlowLayout.Page
+        canvas: Canvas, result: FlowLayout.Result, page: FlowLayout.Page,
+        skipElement: ((FlowElementSpan) -> Boolean)? = null
     ) {
         val text = result.text
         // 先画浮动媒体（文字区间已经避开它们）
         for (pl in page.placements) {
             val e = pl.element
-            if (e != null) {
+            if (e != null && skipElement?.invoke(e) != true) {
                 e.drawFlow(canvas, pl.x, pl.y, pl.x + pl.width, pl.y + pl.height, paint)
             }
         }
@@ -38,22 +39,25 @@ class FlowTextPainter(
         for (row in page.rows) {
             if (row.quoteIndent > 0f) drawQuoteBar(canvas, row)
             for (piece in row.pieces) {
-                drawPiece(canvas, text, row, piece)
+                drawPiece(canvas, text, row, piece, skipElement)
             }
         }
     }
 
     private fun drawPiece(
-        canvas: Canvas, text: Spanned, row: FlowLayout.Row, piece: FlowLayout.Piece
+        canvas: Canvas, text: Spanned, row: FlowLayout.Row, piece: FlowLayout.Piece,
+        skipElement: ((FlowElementSpan) -> Boolean)? = null
     ) {
         val glyphs = piece.glyphs
         var i = 0
         while (i < glyphs.size) {
             val g = glyphs[i]
             if (g.element != null) {
-                val top = row.baseline + g.ascent
-                val bottom = row.baseline + g.descent
-                g.element.drawFlow(canvas, g.x, top, g.x + g.width, bottom, paint)
+                if (skipElement?.invoke(g.element) != true) {
+                    val top = row.baseline + g.ascent
+                    val bottom = row.baseline + g.descent
+                    g.element.drawFlow(canvas, g.x, top, g.x + g.width, bottom, paint)
+                }
                 i++
                 continue
             }
@@ -157,6 +161,12 @@ class FlowTextPainter(
         paint.strokeWidth = 0f
         paint.textSkewX = 0f
         paint.clearShadowLayer()
+        val ratio = try { Settings.bodyStroke() / 100f } catch (_: Throwable) { 0f }
+        if (ratio > 0.0001f) {
+            paint.style = android.graphics.Paint.Style.FILL_AND_STROKE
+            paint.strokeJoin = android.graphics.Paint.Join.ROUND
+            paint.strokeWidth = (baseFontPx * ratio).coerceIn(0.2f, 12f)
+        }
     }
 
     private fun applySpans(text: Spanned, from: Int, to: Int) {

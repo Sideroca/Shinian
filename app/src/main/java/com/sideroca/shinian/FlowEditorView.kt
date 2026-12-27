@@ -118,6 +118,15 @@ class FlowEditorView @JvmOverloads constructor(
     private var pageSwipeNext: Boolean? = null
     private var pageSwipeFired = false
     private var selectedElement: FlowElementSpan? = null
+    private val liveOverlayPaths = HashSet<String>()
+    var autoPaperEnabled: Boolean = false
+        set(v) { field = v; invalidate() }
+    var paperWallBmp: android.graphics.Bitmap? = null
+        set(v) { field = v; invalidate() }
+    var paperBaseColor: Int = 0xFFFBF8F0.toInt()
+        set(v) { field = v; invalidate() }
+    var paperScrimPct: Int = 0
+        set(v) { field = v; invalidate() }
     private var pinching = false
     private var pinchElement: FlowElementSpan? = null
     private var pinchBaseWidth = 0f
@@ -145,6 +154,7 @@ class FlowEditorView @JvmOverloads constructor(
         basePaint.typeface = try { Fonts.typeface(context, Settings.editorFont()) } catch (_: Throwable) { Typeface.DEFAULT }
         typeface = basePaint.typeface
         basePaint.color = try { Themes.color(context, R.attr.cInk) } catch (_: Throwable) { Color.BLACK }
+        filters = filters + AutoSpaceFilter { !suppressBurnFx }
         rebuildHelpers()
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
@@ -303,7 +313,10 @@ class FlowEditorView @JvmOverloads constructor(
         canvas.clipRect(0f, 0f, contentWidthPx().toFloat(), page.height + 1f)
         drawPaperBackdrops(canvas, page, t)
         drawSelection(canvas, res, page, idx, t)
-        painter.drawPage(canvas, res, page)
+        // REST live 视频由上方 GL 层画；隐藏下面的静态首帧/播放三角，避免两层错位时看到“视频下方又一张封面”
+        painter.drawPage(canvas, res, page) { e ->
+            e is FlowVideoSpan && e.path in liveOverlayPaths
+        }
         drawElementSelection(canvas, res, page)
         drawSelectionHandles(canvas, res, page, idx, t)
         drawCaret(canvas, res, page, idx, t)
@@ -312,6 +325,14 @@ class FlowEditorView @JvmOverloads constructor(
     }
 
 
+
+    /** 当前由 GL REST 层实时播放的视频路径；这些视频不再画静态首帧（只影响正常绘制，捕图/黑洞仍用静态帧）。 */
+    fun setLiveVideoPaths(paths: Set<String>) {
+        if (liveOverlayPaths == paths) return
+        liveOverlayPaths.clear()
+        liveOverlayPaths.addAll(paths)
+        invalidate()
+    }
 
     fun selectElement(e: FlowElementSpan?) {
         selectedElement = e
@@ -388,6 +409,124 @@ class FlowEditorView @JvmOverloads constructor(
                 )
             }
         }
+        if (autoPaperEnabled) drawAutoPaperBackdrops(canvas, page, t)
+    }
+
+    /** 可读性自动纸底方案①：按 Flow 行/自然段分组，采样当前壁纸判断对比度。 */
+    private fun drawAutoPaperBackdrops(canvas: Canvas, page: FlowLayout.Page, t: Spanned) {
+        val bmp = paperWallBmp ?: return
+        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
+        val root = rootView
+        val rw = if (root != null && root.width > 0) root.width else width
+        val rh = if (root != null && root.height > 0) root.height else height
+        if (rw <= 0 || rh <= 0) return
+        val threshold = (try { Settings.paperVeilThresholdX10() } catch (_: Throwable) { 45 }) / 10f
+        val strength = (try { Settings.paperVeilStrength() } catch (_: Throwable) { 70 }) / 100f
+        val colorPref = try { Settings.paperVeilColor() } catch (_: Throwable) { 0 }
+        val color = if (colorPref == 0) paperBaseColor else colorPref
+        val heightPct = try { Settings.paperVeilHeight() } catch (_: Throwable) { 35 }
+        val respect = try { Settings.paperRespectCustomColor() } catch (_: Throwable) { true }
+        val scrimA = paperScrimPct.coerceIn(0, 100) / 100f
+        val paperLum = PaperBackdropPainter.lumOf(paperBaseColor)
+        val sc = maxOf(rw.toFloat() / bmp.width, rh.toFloat() / bmp.height)
+        val offX = (rw - bmp.width * sc) / 2f
+        val offY = (rh - bmp.height * sc) / 2f
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        var i = 0
+        while (i < page.rows.size) {
+            val startRow = i
+            var endRow = i
+            var pStart = page.rows[i].startOffset
+            var pEnd = page.rows[i].endOffset
+            while (endRow + 1 < page.rows.size) {
+                val ended = pEnd > 0 && pEnd <= t.length && t[pEnd - 1] == '\n'
+                if (ended) break
+                endRow++
+                pEnd = page.rows[endRow].endOffset
+            }
+            val a = pStart.coerceIn(0, t.length)
+            val b = pEnd.coerceIn(a, t.length)
+            i = endRow + 1
+            if (b <= a) continue
+            if (t.getSpans(a, b, PaperBackdropSpan::class.java).isNotEmpty() ||
+                t.getSpans(a, b, PaperAutoExcludeSpan::class.java).isNotEmpty()) continue
+            var left = Float.MAX_VALUE; var right = -Float.MAX_VALUE
+            var top = Float.MAX_VALUE; var bottom = -Float.MAX_VALUE
+            var hasText = false
+            for (ri in startRow..endRow) {
+                val row = page.rows[ri]
+                for (g in row.glyphs) {
+                    if (g.element != null) continue
+                    if (g.to <= a || g.from >= b) continue
+                    var onlySpace = true
+                    for (k in g.from until g.to.coerceAtMost(t.length)) {
+                        if (!t[k].isWhitespace() && t[k] != '\n') { onlySpace = false; break }
+                    }
+                    if (onlySpace) continue
+                    hasText = true
+                    val gl = g.x
+                    val gr = g.x + max(g.width, 1f)
+                    val gt = row.y
+                    val gb = row.y + row.height
+                    if (gl < left) left = gl
+                    if (gr > right) right = gr
+                    if (gt < top) top = gt
+                    if (gb > bottom) bottom = gb
+                }
+            }
+            if (!hasText || right <= left || bottom <= top) continue
+            // 本段实际字色集合（TextColor/引用/Foreground/default）
+            val colors = LinkedHashSet<Int>()
+            val covered = BooleanArray((b - a).coerceAtLeast(0))
+            fun addColor(c: Int, s: Int, e: Int) {
+                val ca = maxOf(a, s); val cb = minOf(b, e)
+                if (cb <= ca) return
+                colors.add(c)
+                for (x in ca until cb) covered[x - a] = true
+            }
+            if (respect) {
+                t.getSpans(a, b, TextColorSpan::class.java).forEach { addColor(it.color, t.getSpanStart(it), t.getSpanEnd(it)) }
+                t.getSpans(a, b, QuoteTextSpan::class.java).forEach { addColor(RichText.QUOTE_TEXT, t.getSpanStart(it), t.getSpanEnd(it)) }
+                t.getSpans(a, b, android.text.style.ForegroundColorSpan::class.java).forEach {
+                    addColor(it.foregroundColor, t.getSpanStart(it), t.getSpanEnd(it))
+                }
+            }
+            if (!respect || colors.isEmpty()) colors.add(basePaint.color)
+            // 5×3 采样壁纸亮度
+            val lums = FloatArray(15)
+            var idx = 0
+            for (gy in 0..2) for (gx in 0..4) {
+                val lx = left + (gx + 0.5f) * (right - left) / 5f
+                val ly = top + (gy + 0.5f) * (bottom - top) / 3f
+                val wx = loc[0] + paddingLeft + lx
+                val wy = loc[1] + paddingTop + ly
+                val bx = ((wx - offX) / sc).toInt().coerceIn(0, bmp.width - 1)
+                val by = ((wy - offY) / sc).toInt().coerceIn(0, bmp.height - 1)
+                var lum = PaperBackdropPainter.lumOf(bmp.getPixel(bx, by))
+                lum = lum * (1f - scrimA) + paperLum * scrimA
+                lums[idx++] = lum
+            }
+            lums.sort()
+            val lo = lums[(idx * 0.15f).toInt().coerceIn(0, idx - 1)]
+            val hi = lums[(idx * 0.85f).toInt().coerceIn(0, idx - 1)]
+            val avg = lums[idx / 2]
+            var maxEffect = 0f
+            for (tc in colors) {
+                val textLum = PaperBackdropPainter.lumOf(tc)
+                val worst = if (textLum <= avg) lo else hi
+                val cont = PaperBackdropPainter.contrastLum(textLum, worst)
+                val need = if (cont < threshold) ((threshold - cont) / threshold).coerceIn(0f, 1f) else 0f
+                val effect = (need * strength).coerceIn(0f, 1f)
+                if (effect > maxEffect) maxEffect = effect
+            }
+            if (maxEffect > 0.01f) {
+                PaperBackdropPainter.drawFeathered(
+                    canvas, android.graphics.RectF(left, top, right, bottom),
+                    color, (255 * maxEffect * 0.8f).toInt().coerceIn(0, 255), heightPct, density
+                )
+            }
+        }
     }
 
     /** 给选区所在自然段加/去掉引用（竖线+留白+引用灰）。 */
@@ -420,6 +559,9 @@ class FlowEditorView @JvmOverloads constructor(
     /** 按设置页的段落间距，给每个换行符挂 ParagraphGapSpan（只影响回车换行处）。 */
     fun applyParagraphGaps() {
         val t = text ?: return
+        try {
+            if (android.view.inputmethod.BaseInputConnection.getComposingSpanStart(t) >= 0) return
+        } catch (_: Throwable) {}
         t.getSpans(0, t.length, ParagraphGapSpan::class.java).forEach { t.removeSpan(it) }
         val v = try { Settings.paraGap() } catch (_: Throwable) { 50 }
         val unit = baseFontPx * flowLineSpacing
@@ -562,19 +704,19 @@ class FlowEditorView @JvmOverloads constructor(
         }
     }
 
-    private fun offsetAtForSelection(x: Float, y: Float): Int? {
+    private fun hitAtView(x: Float, y: Float): FlowLayout.Result.Hit? {
         val res = buildLayout() ?: return null
         val idx = currentPageIndex(res)
-        val page = res.pages.getOrNull(idx) ?: return null
-        val px = x - paddingLeft
-        val py = y - paddingTop
-        // 拖把手经过浮动媒体时吸附到占位符前/后边界
-        val pl = page.placements.firstOrNull {
-            px >= it.x - dp(8f) && px <= it.x + it.width + dp(8f) &&
-                py >= it.y - dp(8f) && py <= it.y + it.height + dp(8f)
+        return res.hitAt(idx, x - paddingLeft, y - paddingTop)
+    }
+
+    private fun offsetAtForSelection(x: Float, y: Float): Int? {
+        return when (val h = hitAtView(x, y)) {
+            is FlowLayout.Result.Hit.Text -> h.offset
+            is FlowLayout.Result.Hit.Media -> if (h.before) h.offset else h.offset + 1
+            is FlowLayout.Result.Hit.BelowFloat -> h.offset
+            null -> null
         }
-        if (pl != null) return if (px < pl.x + pl.width / 2f) pl.offset else pl.offset + 1
-        return res.offsetAt(idx, px, py)
     }
 
     private fun drawCaret(
@@ -621,28 +763,38 @@ class FlowEditorView @JvmOverloads constructor(
     }
 
     /**
-     * 点在最后一个浮动媒体的下方空白区（而没有走到媒体矩形上）：
-     * 相当于用户想直接从视频下方另起一块地方写；补足换行直到末尾光标落到视频下沿之外，
-     * 然后把光标放到末尾。这样点击视频下方就能把光标移到视频下方，而不是永远停在视频旁边第一行。
+     * 点击浮动媒体旁边/下方“还没有文字行”的空白区：
+     * FlowLayout.Hit 给出 preferY / BelowFloat 后，作为一次可撤销的流命令在末尾补必要换行，
+     * 让光标行真正落到点击高度（左浮媒体右侧列 / 媒体下方整宽），不再停在视频上方。
      */
-    private fun clickBelowTrailingFloat(viewY: Float): Boolean {
+    private fun prepareEmptyAreaTap(viewX: Float, viewY: Float): Boolean {
         val res = buildLayout() ?: return false
         val idx = currentPageIndex(res)
         val page = res.pages.getOrNull(idx) ?: return false
-        if (page.placements.isEmpty()) return false
+        val localX = viewX - paddingLeft
         val localY = viewY - paddingTop
-        val lastRowBottom = page.rows.lastOrNull()?.let { it.y + it.height } ?: 0f
-        val maxPlBottom = page.placements.maxOfOrNull { it.y + it.height } ?: 0f
-        // 仅当浮动媒体比末尾文字行更靠下，且点确实在媒体下沿之外才处理
-        if (lastRowBottom >= maxPlBottom - dp(1f)) return false
-        if (localY < maxPlBottom - dp(2f)) return false
+        if (page.placements.isEmpty()) return false
+        val hit = res.hitAt(idx, localX, localY) ?: return false
+        val targetY: Float
+        when (hit) {
+            is FlowLayout.Result.Hit.BelowFloat -> targetY = hit.exitY
+            is FlowLayout.Result.Hit.Text -> {
+                // 只有点在“浮动媒体覆盖的垂直区域”且没有文字行时才补行；
+                // 普通笔记空白处点一下只放末尾光标，不能平白补一堆空行。
+                val rowAtY = page.rows.any { localY >= it.y && localY < it.y + it.height }
+                val inFloatBand = page.placements.any { localY >= it.y && localY <= it.y + it.height }
+                if (rowAtY || !inFloatBand || hit.preferY == null) return false
+                targetY = localY
+            }
+            else -> return false
+        }
         val t = text ?: return false
         var guard = 0
-        while (guard++ < 80) {
+        while (guard++ < 120) {
             val rr = buildLayout() ?: break
             val pg = rr.pages.getOrNull(currentPageIndex(rr)) ?: break
             val lb = pg.rows.lastOrNull()?.let { it.y + it.height } ?: 0f
-            if (lb >= maxPlBottom - 0.5f) break
+            if (lb >= targetY - 0.5f) break
             t.insert(t.length, "\n")
         }
         if (t.isEmpty()) return false
@@ -655,37 +807,16 @@ class FlowEditorView @JvmOverloads constructor(
     }
 
     private fun offsetAtView(x: Float, y: Float): Int? {
-        val res = buildLayout() ?: return null
-        val idx = currentPageIndex(res)
-        val page = res.pages[idx]
-        val localY = (y - paddingTop).coerceIn(0f, page.height)
-        return res.offsetAt(idx, x - paddingLeft, localY)
+        return when (val h = hitAtView(x, y)) {
+            is FlowLayout.Result.Hit.Text -> h.offset
+            is FlowLayout.Result.Hit.Media -> if (h.before) h.offset else h.offset + 1
+            is FlowLayout.Result.Hit.BelowFloat -> h.offset
+            null -> null
+        }
     }
 
     private fun elementAtView(x: Float, y: Float): FlowElementSpan? {
-        val res = buildLayout() ?: return null
-        val idx = currentPageIndex(res)
-        val page = res.pages[idx]
-        val px = x - paddingLeft
-        val py = y - paddingTop
-        if (px < -dp(12f) || py < -dp(12f) || px > contentWidthPx() + dp(12f) || py > page.height + dp(12f)) return null
-        val pad = dp(6f)
-        for (pl in page.placements) {
-            if (px >= pl.x - pad && px <= pl.x + pl.width + pad &&
-                py >= pl.y - pad && py <= pl.y + pl.height + pad) {
-                return pl.element
-            }
-        }
-        for (row in page.rows) {
-            for (g in row.glyphs) {
-                val e = g.element ?: continue
-                val top = row.baseline + g.ascent
-                val bottom = row.baseline + g.descent
-                if (px >= g.x - pad && px <= g.x + g.width + pad &&
-                    py >= top - pad && py <= bottom + pad) return e
-            }
-        }
-        return null
+        return (hitAtView(x, y) as? FlowLayout.Result.Hit.Media)?.element
     }
 
     private fun replacementAtView(x: Float, y: Float): android.text.style.ReplacementSpan? {
@@ -970,7 +1101,7 @@ class FlowEditorView @JvmOverloads constructor(
                 val t = text
                 val isTap = kotlin.math.abs(event.x - downX) <= touchSlop &&
                     kotlin.math.abs(event.y - downY) <= touchSlop
-                if (t != null && isTap && clickBelowTrailingFloat(event.y)) return true
+                if (t != null && isTap && prepareEmptyAreaTap(event.x, event.y)) return true
                 val off = offsetAtView(event.x, event.y)
                 if (t != null && off != null && isTap) {
                     Selection.setSelection(t, off.coerceIn(0, t.length))
@@ -995,6 +1126,46 @@ class FlowEditorView @JvmOverloads constructor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    /**
+     * 原生 TextView/IME 可能尝试改自己的 scrollY；FlowEditorView 的排版/绘制完全不读它，
+     * 一旦内部滚动非 0 就会和父 ScrollView、GL overlay 的坐标错位。这里强制自身滚动恒为 0，
+     * 页面滚动只由外层 ScrollView 负责。
+     */
+    override fun scrollTo(x: Int, y: Int) {
+        if (scrollX != 0 || scrollY != 0) {
+            super.scrollTo(0, 0)
+        }
+    }
+
+    override fun scrollBy(x: Int, y: Int) {
+        if (scrollX != 0 || scrollY != 0) {
+            super.scrollTo(0, 0)
+        }
+    }
+
+    override fun onTextContextMenuItem(id: Int): Boolean {
+        if (id == android.R.id.paste) {
+            try {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val raw = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                    ?.coerceToText(context)?.toString()
+                if (raw != null) {
+                    val t = text ?: return true
+                    val a = Selection.getSelectionStart(t).coerceIn(0, t.length)
+                    val b = Selection.getSelectionEnd(t).coerceIn(0, t.length)
+                    val s = minOf(a, b); val e = maxOf(a, b)
+                    val old = suppressBurnFx
+                    suppressBurnFx = true
+                    try { t.replace(s, e, raw) } finally { suppressBurnFx = old }
+                    Selection.setSelection(t, (s + raw.length).coerceIn(0, t.length))
+                    invalidate()
+                    return true
+                }
+            } catch (_: Throwable) {}
+        }
+        return super.onTextContextMenuItem(id)
     }
 
     override fun onAttachedToWindow() {
@@ -1034,8 +1205,12 @@ class FlowEditorView @JvmOverloads constructor(
         val rotation: Int
     )
 
-    /** 当前页视口内可见的 live 媒体（视频/GIF）矩形，供 GL 魔法报纸 live 层使用。 */
-    fun mediaRectsInViewport(pageIndex: Int, scrollY: Int, vw: Int, vh: Int): List<FlowMediaRect> {
+    /**
+     * 当前页所有媒体元素的矩形（**FlowEditorView 局部坐标**，含 padding，不含任何滚动偏移）。
+     * 统一的坐标出口：Activity 用 editor/magic 的实际窗口位置换算到 GL overlay，
+     * 绘制/命中/光标/黑洞不走另一套 scrollY 猜测。
+     */
+    fun mediaRectsInLocal(pageIndex: Int): List<FlowMediaRect> {
         val res = buildLayout() ?: return emptyList()
         val page = res.pages.getOrNull(pageIndex) ?: return emptyList()
         val out = ArrayList<FlowMediaRect>()
@@ -1066,19 +1241,30 @@ class FlowEditorView @JvmOverloads constructor(
             }
             val r = android.graphics.RectF(
                 paddingLeft + x,
-                paddingTop + y - scrollY,
+                paddingTop + y,
                 paddingLeft + x + w,
-                paddingTop + y - scrollY + h
+                paddingTop + y + h
             )
-            val c = android.graphics.RectF(r)
-            if (!c.intersect(0f, 0f, vw.toFloat(), vh.toFloat())) return
-            out.add(FlowMediaRect(e, kind, path, r, c, mw, mh, bw, bh, rot))
+            out.add(FlowMediaRect(e, kind, path, r, android.graphics.RectF(), mw, mh, bw, bh, rot))
         }
         for (pl in page.placements) add(pl.element, pl.x, pl.y, pl.width, pl.height)
         for (row in page.rows) {
             for (g in row.glyphs) {
                 g.element?.let { add(it, g.x, row.baseline + g.ascent, g.width, g.descent - g.ascent) }
             }
+        }
+        return out
+    }
+
+    /** 兼容旧接口：以指定 scrollY 裁出当前视口内可见区（新代码应使用 mediaRectsInLocal + 统一窗口坐标）。 */
+    fun mediaRectsInViewport(pageIndex: Int, scrollY: Int, vw: Int, vh: Int): List<FlowMediaRect> {
+        val out = ArrayList<FlowMediaRect>()
+        for (mr in mediaRectsInLocal(pageIndex)) {
+            val r = android.graphics.RectF(mr.rect)
+            r.offset(0f, -scrollY.toFloat())
+            val c = android.graphics.RectF(r)
+            if (!c.intersect(0f, 0f, vw.toFloat(), vh.toFloat())) continue
+            out.add(mr.copy(rect = r, clip = c))
         }
         return out
     }
@@ -1238,6 +1424,30 @@ class FlowEditorView @JvmOverloads constructor(
         invalidate()
     }
 
+    /** 程序化换文（打开笔记/撤销/恢复快照）：不触发自动空格/输入法格式化。 */
+    fun setTextProgrammatic(text: CharSequence?) {
+        val old = suppressBurnFx
+        suppressBurnFx = true
+        try { setText(text) } finally { suppressBurnFx = old }
+    }
+
+    override fun selectAll() {
+        val t = text ?: return
+        Selection.setSelection(t, 0, t.length)
+        invalidate()
+    }
+
+    /** 某个字符 offset 所在**视觉行**的行尾（FlowLayout 行表，不是找 \n）。 */
+    fun visualLineEndAt(offset: Int): Int {
+        val res = buildLayout() ?: return offset
+        val t = text ?: return offset
+        val o = offset.coerceIn(0, t.length)
+        for (p in res.pages) for (row in p.rows) {
+            if (o >= row.startOffset && o <= row.endOffset) return row.endOffset.coerceAtMost(t.length)
+        }
+        return offset
+    }
+
     fun selectedRange(): Pair<Int, Int> {
         val t = text ?: return 0 to 0
         val a = Selection.getSelectionStart(t)
@@ -1259,10 +1469,144 @@ class FlowEditorView @JvmOverloads constructor(
         refreshFlowLayout()
     }
 
-    fun toggleBold() = toggleCharacterSpan(BoldSpan::class.java) { BoldSpan(0.45f) }
-    fun toggleItalic() = toggleCharacterSpan(ItalicSpan::class.java) { ItalicSpan(0.16f) }
+    fun toggleBold() {
+        val t = text ?: return
+        val (a, b) = selectedRange()
+        if (a >= b) return
+        val custom = t.getSpans(a, b, BoldSpan::class.java)
+        val legacy = t.getSpans(a, b, android.text.style.StyleSpan::class.java)
+            .filter { it.style == Typeface.BOLD }
+        if (custom.isNotEmpty() || legacy.isNotEmpty()) {
+            custom.forEach { t.removeSpan(it) }
+            legacy.forEach { t.removeSpan(it) }
+        } else {
+            val w = try { Settings.boldWeight() } catch (_: Throwable) { 0.45f }
+            t.setSpan(BoldSpan(w), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        refreshFlowLayout()
+    }
+
+    fun toggleItalic() {
+        val t = text ?: return
+        val (a, b) = selectedRange()
+        if (a >= b) return
+        val custom = t.getSpans(a, b, ItalicSpan::class.java)
+        val legacy = t.getSpans(a, b, android.text.style.StyleSpan::class.java)
+            .filter { it.style == Typeface.ITALIC }
+        if (custom.isNotEmpty() || legacy.isNotEmpty()) {
+            custom.forEach { t.removeSpan(it) }
+            legacy.forEach { t.removeSpan(it) }
+        } else {
+            val skew = try { Settings.italicSkew() } catch (_: Throwable) { 0.16f }
+            t.setSpan(ItalicSpan(skew), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        refreshFlowLayout()
+    }
     fun toggleUnderline() = toggleCharacterSpan(UnderlineGapSpan::class.java) { UnderlineGapSpan() }
     fun toggleStrike() = toggleCharacterSpan(StrikeStyleSpan::class.java) { StrikeStyleSpan() }
+    fun toggleShadow() = toggleCharacterSpan(ShadowSpan::class.java) { ShadowSpan() }
+
+    /** 更新选区里已有 BoldSpan 的力度；没有选区/没有 span 时只作为后续默认设置。 */
+    fun updateBoldWeight(w: Float) {
+        val t = text ?: return
+        val (a, b) = selectedRange()
+        if (a < b) {
+            val spans = t.getSpans(a, b, BoldSpan::class.java)
+            if (spans.isNotEmpty()) {
+                spans.forEach { it.weight = w }
+                refreshFlowLayout()
+            }
+        }
+    }
+
+    fun updateItalicSkew(skew: Float) {
+        val t = text ?: return
+        val (a, b) = selectedRange()
+        if (a < b) {
+            val spans = t.getSpans(a, b, ItalicSpan::class.java)
+            if (spans.isNotEmpty()) {
+                spans.forEach { it.skew = skew }
+                refreshFlowLayout()
+            }
+        }
+    }
+
+    /** 给选区加/换手动纸底（PB span）。返回是否应用到选区。 */
+    fun applyManualPaperBackdrop(color: Int, heightPct: Int): Boolean {
+        val t = text ?: return false
+        val (a, b) = selectedRange()
+        if (b <= a) return false
+        t.getSpans(a, b, PaperBackdropSpan::class.java).forEach { t.removeSpan(it) }
+        t.setSpan(
+            PaperBackdropSpan(color, heightPct.coerceIn(10, 100)),
+            a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        refreshFlowLayout()
+        return true
+    }
+
+    fun clearPaperBackdropSelection(): Boolean {
+        val t = text ?: return false
+        val (a, b) = selectedRange()
+        if (b <= a) return false
+        val spans = t.getSpans(a, b, PaperBackdropSpan::class.java)
+        if (spans.isEmpty()) return false
+        spans.forEach { t.removeSpan(it) }
+        refreshFlowLayout()
+        return true
+    }
+
+    fun hasPaperBackdropSelection(): Boolean {
+        val t = text ?: return false
+        val (a, b) = selectedRange()
+        if (b <= a) return false
+        return t.getSpans(a, b, PaperBackdropSpan::class.java).isNotEmpty()
+    }
+
+    /** 段落缩进（全角/半角空格按设置），与旧编辑器行为一致。 */
+    fun indentParagraphs(): Boolean {
+        val t = text ?: return false
+        val len = t.length
+        val (sa, sb) = selectedRange()
+        val hasSel = sb > sa
+        val a = if (hasSel) sa else 0
+        val b = if (hasSel) sb else len
+        val paras = ArrayList<IntArray>()
+        var ps = 0
+        while (ps <= len) {
+            var pe = ps
+            while (pe < len && t[pe] != '\n') pe++
+            paras.add(intArrayOf(ps, pe))
+            if (pe >= len) break
+            ps = pe + 1
+        }
+        val targets = ArrayList<Int>()
+        for (p in paras) {
+            val s = p[0]; val e = p[1]
+            val hit = if (hasSel) {
+                if (e > s) maxOf(s, a) < minOf(e, b) else a <= s && s < b
+            } else true
+            if (!hit || e <= s) continue
+            var hasText = false
+            for (i in s until e) {
+                val c = t[i]
+                if (!c.isWhitespace() && c != Doc.PH && c != '─') { hasText = true; break }
+            }
+            if (!hasText) continue
+            if (t[s] == '\u3000' || t[s] == ' ') continue
+            targets.add(s)
+        }
+        if (targets.isEmpty()) return false
+        val half = try { Settings.indentHalfWidth() } catch (_: Throwable) { false }
+        val cols = try { Settings.indentCount() } catch (_: Throwable) { 2 }
+        val ins = (if (half) " " else "\u3000").repeat(cols)
+        for (p in targets.sortedDescending()) {
+            t.insert(p, ins)
+            // 同时把光标/选区往后挪，避免插到选区前把选区挤歪（简化：保持原 offset 不崩溃即可）
+        }
+        refreshFlowLayout()
+        return true
+    }
 
 
 

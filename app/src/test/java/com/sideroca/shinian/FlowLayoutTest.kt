@@ -339,4 +339,31 @@ class FlowLayoutTest {
         assertEquals("只有一行文字高度时，页高也必须覆盖浮动媒体下沿，否则下方不能点/长按", 120f, page.height, 0.01f)
     }
 
+    @Test
+    fun hitAtDistinguishesMediaSideAndBelow() {
+        val sb = SpannableStringBuilder("\uFFFC")
+        val img = FakeElement(80f, 120f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val r = FlowLayout(FakeMeasurer()).layout(sb, config())
+        val hitMedia = r.hitAt(0, 20f, 50f)
+        assertTrue(hitMedia is FlowLayout.Result.Hit.Media)
+        val hitSide = r.hitAt(0, 150f, 60f)
+        assertTrue(hitSide is FlowLayout.Result.Hit.Text)
+        assertEquals(1, (hitSide as FlowLayout.Result.Hit.Text).offset)
+        val hitBelow = r.hitAt(0, 120f, 140f)
+        assertTrue(hitBelow is FlowLayout.Result.Hit.BelowFloat)
+        assertEquals(1, (hitBelow as FlowLayout.Result.Hit.BelowFloat).offset)
+    }
+
+    @Test
+    fun caretSlotsExposeNormalHeightSlotForInlineMedia() {
+        val sb = SpannableStringBuilder("\uFFFCa")
+        val img = FakeElement(40f, 30f, Doc.FloatMode.INLINE)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val r = FlowLayout(FakeMeasurer()).layout(sb, config())
+        val slots = r.caretSlots(1)
+        assertTrue(slots.isNotEmpty())
+        assertEquals(14f, slots.first().bottom - slots.first().top, 0.01f)
+    }
+
 }

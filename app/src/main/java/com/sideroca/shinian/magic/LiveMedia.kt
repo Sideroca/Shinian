@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import com.sideroca.shinian.Logs
 import java.io.File
 import kotlin.math.max
 import kotlin.math.min
@@ -134,8 +135,9 @@ object LiveMedia {
             st.updateTexImage()
             st.getTransformMatrix(slot.texMatrix)
             slot.hasFrame = true
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             slot.failed = true
+            Logs.e("LiveMedia", e, "视频开始失败 path=${slot.path}")
         }
     }
 
@@ -209,14 +211,16 @@ object LiveMedia {
                 slot.prepared = true
                 try { it.start() } catch (_: Throwable) {}
             }
-            mp.setOnErrorListener { _, _, _ ->
+            mp.setOnErrorListener { _, what, extra ->
                 slot.failed = true
+                Logs.w("LiveMedia", "视频播放错误 path=${slot.path} what=$what extra=$extra")
                 true
             }
             mp.setOnCompletionListener { slot.prepared = false }
             mp.prepareAsync()
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             slot.failed = true
+            Logs.e("LiveMedia", e, "视频开始失败 path=${slot.path}")
         }
     }
 

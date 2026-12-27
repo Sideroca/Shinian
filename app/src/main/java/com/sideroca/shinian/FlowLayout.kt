@@ -170,6 +170,37 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             return null
         }
 
+        /** 统一命中结果：文本/媒体/浮动下方空白；View 层不再自己拼 page.height/placement 判断。 */
+        sealed class Hit {
+            data class Text(
+                val offset: Int,
+                val rowIndex: Int,
+                val intervalIndex: Int,
+                val preferY: Float? = null
+            ) : Hit()
+            data class Media(
+                val element: FlowElementSpan?,
+                val offset: Int,
+                val before: Boolean,
+                val x: Float, val y: Float, val width: Float, val height: Float
+            ) : Hit()
+            data class BelowFloat(
+                val offset: Int,
+                val exitY: Float
+            ) : Hit()
+        }
+
+        /** 一个 offset 的视觉光标槽；同一 offset 可能有多个（行首/行尾/浮动旁/空行）。 */
+        data class CaretSlot(
+            val offset: Int,
+            val x: Float,
+            val top: Float,
+            val bottom: Float,
+            val row: Row,
+            val intervalIndex: Int = 0,
+            val isMedia: Boolean = false
+        )
+
         /** 光标位置：字符 offset 在某一页行里的 x / 行上下沿。 */
         data class Caret(
             val pageIndex: Int,
@@ -187,14 +218,21 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             return top to bottom
         }
 
+        private fun intervalIndexAt(row: Row, x: Float): Int {
+            if (row.intervals.isEmpty()) return 0
+            val exact = row.intervals.indexOfFirst { x >= it.x0 - 4f && x <= it.x1 + 4f }
+            if (exact >= 0) return exact
+            return row.intervals.indices.minByOrNull { kotlin.math.abs((row.intervals[it].x0 + row.intervals[it].x1) / 2f - x) } ?: 0
+        }
+
         /**
-         * 给一个字符 offset 找光标坐标（支持换行后空行、文本末尾、媒体占位符）。
-         * 光标 y 用字符/基准字体行高，不拿浮动/行内媒体的整行高度当光标高度；
-         * 空行光标 x 用该行第一个可用区间起点（左浮视频旁的空行光标应在右侧列，不是 x=0）。
+         * 给一个字符 offset 找所有可能的视觉光标槽。
+         * 光标 y 永远用字符/基准字体行高，不拿媒体整行高度当光标高度。
          */
-        fun caretAt(offset: Int): Caret? {
+        fun caretSlots(offset: Int): List<CaretSlot> {
             val target = offset.coerceIn(0, text.length)
-            // 1) 普通字/替换元素/行内媒体的范围内
+            val out = ArrayList<CaretSlot>()
+            // 1) 普通字/替换元素/行内媒体
             for (p in pages) for (row in p.rows) for (g in row.glyphs) {
                 if (target in g.from..g.to) {
                     val x = when {
@@ -203,16 +241,15 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                         g.to - g.from <= 1 -> if (target == g.from) g.x else g.x + g.width
                         else -> g.x + g.width * (target - g.from) / (g.to - g.from).toFloat()
                     }
-                    val (top, bottom) = if (g.element != null) {
-                        baseCaretY(row)
-                    } else {
+                    val (top, bottom) = if (g.element != null) baseCaretY(row) else {
                         val t = (row.baseline + g.ascent).coerceIn(row.y, row.y + row.height)
                         val b = (row.baseline + g.descent).coerceIn(t, row.y + row.height)
                         t to max(b, t + 1f)
                     }
-                    return Caret(p.index, x, top, bottom, row)
+                    out.add(CaretSlot(target, x, top, bottom, row, intervalIndexAt(row, x), g.element != null))
                 }
             }
+            if (out.isNotEmpty()) return out
             // 2) 媒体占位符 offset（光标在图片前/后）
             for (p in pages) for (pl in p.placements) {
                 if (target == pl.offset || target == pl.offset + 1) {
@@ -220,9 +257,10 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                     val x = if (target == pl.offset) pl.x
                         else (row.intervals.firstOrNull()?.x0 ?: (pl.x + pl.width))
                     val (top, bottom) = baseCaretY(row)
-                    return Caret(p.index, x, top, bottom, row)
+                    out.add(CaretSlot(target, x, top, bottom, row, intervalIndexAt(row, x), true))
                 }
             }
+            if (out.isNotEmpty()) return out
             // 3) 空行 / 行间占位符间隙 / 最后一行末尾
             for (p in pages) for (row in p.rows) {
                 if (row.glyphs.isNotEmpty()) {
@@ -230,48 +268,81 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                     val gl = row.glyphs.last().to
                     if (target in gf..gl) {
                         val x = if (target <= gf) row.glyphs.first().x
-                        else row.glyphs.last().let { it.x + it.width }
+                            else row.glyphs.last().let { it.x + it.width }
                         val (top, bottom) = baseCaretY(row)
-                        return Caret(p.index, x, top, bottom, row)
+                        out.add(CaretSlot(target, x, top, bottom, row, intervalIndexAt(row, x), false))
                     }
                 } else if (target in row.startOffset..row.endOffset) {
                     val x = row.intervals.firstOrNull()?.x0 ?: 0f
                     val (top, bottom) = baseCaretY(row)
-                    return Caret(p.index, x, top, bottom, row)
+                    out.add(CaretSlot(target, x, top, bottom, row, 0, false))
                 }
             }
+            if (out.isNotEmpty()) return out
             // 4) 任意兜底：最后一行末尾
-            val p = pages.lastOrNull() ?: return null
-            val row = p.rows.lastOrNull() ?: return null
+            val p = pages.lastOrNull() ?: return out
+            val row = p.rows.lastOrNull() ?: return out
             val x = row.glyphs.lastOrNull()?.let { it.x + it.width }
                 ?: row.intervals.firstOrNull()?.x0 ?: 0f
             val (top, bottom) = baseCaretY(row)
-            return Caret(p.index, x, top, bottom, row)
+            out.add(CaretSlot(target, x, top, bottom, row, intervalIndexAt(row, x), false))
+            return out
         }
 
-        /** 点击命中最接近的字符 offset。y 为页内坐标。 */
-        fun offsetAt(pageIndex: Int, x: Float, y: Float): Int? {
+        fun caretAt(offset: Int): Caret? {
+            val slot = caretSlots(offset).firstOrNull() ?: return null
+            return Caret(
+                pages.indexOfFirst { p -> p.rows.any { it === slot.row } }.coerceAtLeast(0),
+                slot.x, slot.top, slot.bottom, slot.row
+            )
+        }
+
+        /**
+         * 统一命中：媒体本体 / 文字位置 / 浮动下沿之外空白。
+         * 媒体矩形可能跨多行，所以先判媒体，再判行和区间。
+         */
+        fun hitAt(pageIndex: Int, x: Float, y: Float): Hit? {
             val page = pages.getOrNull(pageIndex) ?: return null
-            if (page.rows.isEmpty()) return page.startOffset
-            // 浮动媒体（可能跨很多行）：点在媒体矩形上直接吸附到占位符前/后
-            val hitPl = page.placements.firstOrNull {
+            val pl = page.placements.firstOrNull {
                 x >= it.x - 4f && x <= it.x + it.width + 4f &&
                     y >= it.y - 4f && y <= it.y + it.height + 4f
             }
-            if (hitPl != null) return if (x < hitPl.x + hitPl.width / 2f) hitPl.offset else hitPl.offset + 1
-            val row = page.rows.firstOrNull { y >= it.y && y < it.y + it.height }
-                ?: page.rows.last()
+            if (pl != null) {
+                return Hit.Media(pl.element, pl.offset, x < pl.x + pl.width / 2f,
+                    pl.x, pl.y, pl.width, pl.height)
+            }
+            for (row in page.rows) for (g in row.glyphs) {
+                if (g.element != null) {
+                    val top = row.baseline + g.ascent
+                    val bottom = row.baseline + g.descent
+                    if (x >= g.x - 2f && x <= g.x + g.width + 2f && y >= top - 2f && y <= bottom + 2f) {
+                        return Hit.Media(g.element, g.from, x < g.x + g.width / 2f,
+                            g.x, top, g.width, g.descent - g.ascent)
+                    }
+                }
+            }
+            if (page.rows.isEmpty()) return Hit.Text(page.startOffset, 0, 0)
+            val ri = page.rows.indexOfFirst { y >= it.y && y < it.y + it.height }
+            if (ri < 0) {
+                val lastRow = page.rows.last()
+                val maxFloatBottom = page.placements.maxOfOrNull { it.y + it.height } ?: 0f
+                if (y >= lastRow.y + lastRow.height && maxFloatBottom > lastRow.y + lastRow.height &&
+                    y > maxFloatBottom + 1f) {
+                    return Hit.BelowFloat(lastRow.endOffset, maxFloatBottom)
+                }
+                val rowIndex = if (y < page.rows.first().y) 0 else page.rows.lastIndex
+                val row = page.rows[rowIndex]
+                val off = if (y < page.rows.first().y) row.startOffset else row.endOffset
+                return Hit.Text(off, rowIndex, intervalIndexAt(row, x), preferY = y)
+            }
+            val row = page.rows[ri]
             val glyphs = row.glyphs
             if (glyphs.isEmpty()) {
-                // 空行/只有媒体：
-                // 若本行是媒体锚点（占位符在 row.startOffset..row.endOffset 里），点在媒体外的空白区
-                // 应把光标放在占位符之后（row.endOffset），这样继续打字/回车都留在媒体旁边，
-                // 而不是插到占位符前面导致回车把媒体挤到下一行。
                 val anchorPl = page.placements.firstOrNull {
                     it.offset >= row.startOffset && it.offset <= row.endOffset
                 }
-                if (anchorPl != null) return row.endOffset.coerceIn(row.startOffset, row.endOffset)
-                return row.startOffset
+                val off = if (anchorPl != null) row.endOffset else row.startOffset
+                return Hit.Text(off, ri, intervalIndexAt(row, x), preferY = y)
             }
             var best = glyphs.first()
             var bestD = Float.MAX_VALUE
@@ -283,10 +354,23 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 }
                 if (d < bestD) { bestD = d; best = g }
             }
-            if (x <= best.x) return best.from
-            if (x >= best.x + best.width) return best.to
-            val mid = best.x + best.width / 2f
-            return if (x < mid) best.from else best.to
+            val off = when {
+                x <= best.x -> best.from
+                x >= best.x + best.width -> best.to
+                x < best.x + best.width / 2f -> best.from
+                else -> best.to
+            }
+            return Hit.Text(off, ri, intervalIndexAt(row, x), preferY = y)
+        }
+
+        /** 兼容：点击命中 offset（内部走统一 hitAt，不再维护第二套几何逻辑）。 */
+        fun offsetAt(pageIndex: Int, x: Float, y: Float): Int? {
+            return when (val h = hitAt(pageIndex, x, y)) {
+                is Hit.Text -> h.offset
+                is Hit.Media -> if (h.before) h.offset else h.offset + 1
+                is Hit.BelowFloat -> h.offset
+                null -> null
+            }
         }
     }
 
