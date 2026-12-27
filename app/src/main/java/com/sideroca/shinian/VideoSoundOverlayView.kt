@@ -25,8 +25,16 @@ class VideoSoundOverlayView(context: Context) : View(context) {
     private var pressedInside = false
     private var customPathCached = ""
     private var customBmp: Bitmap? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var longPressRunnable: Runnable? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var longPressFired = false
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
 
     var onToggleSound: ((String) -> Unit)? = null
+    /** 长按视频右下角（尤其是视频缩小后命中区覆盖整块视频时）：仍然能召唤媒体卡片。 */
+    var onLongPressSound: ((String) -> Unit)? = null
 
     private val d = resources.displayMetrics.density
     private fun dp(v: Float) = v * d
@@ -81,23 +89,44 @@ class VideoSoundOverlayView(context: Context) : View(context) {
                 }
                 pressedPath = hit.path
                 pressedInside = true
+                longPressFired = false
+                downX = event.x; downY = event.y
+                longPressRunnable?.let { handler.removeCallbacks(it) }
+                val path = hit.path
+                val r = Runnable {
+                    if (pressedPath == path) {
+                        longPressFired = true
+                        pressedInside = false
+                        onLongPressSound?.invoke(path)
+                    }
+                }
+                longPressRunnable = r
+                handler.postDelayed(r, 420L)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 val p = pressedPath ?: return false
+                if (kotlin.math.abs(event.x - downX) > touchSlop || kotlin.math.abs(event.y - downY) > touchSlop) {
+                    longPressRunnable?.let { handler.removeCallbacks(it) }
+                }
                 val hit = items.firstOrNull { it.path == p }
                 pressedInside = hit != null && buttonRect(hit.rect).contains(event.x, event.y)
                 return true
             }
             MotionEvent.ACTION_UP -> {
                 val p = pressedPath ?: return false
+                val wasLong = longPressFired
+                longPressRunnable?.let { handler.removeCallbacks(it) }
                 pressedPath = null
-                if (pressedInside) onToggleSound?.invoke(p)
+                longPressFired = false
+                if (!wasLong && pressedInside) onToggleSound?.invoke(p)
                 pressedInside = false
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                longPressRunnable?.let { handler.removeCallbacks(it) }
                 pressedPath = null
+                longPressFired = false
                 pressedInside = false
                 return true
             }

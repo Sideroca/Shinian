@@ -70,7 +70,9 @@ class FlowVideoSpan(
         // 真实方向由本实例的 baseRotation + rotationOffset 显式决定。
         var normalizedUsed = false
         var normalizedRot = 0
-        if (!skipNormalize) {
+        // 已有显式方向的视频（考官/手动结果）不再整文件重封装：onClick 新插入后重开笔记/首页卡片
+        // 也无需重新 remux，避免启动卡顿。只有没有任何显式角度的旧视频才走旧归一化。
+        if (!skipNormalize && baseRotationDeg == null) {
             try {
                 val nr = VideoNormalizer.normalizeIfNeeded(this.path)
                 normalizedRot = nr.rotationDeg
@@ -100,9 +102,34 @@ class FlowVideoSpan(
             }
             // 静态首帧优先用 MediaCodec 原始帧：和页内 live 视频同一基准（raw + 显式 rotation），
             // 不再靠 MediaMetadataRetriever 猜它有没有预旋转（180°/方屏/旧文件会猜错）。
-            val rawFrame = preRawFrame ?: try { VideoFrameDecoder.firstFrameRaw(path) } catch (_: Throwable) { null }
+            val rawCache = File(path + ".rawframe.jpg")
+            val rawFrame = preRawFrame ?: try {
+                if (baseRotationDeg != null && rawCache.exists() && rawCache.length() > 200) {
+                    android.graphics.BitmapFactory.decodeFile(rawCache.absolutePath)
+                } else {
+                    val decoded = VideoFrameDecoder.firstFrameRaw(path)
+                    if (decoded != null && baseRotationDeg != null) {
+                        try {
+                            if (!rawCache.exists()) {
+                                rawCache.outputStream().use { out ->
+                                    decoded.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+                                }
+                            }
+                        } catch (_: Throwable) {}
+                    }
+                    decoded
+                }
+            } catch (_: Throwable) { null }
             val f0 = rawFrame ?: r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             if (f0 != null) {
+                if (preRawFrame != null && baseRotationDeg != null) {
+                    try {
+                        val rc = File(path + ".rawframe.jpg")
+                        if (!rc.exists()) rc.outputStream().use { out ->
+                            preRawFrame.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+                        }
+                    } catch (_: Throwable) {}
+                }
                 val fromRawCodec = rawFrame != null
                 if (rawW <= 0 || rawH <= 0) { rawW = f0.width; rawH = f0.height }
                 // 仅当 MediaCodec 首帧失败、回退 MediaMetadataRetriever 时才保留旧的尺寸启发式

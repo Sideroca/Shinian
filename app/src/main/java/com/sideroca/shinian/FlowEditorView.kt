@@ -324,19 +324,31 @@ class FlowEditorView @JvmOverloads constructor(
         val w = contentWidthPx()
         if (w <= 1) return null
         val cur = cached
-        if (cur != null && cacheText === t && cacheWidth == w && cacheFontHash == (basePaint.typeface?.hashCode() ?: 0)) {
+        val textGapNow = try {
+            Settings.mediaTextGapDp().toFloat() * resources.displayMetrics.density
+        } catch (_: Throwable) {
+            baseFontPx * 0.25f
+        }
+        val fontHashNow = (basePaint.typeface?.hashCode() ?: 0) * 31 + textGapNow.toInt()
+        if (cur != null && cacheText === t && cacheWidth == w && cacheFontHash == fontHashNow) {
             return cur
+        }
+        val textGapPx = try {
+            Settings.mediaTextGapDp().toFloat() * resources.displayMetrics.density
+        } catch (_: Throwable) {
+            baseFontPx * 0.25f
         }
         val cfg = FlowLayout.Config(
             contentWidth = w.toFloat(),
             baseFontPx = baseFontPx,
-            lineSpacingMultiplier = flowLineSpacing
+            lineSpacingMultiplier = flowLineSpacing,
+            textMediaGapPx = textGapPx
         )
         val res = flowLayout.layout(t, cfg)
         cached = res
         cacheText = t
         cacheWidth = w
-        cacheFontHash = basePaint.typeface?.hashCode() ?: 0
+        cacheFontHash = fontHashNow
         return res
     }
 

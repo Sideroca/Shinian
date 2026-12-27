@@ -132,6 +132,7 @@ class CustomStyleActivity : AppCompatActivity() {
         buildCardFlipSection(findViewById(R.id.csBody))
         buildBurnSection(findViewById(R.id.csBody))
         buildVideoSoundSection(findViewById(R.id.csBody))
+        buildMediaTextGapSection(findViewById(R.id.csBody))
 
         // 第三节：黑洞配色
         buildBlackHoleSection(findViewById(R.id.csBody))
@@ -953,6 +954,38 @@ class CustomStyleActivity : AppCompatActivity() {
     }
 
     // ───────────────────────── 小工具 ─────────────────────────
+
+    private fun buildMediaTextGapSection(body: LinearLayout) {
+        fun dp(v: Float) = (v * d).toInt()
+        body.addView(sectionLabel("正文排版 · 文字与媒体距离"))
+        val label = TextView(this).apply {
+            text = "文字距图片/视频边缘 · ${Settings.mediaTextGapDp()} dp"
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = 24
+            progress = Settings.mediaTextGapDp()
+        }
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                Settings.setMediaTextGapDp(progress)
+                label.text = "文字距图片/视频边缘 · ${progress} dp"
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        body.addView(label)
+        body.addView(seek)
+        val hint = TextView(this).apply {
+            text = "控制文字靠近图片/视频边缘时保留的距离；0=紧贴边缘，默认 3dp。窄缝里写字时可配合缩小字号。修改后返回笔记即重排生效。"
+            textSize = 12f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
+            setPadding(0, dp(2f), 0, dp(10f))
+        }
+        body.addView(hint)
+    }
 
     private fun updateVideoSoundState() {
         val custom = Settings.videoSoundIconPath().isNotEmpty()

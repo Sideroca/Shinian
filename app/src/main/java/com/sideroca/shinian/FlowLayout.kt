@@ -83,7 +83,9 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val lineSpacingMultiplier: Float = 1f,
         val lineSpacingExtra: Float = 0f,
         val mediaGapPx: Float = baseFontPx * DEFAULT_MEDIA_GAP_EM,
-        val pageBreakChar: Char = PAGE_BREAK
+        val pageBreakChar: Char = PAGE_BREAK,
+        /** 文字与显式图片/视频边缘的距离（px）；由设置项控制。 */
+        val textMediaGapPx: Float = baseFontPx * 0.25f
     ) {
         init {
             require(contentWidth > 0f) { "contentWidth must > 0" }
@@ -468,7 +470,9 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val y1: Float,
         val mode: String,
         val kind: String,
-        val element: FlowElementSpan?
+        val element: FlowElementSpan?,
+        /** 新交互的显式固定媒体：媒体之间真实缝隙里只留很小文字安全边，窄缝也能写字。 */
+        val explicit: Boolean = false
     )
 
     private fun extentHeight(rowsBottom: Float, placements: List<Placement>): Float {
@@ -514,7 +518,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 val y0 = e.flowY()
                 val w = e.flowWidthPx().coerceAtLeast(1f)
                 val h = e.flowHeightPx().coerceAtLeast(1f)
-                live.add(LiveFloat(start, x, x + w, y0, y0 + h, e.flowMode(), e.flowKind(), e))
+                live.add(LiveFloat(start, x, x + w, y0, y0 + h, e.flowMode(), e.flowKind(), e, explicit = true))
                 placements.add(Placement(start, x, y0, w, h, e.flowMode(), e.flowKind(), e))
             }
         }
@@ -834,8 +838,11 @@ class FlowLayout(private val measurer: FlowMeasurer) {
 
         val occupied = ArrayList<Interval>()
         for (f in active) {
-            val a = (f.x0 - cfg.mediaGapPx).coerceIn(0f, cfg.contentWidth)
-            val b = (f.x1 + cfg.mediaGapPx).coerceIn(0f, cfg.contentWidth)
+            // 显式媒体之间是真实留下的缝隙：文字安全边用较小值（≈0.25 字宽），
+            // 这样 2 张图/视频之间的窄缝也可以作为窄文字列，用户可缩小字号塞 1 个字。
+            val pad = if (f.explicit) cfg.textMediaGapPx.coerceAtLeast(0f) else cfg.mediaGapPx
+            val a = (f.x0 - pad).coerceIn(0f, cfg.contentWidth)
+            val b = (f.x1 + pad).coerceIn(0f, cfg.contentWidth)
             if (b > a + 0.01f) occupied.add(Interval(a, b))
         }
         occupied.sortBy { it.x0 }
@@ -856,6 +863,46 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         }
         if (cur < cfg.contentWidth - 1f) out.add(Interval(cur, cfg.contentWidth))
         // 媒体把整行横向占满时返回空区间；排版主循环会把文字行跳到媒体下方，避免压字。
+        if (out.isEmpty()) return out
+
+        // 并排媒体高度不同：较矮的那张结束后，它下方的文字列要和它的左/右边缘对齐，
+        // 不能从较高媒体的边缘一路铺进原缝隙/压到较矮媒体的左边界以内。
+        val activeExplicit = active.filter { it.explicit }
+        if (activeExplicit.isNotEmpty()) {
+            val band = cfg.baseFontPx * 1.2f
+            val ended = live.filter { it.explicit && it.y1 <= y + 0.5f && it.y0 < y - 0.5f }
+            if (ended.isNotEmpty()) {
+                val adjusted = ArrayList<Interval>()
+                for (iv in out) {
+                    var nx0 = iv.x0
+                    var nx1 = iv.x1
+                    for (f in activeExplicit) {
+                        if (f.x1 <= nx0 + 0.5f) {
+                            // 区间在活跃媒体右侧：找同一顶带、已结束的右媒体，其下方列左缘 = 它的 x0
+                            val align = ended.filter {
+                                it !in activeExplicit &&
+                                    kotlin.math.abs(it.y0 - f.y0) <= band &&
+                                    it.x0 >= f.x1 - 0.5f &&
+                                    it.x0 >= nx0 - 0.5f && it.x0 < nx1
+                            }.maxOfOrNull { it.x0 }
+                            if (align != null) nx0 = maxOf(nx0, align)
+                        }
+                        if (f.x0 >= nx1 - 0.5f) {
+                            // 区间在活跃媒体左侧：找同一顶带、已结束的左媒体，其下方列右缘 = 它的 x1
+                            val align = ended.filter {
+                                it !in activeExplicit &&
+                                    kotlin.math.abs(it.y0 - f.y0) <= band &&
+                                    it.x1 <= f.x0 + 0.5f &&
+                                    it.x1 > nx0 && it.x1 <= nx1 + 0.5f
+                            }.minOfOrNull { it.x1 }
+                            if (align != null) nx1 = minOf(nx1, align)
+                        }
+                    }
+                    if (nx1 > nx0 + 1f) adjusted.add(Interval(nx0, nx1))
+                }
+                if (adjusted.isNotEmpty()) return adjusted
+            }
+        }
         return out
     }
 

@@ -58,7 +58,7 @@ object MediaLayout {
     }
 
     /** 新插入的媒体放到 rowY 这一横向区域：新来的缩进已有媒体右侧剩余空间，原有媒体不动。 */
-    fun placeNew(text: Spanned, elem: FlowElementSpan, contentWidth: Float, rowY: Float, gapPx: Float, anchorX: Float = 0f, fallbackY: Float = -1f) {
+    fun placeNew(text: Spanned, elem: FlowElementSpan, contentWidth: Float, rowY: Float, gapPx: Float, anchorX: Float = 0f, fallbackY: Float = -1f, anchorGapPx: Float = gapPx) {
         val existing = allElementSpans(text).filter {
             it !== elem && it.flowHasExplicitPlacement()
         }
@@ -71,7 +71,7 @@ object MediaLayout {
         // 光标前已有文字时：新媒体放在文字右侧，保留前置文字在左侧，不跳到最左把文字挤到右边。
         val minFit = min(48f * 2f, contentWidth * 0.18f).coerceAtLeast(1f)
         var useY = rowY
-        var x = if (anchorX > 0.5f) anchorX + gapPx else 0f
+        var x = if (anchorX > 0.5f) anchorX + anchorGapPx else 0f
         for (e in row.sortedBy { it.flowX() }) {
             val r = e.flowX() + e.flowWidthPx() + gapPx
             if (r > x) x = r

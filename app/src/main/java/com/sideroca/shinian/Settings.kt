@@ -678,6 +678,11 @@ object Settings {
     fun burnEffectDurationMs(): Int = sp.getInt("burn_effect_duration_ms", 2000).coerceIn(600, 5000)
     fun setBurnEffectDurationMs(v: Int) { sp.edit().putInt("burn_effect_duration_ms", v.coerceIn(600, 5000)).apply() }
 
+    // ===== 正文文字与图片/视频边缘的距离 =====
+    /** 文字距图片/视频边缘的距离（dp），默认 3dp，可调 0..24。 */
+    fun mediaTextGapDp(): Int = sp.getInt("media_text_gap_dp", 3).coerceIn(0, 24)
+    fun setMediaTextGapDp(v: Int) { sp.edit().putInt("media_text_gap_dp", v.coerceIn(0, 24)).apply() }
+
     // ===== 正文视频右下角声音按钮 =====
     /** 视频声音按钮图标透明度 0..100（默认 85；0=完全隐形但方块仍可点击）。 */
     fun videoSoundButtonAlpha(): Int = sp.getInt("video_sound_btn_alpha", 85).coerceIn(0, 100)

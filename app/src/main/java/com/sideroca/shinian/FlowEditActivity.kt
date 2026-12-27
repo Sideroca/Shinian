@@ -416,6 +416,14 @@ class FlowEditActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
         soundOverlay = VideoSoundOverlayView(this).apply {
+            onLongPressSound = { path ->
+                try {
+                    val tx = editor.text
+                    val span = tx?.getSpans(0, tx.length, FlowVideoSpan::class.java)
+                        ?.firstOrNull { it.path == path }
+                    if (span != null) showElementDialog(span)
+                } catch (_: Throwable) {}
+            }
             onToggleSound = { path ->
                 val on = !soundEnabledPaths.contains(path)
                 if (on) soundEnabledPaths.add(path) else soundEnabledPaths.remove(path)
@@ -1956,6 +1964,7 @@ class FlowEditActivity : AppCompatActivity() {
                 val fallbackY = editor.insertionRowBottom(pos)
                 val cw = editor.contentWidthForMedia()
                 val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
+                val textGap = dp(Settings.mediaTextGapDp().toFloat())
                 val temp = FlowGifSpan(file.absolutePath, 1, mode, 0f)
                 val ratio = temp.aspectRatio().coerceAtLeast(0.05f)
                 val baseW = if (mode == Doc.FloatMode.INLINE) (maxW * 0.42f).toInt() else (maxW * 0.55f).toInt()
@@ -1963,7 +1972,7 @@ class FlowEditActivity : AppCompatActivity() {
                 val hPx = w * ratio
                 val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
                 val span = FlowGifSpan(file.absolutePath, w, mode, lines, editor)
-                MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY)
+                MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY, textGap.toFloat())
                 t.insert(pos, Doc.PH.toString())
                 t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 editor.setSelection(pos + 1)
@@ -1978,6 +1987,7 @@ class FlowEditActivity : AppCompatActivity() {
             val fallbackY = editor.insertionRowBottom(pos)
             val cw = editor.contentWidthForMedia()
             val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
+            val textGap = dp(Settings.mediaTextGapDp().toFloat())
             val bmp = contentResolver.openInputStream(uri)?.use { input ->
                 val tmp = java.io.File(cacheDir, "flow_img_src.jpg")
                 tmp.outputStream().use { out -> input.copyTo(out) }
@@ -1997,7 +2007,7 @@ class FlowEditActivity : AppCompatActivity() {
             val hPx = w.toFloat() * bmp.height / bmp.width
             val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
             val span = RichImageSpan(this, bmp, file.absolutePath, w, mode, lines)
-            MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY)
+            MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY, textGap.toFloat())
             t.insert(pos, Doc.PH.toString())
             t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             editor.setSelection(pos + 1)
@@ -2039,6 +2049,7 @@ class FlowEditActivity : AppCompatActivity() {
             val fallbackY = editor.insertionRowBottom(pos)
             val cw = editor.contentWidthForMedia()
             val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
+            val textGap = dp(Settings.mediaTextGapDp().toFloat())
             // 方向考官：拿系统相册缩略图（正向）和 MediaCodec 原始帧比对，选出最像的旋转角；
             // 不再用旋转 metadata 接口判断方向。失败则回退旧逻辑。
             val oracle = try { VideoOrientationOracle.resolve(this, uri, file.absolutePath) } catch (_: Throwable) { null }
@@ -2072,7 +2083,7 @@ class FlowEditActivity : AppCompatActivity() {
                     preRawFrame = oracle.rawFrame
                 )
             else FlowVideoSpan(file.absolutePath, w, mode, lines)
-            MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY)
+            MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY, textGap.toFloat())
             t.insert(pos, Doc.PH.toString())
             t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             editor.setSelection(pos + 1)
@@ -3568,6 +3579,11 @@ class FlowEditActivity : AppCompatActivity() {
             if (bgVideo.isAvailable) bindBackgroundVideoSurface()
             else bindBackgroundVideo(java.io.File(wallVideoPath!!))
         }
+    }
+
+    override fun onStop() {
+        try { saveNow() } catch (_: Throwable) {}
+        super.onStop()
     }
 
     override fun onDestroy() {

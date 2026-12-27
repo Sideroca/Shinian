@@ -75,8 +75,8 @@ class MediaLayoutTest {
         val pl = page.placements.single()
         assertEquals(100f, pl.x, 0.01f)
         val row = page.rows.first { it.y == 0f }
-        assertTrue("媒体左侧应有文字区间", row.intervals.any { it.x0 <= 1f && it.x1 <= 90.5f })
-        assertTrue("媒体右侧应有文字区间", row.intervals.any { it.x0 >= 210f && it.x1 >= 299f })
+        assertTrue("媒体左侧应有文字区间", row.intervals.any { it.x0 <= 1f && it.x1 <= 98f })
+        assertTrue("媒体右侧应有文字区间", row.intervals.any { it.x0 >= 202f && it.x1 >= 299f })
         for (g in row.glyphs) {
             assertFalse("glyph 不能压到媒体矩形", g.x < pl.x + pl.width - 0.5f && g.x + g.width > pl.x + 0.5f)
         }
@@ -129,4 +129,37 @@ class MediaLayoutTest {
         assertEquals(70f, b.flowWidthPx(), 0.01f)
         assertEquals(130f, b.flowX(), 0.01f)
     }
+    @Test
+    fun gapBetweenExplicitMediaCanHostTextColumn() {
+        // 两个显式媒体之间留 70px 缝隙；baseFont=50px，安全边各12.5px 后仍有45px可写一列
+        val a = FakeMedia(100f, 80f, true, 0f, 0f)
+        val b = FakeMedia(100f, 80f, true, 170f, 0f)
+        val sb = SpannableStringBuilder("\uFFFC\uFFFC" + "abc")
+        sb.setSpan(a, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(b, 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val cfg = FlowLayout.Config(contentWidth = 300f, baseFontPx = 50f, mediaGapPx = 32.5f)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, cfg).pages.single()
+        val row = page.rows.firstOrNull { it.y == 0f } ?: page.rows.first()
+        val gap = row.intervals.firstOrNull { it.x0 >= 112f && it.x1 <= 158f }
+        assertTrue("两张固定媒体之间应有可写窄列，intervals=${row.intervals}", gap != null)
+    }
+
+    @Test
+    fun textBelowShorterRightMediaAlignsWithItsLeftEdge() {
+        // 左媒体更高(0..100,高160)，右媒体较矮(170..270,高60)；右媒体下方(60<y<160)的右列
+        // 左缘应与右媒体左缘 170 对齐，而不是从 105 一路铺进原缝隙。
+        val a = FakeMedia(100f, 160f, true, 0f, 0f)
+        val b = FakeMedia(100f, 60f, true, 170f, 0f)
+        val sb = SpannableStringBuilder("\uFFFC\uFFFC" + "\n".repeat(12))
+        sb.setSpan(a, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(b, 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val cfg = FlowLayout.Config(contentWidth = 320f, baseFontPx = 20f, mediaGapPx = 13f)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, cfg).pages.single()
+        val midRows = page.rows.filter { it.y > 65f && it.y < 155f }
+        assertTrue("应有右媒体下方的行", midRows.isNotEmpty())
+        val rightIv = midRows.first().intervals.firstOrNull { it.x1 > 300f }
+        assertTrue("右列应存在: ${midRows.first().intervals}", rightIv != null)
+        assertTrue("右列左缘应≥170(右媒体左缘)，实际=${rightIv!!.x0}", rightIv.x0 >= 169.5f)
+    }
+
 }
