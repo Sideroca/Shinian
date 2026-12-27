@@ -686,8 +686,11 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val pieces = ArrayList<Piece>()
         val allGlyphs = ArrayList<Glyph>()
 
-        for (iv in intervals) {
+        var intervalIdx = 0
+        while (intervalIdx < intervals.size) {
             if (endedByNewline || endedByPageBreak || restarted) break
+            val iv = intervals[intervalIdx]
+            var jumpedTo = -1
             var x = iv.x0
             var pieceStartX = iv.x0
             val pieceGlyphs = ArrayList<Glyph>()
@@ -729,11 +732,24 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                     val spanEnd = elementEnd(text, elem, off)
                     val mode = elem.flowMode()
                     if (elem.flowHasExplicitPlacement()) {
-                        // 独立媒体已由 seedExplicit 固定摆放；占位符只作内容顺序/选择锚点，
-                        // 不再占文字行宽、不推动媒体，也不因回车改变 y。
+                        // 独立媒体已由 seedExplicit 固定摆放；占位符只作内容顺序/选择锚点。
+                        // 遇到媒体占位符时，后面的文字应该跳到该媒体右侧的区间（不能塞进两张媒体中间的窄缝）：
+                        // 例如 [大图][缝][小视频] 后打字 → 应在小视频右侧，而不是从窄缝排起。
                         flushPiece()
                         off = spanEnd
                         pieceStartX = x
+                        val activeHere = live.any {
+                            it.explicit && it.element === elem &&
+                                it.y0 <= rowY + 0.5f && it.y1 > rowY + 0.5f
+                        }
+                        if (activeHere) {
+                            val rightEdge = elem.flowX() + elem.flowWidthPx()
+                            val target = intervals.indexOfFirst { it.x0 >= rightEdge - 0.5f }
+                            if (target > intervalIdx) {
+                                jumpedTo = target
+                                break
+                            }
+                        }
                         continue
                     }
                     if (mode != Doc.FloatMode.INLINE) {
@@ -797,6 +813,11 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 off = end
             }
             flushPiece()
+            if (jumpedTo >= 0) {
+                intervalIdx = jumpedTo
+            } else {
+                intervalIdx++
+            }
         }
 
         if (restarted) {

@@ -36,6 +36,7 @@ class FlowEditActivity : AppCompatActivity() {
 
     private lateinit var editor: FlowEditorView
     private lateinit var titleView: android.widget.EditText
+    private var metaView: TextView? = null
     private var noteId = -1L
     private var extraJson: org.json.JSONObject? = null
     private lateinit var note: Note
@@ -44,6 +45,7 @@ class FlowEditActivity : AppCompatActivity() {
     private val saveHandler = Handler(Looper.getMainLooper())
     private var pendingSave: Runnable? = null
     private var formatPanel: FlowFormatPanel? = null
+    private var formatTools: List<FlowFormatPanel.Tool> = emptyList()
     private lateinit var mathRenderer: MathRenderer
     private data class MediaState(
         val span: FlowElementSpan,
@@ -202,31 +204,81 @@ class FlowEditActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
-        // 顶栏
+        // 顶栏按旧编辑器布局：返回 / 撤销 / 重做 … 外观 / 分享 / ✓（标题移到下方固定标题区）
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16f), dp(12f), dp(16f), dp(8f))
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
         }
         val back = TextView(this).apply {
-            text = "‹"
-            textSize = 26f
+            text = "‹ 返回"
+            textSize = 14f
             setTextColor(ink)
-            setPadding(dp(4f), 0, dp(16f), dp(4f))
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             setOnClickListener { saveNow(); finish() }
         }
         bar.addView(back)
+        val topUndo = TextView(this).apply {
+            text = "↶"
+            textSize = 20f
+            setTextColor(ink)
+            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+            setOnClickListener { undo(); formatPanel?.refreshStates() }
+        }
+        bar.addView(topUndo)
+        val topRedo = TextView(this).apply {
+            text = "↷"
+            textSize = 20f
+            setTextColor(ink)
+            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+            setOnClickListener { redo(); formatPanel?.refreshStates() }
+        }
+        bar.addView(topRedo)
+        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val appear = TextView(this).apply {
+            text = "外观"
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+            setOnClickListener { showAppearanceDialog() }
+        }
+        bar.addView(appear)
+        val shareBtn = TextView(this).apply {
+            text = "分享"
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+            setOnClickListener { showShareDialog() }
+        }
+        bar.addView(shareBtn)
+        // 顶栏不再放「完成」按钮：返回会自动保存并退出
+        root.addView(bar)
+
+        // 旧编辑器标题区：文件夹胶囊 + 大号衬线标题 + 日期字数
+        val folderChip = TextView(this).apply {
+            text = n.folder.ifBlank { "未分类" }
+            textSize = 12f
+            setTextColor(ink)
+            background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_badge)
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(20f); topMargin = dp(4f) }
+        }
+        root.addView(folderChip)
         titleView = android.widget.EditText(this).apply {
             setText(n.title)
-            textSize = 17f
+            textSize = 23f
+            typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
+            letterSpacing = 0.02f
             setTextColor(ink)
             setHintTextColor(sub)
             hint = "标题"
-            isSingleLine = true
+            maxLines = 2
             inputType = android.text.InputType.TYPE_CLASS_TEXT
             background = null
-            gravity = Gravity.CENTER
-            setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(0, 0, 0, 0)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
                     if (!restoring) pendingTitleSnapshot = takeSnapshot()
@@ -240,32 +292,17 @@ class FlowEditActivity : AppCompatActivity() {
                 }
             })
         }
-        bar.addView(titleView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val shareBtn = TextView(this).apply {
-            text = "分享"
-            textSize = 14f
-            setTextColor(ink)
-            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
-            setOnClickListener { showShareDialog() }
+        root.addView(titleView, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(20f); rightMargin = dp(20f); topMargin = dp(12f) })
+        metaView = TextView(this).apply {
+            textSize = 11f
+            setTextColor(sub)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(20f); topMargin = dp(2f) }
         }
-        bar.addView(shareBtn)
-        val appear = TextView(this).apply {
-            text = "外观"
-            textSize = 14f
-            setTextColor(ink)
-            setPadding(dp(10f), dp(4f), dp(8f), dp(4f))
-            setOnClickListener { showAppearanceDialog() }
-        }
-        bar.addView(appear)
-        val done = TextView(this).apply {
-            text = "完成"
-            textSize = 15f
-            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cAccent))
-            setPadding(dp(12f), dp(4f), dp(4f), dp(4f))
-            setOnClickListener { saveNow(); finish() }
-        }
-        bar.addView(done)
-        root.addView(bar)
+        root.addView(metaView)
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -274,7 +311,8 @@ class FlowEditActivity : AppCompatActivity() {
         }
         scrollView = scroll
         editor = FlowEditorView(this).apply {
-            setPadding(dp(18f), dp(14f), dp(18f), dp(80f))
+            setPadding(dp(20f), dp(10f), dp(20f), dp(24f))
+            flowLineSpacingExtra = dp(6f).toFloat()
             baseSizeSp = resolveBaseSize(n.content)
             baseFontPx = TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP, baseSizeSp, resources.displayMetrics
@@ -370,11 +408,14 @@ class FlowEditActivity : AppCompatActivity() {
         ))
         // 底部旧式操作面板（单行格式栏 + 4×5 上滑抽屉；第二页放新工具）
         val panel = FlowFormatPanel(this)
+        val toolListForApi = buildFlowFormatTools()
+        formatTools = toolListForApi
         panel.onAnyDown = {
             // FlowEditorView 自己持有 Editable 选区，面板按钮不抢焦点；这里只保留接口给后续 ROM 兜底
         }
-        panel.onRequestHideKeyboard = { hideKeyboard() }
-        panel.setTools(buildFlowFormatTools())
+        // 打开/收起抽屉时保持键盘不关闭（用户要求）；让正文按可用高度让位即可
+        panel.onRequestHideKeyboard = { }
+        panel.setTools(toolListForApi)
         root.addView(panel, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
@@ -382,7 +423,6 @@ class FlowEditActivity : AppCompatActivity() {
         editor.onContentTap = {
             val p = formatPanel
             if (p?.isDrawerOpen == true) {
-                hideKeyboard()
                 p.closeDrawer()
                 true
             } else false
@@ -484,6 +524,7 @@ class FlowEditActivity : AppCompatActivity() {
                 }
             } catch (e: Throwable) { Logs.w("FlowEditActivity", "读取上次撤销快照失败: ${e.message}") }
         }
+        updateMetaText()
         pageHost.postDelayed({ updateRestMedia(); try { if (::magic.isInitialized) magic.enterRest() } catch (_: Throwable) {} }, 220L)
     }
 
@@ -2173,11 +2214,23 @@ class FlowEditActivity : AppCompatActivity() {
         dlg.show()
     }
 
+    /** 旧/自动浮动媒体打开面板时，先把当前位置固化成显式坐标；之后缩尺寸不会因自动浮动重新跑回最左。 */
+    private fun ensureExplicitPlacement(element: FlowElementSpan) {
+        if (element.flowHasExplicitPlacement()) return
+        try {
+            val res = editor.layoutSnapshot() ?: return
+            val pg = res.pages.getOrNull(editor.visiblePage) ?: res.pages.firstOrNull() ?: return
+            val pl = pg.placements.firstOrNull { it.element === element } ?: return
+            element.flowSetPlacement(pl.x, pl.y)
+        } catch (_: Throwable) {}
+    }
+
     private fun showElementDialog(element: FlowElementSpan) {
         val t = editor.text ?: return
         val start = t.getSpanStart(element as Any)
         val end = t.getSpanEnd(element as Any)
         if (start < 0 || end <= start) return
+        ensureExplicitPlacement(element)
         fun dp(v: Float) = (v * d).toInt()
         val maxW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight - dp(4f))
             .coerceAtLeast(dp(80f))
@@ -2209,6 +2262,28 @@ class FlowEditActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8f) })
         }
+        // 媒体卡片「移动」：进入移动模式后可长按/拖动图片/视频自由改位置，拉开间距给文字留空间
+        val moveBtn = TextView(this).apply {
+            text = "✥ 移动（长按拖动图片/视频改位置）"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cAccent))
+            setBackgroundResource(R.drawable.bg_btn_line)
+            setOnClickListener {
+                dlgRefForElement?.dismiss()
+                editor.setMediaMoveMode(true, element)
+                editor.selectElement(element)
+                Toast.makeText(
+                    this@FlowEditActivity,
+                    "移动模式：长按图片/视频自由拖动位置；点空白或文字结束",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        box.addView(moveBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8f) })
         if (element is FlowVideoSpan) {
             val play = TextView(this).apply {
                 text = if (restVideoPaused) "▶ 在本页继续播放" else "⏸ 暂停页内播放"
@@ -2311,6 +2386,18 @@ class FlowEditActivity : AppCompatActivity() {
                 setOnClickListener {
                     changed = true
                     element.flowSetMode(modes[i])
+                    if (element.flowHasExplicitPlacement()) {
+                        val cw = editor.contentWidthForMedia()
+                        val wNow = element.flowWidthPx()
+                        val nx = when (modes[i]) {
+                            Doc.FloatMode.RIGHT -> (cw - wNow).coerceAtLeast(0f)
+                            Doc.FloatMode.CENTER -> ((cw - wNow) / 2f).coerceAtLeast(0f)
+                            else -> 0f
+                        }
+                        element.flowSetPlacement(nx, element.flowY())
+                        val tt = editor.text
+                        if (tt != null) MediaLayout.squeezeRightNeighbors(tt, element, cw, dp(10f).toFloat(), dp(44f).toFloat())
+                    }
                     editor.refreshFlowLayout()
                     scheduleSave()
                     updateModeButtons(modeBtns, names, modes, modes[i])
@@ -3483,6 +3570,443 @@ class FlowEditActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateMetaText() {
+        try {
+            val df = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
+            val ts = Repo.byId(noteId)?.updatedAt ?: System.currentTimeMillis()
+            val len = if (::editor.isInitialized) (editor.text?.length ?: 0) else 0
+            metaView?.text = df.format(java.util.Date(ts)) + " · " + len + " 字"
+        } catch (_: Throwable) {}
+    }
+
+    // ───────────────────────── 本地 AI 控制台方法（只由主线程调用） ─────────────────────────
+
+    private fun aiApplyStyle(t: android.text.Spannable, a: Int, b: Int, st: org.json.JSONObject) {
+        if (a >= b) return
+        aiResolveColor(st.opt("color"))?.let {
+            val old = t.getSpans(a, b, TextColorSpan::class.java)
+            old.forEach { t.removeSpan(it) }
+            t.setSpan(TextColorSpan(it), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0x20 shl 16))
+        }
+        if (st.has("sizeScale")) {
+            val sc = st.optDouble("sizeScale", 1.0).toFloat().coerceIn(0.3f, 4f)
+            t.setSpan(android.text.style.RelativeSizeSpan(sc), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (st.optBoolean("bold", false)) {
+            val w = try { Settings.boldWeight() } catch (_: Throwable) { 0.45f }
+            t.setSpan(BoldSpan(w), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (st.optBoolean("italic", false)) {
+            val skew = try { Settings.italicSkew() } catch (_: Throwable) { 0.16f }
+            t.setSpan(ItalicSpan(skew), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (st.optBoolean("underline", false)) t.setSpan(UnderlineGapSpan(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (st.optBoolean("strike", false)) t.setSpan(StrikeStyleSpan(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (st.optBoolean("shadow", false)) t.setSpan(ShadowSpan(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    private fun aiResolveColor(v: Any?): Int? {
+        try {
+            when (v) {
+                is Number -> return v.toInt() or 0xFF000000.toInt()
+                is org.json.JSONArray -> {
+                    val r = v.optInt(0, 0).coerceIn(0, 255)
+                    val g = v.optInt(1, 0).coerceIn(0, 255)
+                    val b = v.optInt(2, 0).coerceIn(0, 255)
+                    val a = if (v.length() > 3) v.optInt(3, 255).coerceIn(0, 255) else 255
+                    return (a shl 24) or (r shl 16) or (g shl 8) or b
+                }
+                is String -> {
+                    val s = v.trim()
+                    if (s.startsWith("#")) return android.graphics.Color.parseColor(s)
+                    val rgb = Regex("^rgb\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)$", RegexOption.IGNORE_CASE).matchEntire(s)
+                    if (rgb != null) {
+                        val r = rgb.groupValues[1].toInt().coerceIn(0, 255)
+                        val g = rgb.groupValues[2].toInt().coerceIn(0, 255)
+                        val b = rgb.groupValues[3].toInt().coerceIn(0, 255)
+                        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                    val token = when (s.lowercase()) {
+                        "ink" -> R.attr.cInk
+                        "note_ink", "noteink" -> R.attr.cNoteInk
+                        "sub", "subtext" -> R.attr.cSub
+                        "accent" -> R.attr.cAccent
+                        "page", "bg", "background" -> R.attr.cBg
+                        "card" -> R.attr.cCard
+                        "line" -> R.attr.cLine
+                        "danger", "red" -> R.attr.cRed
+                        else -> 0
+                    }
+                    if (s.equals("quote", true)) return RichText.QUOTE_TEXT
+                    if (token != 0) {
+                        val c = Themes.color(this, token)
+                        return c
+                    }
+                    TextPalette.colorOf(s)?.let { return it }
+                }
+            }
+        } catch (_: Throwable) {}
+        return null
+    }
+
+    fun aiState(): org.json.JSONObject {
+        val out = org.json.JSONObject().put("ok", true)
+        try {
+            val t = editor.text
+            out.put("noteId", noteId)
+                .put("title", if (::titleView.isInitialized) titleView.text.toString() else note.title)
+                .put("text", t?.toString() ?: "")
+                .put("selectionStart", editor.selectionStart)
+                .put("selectionEnd", editor.selectionEnd)
+                .put("visiblePage", editor.visiblePage)
+                .put("pageCount", editor.pageCount())
+                .put("undoDepth", undoStack.size)
+                .put("redoDepth", redoStack.size)
+            val tools = org.json.JSONArray()
+            for (tool in formatTools) tools.put(tool.id)
+            out.put("tools", tools)
+            val media = org.json.JSONArray()
+            val res = editor.layoutSnapshot()
+            val pg = res?.pages?.getOrNull(editor.visiblePage) ?: res?.pages?.firstOrNull()
+            if (pg != null) {
+                out.put("pageHeight", pg.height)
+                for (pl in pg.placements) {
+                    val e = pl.element ?: continue
+                    val m = org.json.JSONObject()
+                        .put("offset", pl.offset).put("x", pl.x).put("y", pl.y)
+                        .put("width", pl.width).put("height", pl.height)
+                        .put("kind", e.flowKind())
+                        .put("shape", e.flowShape()).put("shapeRadius", e.flowShapeRadius())
+                        .put("explicit", e.flowHasExplicitPlacement())
+                    when (e) {
+                        is FlowVideoSpan -> m.put("path", e.path).put("rotation", e.rotation)
+                        is FlowGifSpan -> m.put("path", e.path)
+                        is RichImageSpan -> m.put("path", e.path)
+                    }
+                    media.put(m)
+                }
+                val spans = if (t != null) t.getSpans(0, t.length, FlowElementSpan::class.java) else emptyArray()
+                out.put("mediaSpans", spans.size)
+            }
+            out.put("media", media)
+        } catch (t: Throwable) {
+            out.put("ok", false).put("error", t.message ?: "state_failed")
+        }
+        return out
+    }
+
+    fun aiSnapshotPng(): ByteArray? {
+        return try {
+            if (!::rootOuter.isInitialized) return null
+            val v = rootOuter
+            val w = v.width; val h = v.height
+            if (w <= 0 || h <= 0) return null
+            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            v.draw(c)
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            try { bmp.recycle() } catch (_: Throwable) {}
+            out.toByteArray()
+        } catch (_: Throwable) { null }
+    }
+
+    private fun aiFindMedia(args: org.json.JSONObject): FlowElementSpan? {
+        val t = editor.text ?: return null
+        val spans = t.getSpans(0, t.length, FlowElementSpan::class.java).sortedBy { t.getSpanStart(it) }
+        val off = args.optInt("offset", -1)
+        if (off >= 0) return spans.firstOrNull { t.getSpanStart(it) == off }
+        val idx = args.optInt("mediaIndex", args.optInt("index", -1))
+        if (idx >= 0) return spans.getOrNull(idx)
+        return null
+    }
+
+    private fun aiInsertMediaSpan(span: FlowElementSpan, args: org.json.JSONObject, kind: String) {
+        val t = editor.text ?: return
+        val pos = editor.selectionStart.coerceIn(0, t.length)
+        val cw = editor.contentWidthForMedia()
+        val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
+        val textGap = dp(Settings.mediaTextGapDp().toFloat())
+        val rowY = editor.insertionRowY(pos)
+        val anchorX = editor.insertionAnchorX(pos)
+        val fallbackY = editor.insertionRowBottom(pos)
+        if (args.has("width")) {
+            val w = args.optDouble("width", span.flowWidthPx().toDouble()).toFloat().coerceAtLeast(8f)
+            span.flowSetWidthPx(w)
+        }
+        val hasXY = args.has("x") && args.has("y")
+        if (hasXY) {
+            val x = args.optDouble("x", 0.0).toFloat().coerceIn(0f, cw.coerceAtLeast(0f))
+            val y = args.optDouble("y", rowY.toDouble()).toFloat().coerceAtLeast(0f)
+            span.flowSetPlacement(x, y)
+        } else {
+            MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY, textGap.toFloat())
+        }
+        if (args.has("shape")) {
+            val sh = args.optString("shape", MediaShape.RECT)
+            val rad = args.optDouble("shapeRadius", 0.0).toFloat()
+            span.flowSetShape(sh, rad)
+        }
+        val snap = takeSnapshot()
+        t.insert(pos, Doc.PH.toString())
+        t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        editor.setSelection((pos + 1).coerceAtMost(t.length))
+        if (snap != null) pushUndo(snap)
+        editor.refreshFlowLayout()
+        editor.bindMediaHosts()
+        scheduleSave()
+    }
+
+    private fun aiInsertImage(path: String, args: org.json.JSONObject) {
+        val f = java.io.File(path)
+        if (!f.exists() || f.length() <= 0) throw IllegalArgumentException("image_not_found")
+        val maxW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight - dp(8f)).coerceAtLeast(dp(120f))
+        val ext = f.name.substringAfterLast('.', "").lowercase()
+        if (ext == "gif") {
+            val temp = FlowGifSpan(path, 1, Doc.FloatMode.LEFT, 0f)
+            val ratio = temp.aspectRatio().coerceAtLeast(0.05f)
+            val w = args.optInt("width", (maxW * 0.55f).toInt()).coerceIn(dp(20f), maxW)
+            val hPx = w * ratio
+            val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
+            aiInsertMediaSpan(FlowGifSpan(path, w, Doc.FloatMode.LEFT, lines, editor), args, "gif")
+            return
+        }
+        val bmp = try { android.graphics.BitmapFactory.decodeFile(path) } catch (_: Throwable) { null }
+            ?: throw IllegalArgumentException("image_decode_failed")
+        val maxDim = Settings.insertImageMaxDim().coerceAtLeast(1)
+        val up = try { Settings.decodeUpright(path, maxDim) } catch (_: Throwable) { null }
+        val decoded = up ?: bmp
+        val w = args.optInt("width", (maxW * 0.55f).toInt()).coerceIn(dp(20f), maxW)
+        val hPx = w.toFloat() * decoded.height / decoded.width.coerceAtLeast(1)
+        val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
+        aiInsertMediaSpan(RichImageSpan(this, decoded, path, w, Doc.FloatMode.LEFT, lines), args, "image")
+    }
+
+    private fun aiInsertVideo(path: String, args: org.json.JSONObject) {
+        val f = java.io.File(path)
+        if (!f.exists() || f.length() <= 0) throw IllegalArgumentException("video_not_found")
+        val maxW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight - dp(8f)).coerceAtLeast(dp(120f))
+        val baseDeg = if (args.has("rotation")) args.optInt("rotation", 0) else null
+        val temp = if (baseDeg != null) FlowVideoSpan(path, 1, Doc.FloatMode.LEFT, 0f, 0, baseDeg, trustedBaseRotation = true)
+                   else FlowVideoSpan(path, 1, Doc.FloatMode.LEFT, 0f)
+        val ratio = temp.aspectRatio().coerceIn(0.1f, 3f)
+        val w = args.optInt("width", (maxW * 0.55f).toInt()).coerceIn(dp(20f), maxW)
+        val hPx = w * ratio
+        val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
+        val span = if (baseDeg != null) FlowVideoSpan(path, w, Doc.FloatMode.LEFT, lines, 0, baseDeg, trustedBaseRotation = true)
+                   else FlowVideoSpan(path, w, Doc.FloatMode.LEFT, lines)
+        temp.release()
+        aiInsertMediaSpan(span, args, "video")
+    }
+
+    private fun aiInsertAudio(path: String, args: org.json.JSONObject) {
+        val f = java.io.File(path)
+        if (!f.exists() || f.length() <= 0) throw IllegalArgumentException("audio_not_found")
+        val t = editor.text ?: return
+        val pos = editor.selectionStart.coerceIn(0, t.length)
+        val title = args.optString("title", f.nameWithoutExtension).ifBlank { "语音" }
+        var dur = 0L
+        try {
+            val r = android.media.MediaMetadataRetriever()
+            try {
+                r.setDataSource(path)
+                dur = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } finally { try { r.release() } catch (_: Throwable) {} }
+        } catch (_: Throwable) {}
+        val snap = takeSnapshot()
+        t.insert(pos, Doc.PH.toString())
+        t.setSpan(FlowAudioSpan(path, title, dur, d), pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        editor.setSelection((pos + 1).coerceAtMost(t.length))
+        if (snap != null) pushUndo(snap)
+        editor.refreshFlowLayout()
+        scheduleSave()
+    }
+
+    fun aiAction(action: String, args: org.json.JSONObject): org.json.JSONObject {
+        val out = org.json.JSONObject()
+        try {
+            when (action) {
+                "invoke_tool" -> {
+                    val id = args.optString("tool", args.optString("id", ""))
+                    val tool = formatTools.firstOrNull { it.id == id } ?: return out.put("ok", false).put("error", "unknown_tool")
+                    if (tool.isEnabled?.invoke() == false) return out.put("ok", false).put("error", "tool_disabled")
+                    tool.onClick()
+                    formatPanel?.refreshStates()
+                    scheduleSave()
+                    return out.put("ok", true).put("tool", id)
+                }
+                "undo" -> { undo(); return out.put("ok", true) }
+                "redo" -> { redo(); return out.put("ok", true) }
+                "save" -> { saveNow(); return out.put("ok", true) }
+                "new_page" -> { insertPageBreak(); return out.put("ok", true) }
+                "set_text_color" -> {
+                    val t = editor.text ?: return out.put("ok", false).put("error", "no_editor")
+                    val color = aiResolveColor(args.opt("color"))
+                        ?: return out.put("ok", false).put("error", "invalid_color")
+                    if (args.has("start") && args.has("end")) {
+                        val a = args.optInt("start", 0).coerceIn(0, t.length)
+                        val b = args.optInt("end", a).coerceIn(0, t.length)
+                        editor.setSelection(minOf(a, b), maxOf(a, b))
+                    }
+                    val (sa, sb) = editor.selectedRange()
+                    if (sb <= sa) return out.put("ok", false).put("error", "selection_required")
+                    val snap = takeSnapshot()
+                    editor.applySelectionColor(color)
+                    if (snap != null) pushUndo(snap)
+                    scheduleSave()
+                    return out.put("ok", true).put("color", String.format("#%08X", color))
+                }
+                "set_theme" -> {
+                    val id = args.optString("id", args.optString("theme", ""))
+                    if (id.isNotEmpty() && Themes.byId(this, id) == null)
+                        return out.put("ok", false).put("error", "unknown_theme")
+                    Themes.select(this, id)
+                    scheduleSave()
+                    rootOuter.post { try { recreate() } catch (_: Throwable) {} }
+                    return out.put("ok", true).put("theme", id.ifEmpty { "default" })
+                }
+                "set_title" -> {
+                    val txt = args.optString("text", args.optString("title", ""))
+                    titleView.setText(txt)
+                    return out.put("ok", true)
+                }
+                "set_text" -> {
+                    val t = editor.text ?: return out.put("ok", false).put("error", "no_editor")
+                    val snap = takeSnapshot()
+                    val txt = args.optString("text", "")
+                    editor.suppressBurnFx = true
+                    editor.setTextProgrammatic(txt)
+                    editor.suppressBurnFx = false
+                    rebuildFolds()
+                    if (snap != null) pushUndo(snap)
+                    editor.refreshFlowLayout()
+                    updateMetaText(); scheduleSave()
+                    return out.put("ok", true).put("chars", txt.length)
+                }
+                "insert_text" -> {
+                    val t = editor.text ?: return out.put("ok", false).put("error", "no_editor")
+                    val txt = args.optString("text", "")
+                    if (txt.isEmpty()) return out.put("ok", true).put("inserted", 0)
+                    val a0 = if (args.has("at")) args.optInt("at", 0).coerceIn(0, t.length) else minOf(editor.selectionStart, editor.selectionEnd).coerceIn(0, t.length)
+                    val b0 = if (args.has("at")) a0 else maxOf(editor.selectionStart, editor.selectionEnd).coerceIn(0, t.length)
+                    val snap = takeSnapshot()
+                    t.replace(a0, b0, txt)
+                    val end = (a0 + txt.length).coerceAtMost(t.length)
+                    args.optJSONObject("style")?.let { st -> aiApplyStyle(t, a0, end, st) }
+                    editor.setSelection(end)
+                    if (snap != null) pushUndo(snap)
+                    editor.refreshFlowLayout()
+                    updateMetaText(); scheduleSave()
+                    return out.put("ok", true).put("inserted", txt.length).put("end", end)
+                }
+                "measure_text" -> {
+                    val txt = args.optString("text", "")
+                    val width = args.optDouble("width", editor.contentWidthForMedia().toDouble()).toFloat().coerceAtLeast(1f)
+                    val scale = args.optDouble("sizeScale", 1.0).toFloat().coerceIn(0.3f, 4f)
+                    val sp = android.text.SpannableStringBuilder(txt)
+                    if (kotlin.math.abs(scale - 1f) > 0.001f) {
+                        sp.setSpan(android.text.style.RelativeSizeSpan(scale), 0, sp.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    val tp = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                    tp.typeface = editor.typeface
+                    tp.textSize = editor.baseFontPx
+                    val meas = AndroidFlowMeasurer(tp, editor.baseFontPx)
+                    val cfg = FlowLayout.Config(
+                        contentWidth = width,
+                        baseFontPx = editor.baseFontPx,
+                        lineSpacingMultiplier = editor.flowLineSpacing,
+                        lineSpacingExtra = editor.flowLineSpacingExtra,
+                        textMediaGapPx = 0f
+                    )
+                    val res = FlowLayout(meas).layout(sp, cfg)
+                    val rows = res.pages.flatMap { it.rows }
+                    val height = rows.lastOrNull()?.let { it.y + it.height } ?: 0f
+                    val lines = rows.size
+                    val cpl = if (lines > 0) ((txt.length + lines - 1) / lines) else 0
+                    return out.put("ok", true).put("lines", lines).put("height", height.toDouble())
+                        .put("charsPerLine", cpl).put("chars", txt.length)
+                }
+                "select" -> {
+                    val t = editor.text ?: return out.put("ok", false).put("error", "no_editor")
+                    val a = args.optInt("start", 0).coerceIn(0, t.length)
+                    val b = args.optInt("end", a).coerceIn(0, t.length)
+                    editor.requestFocus()
+                    editor.setSelection(minOf(a, b), maxOf(a, b))
+                    return out.put("ok", true)
+                }
+                "insert_image" -> { aiInsertImage(args.optString("path", ""), args); return out.put("ok", true) }
+                "insert_video" -> { aiInsertVideo(args.optString("path", ""), args); return out.put("ok", true) }
+                "insert_audio" -> { aiInsertAudio(args.optString("path", ""), args); return out.put("ok", true) }
+                "insert_link" -> {
+                    val targetId = args.optLong("targetId", args.optLong("id", -1L))
+                    if (targetId <= 0) return out.put("ok", false).put("error", "targetId_required")
+                    val label = args.optString("label", "")
+                    val t = editor.text ?: return out.put("ok", false).put("error", "no_editor")
+                    val pos = editor.selectionStart.coerceIn(0, t.length)
+                    val snap = takeSnapshot()
+                    t.insert(pos, Doc.PH.toString())
+                    t.setSpan(NoteLinkSpan(targetId, label.ifBlank { "跳转笔记" }, d), pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    editor.setSelection((pos + 1).coerceAtMost(t.length))
+                    if (snap != null) pushUndo(snap)
+                    editor.refreshFlowLayout(); scheduleSave()
+                    return out.put("ok", true)
+                }
+                "insert_formula" -> {
+                    val latex = args.optString("latex", "")
+                    if (latex.isBlank()) return out.put("ok", false).put("error", "latex_required")
+                    val display = args.optBoolean("display", false)
+                    val t = editor.text ?: return out.put("ok", false).put("error", "no_editor")
+                    val pos = editor.selectionStart.coerceIn(0, t.length)
+                    val snap = takeSnapshot()
+                    t.insert(pos, RichText.MATH_MARK.toString())
+                    t.setSpan(MathSpan(latex, display, d), pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    editor.setSelection((pos + 1).coerceAtMost(t.length))
+                    if (snap != null) pushUndo(snap)
+                    editor.refreshFlowLayout(); scheduleMathRenders(); scheduleSave()
+                    return out.put("ok", true)
+                }
+                "set_media_rect" -> {
+                    val el = aiFindMedia(args) ?: return out.put("ok", false).put("error", "media_not_found")
+                    if (args.has("width")) el.flowSetWidthPx(args.optDouble("width").toFloat().coerceAtLeast(8f))
+                    if (args.has("x") || args.has("y")) {
+                        val nx = args.optDouble("x", el.flowX().toDouble()).toFloat()
+                        val ny = args.optDouble("y", el.flowY().toDouble()).toFloat().coerceAtLeast(0f)
+                        el.flowSetPlacement(nx.coerceAtLeast(0f), ny)
+                    }
+                    if (args.has("rotation") && el is FlowVideoSpan) {
+                        val target = ((args.optInt("rotation", el.rotation) % 360) + 360) % 360
+                        el.rotateBy(target - el.rotation)
+                    }
+                    editor.refreshFlowLayout(); scheduleSave()
+                    return out.put("ok", true)
+                }
+                "set_media_shape" -> {
+                    val el = aiFindMedia(args) ?: return out.put("ok", false).put("error", "media_not_found")
+                    el.flowSetShape(args.optString("shape", MediaShape.RECT), args.optDouble("shapeRadius", 0.0).toFloat())
+                    editor.refreshFlowLayout(); scheduleSave()
+                    return out.put("ok", true)
+                }
+                "insert_fold" -> {
+                    val t = editor.text ?: return out.put("ok", false).put("error", "no_editor")
+                    val text = args.optString("text", "")
+                    val title = args.optString("title", "")
+                    if (text.isEmpty()) return out.put("ok", false).put("error", "text_required")
+                    val pos = editor.selectionStart.coerceIn(0, t.length)
+                    val snap = takeSnapshot()
+                    t.insert(pos, RichText.FOLD_MARK.toString())
+                    t.setSpan(FoldSpan(android.text.SpannableStringBuilder(text), d, title), pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    editor.setSelection((pos + 1).coerceAtMost(t.length))
+                    if (snap != null) pushUndo(snap)
+                    editor.refreshFlowLayout(); rebuildFolds(); scheduleSave()
+                    return out.put("ok", true)
+                }
+                else -> return out.put("ok", false).put("error", "unknown_action")
+            }
+        } catch (t: Throwable) {
+            return out.put("ok", false).put("error", t.message ?: "action_failed")
+        }
+    }
+
     private fun scheduleSave() {
         pendingSave?.let { saveHandler.removeCallbacks(it) }
         val r = Runnable { saveNow() }
@@ -3581,7 +4105,13 @@ class FlowEditActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AiApiBridge.attach(this)
+    }
+
     override fun onStop() {
+        AiApiBridge.detach(this)
         try { saveNow() } catch (_: Throwable) {}
         super.onStop()
     }
@@ -3590,6 +4120,7 @@ class FlowEditActivity : AppCompatActivity() {
         saveHandler.removeCallbacksAndMessages(null)
         try { if (::magic.isInitialized) { magic.listener = null; magic.shutdown() } } catch (_: Throwable) {}
         try { AudioNotePlayer.onStateChanged = null; AudioNotePlayer.stop() } catch (_: Throwable) {}
+        try { AiApiBridge.detach(this) } catch (_: Throwable) {}
         try { stopBackgroundVideo() } catch (_: Throwable) {}
         try { InlineVideoSound.stopAll() } catch (_: Throwable) {}
         try { if (::mathRenderer.isInitialized) mathRenderer.destroy() } catch (_: Throwable) {}

@@ -162,4 +162,22 @@ class MediaLayoutTest {
         assertTrue("右列左缘应≥170(右媒体左缘)，实际=${rightIv!!.x0}", rightIv.x0 >= 169.5f)
     }
 
+    @Test
+    fun textAfterSecondMediaGoesToRightColumnNotGap() {
+        // [左大图][窄缝][右小图] 后打字：文字应进入右小图右侧列，不能从窄缝排起（A1 截图 bug）
+        val a = FakeMedia(100f, 160f, true, 0f, 0f)
+        val b = FakeMedia(100f, 80f, true, 170f, 0f)
+        val sb = SpannableStringBuilder("\uFFFC\uFFFCabc")
+        sb.setSpan(a, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(b, 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val cfg = FlowLayout.Config(contentWidth = 320f, baseFontPx = 20f, mediaGapPx = 13f, textMediaGapPx = 5f)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, cfg).pages.single()
+        val row = page.rows.first { it.y == 0f }
+        assertTrue("第0行应有文字", row.glyphs.isNotEmpty())
+        for (g in row.glyphs) {
+            assertTrue("媒体后文字应在右列 x≥275，实际 x=${g.x}", g.x >= 274.5f)
+            assertTrue("不能压到第二个媒体", g.x >= 270f)
+        }
+    }
+
 }

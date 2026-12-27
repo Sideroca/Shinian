@@ -36,6 +36,22 @@ class FlowEditorView @JvmOverloads constructor(
     var onElementResized: ((FlowElementSpan) -> Unit)? = null
     var onElementMoved: ((FlowElementSpan) -> Unit)? = null
     var onElementInteractionStart: (() -> Unit)? = null
+    var onMediaMoveModeChanged: ((Boolean) -> Unit)? = null
+
+    /** 媒体卡片点「移动」后进入：长按/按住图片/视频可自由拖动位置（x/y），点空白/文字结束。 */
+    var mediaMoveMode: Boolean = false
+        private set
+
+    fun setMediaMoveMode(on: Boolean, target: FlowElementSpan? = null) {
+        mediaMoveMode = on
+        if (on) {
+            selectedElement = target ?: selectedElement
+        } else {
+            selectedElement = null
+        }
+        invalidate()
+        onMediaMoveModeChanged?.invoke(on)
+    }
     var onReplacementTap: ((android.text.style.ReplacementSpan) -> Unit)? = null
     /** 长按选词/拖动选区把手松手后回调（Activity 弹复制/分享/改尺寸菜单）。 */
     var onSelectionSettled: (() -> Unit)? = null
@@ -63,6 +79,9 @@ class FlowEditorView @JvmOverloads constructor(
         set(v) { field = v; rebuildHelpers(); requestLayout(); invalidate() }
 
     var flowLineSpacing: Float = 1f
+        set(v) { field = v; invalidateLayout(); requestLayout(); invalidate() }
+
+    var flowLineSpacingExtra: Float = 0f
         set(v) { field = v; invalidateLayout(); requestLayout(); invalidate() }
 
     var pageGapPx: Float = TypedValue.applyDimension(
@@ -342,6 +361,7 @@ class FlowEditorView @JvmOverloads constructor(
             contentWidth = w.toFloat(),
             baseFontPx = baseFontPx,
             lineSpacingMultiplier = flowLineSpacing,
+            lineSpacingExtra = flowLineSpacingExtra,
             textMediaGapPx = textGapPx
         )
         val res = flowLayout.layout(t, cfg)
@@ -1118,7 +1138,11 @@ class FlowEditorView @JvmOverloads constructor(
                             elementLongPressed = true
                             selectedElement = pressed
                             invalidate()
-                            onElementLongPress?.invoke(pressed)
+                            if (mediaMoveMode) {
+                                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            } else {
+                                onElementLongPress?.invoke(pressed)
+                            }
                         }
                     }
                     longPressRunnable = r
@@ -1177,13 +1201,14 @@ class FlowEditorView @JvmOverloads constructor(
                 if (de != null) {
                     val maxX = (contentWidthPx() - de.flowWidthPx()).coerceAtLeast(0f)
                     val nx = (dragStartElX + (event.x - downX)).coerceIn(0f, maxX)
-                    de.flowSetPlacement(nx, dragStartElY)
+                    val ny = if (mediaMoveMode) (dragStartElY + (event.y - downY)).coerceAtLeast(0f) else dragStartElY
+                    de.flowSetPlacement(nx, ny)
                     refreshFlowLayout()
                     invalidate()
                     return true
                 }
                 val pe0 = pressedElement
-                if (pe0 != null && !elementLongPressed &&
+                if (pe0 != null && (mediaMoveMode || !elementLongPressed) &&
                     (kotlin.math.abs(event.x - downX) > touchSlop || kotlin.math.abs(event.y - downY) > touchSlop)) {
                     cancelFlowLongPress()
                     draggingElement = pe0
@@ -1192,7 +1217,8 @@ class FlowEditorView @JvmOverloads constructor(
                     parent?.requestDisallowInterceptTouchEvent(true)
                     val maxX = (contentWidthPx() - pe0.flowWidthPx()).coerceAtLeast(0f)
                     val nx = (dragStartElX + (event.x - downX)).coerceIn(0f, maxX)
-                    pe0.flowSetPlacement(nx, dragStartElY)
+                    val ny = if (mediaMoveMode) (dragStartElY + (event.y - downY)).coerceAtLeast(0f) else dragStartElY
+                    pe0.flowSetPlacement(nx, ny)
                     refreshFlowLayout()
                     invalidate()
                     return true
@@ -1322,6 +1348,10 @@ class FlowEditorView @JvmOverloads constructor(
                 val t = text
                 val isTap = kotlin.math.abs(event.x - downX) <= touchSlop &&
                     kotlin.math.abs(event.y - downY) <= touchSlop
+                if (isTap && mediaMoveMode) {
+                    // 点空白/文字结束移动模式；仍继续执行正常点击（放光标等）
+                    setMediaMoveMode(false)
+                }
                 if (isTap && onContentTap?.invoke() == true) return true
                 if (t != null && isTap && prepareEmptyAreaTap(event.x, event.y)) return true
                 val hit = hitAtView(event.x, event.y)
