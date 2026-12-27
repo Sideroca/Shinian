@@ -2595,59 +2595,104 @@ class FlowEditActivity : AppCompatActivity() {
     }
 
     private fun showColorDialog() {
+        val titleMode = ::titleView.isInitialized && titleView.hasFocus()
         val (a, b) = editor.selectedRange()
-        if (a >= b) {
+        if (!titleMode && a >= b) {
             Toast.makeText(this, "先选中要改字色的文字", Toast.LENGTH_SHORT).show()
             return
         }
-        fun dp(v: Float) = (v * d).toInt()
-        val grid = android.widget.GridLayout(this).apply {
-            columnCount = 5
-            setPadding(dp(16f), dp(12f), dp(16f), dp(8f))
-        }
+        val box = dialogBox()
         val cLine = try { Themes.color(this, R.attr.cLine) } catch (_: Throwable) { 0xFFCCCCCC.toInt() }
-        var dialogRef: android.app.AlertDialog? = null
-        fun swatch(name: String, color: Int) {
-            val v = TextView(this).apply {
-                text = ""
-                contentDescription = name
-                val gd = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(color)
-                    setStroke(dp(1f), cLine)
-                }
-                background = gd
-                setOnClickListener {
-                    withUndo { editor.applySelectionColor(color) }
-                    scheduleSave()
-                    Toast.makeText(this@FlowEditActivity, "字色：$name", Toast.LENGTH_SHORT).show()
-                    dialogRef?.dismiss()
-                }
+        val dlgRef = arrayOfNulls<android.app.AlertDialog>(1)
+        fun applyColor(color: Int, name: String) {
+            if (titleMode) {
+                Settings.setNoteTitleColor(noteId, color)
+                val ink = try { Themes.color(this, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK }
+                titleView.setTextColor(if (color == 0) ink else color)
+            } else {
+                withUndo { editor.applySelectionColor(color) }
             }
-            val lp = android.widget.GridLayout.LayoutParams().apply {
-                width = dp(40f); height = dp(40f)
-                marginEnd = dp(10f); bottomMargin = dp(10f)
+            if (color != 0) try { Settings.addCustomTextColor(color) } catch (_: Throwable) {}
+            scheduleSave()
+            Toast.makeText(this, if (titleMode) "标题色：$name" else "字色：$name", Toast.LENGTH_SHORT).show()
+            dlgRef[0]?.dismiss()
+        }
+        fun addSwatchRow(colors: List<Pair<String, Int>>) {
+            val grid = android.widget.GridLayout(this).apply {
+                columnCount = 5
+                setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
             }
-            grid.addView(v, lp)
+            for ((name, color) in colors) {
+                val v = TextView(this).apply {
+                    text = ""
+                    contentDescription = name
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(color)
+                        setStroke(dp(1f), cLine)
+                    }
+                    setOnClickListener { applyColor(color, name) }
+                }
+                grid.addView(v, android.widget.GridLayout.LayoutParams().apply {
+                    width = dp(38f); height = dp(38f); marginEnd = dp(8f); bottomMargin = dp(8f)
+                })
+            }
+            box.addView(grid)
         }
-        TextPalette.DISTINCT.forEach { name ->
-            val c = TextPalette.colorOf(name) ?: return@forEach
-            swatch(name, c)
+        val recent = try { Settings.customTextColors() } catch (_: Throwable) { emptyList() }
+        if (recent.isNotEmpty()) {
+            tabLabel(box, "最近使用")
+            addSwatchRow(recent.take(10).map { String.format("#%06X", it and 0xFFFFFF) to it })
         }
-        TextPalette.COLORS.forEach { (name, c) -> swatch(name, c) }
-        val scroll = android.widget.ScrollView(this).apply { addView(grid) }
-        val builder = android.app.AlertDialog.Builder(this)
-            .setTitle("选择字色")
-            .setView(scroll)
+        tabLabel(box, "常用")
+        addSwatchRow(TextPalette.DISTINCT.mapNotNull { name -> TextPalette.colorOf(name)?.let { name to it } })
+        tabLabel(box, "更多传统色")
+        addSwatchRow(TextPalette.COLORS.map { (name, c) -> name to c })
+        val custom = TextView(this).apply {
+            text = "自定义颜色（#RRGGBB）"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_btn_line)
+            setOnClickListener {
+                val input = android.widget.EditText(this@FlowEditActivity).apply {
+                    hint = "#RRGGBB"
+                    setSingleLine(true)
+                    textSize = 14f
+                    setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                }
+                android.app.AlertDialog.Builder(this@FlowEditActivity)
+                    .setTitle("自定义颜色")
+                    .setView(input)
+                    .setPositiveButton("应用") { _, _ ->
+                        val raw = input.text.toString().trim().removePrefix("#")
+                        val hex = when (raw.length) {
+                            3 -> raw.map { "$it$it" }.joinToString("")
+                            6 -> raw
+                            else -> null
+                        }
+                        val color = try { hex?.let { 0xFF000000.toInt() or it.toInt(16) } } catch (_: Throwable) { null }
+                        if (color == null) Toast.makeText(this@FlowEditActivity, "格式应为 #RGB 或 #RRGGBB", Toast.LENGTH_SHORT).show()
+                        else {
+                            dlgRef[0]?.dismiss()
+                            applyColor(color, String.format("#%06X", color and 0xFFFFFF))
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }
+        box.addView(custom, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle(if (titleMode) "标题颜色" else "选择字色")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
             .setNegativeButton("取消", null)
             .setNeutralButton("恢复默认", null)
-        val dlg = builder.create()
-        dialogRef = dlg
+            .create()
+        dlgRef[0] = dlg
         dlg.setOnShowListener {
             dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                withUndo { editor.applySelectionColor(0) }
-                scheduleSave()
-                dlg.dismiss()
+                applyColor(0, "默认")
             }
         }
         dlg.show()
