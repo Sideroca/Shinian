@@ -17,7 +17,8 @@ import kotlin.math.sqrt
  * 不再读取旋转 metadata 接口来判断方向。
  */
 object VideoOrientationOracle {
-    data class Result(val angleDeg: Int, val score: Float, val margin: Float, val source: String)
+    data class Result(val angleDeg: Int, val score: Float, val margin: Float, val source: String,
+                      val rawW: Int = 0, val rawH: Int = 0, val rawFrame: Bitmap? = null)
 
     fun resolve(ctx: Context, uri: Uri, rawPath: String): Result? {
         val raw = try { VideoFrameDecoder.firstFrameRaw(rawPath) } catch (_: Throwable) { null } ?: return null
@@ -27,11 +28,29 @@ object VideoOrientationOracle {
                 val cs = CancellationSignal()
                 ctx.contentResolver.loadThumbnail(uri, Size(160, 160), cs)
             } catch (_: Throwable) { null } ?: return null
-            return compare(thumb, raw, "thumbnail")
+            var res = compare(thumb, raw, "thumbnail")
+            if (res == null) {
+                // 首帧可能黑屏/淡入/与系统封面取帧差太多：再解 1.5 秒处一帧比对
+                val raw2 = try { VideoFrameDecoder.firstFrameRaw(rawPath, 1_500_000L) } catch (_: Throwable) { null }
+                if (raw2 != null) {
+                    val r2 = compare(thumb, raw2, "thumbnail@1.5s")
+                    if (r2 != null) {
+                        res = r2
+                        try { raw.recycle() } catch (_: Throwable) {}
+                        return res.copy(rawW = raw2.width, rawH = raw2.height, rawFrame = raw2)
+                    }
+                    try { raw2.recycle() } catch (_: Throwable) {}
+                }
+            }
+            if (res == null) {
+                try { raw.recycle() } catch (_: Throwable) {}
+                return null
+            }
+            // 原始帧交给 FlowVideoSpan 复用，避免再做一次 MediaCodec 首帧解码
+            return res.copy(rawW = raw.width, rawH = raw.height, rawFrame = raw)
         } catch (_: Throwable) {
-            return null
-        } finally {
             try { raw.recycle() } catch (_: Throwable) {}
+            return null
         }
     }
 

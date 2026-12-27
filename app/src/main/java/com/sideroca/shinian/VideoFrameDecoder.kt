@@ -16,7 +16,7 @@ import java.nio.ByteBuffer
  */
 object VideoFrameDecoder {
 
-    fun firstFrameRaw(path: String): Bitmap? {
+    fun firstFrameRaw(path: String, seekUs: Long = -1L): Bitmap? {
         var ex: MediaExtractor? = null
         var codec: MediaCodec? = null
         try {
@@ -33,6 +33,9 @@ object VideoFrameDecoder {
             val mime = fmt.getString(MediaFormat.KEY_MIME) ?: return null
             try { fmt.setInteger(MediaFormat.KEY_ROTATION, 0) } catch (_: Throwable) {}
             ex.selectTrack(track)
+            if (seekUs > 0L) {
+                try { ex.seekTo(seekUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC) } catch (_: Throwable) {}
+            }
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(fmt, null, null, 0)
             codec.start()

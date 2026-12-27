@@ -31,7 +31,9 @@ class FlowVideoSpan(
     y: Float? = null,
     shape: String = MediaShape.RECT,
     shapeRadius: Float = 0f,
-    trustedBaseRotation: Boolean = false
+    trustedBaseRotation: Boolean = false,
+    skipNormalize: Boolean = false,
+    preRawFrame: Bitmap? = null
 ) : ReplacementSpan(), FlowElementSpan {
 
     private var explicitX: Float = x ?: -1f
@@ -68,14 +70,16 @@ class FlowVideoSpan(
         // 真实方向由本实例的 baseRotation + rotationOffset 显式决定。
         var normalizedUsed = false
         var normalizedRot = 0
-        try {
-            val nr = VideoNormalizer.normalizeIfNeeded(this.path)
-            normalizedRot = nr.rotationDeg
-            if (nr.normalized && nr.path != this.path) {
-                this.path = nr.path
-                normalizedUsed = true
-            }
-        } catch (_: Throwable) {}
+        if (!skipNormalize) {
+            try {
+                val nr = VideoNormalizer.normalizeIfNeeded(this.path)
+                normalizedRot = nr.rotationDeg
+                if (nr.normalized && nr.path != this.path) {
+                    this.path = nr.path
+                    normalizedUsed = true
+                }
+            } catch (_: Throwable) {}
+        }
         var r: MediaMetadataRetriever? = null
         try {
             r = MediaMetadataRetriever()
@@ -96,7 +100,7 @@ class FlowVideoSpan(
             }
             // 静态首帧优先用 MediaCodec 原始帧：和页内 live 视频同一基准（raw + 显式 rotation），
             // 不再靠 MediaMetadataRetriever 猜它有没有预旋转（180°/方屏/旧文件会猜错）。
-            val rawFrame = try { VideoFrameDecoder.firstFrameRaw(path) } catch (_: Throwable) { null }
+            val rawFrame = preRawFrame ?: try { VideoFrameDecoder.firstFrameRaw(path) } catch (_: Throwable) { null }
             val f0 = rawFrame ?: r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             if (f0 != null) {
                 val fromRawCodec = rawFrame != null

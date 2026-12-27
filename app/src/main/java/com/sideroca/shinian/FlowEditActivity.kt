@@ -1836,11 +1836,17 @@ class FlowEditActivity : AppCompatActivity() {
             if (oracle != null) {
                 Logs.w("VideoOrientation", "考官选中 ${oracle.angleDeg}° score=${"%.2f".format(oracle.score)} margin=${"%.2f".format(oracle.margin)} source=${oracle.source}")
             }
-            val temp = if (oracle != null)
-                FlowVideoSpan(file.absolutePath, 1, mode, 0f, 0, oracle.angleDeg, trustedBaseRotation = true)
-            else FlowVideoSpan(file.absolutePath, 1, mode, 0f)
-            val ratio = temp.aspectRatio().coerceIn(0.1f, 3f)
-            temp.release()
+            val ratio: Float = if (oracle != null && oracle.rawW > 0 && oracle.rawH > 0) {
+                val swap = oracle.angleDeg % 180 != 0
+                val dispW = if (swap) oracle.rawH else oracle.rawW
+                val dispH = if (swap) oracle.rawW else oracle.rawH
+                (dispH.toFloat() / dispW.coerceAtLeast(1)).coerceIn(0.1f, 3f)
+            } else {
+                val temp = FlowVideoSpan(file.absolutePath, 1, mode, 0f)
+                val r = temp.aspectRatio().coerceIn(0.1f, 3f)
+                temp.release()
+                r
+            }
             var baseW = if (mode == Doc.FloatMode.INLINE) (maxW * 0.55f).toInt() else (maxW * 0.62f).toInt()
             // 竖屏超高视频默认面积缩小约 15%（面积∝宽度² -> 宽度×sqrt(0.85)），避免一插入就几乎占满屏幕
             if (ratio > 1.45f) {
@@ -1850,7 +1856,12 @@ class FlowEditActivity : AppCompatActivity() {
             val hPx = w * ratio
             val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
             val span = if (oracle != null)
-                FlowVideoSpan(file.absolutePath, w, mode, lines, 0, oracle.angleDeg, trustedBaseRotation = true)
+                FlowVideoSpan(
+                    file.absolutePath, w, mode, lines, 0, oracle.angleDeg,
+                    trustedBaseRotation = true,
+                    skipNormalize = true,
+                    preRawFrame = oracle.rawFrame
+                )
             else FlowVideoSpan(file.absolutePath, w, mode, lines)
             MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY)
             t.insert(pos, Doc.PH.toString())
