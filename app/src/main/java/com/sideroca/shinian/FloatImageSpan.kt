@@ -44,7 +44,9 @@ class FloatImageSpan(
 
         // 图片的顶端 = **第一行正文**的顶端。
         // 图片自己所在的那一行可能是空的（插入时前面有一个换行），所以不能直接用 anchor 行。
-        val lineDraw = firstTextLine(t, start, end, layout)
+        // ⚠️ drawLeadingMargin 的 start/end 是「当前行」的起止，不是 span 范围；不能用它们去找第一行，
+        //    否则每一行都会算成第一行，图片会被画在每一行开头（重复图片）。
+        val lineDraw = firstTextLine(t, layout)
         val lineCur = layout.getLineForVertical(top + 1)
         if (lineCur != lineDraw) return
 
@@ -53,15 +55,14 @@ class FloatImageSpan(
         c.drawBitmap(bmp, null, dst, p)
     }
 
-    private fun firstTextLine(t: CharSequence, spanStart: Int, spanEnd: Int, layout: Layout): Int {
-        var i = anchor.coerceAtLeast(spanStart) + 1
+    private fun firstTextLine(t: CharSequence, layout: Layout): Int {
+        val n = t.length
+        if (n <= 0) return 0
+        var i = anchor + 1
         // 跳过图片后面的换行（以及别的图片占位符），找到第一行真正的文字
-        while (i < spanEnd && i < t.length && (t[i] == '\n' || t[i] == '\r')) i++
-        return if (i < spanEnd && i < t.length) {
-            layout.getLineForOffset(i)
-        } else {
-            layout.getLineForOffset(anchor.coerceIn(0, (t.length - 1).coerceAtLeast(0)))
-        }
+        while (i < n && (t[i] == '\n' || t[i] == '\r' || t[i] == Doc.PH)) i++
+        val off = if (i in 0 until n) i else anchor.coerceIn(0, n - 1)
+        return layout.getLineForOffset(off)
     }
 }
 
@@ -100,13 +101,16 @@ object FloatFit {
     }
 }
 
-class FloatPadSpan(var extra: Int) : LineHeightSpan {
+class FloatPadSpan(var extra: Int, var targetPos: Int = -1) : LineHeightSpan {
     override fun chooseHeight(
         text: CharSequence?, start: Int, end: Int, spanstartv: Int, v: Int, fm: Paint.FontMetricsInt
     ) {
-        if (extra > 0) {
-            fm.descent += extra
-            fm.bottom += extra
-        }
+        if (extra <= 0) return
+        // ⚠️ LineHeightSpan 会把高度加到**整个自然段的每一行**（即使 span 范围只覆盖一个字符）。
+        //    所以必须只让包含目标字符的那一行增加高度，否则图片右侧的每一行都会被撑开，
+        //    出现第一行与第二行之间巨大的空隙。
+        if (targetPos >= 0 && (targetPos < start || targetPos >= end)) return
+        fm.descent += extra
+        fm.bottom += extra
     }
 }

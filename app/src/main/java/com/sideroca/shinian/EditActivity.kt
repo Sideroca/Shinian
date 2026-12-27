@@ -3863,7 +3863,9 @@ class EditActivity : AppCompatActivity() {
             val oldFloat = t.getSpans(p, p + 1, FloatImageSpan::class.java).firstOrNull()
             if (oldFloat != null && qWant > p && editCount > 0 && !forceFull) {
                 val qOld = t.getSpanEnd(oldFloat)
-                if (qOld in (p + 1) until qWant && editStart >= qOld) qWant = qOld
+                // 只有在旁排边界之后继续写（图片下方已恢复整行的文字）才锁住旧边界；
+                // editStart == qOld 是在窄列最后一行的行尾接着打字，必须允许旁排区域继续延伸。
+                if (qOld in (p + 1) until qWant && editStart > qOld) qWant = qOld
             }
             want[s] = qWant
         }
@@ -3958,8 +3960,9 @@ class EditActivity : AppCompatActivity() {
             // 图片顶端与第一行顶端对齐，第一行文字只是比图片略低一点伸出去；
             // 下一行会从图片下沿回到整行宽度。绝不能因为“这一行比图高”就退回
             // 行内模式 —— 那会让文字第一行垂直居中到图片中间（用户报的 bug）。
+            val qLine = lay.getLineForOffset((q - 1).coerceIn(0, (t.length - 1).coerceAtLeast(0)))
             val lastFit = FloatFit.lastFitLine(
-                firstLine, lay.lineCount, imgTop.toFloat(), imgH.toFloat()
+                firstLine, qLine + 1, imgTop.toFloat(), imgH.toFloat()
             ) { ln -> naturalLineBottom(t, lay, ln).toFloat() }
 
             var qNew = lay.getLineEnd(lastFit).coerceAtMost(q)
@@ -3984,9 +3987,13 @@ class EditActivity : AppCompatActivity() {
             val cur = pad?.extra ?: 0
             if (target > 2) {
                 if (pad == null) {
-                    t.setSpan(FloatPadSpan(target), padFrom, qNew, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                } else if (Math.abs(target - cur) > 2) {
+                    t.setSpan(
+                        FloatPadSpan(target, padFrom), padFrom, qNew,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                } else if (Math.abs(target - cur) > 2 || pad.targetPos != padFrom) {
                     pad.extra = target
+                    pad.targetPos = padFrom
                     t.setSpan(pad, padFrom, qNew, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             } else if (pad != null) {
