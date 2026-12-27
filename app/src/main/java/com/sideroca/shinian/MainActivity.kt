@@ -2245,8 +2245,22 @@ class MainActivity : AppCompatActivity() {
     private fun showTidyModeDialog() {
         AlertDialog.Builder(this)
             .setTitle("选择整理方式")
-            .setItems(arrayOf("经典整理（圣诞树）", "时间线整理（按创建时间 · 左早右晚）")) { _, which ->
-                tidyUp(if (which == 0) TidyMode.CLASSIC else TidyMode.TIMELINE)
+            .setItems(arrayOf(
+                "经典整理（圣诞树）",
+                "时间线整理（按创建时间 · 左早右晚）",
+                "新编辑器 · Flow（B 实验）"
+            )) { _, which ->
+                when (which) {
+                    0 -> tidyUp(TidyMode.CLASSIC)
+                    1 -> tidyUp(TidyMode.TIMELINE)
+                    2 -> {
+                        val note = Repo.allNotes()
+                            .filter { it.deletedAt == 0L }
+                            .maxByOrNull { it.updatedAt }
+                        if (note == null) android.widget.Toast.makeText(this, "还没有笔记", android.widget.Toast.LENGTH_SHORT).show()
+                        else startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", note.id))
+                    }
+                }
             }
             .setNegativeButton("取消", null)
             .show()

@@ -1165,25 +1165,7 @@ class EditActivity : AppCompatActivity() {
         ).apply { topMargin = dp(6f) })
 
         val w = dp(312f)
-        val popup = PopupWindow(wrap, w, LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
-            isOutsideTouchable = true
-            isClippingEnabled = false
-            elevation = dp(12f).toFloat()
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-        }
-        a.post {
-            wrap.measure(
-                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            val loc = IntArray(2)
-            a.getLocationOnScreen(loc)
-            val sx = resources.displayMetrics.widthPixels
-            val margin = dp(8f)
-            val x = (loc[0] + a.width / 2 - w / 2).coerceIn(margin, (sx - w - margin).coerceAtLeast(margin))
-            val y = (loc[1] - wrap.measuredHeight - margin).coerceAtLeast(dp(28f))
-            popup.showAtLocation(a, Gravity.NO_GRAVITY, x, y)
-        }
+        showCardPopup(a, wrap, w, gapDp = 8f)
     }
 
     /** 键盘唤出：连续两次「轻点」就出（不限速度、不限位置）；单击只放光标/浏览 */
@@ -1572,25 +1554,7 @@ class EditActivity : AppCompatActivity() {
         }) {
             autoSave()
         }
-        val popup = PopupWindow(
-            wrap,
-            dp(188f),
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            true
-        ).apply {
-            isOutsideTouchable = true
-            isClippingEnabled = false
-            elevation = dp(10f).toFloat()
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-        }
-        a.post {
-            wrap.measure(
-                View.MeasureSpec.makeMeasureSpec(dp(188f), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            val dy = -wrap.measuredHeight - dp(6f)
-            popup.showAsDropDown(a, (a.width - dp(188f)) / 2, dy)
-        }
+        showCardPopup(a, wrap, dp(188f), gapDp = 6f)
     }
 
     /** 长按 A+/A-：一张卡片里放「笔记默认字号」和「正文笔画粗细」两条滑杆 */
@@ -1648,22 +1612,7 @@ class EditActivity : AppCompatActivity() {
             applyBodyStroke()
         })
         val w = dp(252f)
-        val popup = PopupWindow(
-            wrap, w, LinearLayout.LayoutParams.WRAP_CONTENT, true
-        ).apply {
-            isOutsideTouchable = true
-            isClippingEnabled = false
-            elevation = dp(10f).toFloat()
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-        }
-        a.post {
-            wrap.measure(
-                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            val dy = -wrap.measuredHeight - dp(6f)
-            popup.showAsDropDown(a, (a.width - w) / 2, dy)
-        }
+        showCardPopup(a, wrap, w, gapDp = 6f)
     }
 
     // ───────────────────────── 按钮详情卡片通用组件 ─────────────────────────
@@ -1674,6 +1623,49 @@ class EditActivity : AppCompatActivity() {
         val b = color and 0xFF
         val lum = (r * 299 + g * 587 + b * 114) / 1000
         return if (lum > 150) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()
+    }
+
+    /**
+     * 长按详情卡片：用 **不抢焦点的全屏透明 PopupWindow** 包住卡片。
+     * 这样输入法键盘保持打开（不像抽屉那样必须收起键盘）；点卡片外会关闭卡片。
+     */
+    private fun showCardPopup(a: TextView, wrap: LinearLayout, w: Int, gapDp: Float = 8f): PopupWindow {
+        val root = FrameLayout(this)
+        val cardLp = FrameLayout.LayoutParams(w, LinearLayout.LayoutParams.WRAP_CONTENT)
+        wrap.isClickable = true
+        wrap.setOnClickListener { }
+        root.addView(wrap, cardLp)
+        var popup: PopupWindow? = null
+        root.isClickable = true
+        root.setOnClickListener { popup?.dismiss() }
+        popup = PopupWindow(
+            root,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            false
+        ).apply {
+            isOutsideTouchable = false
+            isClippingEnabled = false
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        }
+        val gap = dp(gapDp)
+        a.post {
+            wrap.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val loc = IntArray(2)
+            a.getLocationOnScreen(loc)
+            val sx = resources.displayMetrics.widthPixels
+            val margin = dp(8f)
+            val x = (loc[0] + a.width / 2 - w / 2).coerceIn(margin, (sx - w - margin).coerceAtLeast(margin))
+            val y = (loc[1] - wrap.measuredHeight - gap).coerceAtLeast(dp(26f))
+            cardLp.leftMargin = x
+            cardLp.topMargin = y
+            wrap.layoutParams = cardLp
+            popup.showAtLocation(a, Gravity.NO_GRAVITY, 0, 0)
+        }
+        return popup
     }
 
     /** 锚在按钮上方的圆角卡片（自动避开屏幕左右边缘）；所有长按详情卡共用。build 第二个参数=关闭卡片 */
@@ -1688,26 +1680,7 @@ class EditActivity : AppCompatActivity() {
         var popup: PopupWindow? = null
         val dismiss: () -> Unit = { popup?.dismiss() }
         build(wrap, dismiss)
-        val w = dp(316f)
-        popup = PopupWindow(wrap, w, LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
-            isOutsideTouchable = true
-            isClippingEnabled = false
-            elevation = dp(12f).toFloat()
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-        }
-        a.post {
-            wrap.measure(
-                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            val loc = IntArray(2)
-            a.getLocationOnScreen(loc)
-            val sx = resources.displayMetrics.widthPixels
-            val margin = dp(8f)
-            val x = (loc[0] + a.width / 2 - w / 2).coerceIn(margin, (sx - w - margin).coerceAtLeast(margin))
-            val y = (loc[1] - wrap.measuredHeight - margin).coerceAtLeast(dp(26f))
-            popup.showAtLocation(a, Gravity.NO_GRAVITY, x, y)
-        }
+        popup = showCardPopup(a, wrap, dp(316f), gapDp = 8f)
     }
 
     private fun toolCardHeader(parent: LinearLayout, title: String, subtitle: String? = null) {
