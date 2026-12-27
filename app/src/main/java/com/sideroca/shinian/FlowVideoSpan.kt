@@ -30,7 +30,8 @@ class FlowVideoSpan(
     x: Float? = null,
     y: Float? = null,
     shape: String = MediaShape.RECT,
-    shapeRadius: Float = 0f
+    shapeRadius: Float = 0f,
+    trustedBaseRotation: Boolean = false
 ) : ReplacementSpan(), FlowElementSpan {
 
     private var explicitX: Float = x ?: -1f
@@ -84,6 +85,8 @@ class FlowVideoSpan(
             if (w > 0 && h > 0) { rawW = w; rawH = h }
             val metaDeg = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             baseRotation = when {
+                // 考官（系统相册封面 vs 原始帧比对）给出的角度最高优先，包括明确选出的 0°
+                baseRotationDeg != null && trustedBaseRotation -> normalizeDeg(baseRotationDeg)
                 // B18 曾把误判的 base=0 写进旧笔记；若这次归一化实际探到非 0 旋转，纠正迁移
                 normalizedUsed && normalizedRot != 0 && (baseRotationDeg == null || normalizeDeg(baseRotationDeg) == 0) ->
                     normalizeDeg(normalizedRot)

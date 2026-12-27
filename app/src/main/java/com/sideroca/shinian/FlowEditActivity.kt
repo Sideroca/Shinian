@@ -590,9 +590,17 @@ class FlowEditActivity : AppCompatActivity() {
 
     private fun backgroundOwner(): String = "flowbg:$noteId"
 
+    private fun isLandscapeWindow(): Boolean =
+        resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
     private fun applyBackground() {
         val bg = try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFFBF8F0.toInt() }
         rootOuter.setBackgroundColor(bg)
+        // 竖屏铺满裁切；横屏壁纸展示更多原图/动态图内容（完整显示，不再按竖屏窗口紧裁）
+        if (::bgImage.isInitialized) {
+            bgImage.scaleType = if (isLandscapeWindow()) ImageView.ScaleType.FIT_CENTER
+            else ImageView.ScaleType.CENTER_CROP
+        }
         val kind = DynamicWall.kind(noteWall)
         if (kind.isNotEmpty()) {
             val f = DynamicWall.noteFile(filesDir, noteWall, noteId)
@@ -686,12 +694,17 @@ class FlowEditActivity : AppCompatActivity() {
         val vw = bgVideo.width
         val vh = bgVideo.height
         if (vw <= 0 || vh <= 0 || wallVideoW <= 0 || wallVideoH <= 0) return
-        bgVideo.setTransform(
-            DynamicWall.videoMatrix(
-                vw, vh, wallVideoW, wallVideoH,
-                Settings.noteDynCropZ(noteId), Settings.noteDynCropX(noteId), Settings.noteDynCropY(noteId)
+        if (isLandscapeWindow()) {
+            // 横屏展示更多：完整显示原视频；竖屏的取景 focus/zoom 保留不覆盖，转回竖屏恢复
+            bgVideo.setTransform(DynamicWall.videoContainMatrix(vw, vh, wallVideoW, wallVideoH))
+        } else {
+            bgVideo.setTransform(
+                DynamicWall.videoMatrix(
+                    vw, vh, wallVideoW, wallVideoH,
+                    Settings.noteDynCropZ(noteId), Settings.noteDynCropX(noteId), Settings.noteDynCropY(noteId)
+                )
             )
-        )
+        }
     }
 
     private fun stopBackgroundVideo() {
@@ -1817,7 +1830,15 @@ class FlowEditActivity : AppCompatActivity() {
             val fallbackY = editor.insertionRowBottom(pos)
             val cw = editor.contentWidthForMedia()
             val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
-            val temp = FlowVideoSpan(file.absolutePath, 1, mode, 0f)
+            // 方向考官：拿系统相册缩略图（正向）和 MediaCodec 原始帧比对，选出最像的旋转角；
+            // 不再用旋转 metadata 接口判断方向。失败则回退旧逻辑。
+            val oracle = try { VideoOrientationOracle.resolve(this, uri, file.absolutePath) } catch (_: Throwable) { null }
+            if (oracle != null) {
+                Logs.w("VideoOrientation", "考官选中 ${oracle.angleDeg}° score=${"%.2f".format(oracle.score)} margin=${"%.2f".format(oracle.margin)} source=${oracle.source}")
+            }
+            val temp = if (oracle != null)
+                FlowVideoSpan(file.absolutePath, 1, mode, 0f, 0, oracle.angleDeg, trustedBaseRotation = true)
+            else FlowVideoSpan(file.absolutePath, 1, mode, 0f)
             val ratio = temp.aspectRatio().coerceIn(0.1f, 3f)
             temp.release()
             var baseW = if (mode == Doc.FloatMode.INLINE) (maxW * 0.55f).toInt() else (maxW * 0.62f).toInt()
@@ -1828,7 +1849,9 @@ class FlowEditActivity : AppCompatActivity() {
             val w = baseW.coerceAtLeast(minW.coerceAtMost(maxW - 1))
             val hPx = w * ratio
             val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
-            val span = FlowVideoSpan(file.absolutePath, w, mode, lines)
+            val span = if (oracle != null)
+                FlowVideoSpan(file.absolutePath, w, mode, lines, 0, oracle.angleDeg, trustedBaseRotation = true)
+            else FlowVideoSpan(file.absolutePath, w, mode, lines)
             MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY)
             t.insert(pos, Doc.PH.toString())
             t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

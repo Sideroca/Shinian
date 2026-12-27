@@ -45,4 +45,19 @@ object VideoMatrixMath {
         val extraY = viewH * (sy - 1f)
         return Fit(sx, sy, extraX * (0.5f - fx), extraY * (0.5f - fy))
     }
+    /**
+     * 横屏壁纸“展示更多”用：按完整显示原视频（contain）算额外缩放，不裁切；
+     * 与 fit() 的同一前提（TextureView 默认拉伸铺满 View），所以需要把多出来的那一轴缩回去。
+     */
+    fun contain(viewW: Float, viewH: Float, videoW: Float, videoH: Float): Fit {
+        if (viewW <= 0f || viewH <= 0f || videoW <= 0f || videoH <= 0f) return Fit(1f, 1f, 0f, 0f)
+        val viewAspect = viewW / viewH
+        val videoAspect = videoW / videoH
+        return if (videoAspect > viewAspect) {
+            Fit(1f, viewAspect / videoAspect, 0f, 0f)
+        } else {
+            Fit(videoAspect / viewAspect, 1f, 0f, 0f)
+        }
+    }
+
 }

@@ -183,6 +183,18 @@ object DynamicWall {
         return m
     }
 
+    /** 横屏壁纸展示更多原画面：contain（整段完整显示，不裁切）。 */
+    fun videoContainMatrix(viewW: Int, viewH: Int, videoW: Int, videoH: Int): android.graphics.Matrix {
+        val m = android.graphics.Matrix()
+        if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return m
+        val fit = VideoMatrixMath.contain(
+            viewW.toFloat(), viewH.toFloat(), videoW.toFloat(), videoH.toFloat()
+        )
+        m.setScale(fit.sx, fit.sy, viewW / 2f, viewH / 2f)
+        m.postTranslate(fit.tx, fit.ty)
+        return m
+    }
+
     fun stopAnimated(d: Drawable?) {
         if (d is AnimatedImageDrawable) {
             try {
