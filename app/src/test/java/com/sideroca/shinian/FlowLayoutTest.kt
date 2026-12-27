@@ -458,4 +458,22 @@ class FlowLayoutTest {
         assertEquals(20f, firstGlyphs.last().x + firstGlyphs.last().width, 0.01f)
     }
 
+    @Test
+    fun clickInEmptyRightIntervalBesideImageSelectsAfterPlaceholderAndRightCaretSlot() {
+        val sb = SpannableStringBuilder("ab\uFFFC")
+        val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 2, 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val r = FlowLayout(FakeMeasurer()).layout(sb, config())
+        val page = r.pages.single()
+        val pl = page.placements.single()
+        val rightX = (pl.x + pl.width + 40f).coerceAtMost(195f)
+        val hit = r.hitAt(0, rightX, 5f)
+        assertTrue(hit is FlowLayout.Result.Hit.Text)
+        assertEquals("点图片右侧空区间应落到占位符之后的流位置", 3, (hit as FlowLayout.Result.Hit.Text).offset)
+        val slots = r.caretSlots(3)
+        assertTrue("应同时有前置文字末尾和媒体右侧两个光标槽", slots.size >= 2)
+        val rightSlot = slots.maxByOrNull { it.x }!!
+        assertTrue("右侧光标槽应在媒体右边", rightSlot.x >= pl.x + pl.width)
+    }
+
 }

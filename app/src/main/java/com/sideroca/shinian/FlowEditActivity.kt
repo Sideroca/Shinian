@@ -1747,7 +1747,11 @@ class FlowEditActivity : AppCompatActivity() {
             val temp = FlowVideoSpan(file.absolutePath, 1, mode, 0f)
             val ratio = temp.aspectRatio().coerceIn(0.1f, 3f)
             temp.release()
-            val baseW = if (mode == Doc.FloatMode.INLINE) (maxW * 0.55f).toInt() else (maxW * 0.62f).toInt()
+            var baseW = if (mode == Doc.FloatMode.INLINE) (maxW * 0.55f).toInt() else (maxW * 0.62f).toInt()
+            // 竖屏超高视频默认面积缩小约 15%（面积∝宽度² -> 宽度×sqrt(0.85)），避免一插入就几乎占满屏幕
+            if (ratio > 1.45f) {
+                baseW = (baseW * kotlin.math.sqrt(0.85f)).toInt()
+            }
             val w = baseW.coerceAtLeast(minW.coerceAtMost(maxW - 1))
             val hPx = w * ratio
             val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f

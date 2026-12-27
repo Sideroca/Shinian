@@ -44,6 +44,10 @@ class VideoFullscreenDialog(
     private val activity: AppCompatActivity,
     private val span: FlowVideoSpan
 ) {
+    companion object {
+        private const val MIN_ZOOM = 0.15f
+        private const val MAX_ZOOM = 12f
+    }
     private var dialog: Dialog? = null
     private var glView: GLSurfaceView? = null
     private var renderer: FullscreenVideoRenderer? = null
@@ -181,7 +185,7 @@ class VideoFullscreenDialog(
                     ox += fx - lastFocusNdcX
                     oy += fy - lastFocusNdcY
                 }
-                val nz = (zoom * detector.scaleFactor).coerceIn(1f, 8f)
+                val nz = (zoom * detector.scaleFactor).coerceIn(MIN_ZOOM, MAX_ZOOM)
                 val k = nz / zoom.coerceAtLeast(0.001f)
                 ox = fx - (fx - ox) * k
                 oy = fy - (fy - oy) * k
@@ -539,9 +543,9 @@ class VideoFullscreenDialog(
             uniform float uRotation;
             void main() {
                 vec2 ruv = vUv;
-                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(vUv.y, 1.0 - vUv.x);
+                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(1.0 - vUv.y, vUv.x);
                 else if (uRotation > 135.0 && uRotation < 225.0) ruv = vec2(1.0 - vUv.x, 1.0 - vUv.y);
-                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(1.0 - vUv.y, vUv.x);
+                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(vUv.y, 1.0 - vUv.x);
                 vec2 suv = (uTexMatrix * vec4(ruv, 0.0, 1.0)).xy;
                 gl_FragColor = vec4(texture2D(uTex, suv).rgb, 1.0);
             }
@@ -656,7 +660,7 @@ class VideoFullscreenDialog(
         }
 
         fun clampPan(scale: Float, ox: Float, oy: Float): FloatArray {
-            val s = scale.coerceIn(1f, 8f)
+            val s = scale.coerceIn(MIN_ZOOM, MAX_ZOOM)
             val maxX = (fitSx * s - 1f).coerceAtLeast(0f)
             val maxY = (fitSy * s - 1f).coerceAtLeast(0f)
             return floatArrayOf(ox.coerceIn(-maxX, maxX), oy.coerceIn(-maxY, maxY))

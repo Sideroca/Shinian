@@ -68,7 +68,8 @@ class FlowVideoSpan(
                 if (baseRotation == 0 || retrieverAlreadyRotated) {
                     upright = f0
                 } else {
-                    val rotated = rotateBitmap(f0, baseRotation)
+                    // 与 GL shader 的 UV 旋转方向保持一致：metadata 角度在屏幕坐标里按逆时针应用
+                    val rotated = rotateBitmap(f0, normalizeDeg(-baseRotation))
                     if (rotated !== f0) { try { f0.recycle() } catch (_: Throwable) {} }
                     upright = rotated
                 }
@@ -109,7 +110,7 @@ class FlowVideoSpan(
         val off = rotationOffset
         rotation = normalizeDeg(baseRotation + off)
         if (base != null) {
-            frame = if (off == 0) base else rotateBitmap(base, off)
+            frame = if (off == 0) base else rotateBitmap(base, normalizeDeg(-off))
             intrinsicW = frame!!.width.coerceAtLeast(1)
             intrinsicH = frame!!.height.coerceAtLeast(1)
             if (old != null && old !== base && old !== frame) {

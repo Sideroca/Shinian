@@ -114,6 +114,8 @@ class FlowEditorView @JvmOverloads constructor(
     private var selectionAnchor = -1
     private var pressedElement: FlowElementSpan? = null
     private var elementLongPressed = false
+    private var caretBiasX: Float? = null
+    private var caretBiasOffset: Int = -1
     private var pressedReplacement: android.text.style.ReplacementSpan? = null
     private var elementPressOffset = -1
     private var pageSwipeNext: Boolean? = null
@@ -720,6 +722,16 @@ class FlowEditorView @JvmOverloads constructor(
         }
     }
 
+    private fun pickCaretSlot(res: FlowLayout.Result, offset: Int): FlowLayout.Result.CaretSlot? {
+        val slots = res.caretSlots(offset)
+        if (slots.isEmpty()) return null
+        val bx = caretBiasX
+        if (caretBiasOffset == offset && bx != null && slots.size > 1) {
+            return slots.minByOrNull { kotlin.math.abs(it.x - bx) }
+        }
+        return slots.first()
+    }
+
     private fun drawCaret(
         canvas: Canvas, res: FlowLayout.Result, page: FlowLayout.Page,
         pageIndex: Int, t: Spanned
@@ -728,17 +740,18 @@ class FlowEditorView @JvmOverloads constructor(
         val a = Selection.getSelectionStart(t)
         val b = Selection.getSelectionEnd(t)
         if (a < 0 || a != b || !caretShown) return
-        val caret = res.caretAt(a) ?: return
-        if (caret.pageIndex != pageIndex) return
-        val x = caret.x
-        var top = caret.top + dp(2f)
-        var bottom = caret.bottom - dp(2f)
+        val slot = pickCaretSlot(res, a) ?: return
+        val caretPage = res.pages.indexOfFirst { p -> p.rows.any { it === slot.row } }
+        if (caretPage != pageIndex) return
+        val x = slot.x
+        var top = slot.top + dp(2f)
+        var bottom = slot.bottom - dp(2f)
         // 兜底：光标高度永远不超过基准文字行高（即使行内媒体撑高了行/行表返回异常）
         val fm = basePaint.fontMetrics
         val maxCaretH = ((fm.descent - fm.ascent) * flowLineSpacing.coerceAtLeast(1f) + dp(2f))
             .coerceAtLeast(baseFontPx * 1.1f)
         if (bottom - top > maxCaretH || bottom <= top) {
-            val baseline = caret.row.baseline
+            val baseline = slot.row.baseline
             top = (baseline + fm.ascent + dp(1f))
             bottom = (baseline + fm.descent - dp(1f))
             if (bottom <= top) bottom = top + baseFontPx
@@ -800,6 +813,8 @@ class FlowEditorView @JvmOverloads constructor(
         }
         if (t.isEmpty()) return false
         Selection.setSelection(t, t.length)
+        caretBiasX = viewX - paddingLeft
+        caretBiasOffset = t.length
         refreshFlowLayout()
         invalidate()
         showKeyboard()
@@ -1126,9 +1141,18 @@ class FlowEditorView @JvmOverloads constructor(
                 val isTap = kotlin.math.abs(event.x - downX) <= touchSlop &&
                     kotlin.math.abs(event.y - downY) <= touchSlop
                 if (t != null && isTap && prepareEmptyAreaTap(event.x, event.y)) return true
-                val off = offsetAtView(event.x, event.y)
+                val hit = hitAtView(event.x, event.y)
+                val off = when (hit) {
+                    is FlowLayout.Result.Hit.Text -> hit.offset
+                    is FlowLayout.Result.Hit.Media -> if (hit.before) hit.offset else hit.offset + 1
+                    is FlowLayout.Result.Hit.BelowFloat -> hit.offset
+                    null -> null
+                }
                 if (t != null && off != null && isTap) {
-                    Selection.setSelection(t, off.coerceIn(0, t.length))
+                    val o = off.coerceIn(0, t.length)
+                    caretBiasX = event.x - paddingLeft
+                    caretBiasOffset = o
+                    Selection.setSelection(t, o)
                     invalidate()
                     showKeyboard()
                     post { bringCursorIntoView() }

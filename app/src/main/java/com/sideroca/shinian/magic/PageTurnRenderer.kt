@@ -134,9 +134,9 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
             uniform vec4 uShadow;
             void main() {
                 vec2 ruv = vUv;
-                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(vUv.y, 1.0 - vUv.x);
+                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(1.0 - vUv.y, vUv.x);
                 else if (uRotation > 135.0 && uRotation < 225.0) ruv = vec2(1.0 - vUv.x, 1.0 - vUv.y);
-                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(1.0 - vUv.y, vUv.x);
+                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(vUv.y, 1.0 - vUv.x);
                 vec2 duv = uCrop.xy + ruv * (uCrop.zw - uCrop.xy);
                 vec2 suv = (uTexMatrix * vec4(duv, 0.0, 1.0)).xy;
                 vec3 col = texture2D(uTex, suv).rgb * vShade;

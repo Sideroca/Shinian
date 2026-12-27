@@ -270,6 +270,16 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                         else (row.intervals.firstOrNull()?.x0 ?: (pl.x + pl.width))
                     val (top, bottom) = baseCaretY(row)
                     out.add(CaretSlot(target, x, top, bottom, row, intervalIndexAt(row, x), true))
+                    // 占位符之后也可能落在媒体右侧的空区间（左/中浮媒体右侧、有多列时）
+                    if (target == pl.offset + 1) {
+                        val rightIdx = row.intervals.indexOfFirst { it.x0 >= pl.x + pl.width - 0.5f }
+                        if (rightIdx >= 0) {
+                            val rx = row.intervals[rightIdx].x0
+                            if (kotlin.math.abs(rx - x) > 0.5f) {
+                                out.add(CaretSlot(target, rx, top, bottom, row, rightIdx, true))
+                            }
+                        }
+                    }
                 }
             }
             if (out.isNotEmpty()) return out
@@ -356,11 +366,44 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             val row = page.rows[ri]
             val glyphs = row.glyphs
             if (glyphs.isEmpty()) {
+                val ii = intervalIndexAt(row, x)
+                val iv = row.intervals.getOrNull(ii)
+                val activePls = page.placements.filter {
+                    it.y < row.y + row.height + 0.5f && it.y + it.height > row.y - 0.5f
+                }
+                val plLeft = if (iv != null) activePls.filter { it.x + it.width <= iv.x0 + 0.5f }.maxByOrNull { it.offset } else null
+                val plRight = if (iv != null) activePls.filter { it.x >= iv.x1 - 0.5f }.minByOrNull { it.offset } else null
                 val anchorPl = page.placements.firstOrNull {
                     it.offset >= row.startOffset && it.offset <= row.endOffset
                 }
-                val off = if (anchorPl != null) row.endOffset else row.startOffset
-                return Hit.Text(off, ri, intervalIndexAt(row, x), preferY = y)
+                val off = when {
+                    plLeft != null -> plLeft.offset + 1
+                    plRight != null -> plRight.offset
+                    anchorPl != null -> row.endOffset
+                    else -> row.startOffset
+                }
+                return Hit.Text(off, ri, ii, preferY = y)
+            }
+            // 行内有多个区间时，点在“没有文字的那个区间”：按该区间左右的媒体确定流内 offset
+            val clickedIvIdx = intervalIndexAt(row, x)
+            val clickedIv = row.intervals.getOrNull(clickedIvIdx)
+            if (clickedIv != null) {
+                val glyphInIv = glyphs.any {
+                    it.x + it.width > clickedIv.x0 - 1f && it.x < clickedIv.x1 + 1f
+                }
+                if (!glyphInIv) {
+                    val activePls = page.placements.filter {
+                        it.y < row.y + row.height + 0.5f && it.y + it.height > row.y - 0.5f
+                    }
+                    val plLeft = activePls.filter { it.x + it.width <= clickedIv.x0 + 0.5f }.maxByOrNull { it.offset }
+                    if (plLeft != null) {
+                        return Hit.Text(plLeft.offset + 1, ri, clickedIvIdx, preferY = y)
+                    }
+                    val plRight = activePls.filter { it.x >= clickedIv.x1 - 0.5f }.minByOrNull { it.offset }
+                    if (plRight != null) {
+                        return Hit.Text(plRight.offset, ri, clickedIvIdx, preferY = y)
+                    }
+                }
             }
             var best = glyphs.first()
             var bestD = Float.MAX_VALUE
@@ -378,7 +421,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 x < best.x + best.width / 2f -> best.from
                 else -> best.to
             }
-            return Hit.Text(off, ri, intervalIndexAt(row, x), preferY = y)
+            return Hit.Text(off, ri, clickedIvIdx, preferY = y)
         }
 
         /** 兼容：点击命中 offset（内部走统一 hitAt，不再维护第二套几何逻辑）。 */
