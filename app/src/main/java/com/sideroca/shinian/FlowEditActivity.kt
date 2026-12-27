@@ -266,6 +266,13 @@ class FlowEditActivity : AppCompatActivity() {
                 }
                 SpannableStringBuilder(RichText.rawText(n.content))
             }
+            if (loaded is Spanned) {
+                try {
+                    loaded.getSpans(0, loaded.length, FlowVideoSpan::class.java).forEach {
+                        if (it.flowMode() == Doc.FloatMode.INLINE) it.flowSetMode(Doc.FloatMode.LEFT)
+                    }
+                } catch (_: Throwable) {}
+            }
             setText(loaded)
             setSelection(0)
             onElementTap = { showElementDialog(it) }
@@ -337,6 +344,9 @@ class FlowEditActivity : AppCompatActivity() {
         scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
             if (!pageTurning) pageHost.post { updateRestMedia() }
         }
+        pageHost.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (!pageTurning) pageHost.post { updateRestMedia() }
+        }
         holePreview = HolePreviewView(this).apply {
             visibility = View.GONE
             onCloseRequest = { hideHolePreview() }
@@ -346,7 +356,7 @@ class FlowEditActivity : AppCompatActivity() {
         ))
         setContentView(rootOuter)
         applyBackground()
-        pageHost.postDelayed({ updateRestMedia() }, 220L)
+        pageHost.postDelayed({ updateRestMedia(); try { if (::magic.isInitialized) magic.enterRest() } catch (_: Throwable) {} }, 220L)
     }
 
     private fun eatSelectionWithHole() {
@@ -729,7 +739,8 @@ class FlowEditActivity : AppCompatActivity() {
             val t = editor.text ?: return
             val pos = editor.selectionStart.coerceIn(0, t.length)
             val atLineStart = pos == 0 || t[pos - 1] == '\n'
-            val mode = if (atLineStart) Doc.FloatMode.LEFT else Doc.FloatMode.INLINE
+            // 正文视频默认左浮：右侧文字从第一行开始排、回车仍在视频右侧列内，光标高度=正常文字行高
+            val mode = Doc.FloatMode.LEFT
             val temp = FlowVideoSpan(file.absolutePath, 1, mode, 0f)
             val ratio = temp.aspectRatio().coerceIn(0.1f, 3f)
             temp.release()
@@ -1089,7 +1100,7 @@ class FlowEditActivity : AppCompatActivity() {
                     elL = mr.rect.left, elT = mr.rect.top, elR = mr.rect.right, elB = mr.rect.bottom,
                     clL = mr.clip.left, clT = mr.clip.top, clR = mr.clip.right, clB = mr.clip.bottom,
                     mediaW = mr.mediaW, mediaH = mr.mediaH,
-                    loop = true, volume = 0f
+                    loop = true, volume = 0f, rotation = mr.rotation
                 )
             )
         }

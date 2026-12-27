@@ -157,6 +157,12 @@ class MagicPaperView @JvmOverloads constructor(
         }
     }
 
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        // REST 透明层不拦截触摸，让下面的编辑器正常选字/长按/点击；TURN 时才吃掉触摸锁滚动
+        if (!isClickable) return false
+        return super.onTouchEvent(event)
+    }
+
     companion object {
         private const val TAG = "MagicPaperView"
     }

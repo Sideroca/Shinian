@@ -820,7 +820,8 @@ class FlowEditorView @JvmOverloads constructor(
         val rect: android.graphics.RectF,
         val clip: android.graphics.RectF,
         val mediaW: Int,
-        val mediaH: Int
+        val mediaH: Int,
+        val rotation: Int
     )
 
     /** 当前页视口内可见的 live 媒体（视频/GIF）矩形，供 GL 魔法报纸 live 层使用。 */
@@ -845,6 +846,10 @@ class FlowEditorView @JvmOverloads constructor(
                 is FlowGifSpan -> e.mediaSize()
                 else -> 1 to 1
             }
+            val rot = when (e) {
+                is FlowVideoSpan -> e.rotation
+                else -> 0
+            }
             val r = android.graphics.RectF(
                 paddingLeft + x,
                 paddingTop + y - scrollY,
@@ -853,7 +858,7 @@ class FlowEditorView @JvmOverloads constructor(
             )
             val c = android.graphics.RectF(r)
             if (!c.intersect(0f, 0f, vw.toFloat(), vh.toFloat())) return
-            out.add(FlowMediaRect(e, kind, path, r, c, mw, mh))
+            out.add(FlowMediaRect(e, kind, path, r, c, mw, mh, rot))
         }
         for (pl in page.placements) add(pl.element, pl.x, pl.y, pl.width, pl.height)
         for (row in page.rows) {

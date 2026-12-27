@@ -126,10 +126,15 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
             uniform sampler2D uGrain;
             uniform mat4 uTexMatrix;   // SurfaceTexture.getTransformMatrix
             uniform vec4 uCrop;        // 元素矩形中心裁剪后的显示 UV 窗口
+            uniform float uRotation;   // 0/90/180/270 视频旋转
             uniform float uGrainScale;
             uniform vec4 uShadow;
             void main() {
-                vec2 duv = uCrop.xy + vUv * (uCrop.zw - uCrop.xy);
+                vec2 ruv = vUv;
+                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(vUv.y, 1.0 - vUv.x);
+                else if (uRotation > 135.0 && uRotation < 225.0) ruv = vec2(1.0 - vUv.x, 1.0 - vUv.y);
+                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(1.0 - vUv.y, vUv.x);
+                vec2 duv = uCrop.xy + ruv * (uCrop.zw - uCrop.xy);
                 vec2 suv = (uTexMatrix * vec4(duv, 0.0, 1.0)).xy;
                 vec3 col = texture2D(uTex, suv).rgb * vShade;
                 float g = texture2D(uGrain, vPage * uGrainScale).r;
@@ -164,6 +169,7 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
         val uGrain = GLES20.glGetUniformLocation(id, "uGrain")
         val uTexMatrix = GLES20.glGetUniformLocation(id, "uTexMatrix")
         val uCrop = GLES20.glGetUniformLocation(id, "uCrop")
+        val uRotation = GLES20.glGetUniformLocation(id, "uRotation")
         val uGrainScale = GLES20.glGetUniformLocation(id, "uGrainScale")
         val uShadow = GLES20.glGetUniformLocation(id, "uShadow")
     }
@@ -621,6 +627,7 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(prog.uTexMatrix, 1, false, slot.texMatrix, 0)
         val c = m.crop()
         GLES20.glUniform4f(prog.uCrop, c[0], c[1], c[2], c[3])
+        GLES20.glUniform1f(prog.uRotation, m.rotation.toFloat())
         GLES20.glUniform1f(prog.uGrainScale, 1f / 220f)
         GLES20.glUniform4f(prog.uShadow, foldX, shadowW, shadowStrength, shadowMode)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

@@ -38,7 +38,9 @@ class LiveMediaSpec(
     val clL: Float, val clT: Float, val clR: Float, val clB: Float,
     val mediaW: Int, val mediaH: Int,
     val loop: Boolean = true,
-    val volume: Float = 0f
+    val volume: Float = 0f,
+    /** 视频编码方向（顺时针旋转角度 0/90/180/270）；外纹理采样前需按它反向旋转 UV */
+    val rotation: Int = 0
 ) {
     val key: String get() = "$kind:$path"
 
