@@ -810,6 +810,23 @@ class FlowEditorView @JvmOverloads constructor(
         return SelectionCapture(bmp, left, top, w, h)
     }
 
+
+    /**
+     * 把某一页在滚动位置 [scrollY] 处的当前视口（[vw] x [vh]）渲染成透明背景位图，
+     * 供翻页动画使用（不含选区/光标）。页面内容坐标沿用 FlowEditorView 的 padding/scroll。
+     */
+    fun capturePageViewport(pageIndex: Int, scrollY: Int, vw: Int, vh: Int): android.graphics.Bitmap? {
+        val res = buildLayout() ?: return null
+        val page = res.pages.getOrNull(pageIndex) ?: return null
+        if (vw <= 0 || vh <= 0) return null
+        val bmp = android.graphics.Bitmap.createBitmap(vw, vh, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.translate(0f, -scrollY.toFloat())
+        c.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+        painter.drawPage(c, res, page)
+        return bmp
+    }
+
     /** 当前光标在屏幕上的坐标（黑洞预览召唤点用）。 */
     fun caretScreenPoint(): FloatArray? {
         val res = buildLayout() ?: return null

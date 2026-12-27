@@ -52,10 +52,18 @@ class FlowEditActivity : AppCompatActivity() {
     private var noteWall = ""
     private var baseSizeSp = 15f
     private lateinit var bgImage: ImageView
+    private lateinit var bgVideo: android.view.TextureView
     private lateinit var bgScrim: View
+    private var wallVideoPath: String? = null
+    private var wallVideoToken = -1L
+    private var wallVideoW = 0
+    private var wallVideoH = 0
     private lateinit var rootOuter: FrameLayout
     private lateinit var holePreview: HolePreviewView
     private var holeSummoned = false
+    private lateinit var pageHost: FrameLayout
+    private lateinit var scrollView: ScrollView
+    private var pageTurning = false
     private val wallPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) setWallpaperFromUri(uri)
     }
@@ -92,6 +100,27 @@ class FlowEditActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
         rootOuter.addView(bgImage, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        bgVideo = android.view.TextureView(this).apply {
+            visibility = View.GONE
+            surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                    if (wallVideoPath != null) bindBackgroundVideoSurface()
+                }
+                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                    applyBackgroundVideoMatrix()
+                }
+                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                    VideoPlayback.detachSurface(backgroundOwner(), wallVideoToken)
+                    wallVideoToken = -1L
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+            }
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyBackgroundVideoMatrix() }
+        }
+        rootOuter.addView(bgVideo, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
         bgScrim = View(this)
@@ -210,6 +239,7 @@ class FlowEditActivity : AppCompatActivity() {
             isVerticalScrollBarEnabled = false
             overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
+        scrollView = scroll
         editor = FlowEditorView(this).apply {
             setPadding(dp(18f), dp(14f), dp(18f), dp(80f))
             baseSizeSp = resolveBaseSize(n.content)
@@ -256,7 +286,11 @@ class FlowEditActivity : AppCompatActivity() {
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
             android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
         ))
-        root.addView(scroll, LinearLayout.LayoutParams(
+        pageHost = FrameLayout(this)
+        pageHost.addView(scroll, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        root.addView(pageHost, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         holePreview = HolePreviewView(this).apply {
@@ -343,6 +377,8 @@ class FlowEditActivity : AppCompatActivity() {
         holeSummoned = false
     }
 
+    private fun backgroundOwner(): String = "flowbg:$noteId"
+
     private fun applyBackground() {
         val bg = try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFFBF8F0.toInt() }
         rootOuter.setBackgroundColor(bg)
@@ -351,21 +387,83 @@ class FlowEditActivity : AppCompatActivity() {
             val f = DynamicWall.noteFile(filesDir, noteWall, noteId)
             if (f.exists() && f.length() > 0L) {
                 if (kind == "gif") {
+                    stopBackgroundVideo()
                     val d = DynamicWall.decodeDrawable(f)
+                    bgImage.visibility = View.VISIBLE
                     bgImage.setImageDrawable(d)
                     if (d is android.graphics.drawable.AnimatedImageDrawable) {
                         try { d.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE; d.start() } catch (_: Throwable) {}
                     }
                 } else {
-                    bgImage.setImageBitmap(DynamicWall.firstFrame(f, kind))
+                    bgImage.visibility = View.GONE
+                    bgImage.setImageDrawable(null)
+                    bindBackgroundVideo(f)
                 }
-            } else bgImage.setImageDrawable(null)
+            } else {
+                stopBackgroundVideo()
+                bgImage.setImageDrawable(null)
+            }
         } else {
+            stopBackgroundVideo()
+            bgImage.visibility = View.VISIBLE
             val custom = java.io.File(filesDir, "wallnote_$noteId.jpg")
             bgImage.setImageDrawable(Settings.drawableFor(this, noteWall, custom, "note"))
         }
         val scrimPct = try { Settings.noteScrim(noteId) } catch (_: Throwable) { 0 }
         bgScrim.setBackgroundColor(PaperBackdropPainter.withAlpha(bg, (scrimPct.coerceIn(0, 100) * 255 / 100)))
+    }
+
+    private fun bindBackgroundVideo(file: java.io.File) {
+        wallVideoPath = file.absolutePath
+        bgVideo.visibility = View.VISIBLE
+        if (bgVideo.isAvailable) bindBackgroundVideoSurface()
+    }
+
+    private fun bindBackgroundVideoSurface() {
+        val st = bgVideo.surfaceTexture ?: return
+        val path = wallVideoPath ?: return
+        if (!java.io.File(path).exists()) return
+        val owner = backgroundOwner()
+        val token = VideoPlayback.bind(owner, path, android.view.Surface(st), object : VideoPlayback.Listener {
+            override fun onVideoReady(w: Int, h: Int) {
+                wallVideoW = w
+                wallVideoH = h
+                applyBackgroundVideoMatrix()
+            }
+            override fun onVideoError(what: Int, extra: Int) {
+                Logs.w("FlowEditActivity", "背景视频错误 what=$what extra=$extra")
+                wallVideoW = 0
+                wallVideoH = 0
+                wallVideoToken = -1L
+            }
+        }, DynamicWall.sourceKey(java.io.File(path)))
+        wallVideoToken = token
+        VideoPlayback.setActiveAudio(owner)
+        VideoPlayback.setPlaying(owner, true)
+    }
+
+    private fun applyBackgroundVideoMatrix() {
+        if (!::bgVideo.isInitialized) return
+        val vw = bgVideo.width
+        val vh = bgVideo.height
+        if (vw <= 0 || vh <= 0 || wallVideoW <= 0 || wallVideoH <= 0) return
+        bgVideo.setTransform(
+            DynamicWall.videoMatrix(
+                vw, vh, wallVideoW, wallVideoH,
+                Settings.noteDynCropZ(noteId), Settings.noteDynCropX(noteId), Settings.noteDynCropY(noteId)
+            )
+        )
+    }
+
+    private fun stopBackgroundVideo() {
+        if (wallVideoPath != null) {
+            VideoPlayback.release(backgroundOwner(), wallVideoToken.takeIf { it >= 0 })
+        }
+        wallVideoToken = -1L
+        wallVideoPath = null
+        wallVideoW = 0
+        wallVideoH = 0
+        if (::bgVideo.isInitialized) bgVideo.visibility = View.GONE
     }
 
     private fun setWallpaperFromUri(uri: Uri) {
@@ -802,14 +900,34 @@ class FlowEditActivity : AppCompatActivity() {
     }
 
     private fun turnPage(next: Boolean) {
+        if (pageTurning) return
         val count = editor.pageCount()
         val cur = editor.visiblePage.coerceIn(0, count - 1)
         val target = if (next) (cur + 1).coerceAtMost(count - 1) else (cur - 1).coerceAtLeast(0)
         if (target == cur) return
-        editor.setVisiblePage(target)
-        editor.post {
-            (editor.parent as? ScrollView)?.scrollTo(0, 0)
+        val vw = scrollView.width
+        val vh = scrollView.height
+        val oldBmp = if (vw > 0 && vh > 0) editor.capturePageViewport(cur, scrollView.scrollY, vw, vh) else null
+        val newBmp = if (vw > 0 && vh > 0) editor.capturePageViewport(target, 0, vw, vh) else null
+        if (oldBmp == null || newBmp == null) {
+            editor.setVisiblePage(target)
+            editor.post { scrollView.scrollTo(0, 0) }
+            return
         }
+        pageTurning = true
+        val overlay = PageTurnOverlayView(this)
+        overlay.onFinished = {
+            editor.setVisiblePage(target)
+            editor.visibility = View.VISIBLE
+            scrollView.scrollTo(0, 0)
+            try { pageHost.removeView(overlay) } catch (_: Throwable) {}
+            pageTurning = false
+        }
+        pageHost.addView(overlay, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        editor.visibility = View.INVISIBLE
+        overlay.start(oldBmp, newBmp, next)
     }
 
     private fun insertPageBreak() {
@@ -1224,12 +1342,22 @@ class FlowEditActivity : AppCompatActivity() {
 
     override fun onPause() {
         hideHolePreview()
+        if (wallVideoPath != null) VideoPlayback.setPlaying(backgroundOwner(), false)
         saveNow()
         super.onPause()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (wallVideoPath != null && java.io.File(wallVideoPath!!).exists()) {
+            if (bgVideo.isAvailable) bindBackgroundVideoSurface()
+            else bindBackgroundVideo(java.io.File(wallVideoPath!!))
+        }
+    }
+
     override fun onDestroy() {
         saveHandler.removeCallbacksAndMessages(null)
+        try { stopBackgroundVideo() } catch (_: Throwable) {}
         try { if (::mathRenderer.isInitialized) mathRenderer.destroy() } catch (_: Throwable) {}
         super.onDestroy()
     }
