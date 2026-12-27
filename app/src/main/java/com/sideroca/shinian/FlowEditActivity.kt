@@ -11,11 +11,11 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.net.Uri
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -43,7 +43,7 @@ class FlowEditActivity : AppCompatActivity() {
     private fun dp(v: Float) = (v * d).toInt()
     private val saveHandler = Handler(Looper.getMainLooper())
     private var pendingSave: Runnable? = null
-    private var toolbarButtons = ArrayList<TextView>()
+    private var formatPanel: FlowFormatPanel? = null
     private lateinit var mathRenderer: MathRenderer
     private data class MediaState(
         val span: FlowElementSpan,
@@ -236,6 +236,7 @@ class FlowEditActivity : AppCompatActivity() {
                     if (!restoring) pendingTitleSnapshot?.let { pushUndo(it) }
                     pendingTitleSnapshot = null
                     scheduleSave()
+                    formatPanel?.refreshStates()
                 }
             })
         }
@@ -265,65 +266,6 @@ class FlowEditActivity : AppCompatActivity() {
         }
         bar.addView(done)
         root.addView(bar)
-
-        // 基础格式栏（B 方案第一版：B/I/U/S / 字号 / 插图）
-        val barScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-        }
-        val tools = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(12f), 0, dp(12f), dp(8f))
-        }
-        fun tool(label: String, onLong: ((TextView) -> Unit)? = null, action: () -> Unit): TextView = TextView(this).apply {
-            text = label
-            textSize = 15f
-            setTextColor(ink)
-            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
-            setOnClickListener { action() }
-            if (onLong != null) setOnLongClickListener { onLong(this); true }
-            setBackgroundResource(R.drawable.bg_btn_line)
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8f) }
-            layoutParams = lp
-        }
-        tools.addView(tool("↶") { undo() })
-        tools.addView(tool("↷") { redo() })
-        tools.addView(tool("新页") { insertPageBreak() })
-        val bB = tool("B", onLong = { v -> showBoldWeightDialog(v) }) { withUndo { editor.toggleBold() }; scheduleSave() }
-        bB.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        tools.addView(bB)
-        val bI = tool("I", onLong = { v -> showItalicDialog(v) }) { withUndo { editor.toggleItalic() }; scheduleSave() }
-        bI.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.ITALIC)
-        tools.addView(bI)
-        tools.addView(tool("U", onLong = { v -> showUnderlineDialog(v) }) { withUndo { editor.toggleUnderline() }; scheduleSave() })
-        tools.addView(tool("S", onLong = { v -> showStrikeDialog(v) }) { withUndo { editor.toggleStrike() }; scheduleSave() })
-        tools.addView(tool("阴影", onLong = { v -> showShadowDialog(v) }) { withUndo { editor.toggleShadow() }; scheduleSave() })
-        tools.addView(tool("A-", onLong = { v -> showDefaultFontDialog(v) }) { withUndo { editor.scaleSelectionSize(0.9f) }; scheduleSave() })
-        tools.addView(tool("A+", onLong = { v -> showDefaultFontDialog(v) }) { withUndo { editor.scaleSelectionSize(1.12f) }; scheduleSave() })
-        tools.addView(tool("字色") { showColorDialog() })
-        tools.addView(tool("引用", onLong = { v -> showQuoteDialog(v) }) { withUndo { editor.toggleQuote() }; scheduleSave() })
-        tools.addView(tool("透明", onLong = { v -> showNoteTextAlphaDialog(v) }) { showAlphaDialog() })
-        tools.addView(tool("—", onLong = { v -> showDividerDialog(v) }) { insertDivider() })
-        tools.addView(tool("段距", onLong = { v -> showParaGapDialog(v) }) { showParaGapDialog() })
-        tools.addView(tool("缩进", onLong = { v -> showIndentDialog(v) }) {
-            if (editor.indentParagraphs()) scheduleSave()
-            else Toast.makeText(this, "没有需要缩进的正文段落", Toast.LENGTH_SHORT).show()
-        })
-        tools.addView(tool("纸底", onLong = { v -> showPaperBackdropDialog(v) }) { onPaperBackdropButton() })
-        tools.addView(tool("清理", onLong = { v -> showCleanupDialog(v) }) { showCleanupDialog() })
-        tools.addView(tool("黑洞") { toggleHolePreview() })
-        tools.addView(tool("吞噬") { eatSelectionWithHole() })
-        tools.addView(tool("插图", onLong = { v -> showImageOptionDialog(v) }) { imagePicker.launch("image/*") })
-        tools.addView(tool("视频") { videoPicker.launch("video/*") })
-        tools.addView(tool("音频") { audioPicker.launch("audio/*") })
-        tools.addView(tool("公式") { showFormulaDialog(null) })
-        tools.addView(tool("折叠", onLong = { v -> showFoldOptionDialog(v) }) { foldSelection() })
-        tools.addView(tool("跳转") { showNoteLinkPicker() })
-        barScroll.addView(tools)
-        root.addView(barScroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -387,6 +329,7 @@ class FlowEditActivity : AppCompatActivity() {
             onSelectionChangedCallback = {
                 val (sa, sb) = editor.selectedRange()
                 if (sa == sb) dismissSelectionMenu()
+                formatPanel?.refreshStates()
             }
             try {
                 val style = Settings.cursorStyle()
@@ -409,6 +352,7 @@ class FlowEditActivity : AppCompatActivity() {
                     pendingBeforeSnapshot = null
                     guardFolds()
                     scheduleSave()
+                    formatPanel?.refreshStates()
                     pageHost.post { if (!pageTurning) updateRestMedia() }
                 }
             })
@@ -424,6 +368,26 @@ class FlowEditActivity : AppCompatActivity() {
         root.addView(pageHost, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
+        // 底部旧式操作面板（单行格式栏 + 4×5 上滑抽屉；第二页放新工具）
+        val panel = FlowFormatPanel(this)
+        panel.onAnyDown = {
+            // FlowEditorView 自己持有 Editable 选区，面板按钮不抢焦点；这里只保留接口给后续 ROM 兜底
+        }
+        panel.onRequestHideKeyboard = { hideKeyboard() }
+        panel.setTools(buildFlowFormatTools())
+        root.addView(panel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        formatPanel = panel
+        editor.onContentTap = {
+            val p = formatPanel
+            if (p?.isDrawerOpen == true) {
+                hideKeyboard()
+                p.closeDrawer()
+                true
+            } else false
+        }
+        installTitlePanelTapClose(titleView)
         magic = MagicPaperView(this).apply {
             isClickable = false
             listener = object : MagicPaperView.Listener {
@@ -515,6 +479,239 @@ class FlowEditActivity : AppCompatActivity() {
         pageHost.postDelayed({ updateRestMedia(); try { if (::magic.isInitialized) magic.enterRest() } catch (_: Throwable) {} }, 220L)
     }
 
+    private fun hideKeyboard() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            val token = when {
+                ::editor.isInitialized -> editor.windowToken
+                ::titleView.isInitialized -> titleView.windowToken
+                else -> window.decorView.windowToken
+            }
+            imm.hideSoftInputFromWindow(token, 0)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 面板抽屉打开时，单击标题 = 关闭抽屉，不弹键盘（沿用旧编辑器规则）。 */
+    private fun installTitlePanelTapClose(title: android.widget.EditText) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var moved = false
+        title.setOnTouchListener { _, e ->
+            val p = formatPanel
+            if (p?.isDrawerOpen != true) return@setOnTouchListener false
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; moved = false
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(e.rawX - downX) > slop ||
+                        kotlin.math.abs(e.rawY - downY) > slop
+                    ) moved = true
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        hideKeyboard()
+                        p.closeDrawer()
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun selectedStyleRange(): Pair<Int, Int> {
+        val t = editor.text ?: return 0 to 0
+        val (a, b) = editor.selectedRange()
+        if (b <= a) return 0 to 0
+        return a.coerceIn(0, t.length) to b.coerceIn(0, t.length)
+    }
+
+    private fun hasSelectedSpan(clazz: Class<*>): Boolean {
+        val t = editor.text ?: return false
+        val (a, b) = selectedStyleRange()
+        if (b <= a) return false
+        return t.getSpans(a, b, clazz).isNotEmpty()
+    }
+
+    private fun hasSelectedLegacyStyle(style: Int): Boolean {
+        val t = editor.text ?: return false
+        val (a, b) = selectedStyleRange()
+        if (b <= a) return false
+        return t.getSpans(a, b, android.text.style.StyleSpan::class.java)
+            .any { it.style == style }
+    }
+
+    /** 构建底部面板的 26 个工具：前 20 个严格按旧 4×5 分组；后 6 个为新工具/历史顶栏工具。 */
+    private fun buildFlowFormatTools(): List<FlowFormatPanel.Tool> {
+        fun hasSel(): Boolean {
+            val (a, b) = selectedStyleRange()
+            return b > a
+        }
+        return listOf(
+            FlowFormatPanel.Tool(
+                "bold", "B",
+                onClick = { withUndo { editor.toggleBold() }; scheduleSave() },
+                onLongClick = { v -> showBoldWeightDialog(v) },
+                isSelected = {
+                    hasSelectedSpan(BoldSpan::class.java) ||
+                        hasSelectedLegacyStyle(android.graphics.Typeface.BOLD)
+                },
+                longPressMs = 500L
+            ),
+            FlowFormatPanel.Tool(
+                "italic", "I",
+                onClick = { withUndo { editor.toggleItalic() }; scheduleSave() },
+                onLongClick = { v -> showItalicDialog(v) },
+                isSelected = {
+                    hasSelectedSpan(ItalicSpan::class.java) ||
+                        hasSelectedLegacyStyle(android.graphics.Typeface.ITALIC)
+                }
+            ),
+            FlowFormatPanel.Tool(
+                "underline", "U",
+                onClick = { withUndo { editor.toggleUnderline() }; scheduleSave() },
+                onLongClick = { v -> showUnderlineDialog(v) },
+                isSelected = {
+                    hasSelectedSpan(UnderlineGapSpan::class.java) ||
+                        hasSelectedSpan(android.text.style.UnderlineSpan::class.java)
+                }
+            ),
+            FlowFormatPanel.Tool(
+                "strike", "S",
+                onClick = { withUndo { editor.toggleStrike() }; scheduleSave() },
+                onLongClick = { v -> showStrikeDialog(v) },
+                isSelected = {
+                    hasSelectedSpan(StrikeStyleSpan::class.java) ||
+                        hasSelectedSpan(android.text.style.StrikethroughSpan::class.java)
+                }
+            ),
+            FlowFormatPanel.Tool(
+                "shadow", "阴影",
+                onClick = { withUndo { editor.toggleShadow() }; scheduleSave() },
+                onLongClick = { v -> showShadowDialog(v) },
+                isSelected = { hasSelectedSpan(ShadowSpan::class.java) }
+            ),
+            FlowFormatPanel.Tool(
+                "color", "字色",
+                onClick = { showColorDialog() },
+                isSelected = { hasSelectedSpan(TextColorSpan::class.java) }
+            ),
+            FlowFormatPanel.Tool(
+                "alpha", "透明",
+                onClick = { showAlphaDialog() },
+                onLongClick = { v -> showNoteTextAlphaDialog(v) },
+                isSelected = { hasSelectedSpan(TextAlphaSpan::class.java) }
+            ),
+            FlowFormatPanel.Tool(
+                "size_down", "A-",
+                onClick = { withUndo { editor.scaleSelectionSize(0.9f) }; scheduleSave() },
+                onLongClick = { v -> showDefaultFontDialog(v) },
+                longPressMs = 500L
+            ),
+            FlowFormatPanel.Tool(
+                "size_up", "A+",
+                onClick = { withUndo { editor.scaleSelectionSize(1.12f) }; scheduleSave() },
+                onLongClick = { v -> showDefaultFontDialog(v) },
+                longPressMs = 500L
+            ),
+            FlowFormatPanel.Tool(
+                "quote", "引用",
+                onClick = { withUndo { editor.toggleQuote() }; scheduleSave() },
+                onLongClick = { v -> showQuoteDialog(v) },
+                isSelected = { hasSelectedSpan(QuoteBarSpan::class.java) }
+            ),
+            FlowFormatPanel.Tool(
+                "divider", "—",
+                onClick = { insertDivider() },
+                onLongClick = { v -> showDividerDialog(v) }
+            ),
+            FlowFormatPanel.Tool(
+                "para_gap", "段距",
+                onClick = { showParaGapDialog() },
+                onLongClick = { v -> showParaGapDialog(v) }
+            ),
+            FlowFormatPanel.Tool(
+                "indent", "缩进",
+                onClick = {
+                    if (editor.indentParagraphs()) scheduleSave()
+                    else Toast.makeText(this, "没有需要缩进的正文段落", Toast.LENGTH_SHORT).show()
+                },
+                onLongClick = { v -> showIndentDialog(v) }
+            ),
+            FlowFormatPanel.Tool(
+                "paper", "纸底",
+                onClick = { onPaperBackdropButton() },
+                onLongClick = { v -> showPaperBackdropDialog(v) },
+                isSelected = {
+                    editor.hasPaperBackdropSelection() ||
+                        (!hasSel() && try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false })
+                },
+                selectedLabel = "纸底✓"
+            ),
+            FlowFormatPanel.Tool(
+                "cleanup", "清理",
+                onClick = { showCleanupDialog() },
+                onLongClick = { v -> showCleanupDialog(v) }
+            ),
+            FlowFormatPanel.Tool(
+                "hole_preview", "黑洞",
+                onClick = { toggleHolePreview() },
+                isSelected = { holeSummoned }
+            ),
+            FlowFormatPanel.Tool(
+                "hole_eat", "吞噬",
+                onClick = { eatSelectionWithHole() }
+            ),
+            FlowFormatPanel.Tool(
+                "image", "插图",
+                onClick = { imagePicker.launch("image/*") },
+                onLongClick = { v -> showImageOptionDialog(v) }
+            ),
+            FlowFormatPanel.Tool(
+                "fold", "折叠",
+                onClick = { foldSelection() },
+                onLongClick = { v -> showFoldOptionDialog(v) }
+            ),
+            FlowFormatPanel.Tool(
+                "formula", "公式",
+                onClick = { showFormulaDialog(null) }
+            ),
+            // 第二页：历史顶栏/新工具
+            FlowFormatPanel.Tool(
+                "undo", "↶",
+                onClick = { undo() },
+                isEnabled = { undoStack.isNotEmpty() }
+            ),
+            FlowFormatPanel.Tool(
+                "redo", "↷",
+                onClick = { redo() },
+                isEnabled = { redoStack.isNotEmpty() }
+            ),
+            FlowFormatPanel.Tool(
+                "new_page", "新页",
+                onClick = { insertPageBreak() }
+            ),
+            FlowFormatPanel.Tool(
+                "video", "视频",
+                onClick = { videoPicker.launch("video/*") }
+            ),
+            FlowFormatPanel.Tool(
+                "audio", "音频",
+                onClick = { audioPicker.launch("audio/*") }
+            ),
+            FlowFormatPanel.Tool(
+                "link", "跳转",
+                onClick = { showNoteLinkPicker() }
+            )
+        )
+    }
+
     private fun eatSelectionWithHole() {
         val t = editor.text ?: return
         val (a, b) = editor.selectedRange()
@@ -579,6 +776,7 @@ class FlowEditActivity : AppCompatActivity() {
         val small = maxOf(host * 0.050f, dp(18f).toFloat())
         holePreview.showAt(sx, sy, small, editor)
         holeSummoned = true
+        formatPanel?.post { formatPanel?.refreshStates() }
     }
 
     private fun hideHolePreview() {
@@ -586,6 +784,7 @@ class FlowEditActivity : AppCompatActivity() {
             holePreview.hideHole()
         }
         holeSummoned = false
+        formatPanel?.post { formatPanel?.refreshStates() }
     }
 
     private fun backgroundOwner(): String = "flowbg:$noteId"
@@ -1268,6 +1467,7 @@ class FlowEditActivity : AppCompatActivity() {
         val on = !try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false }
         Settings.setNotePaperBackdrop(noteId, on)
         editor.autoPaperEnabled = on
+        formatPanel?.post { formatPanel?.refreshStates() }
         Toast.makeText(this, if (on) "已开启整篇自动纸底" else "已关闭整篇自动纸底", Toast.LENGTH_SHORT).show()
     }
 
@@ -1300,6 +1500,7 @@ class FlowEditActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, on ->
                 Settings.setNotePaperBackdrop(noteId, on)
                 editor.autoPaperEnabled = on
+                formatPanel?.post { formatPanel?.refreshStates() }
             }
         }
         box.addView(autoCb)
@@ -1323,12 +1524,16 @@ class FlowEditActivity : AppCompatActivity() {
             }
             action("应用到选区") {
                 if (editor.applyManualPaperBackdrop(chosenColor, chosenHeight)) {
-                    scheduleSave(); popupRef[0]?.dismiss()
+                    scheduleSave()
+                    formatPanel?.post { formatPanel?.refreshStates() }
+                    popupRef[0]?.dismiss()
                 } else Toast.makeText(this, "先选中要加纸底的文字", Toast.LENGTH_SHORT).show()
             }
             action("清除选区纸底") {
                 if (editor.clearPaperBackdropSelection()) {
-                    scheduleSave(); Toast.makeText(this, "已清除选区纸底", Toast.LENGTH_SHORT).show(); popupRef[0]?.dismiss()
+                    scheduleSave(); Toast.makeText(this, "已清除选区纸底", Toast.LENGTH_SHORT).show()
+                    formatPanel?.post { formatPanel?.refreshStates() }
+                    popupRef[0]?.dismiss()
                 } else Toast.makeText(this, "选区没有手动纸底", Toast.LENGTH_SHORT).show()
             }
             popupRef[0] = showNonFocusCard(anchor, box)
@@ -1344,12 +1549,16 @@ class FlowEditActivity : AppCompatActivity() {
         dlg.setOnShowListener {
             dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (editor.applyManualPaperBackdrop(chosenColor, chosenHeight)) {
-                    scheduleSave(); dlg.dismiss()
+                    scheduleSave()
+                    formatPanel?.post { formatPanel?.refreshStates() }
+                    dlg.dismiss()
                 } else Toast.makeText(this, "先选中要加纸底的文字", Toast.LENGTH_SHORT).show()
             }
             dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 if (editor.clearPaperBackdropSelection()) {
-                    scheduleSave(); Toast.makeText(this, "已清除选区纸底", Toast.LENGTH_SHORT).show(); dlg.dismiss()
+                    scheduleSave(); Toast.makeText(this, "已清除选区纸底", Toast.LENGTH_SHORT).show()
+                    formatPanel?.post { formatPanel?.refreshStates() }
+                    dlg.dismiss()
                 } else Toast.makeText(this, "选区没有手动纸底", Toast.LENGTH_SHORT).show()
             }
         }
@@ -2591,6 +2800,7 @@ class FlowEditActivity : AppCompatActivity() {
             restoring = false
         }
         scheduleSave()
+        formatPanel?.post { formatPanel?.refreshStates() }
     }
 
     private fun undo() {
@@ -3341,8 +3551,14 @@ class FlowEditActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onBackPressed() {
+        if (formatPanel?.onBackPressed() == true) return
+        super.onBackPressed()
+    }
+
     override fun onResume() {
         super.onResume()
+        formatPanel?.post { formatPanel?.refreshStates() }
         try { com.sideroca.shinian.magic.LiveMedia.setAllVideosPausedOnMain(false) } catch (_: Throwable) {}
         try { InlineVideoSound.setPaused(false) } catch (_: Throwable) {}
         try { if (::soundOverlay.isInitialized) { soundOverlay.invalidate(); if (::pageHost.isInitialized) pageHost.post { if (!pageTurning) updateRestMedia() } } } catch (_: Throwable) {}

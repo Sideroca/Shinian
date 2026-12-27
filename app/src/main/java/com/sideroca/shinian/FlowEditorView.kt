@@ -41,6 +41,11 @@ class FlowEditorView @JvmOverloads constructor(
     var onSelectionSettled: (() -> Unit)? = null
     /** 选区变化回调（用于收起旧菜单/刷新状态）。 */
     var onSelectionChangedCallback: (() -> Unit)? = null
+    /**
+     * 单击正文（短按，不是长按选字/拖动）：返回 true 表示宿主已消费（例如关闭底部格式抽屉），
+     * FlowEditorView 将不再移动光标/召唤键盘。
+     */
+    var onContentTap: (() -> Boolean)? = null
     /** 边缘翻页回调：true=下一页（右边缘向内滑），false=上一页（左边缘向内滑）。 */
     var onPageTurn: ((Boolean) -> Unit)? = null
     /** 自定义光标图案（火把/导入图）与热点；null=细线 */
@@ -1305,6 +1310,7 @@ class FlowEditorView @JvmOverloads constructor(
                 val t = text
                 val isTap = kotlin.math.abs(event.x - downX) <= touchSlop &&
                     kotlin.math.abs(event.y - downY) <= touchSlop
+                if (isTap && onContentTap?.invoke() == true) return true
                 if (t != null && isTap && prepareEmptyAreaTap(event.x, event.y)) return true
                 val hit = hitAtView(event.x, event.y)
                 val off = when (hit) {
