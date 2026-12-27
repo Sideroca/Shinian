@@ -26,7 +26,7 @@ import androidx.appcompat.app.AppCompatActivity
 class FlowEditActivity : AppCompatActivity() {
 
     private lateinit var editor: FlowEditorView
-    private lateinit var titleView: TextView
+    private lateinit var titleView: android.widget.EditText
     private var noteId = -1L
     private var extraJson: org.json.JSONObject? = null
     private lateinit var note: Note
@@ -36,6 +36,15 @@ class FlowEditActivity : AppCompatActivity() {
     private var pendingSave: Runnable? = null
     private var toolbarButtons = ArrayList<TextView>()
     private lateinit var mathRenderer: MathRenderer
+    private data class Snapshot(
+        val text: android.text.SpannableStringBuilder,
+        val selStart: Int,
+        val selEnd: Int
+    )
+    private val undoStack = ArrayDeque<Snapshot>()
+    private val redoStack = ArrayDeque<Snapshot>()
+    private var restoring = false
+    private var pendingBeforeSnapshot: Snapshot? = null
     private val imagePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) insertImage(uri)
     }
@@ -82,13 +91,22 @@ class FlowEditActivity : AppCompatActivity() {
             setOnClickListener { saveNow(); finish() }
         }
         bar.addView(back)
-        titleView = TextView(this).apply {
-            text = n.title
+        titleView = android.widget.EditText(this).apply {
+            setText(n.title)
             textSize = 17f
             setTextColor(ink)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            setHintTextColor(sub)
+            hint = "标题"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            background = null
             gravity = Gravity.CENTER
+            setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) { scheduleSave() }
+            })
         }
         bar.addView(titleView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val done = TextView(this).apply {
@@ -121,16 +139,19 @@ class FlowEditActivity : AppCompatActivity() {
             ).apply { marginEnd = dp(8f) }
             layoutParams = lp
         }
-        val bB = tool("B") { editor.toggleBold(); scheduleSave() }
+        tools.addView(tool("↶") { undo() })
+        tools.addView(tool("↷") { redo() })
+        tools.addView(tool("分页") { insertPageBreak() })
+        val bB = tool("B") { withUndo { editor.toggleBold() }; scheduleSave() }
         bB.typeface = android.graphics.Typeface.DEFAULT_BOLD
         tools.addView(bB)
-        val bI = tool("I") { editor.toggleItalic(); scheduleSave() }
+        val bI = tool("I") { withUndo { editor.toggleItalic() }; scheduleSave() }
         bI.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.ITALIC)
         tools.addView(bI)
-        tools.addView(tool("U") { editor.toggleUnderline(); scheduleSave() })
-        tools.addView(tool("S") { editor.toggleStrike(); scheduleSave() })
-        tools.addView(tool("A-") { editor.scaleSelectionSize(0.9f); scheduleSave() })
-        tools.addView(tool("A+") { editor.scaleSelectionSize(1.12f); scheduleSave() })
+        tools.addView(tool("U") { withUndo { editor.toggleUnderline() }; scheduleSave() })
+        tools.addView(tool("S") { withUndo { editor.toggleStrike() }; scheduleSave() })
+        tools.addView(tool("A-") { withUndo { editor.scaleSelectionSize(0.9f) }; scheduleSave() })
+        tools.addView(tool("A+") { withUndo { editor.scaleSelectionSize(1.12f) }; scheduleSave() })
         tools.addView(tool("插图") { imagePicker.launch("image/*") })
         tools.addView(tool("视频") { videoPicker.launch("video/*") })
         tools.addView(tool("公式") { showFormulaDialog(null) })
@@ -171,9 +192,15 @@ class FlowEditActivity : AppCompatActivity() {
             bindMediaHosts()
             post { scheduleMathRenders() }
             addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                    if (!restoring) pendingBeforeSnapshot = takeSnapshot()
+                }
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
+                    if (!restoring) {
+                        pendingBeforeSnapshot?.let { pushUndo(it) }
+                    }
+                    pendingBeforeSnapshot = null
                     scheduleSave()
                 }
             })
@@ -475,6 +502,60 @@ class FlowEditActivity : AppCompatActivity() {
         }
     }
 
+    private fun takeSnapshot(): Snapshot? {
+        val t = editor.text ?: return null
+        val s = editor.selectionStart.coerceIn(0, t.length)
+        val e = editor.selectionEnd.coerceIn(0, t.length)
+        return Snapshot(android.text.SpannableStringBuilder(t), minOf(s, e), maxOf(s, e))
+    }
+
+    private fun pushUndo(snap: Snapshot) {
+        undoStack.addLast(snap)
+        while (undoStack.size > 80) undoStack.removeFirst()
+        redoStack.clear()
+    }
+
+    private fun withUndo(block: () -> Unit) {
+        if (!restoring) takeSnapshot()?.let { pushUndo(it) }
+        block()
+    }
+
+    private fun restoreSnapshot(snap: Snapshot) {
+        restoring = true
+        try {
+            val t = android.text.SpannableStringBuilder(snap.text)
+            editor.setText(t)
+            val a = snap.selStart.coerceIn(0, t.length)
+            val b = snap.selEnd.coerceIn(0, t.length)
+            editor.setSelection(a, b)
+            editor.refreshFlowLayout()
+        } finally {
+            restoring = false
+        }
+        scheduleSave()
+    }
+
+    private fun undo() {
+        val snap = undoStack.removeLastOrNull() ?: return
+        takeSnapshot()?.let { redoStack.addLast(it) }
+        restoreSnapshot(snap)
+    }
+
+    private fun redo() {
+        val snap = redoStack.removeLastOrNull() ?: return
+        takeSnapshot()?.let { undoStack.addLast(it) }
+        restoreSnapshot(snap)
+    }
+
+    private fun insertPageBreak() {
+        val t = editor.text ?: return
+        val pos = editor.selectionStart.coerceIn(0, t.length)
+        t.insert(pos, FlowLayout.PAGE_BREAK.toString())
+        editor.setSelection((pos + 1).coerceAtMost(t.length))
+        editor.refreshFlowLayout()
+        scheduleSave()
+    }
+
     private fun scheduleMathRenders() {
         val t = editor.text ?: return
         if (t.isEmpty()) return
@@ -703,7 +784,8 @@ class FlowEditActivity : AppCompatActivity() {
         try {
             val cur = Repo.byId(noteId) ?: return
             val content = RichText.toJsonKeeping(editor.text ?: "", d, extraJson)
-            Repo.update(cur.copy(content = content, updatedAt = System.currentTimeMillis()))
+            val newTitle = if (::titleView.isInitialized) titleView.text.toString() else cur.title
+            Repo.update(cur.copy(title = newTitle, content = content, updatedAt = System.currentTimeMillis()))
         } catch (t: Throwable) {
             Logs.e("FlowEditActivity", t, "自动保存失败")
         }
