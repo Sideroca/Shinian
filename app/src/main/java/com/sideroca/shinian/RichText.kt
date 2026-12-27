@@ -119,7 +119,7 @@ object RichText {
                     is ParagraphSizeHintSpan -> arr.put(entry("PS", st, en, s.size))
                     is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
                     is FlowGifSpan -> arr.put(gifEntry("GIF", st, en, s.widthPx, s.path, s.mode, s.lines))
-                    is FlowVideoSpan -> arr.put(videoEntry(st, en, s.widthPx, s.path, s.mode, s.lines, s.rotationOffsetDeg()))
+                    is FlowVideoSpan -> arr.put(videoEntry(st, en, s.widthPx, s.path, s.mode, s.lines, s.rotationOffsetDeg(), s.baseRotationDeg()))
                     is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density), s.title))
                     is MathSpan -> arr.put(mathEntry(st, en, s.latex, s.display))
                 }
@@ -148,9 +148,10 @@ object RichText {
         return a
     }
 
-    private fun videoEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float, rotationOffset: Int): JSONArray {
+    private fun videoEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float, rotationOffset: Int, baseRotation: Int): JSONArray {
         val a = gifEntry("VIDEO", start, end, w, path, mode, lines)
         a.put(rotationOffset)
+        a.put(baseRotation)
         return a
     }
 
@@ -370,9 +371,10 @@ object RichText {
                         val mode = e.optString(5, Doc.FloatMode.INLINE)
                         val lines = e.optDouble(6, 0.0).toFloat()
                         val rotOffset = e.optInt(7, 0)
+                        val baseRot = if (e.length() > 8) e.optInt(8, -1) else -1
                         if (w > 0 && path.isNotEmpty() && java.io.File(path).exists()) {
                             sb.setSpan(
-                                FlowVideoSpan(path, w, mode, lines, rotOffset),
+                                FlowVideoSpan(path, w, mode, lines, rotOffset, if (baseRot >= 0) baseRot else null),
                                 st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                         }

@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.media.MediaMetadataRetriever
 import android.text.style.ReplacementSpan
+import java.io.File
 
 /**
  * 正文里的视频元素（B 方案）：
@@ -20,12 +21,16 @@ import android.text.style.ReplacementSpan
  * `rotation` 旋转；静态首帧也按同一方向旋转，避免两层方向互相猜。
  */
 class FlowVideoSpan(
-    val path: String,
+    path: String,
     var widthPx: Int,
     var mode: String = Doc.FloatMode.INLINE,
     var lines: Float = 0f,
-    rotationOffsetDeg: Int = 0
+    rotationOffsetDeg: Int = 0,
+    baseRotationDeg: Int? = null
 ) : ReplacementSpan(), FlowElementSpan {
+
+    /** 实际使用的文件路径：带旋转 metadata 的旧文件会被无损归一化为 .rot0.mp4（可能改变路径）。 */
+    var path: String = path
 
     /** 用户手动旋转偏移（0/90/180/270），与文件 metadata rotation 相加。 */
     private var rotationOffset: Int = normalizeDeg(rotationOffsetDeg)
@@ -48,6 +53,19 @@ class FlowVideoSpan(
     private val dst = RectF()
 
     init {
+        // 先把带旋转 metadata 的视频无损重封装成容器 rotation=0 的 .rot0.mp4，
+        // 从源头消除解码器/MediaMetadataRetriever “偷偷再转一次”的机型差异；
+        // 真实方向由本实例的 baseRotation + rotationOffset 显式决定。
+        var normalizedUsed = false
+        var normalizedRot = 0
+        try {
+            val nr = VideoNormalizer.normalizeIfNeeded(this.path)
+            normalizedRot = nr.rotationDeg
+            if (nr.normalized && nr.path != this.path) {
+                this.path = nr.path
+                normalizedUsed = true
+            }
+        } catch (_: Throwable) {}
         var r: MediaMetadataRetriever? = null
         try {
             r = MediaMetadataRetriever()
@@ -55,13 +73,17 @@ class FlowVideoSpan(
             val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             if (w > 0 && h > 0) { rawW = w; rawH = h }
-            val deg = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            baseRotation = normalizeDeg(deg)
+            val metaDeg = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            baseRotation = when {
+                baseRotationDeg != null -> normalizeDeg(baseRotationDeg)
+                normalizedUsed -> normalizeDeg(normalizedRot)
+                else -> normalizeDeg(metaDeg)
+            }
             val f0 = r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             if (f0 != null) {
-                // 有些 Android/机型/编码组合的 retriever 已经把 90/270 转好了：
-                // 用帧尺寸与 metadata 原始宽高比对，避免第二次旋转。
-                val retrieverAlreadyRotated = (baseRotation == 90 || baseRotation == 270) &&
+                // 归一化文件 metadata=0，retriever 不会预旋转；老文件/回退路径才保留尺寸启发式。
+                val retrieverAlreadyRotated = !normalizedUsed && baseRotationDeg == null &&
+                    (baseRotation == 90 || baseRotation == 270) &&
                     rawW > 0 && rawH > 0 && rawW != rawH &&
                     f0.width == rawH && f0.height == rawW
                 val upright: Bitmap
@@ -73,10 +95,6 @@ class FlowVideoSpan(
                     upright = rotated
                 }
                 baseFrame = upright
-                if (baseRotation != 0 && retrieverAlreadyRotated) {
-                    // retriever 已按 metadata 转过；后续 shader 仍用 metadata+offset，
-                    // 但静态/GL 由各自路径保证同方向即可。rawW/H 保持编码尺寸。
-                }
                 if (baseRotation == 0 && (rawW <= 0 || rawH <= 0)) {
                     rawW = upright.width
                     rawH = upright.height
@@ -86,6 +104,9 @@ class FlowVideoSpan(
             }
             if (rawW <= 0 || rawH <= 0) { rawW = 16; rawH = 9 }
             rebuildDisplayFrame()
+            if (baseRotation != 0 || rotationOffset != 0) {
+                Logs.w("FlowVideoSpan", "方向: path=${File(path).name} norm=${normalizedUsed} raw=${rawW}x${rawH} base=$baseRotation off=$rotationOffset -> rot=$rotation")
+            }
         } catch (_: Throwable) {
             rebuildDisplayFrame()
         } finally {
@@ -133,6 +154,9 @@ class FlowVideoSpan(
     }
 
     fun rotationOffsetDeg(): Int = rotationOffset
+
+    /** 文件本身的源旋转（顺时针 0/90/180/270）；与用户手动偏移分开保存。 */
+    fun baseRotationDeg(): Int = baseRotation
 
     fun aspectRatio(): Float = intrinsicH.toFloat() / intrinsicW.coerceAtLeast(1)
     fun mediaSize(): Pair<Int, Int> = intrinsicW.coerceAtLeast(1) to intrinsicH.coerceAtLeast(1)
