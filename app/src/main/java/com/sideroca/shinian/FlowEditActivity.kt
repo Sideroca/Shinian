@@ -35,6 +35,7 @@ class FlowEditActivity : AppCompatActivity() {
     private val saveHandler = Handler(Looper.getMainLooper())
     private var pendingSave: Runnable? = null
     private var toolbarButtons = ArrayList<TextView>()
+    private lateinit var mathRenderer: MathRenderer
     private val imagePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) insertImage(uri)
     }
@@ -47,6 +48,7 @@ class FlowEditActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Settings.init(this)
         Repo.init(this)
+        mathRenderer = MathRenderer(this)
 
         noteId = intent.getLongExtra("id", -1L)
         val n = Repo.byId(noteId)
@@ -131,6 +133,8 @@ class FlowEditActivity : AppCompatActivity() {
         tools.addView(tool("A+") { editor.scaleSelectionSize(1.12f); scheduleSave() })
         tools.addView(tool("插图") { imagePicker.launch("image/*") })
         tools.addView(tool("视频") { videoPicker.launch("video/*") })
+        tools.addView(tool("公式") { showFormulaDialog(null) })
+        tools.addView(tool("折叠") { foldSelection() })
         barScroll.addView(tools)
         root.addView(barScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -163,7 +167,9 @@ class FlowEditActivity : AppCompatActivity() {
             setSelection(loaded.length)
             onElementTap = { showElementDialog(it) }
             onElementLongPress = { showElementDialog(it) }
+            onReplacementTap = { handleReplacementTap(it) }
             bindMediaHosts()
+            post { scheduleMathRenders() }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -469,6 +475,204 @@ class FlowEditActivity : AppCompatActivity() {
         }
     }
 
+    private fun scheduleMathRenders() {
+        val t = editor.text ?: return
+        if (t.isEmpty()) return
+        val color = try { Themes.color(this, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK }
+        val fs = editor.baseFontPx
+        for (s in t.getSpans(0, t.length, MathSpan::class.java)) {
+            if (s.queued) continue
+            if (s.bitmap != null && s.renderedColor == color) continue
+            s.queued = true
+            mathRenderer.render(s.latex, s.display, color, fs) { bmp, err ->
+                s.queued = false
+                s.bitmap = bmp
+                s.error = err
+                s.renderedColor = color
+                if (::editor.isInitialized) {
+                    editor.refreshFlowLayout()
+                    scheduleSave()
+                    editor.post { scheduleMathRenders() }
+                }
+            }
+        }
+    }
+
+    private fun handleReplacementTap(span: android.text.style.ReplacementSpan) {
+        when (span) {
+            is FoldSpan -> showFoldDialog(span)
+            is MathSpan -> showFormulaDialog(span)
+        }
+    }
+
+    private fun showFoldDialog(fold: FoldSpan) {
+        val input = android.widget.EditText(this).apply {
+            hint = "折叠标题（可留空）"
+            setText(fold.title)
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+        }
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle("折叠内容")
+            .setView(input)
+            .setPositiveButton("保存标题") { _, _ ->
+                fold.title = input.text.toString()
+                editor.refreshFlowLayout()
+                scheduleSave()
+            }
+            .setNeutralButton("展开", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val t = editor.text ?: return@setOnClickListener
+                val start = t.getSpanStart(fold)
+                val end = t.getSpanEnd(fold)
+                if (start >= 0 && end > start) {
+                    val hidden = android.text.SpannableStringBuilder(fold.hidden)
+                    t.removeSpan(fold)
+                    t.replace(start, end, hidden)
+                    editor.refreshFlowLayout()
+                    scheduleSave()
+                }
+                dlg.dismiss()
+            }
+        }
+        dlg.show()
+    }
+
+    private fun foldSelection() {
+        val t = editor.text ?: return
+        val (a, b) = editor.selectedRange()
+        if (b <= a) {
+            Toast.makeText(this, "先选中要折叠的内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (b - a < 2) {
+            Toast.makeText(this, "选中内容太短", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val hidden = android.text.SpannableStringBuilder(t.subSequence(a, b))
+        t.replace(a, b, RichText.FOLD_MARK.toString())
+        val fold = FoldSpan(hidden, d, "")
+        t.setSpan(fold, a, a + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        editor.setSelection((a + 1).coerceAtMost(t.length))
+        editor.refreshFlowLayout()
+        scheduleSave()
+    }
+
+    private fun showFormulaDialog(editSpan: MathSpan?) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(8f), dp(16f), dp(4f))
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "输入 LaTeX，例如 \\frac{a}{b}、E=mc^2"
+            setText(editSpan?.latex ?: "")
+            setSelection(text.length)
+            textSize = 14f
+            minLines = 3
+            gravity = Gravity.TOP or Gravity.START
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
+            setBackgroundResource(R.drawable.bg_btn_line)
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        val displayCb = android.widget.CheckBox(this).apply {
+            text = "独立公式（居中独占一行）"
+            textSize = 12.5f
+            isChecked = editSpan?.display ?: false
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
+        }
+        val status = TextView(this).apply {
+            text = "离线 KaTeX；输入停止约 0.3 秒后预览"
+            textSize = 11f
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
+        }
+        box.addView(input)
+        box.addView(displayCb)
+        box.addView(status)
+
+        val handler = Handler(Looper.getMainLooper())
+        var runnable: Runnable? = null
+        var dlgRef: android.app.AlertDialog? = null
+        fun requestPreview() {
+            runnable?.let { handler.removeCallbacks(it) }
+            val r = Runnable {
+                val tex = input.text.toString().trim()
+                if (tex.isEmpty()) { status.text = "输入 LaTeX 后显示预览"; return@Runnable }
+                val color = try { Themes.color(this, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK }
+                mathRenderer.render(tex, displayCb.isChecked, color, editor.baseFontPx) { _, err ->
+                    if (dlgRef?.isShowing != true) return@render
+                    status.text = if (err != null) "⚠ " + err else "预览渲染完成"
+                }
+            }
+            runnable = r
+            handler.postDelayed(r, 320L)
+        }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { requestPreview() }
+        })
+        displayCb.setOnCheckedChangeListener { _, _ -> requestPreview() }
+
+        val b = android.app.AlertDialog.Builder(this)
+            .setTitle(if (editSpan == null) "插入公式" else "编辑公式")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton(if (editSpan == null) "插入" else "保存") { _, _ ->
+                val tex = input.text.toString().trim()
+                if (tex.isEmpty()) {
+                    Toast.makeText(this, "请先输入 LaTeX 公式", Toast.LENGTH_SHORT).show()
+                } else {
+                    applyFormula(editSpan, tex, displayCb.isChecked)
+                }
+            }
+            .setNegativeButton("取消", null)
+        if (editSpan != null) b.setNeutralButton("删除") { _, _ -> deleteFormula(editSpan) }
+        val dlg = b.create()
+        dlgRef = dlg
+        dlg.setOnDismissListener { handler.removeCallbacksAndMessages(null) }
+        dlg.show()
+    }
+
+    private fun applyFormula(editSpan: MathSpan?, latex: String, display: Boolean) {
+        val t = editor.text ?: return
+        if (editSpan != null) {
+            editSpan.latex = latex
+            editSpan.display = display
+            editSpan.bitmap = null
+            editSpan.error = null
+            editSpan.renderedColor = 0
+            editSpan.queued = false
+        } else {
+            val pos = editor.selectionStart.coerceIn(0, t.length)
+            t.insert(pos, RichText.MATH_MARK.toString())
+            val ns = MathSpan(latex, display, d)
+            t.setSpan(ns, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            editor.setSelection(pos + 1)
+        }
+        editor.refreshFlowLayout()
+        scheduleMathRenders()
+        scheduleSave()
+    }
+
+    private fun deleteFormula(span: MathSpan) {
+        val t = editor.text ?: return
+        val start = t.getSpanStart(span)
+        val end = t.getSpanEnd(span)
+        if (start >= 0 && end > start) {
+            t.removeSpan(span)
+            t.delete(start, end.coerceAtMost(t.length))
+        }
+        editor.refreshFlowLayout()
+        scheduleSave()
+    }
+
     private fun hasManualFontSize(t: CharSequence?): Boolean {
         if (t !is Spanned || t.isEmpty()) return false
         return t.getSpans(0, t.length, android.text.style.RelativeSizeSpan::class.java).isNotEmpty() ||
@@ -512,6 +716,7 @@ class FlowEditActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         saveHandler.removeCallbacksAndMessages(null)
+        try { if (::mathRenderer.isInitialized) mathRenderer.destroy() } catch (_: Throwable) {}
         super.onDestroy()
     }
 }

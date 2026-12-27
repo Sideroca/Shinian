@@ -33,6 +33,7 @@ class FlowEditorView @JvmOverloads constructor(
     /** 点中图片/GIF 等媒体元素（传回给 Activity 弹大小/排布/删除面板）。 */
     var onElementTap: ((FlowElementSpan) -> Unit)? = null
     var onElementLongPress: ((FlowElementSpan) -> Unit)? = null
+    var onReplacementTap: ((android.text.style.ReplacementSpan) -> Unit)? = null
 
     var baseFontPx: Float = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_SP, 18f, resources.displayMetrics
@@ -93,6 +94,7 @@ class FlowEditorView @JvmOverloads constructor(
     private var longPressSelecting = false
     private var selectionAnchor = -1
     private var pressedElement: FlowElementSpan? = null
+    private var pressedReplacement: android.text.style.ReplacementSpan? = null
     private var elementPressOffset = -1
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressHandler = Handler(Looper.getMainLooper())
@@ -322,6 +324,33 @@ class FlowEditorView @JvmOverloads constructor(
         return null
     }
 
+
+    private fun replacementAtView(x: Float, y: Float): android.text.style.ReplacementSpan? {
+        val res = buildLayout() ?: return null
+        val tops = pageTops(res)
+        var pageIndex = -1
+        for (i in res.pages.indices) {
+            val top = tops[i]
+            val bottom = top + res.pages[i].height
+            if (y >= top && y <= bottom) { pageIndex = i; break }
+        }
+        if (pageIndex < 0) return null
+        val px = x - paddingLeft
+        val py = y - tops[pageIndex]
+        val pad = dp(4f)
+        val page = res.pages[pageIndex]
+        for (row in page.rows) {
+            for (g in row.glyphs) {
+                val rep = g.replacement ?: continue
+                val top = row.baseline + g.ascent
+                val bottom = row.baseline + g.descent
+                if (px >= g.x - pad && px <= g.x + g.width + pad &&
+                    py >= top - pad && py <= bottom + pad) return rep
+            }
+        }
+        return null
+    }
+
     private fun cancelFlowLongPress() {
         longPressRunnable?.let { longPressHandler.removeCallbacks(it) }
         longPressRunnable = null
@@ -390,6 +419,9 @@ class FlowEditorView @JvmOverloads constructor(
                     longPressHandler.postDelayed(r, 420L)
                     return true
                 }
+                val rep = replacementAtView(event.x, event.y)
+                pressedReplacement = rep
+                if (rep != null) return true
                 val startOffset = offsetAtView(event.x, event.y)
                 val r = Runnable {
                     if (longPressSelecting || draggingSelection) return@Runnable
@@ -425,6 +457,15 @@ class FlowEditorView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 cancelFlowLongPress()
+                val rep = pressedReplacement
+                pressedReplacement = null
+                if (rep != null) {
+                    if (kotlin.math.abs(event.x - downX) <= touchSlop &&
+                        kotlin.math.abs(event.y - downY) <= touchSlop) {
+                        onReplacementTap?.invoke(rep)
+                    }
+                    return true
+                }
                 val elem = pressedElement
                 pressedElement = null
                 if (elem != null) {
@@ -456,6 +497,7 @@ class FlowEditorView @JvmOverloads constructor(
                 cancelFlowLongPress()
                 longPressSelecting = false
                 pressedElement = null
+                pressedReplacement = null
                 parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
