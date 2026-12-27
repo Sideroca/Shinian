@@ -754,6 +754,62 @@ class FlowEditorView @JvmOverloads constructor(
 
 
 
+
+    data class SelectionCapture(
+        val bitmap: android.graphics.Bitmap,
+        val left: Float,
+        val top: Float,
+        val width: Float,
+        val height: Float
+    )
+
+    /**
+     * 把当前页选区内容（文字/图片/GIF/视频帧/折叠/公式混合）烘成一张透明位图，
+     * 供黑洞吞噬动画做碎片旋转螺旋；返回矩形是页内坐标。
+     */
+    fun captureSelection(a0: Int, b0: Int): SelectionCapture? {
+        val res = buildLayout() ?: return null
+        val idx = currentPageIndex(res)
+        val page = res.pages[idx]
+        val a = maxOf(a0, page.startOffset)
+        val b = minOf(b0, page.endOffset)
+        if (b <= a) return null
+        var left = Float.MAX_VALUE; var top = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE; var bottom = -Float.MAX_VALUE
+        for (row in page.rows) {
+            for (g in row.glyphs) {
+                if (g.to <= a || g.from >= b) continue
+                val gl = g.x
+                val gr = g.x + max(g.width, 1f)
+                val gt = row.y
+                val gb = row.y + row.height
+                if (gl < left) left = gl
+                if (gr > right) right = gr
+                if (gt < top) top = gt
+                if (gb > bottom) bottom = gb
+            }
+        }
+        for (pl in page.placements) {
+            if (pl.offset < a || pl.offset >= b) continue
+            if (pl.x < left) left = pl.x
+            if (pl.x + pl.width > right) right = pl.x + pl.width
+            if (pl.y < top) top = pl.y
+            if (pl.y + pl.height > bottom) bottom = pl.y + pl.height
+        }
+        if (right <= left || bottom <= top) return null
+        val w = right - left
+        val h = bottom - top
+        val scale = min(1f, 1600f / max(w, h).coerceAtLeast(1f))
+        val bw = (w * scale).toInt().coerceAtLeast(1)
+        val bh = (h * scale).toInt().coerceAtLeast(1)
+        val bmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(bw / w, bh / h)
+        c.translate(-left, -top)
+        painter.drawPage(c, res, page)
+        return SelectionCapture(bmp, left, top, w, h)
+    }
+
     /** 当前光标在屏幕上的坐标（黑洞预览召唤点用）。 */
     fun caretScreenPoint(): FloatArray? {
         val res = buildLayout() ?: return null

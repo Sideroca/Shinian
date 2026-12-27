@@ -195,6 +195,7 @@ class FlowEditActivity : AppCompatActivity() {
         tools.addView(tool("—") { insertDivider() })
         tools.addView(tool("段距") { showParaGapDialog() })
         tools.addView(tool("黑洞") { toggleHolePreview() })
+        tools.addView(tool("吞噬") { eatSelectionWithHole() })
         tools.addView(tool("插图") { imagePicker.launch("image/*") })
         tools.addView(tool("视频") { videoPicker.launch("video/*") })
         tools.addView(tool("公式") { showFormulaDialog(null) })
@@ -267,6 +268,50 @@ class FlowEditActivity : AppCompatActivity() {
         ))
         setContentView(rootOuter)
         applyBackground()
+    }
+
+    private fun eatSelectionWithHole() {
+        val t = editor.text ?: return
+        val (a, b) = editor.selectedRange()
+        if (b <= a) {
+            Toast.makeText(this, "先选中要吞噬的文字/图片/折叠/视频", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cap = editor.captureSelection(a, b)
+        if (cap == null) {
+            Toast.makeText(this, "当前选区没有可吞噬内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        hideHolePreview()
+        val el = IntArray(2); val rl = IntArray(2)
+        editor.getLocationOnScreen(el)
+        rootOuter.getLocationOnScreen(rl)
+        val left = (el[0] - rl[0]) + editor.paddingLeft + cap.left
+        val top = (el[1] - rl[1]) + editor.paddingTop + cap.top
+        val rect = android.graphics.RectF(left, top, left + cap.width, top + cap.height)
+        val holeX = left + cap.width / 2f
+        val holeY = top + cap.height / 2f
+        val radius = maxOf(dp(22f).toFloat(), minOf(cap.width, cap.height) * 0.30f)
+        // 停止选区内的 GIF 动画
+        try {
+            t.getSpans(a, b, FlowGifSpan::class.java).forEach { it.stop() }
+        } catch (_: Throwable) {}
+        try {
+            t.delete(a.coerceIn(0, t.length), b.coerceIn(0, t.length))
+        } catch (_: Throwable) {}
+        editor.clearElementSelection()
+        editor.refreshFlowLayout()
+        scheduleSave()
+
+        val overlay = HoleEatView(this)
+        overlay.onFinished = {
+            try { rootOuter.removeView(overlay) } catch (_: Throwable) {}
+        }
+        rootOuter.addView(overlay, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        overlay.bringToFront()
+        overlay.start(cap.bitmap, rect, holeX, holeY, radius)
     }
 
     private fun toggleHolePreview() {
