@@ -84,4 +84,77 @@ class CardFlipMathTest {
         )
         assertNotNull(CardFlipMath.Axis.NONE)
     }
+
+    @Test
+    fun axisVelocityMapsVerticalToXAxisAndHorizontalToYAxis() {
+        assertEquals(500f, CardFlipMath.axisVelocity(120f, 500f, CardFlipMath.Axis.X), 0.001f)
+        assertEquals(120f, CardFlipMath.axisVelocity(120f, 500f, CardFlipMath.Axis.Y), 0.001f)
+        assertEquals(0f, CardFlipMath.axisVelocity(120f, 500f, CardFlipMath.Axis.NONE), 0.001f)
+    }
+
+    @Test
+    fun inertiaAngularVelocityScalesWithVelocitySpanAndStrength() {
+        // 400 px/s 划过 200px 的翻面距离 = 2 次/秒 = 360 deg/s（50 强度 = 1x）
+        assertEquals(360f, CardFlipMath.inertiaAngularVelocityDegPerSec(400f, 200f, 50, true), 0.01f)
+        assertEquals(720f, CardFlipMath.inertiaAngularVelocityDegPerSec(400f, 200f, 100, true), 0.01f)
+        assertEquals(180f, CardFlipMath.inertiaAngularVelocityDegPerSec(400f, 200f, 25, true), 0.01f)
+        assertEquals(-360f, CardFlipMath.inertiaAngularVelocityDegPerSec(-400f, 200f, 50, true), 0.01f)
+        // 关闭 / 强度 0 / span<=0 都不产生惯性角速度
+        assertEquals(0f, CardFlipMath.inertiaAngularVelocityDegPerSec(4000f, 200f, 50, false), 0.001f)
+        assertEquals(0f, CardFlipMath.inertiaAngularVelocityDegPerSec(4000f, 200f, 0, true), 0.001f)
+        assertEquals(0f, CardFlipMath.inertiaAngularVelocityDegPerSec(4000f, 0f, 50, true), 0.001f)
+        // 上限夹取
+        assertEquals(
+            CardFlipMath.MAX_INERTIA_ANGULAR_VELOCITY,
+            CardFlipMath.inertiaAngularVelocityDegPerSec(100000f, 100f, 100, true),
+            0.01f
+        )
+    }
+
+    @Test
+    fun inertiaRequiresVelocityAboveThreshold() {
+        assertTrue(!CardFlipMath.shouldUseInertia(0f))
+        assertTrue(!CardFlipMath.shouldUseInertia(179.9f))
+        assertTrue(!CardFlipMath.shouldUseInertia(-179.9f))
+        assertTrue(CardFlipMath.shouldUseInertia(180f))
+        assertTrue(CardFlipMath.shouldUseInertia(-180f))
+        assertTrue(CardFlipMath.shouldUseInertia(900f))
+        // 没有速度（旧轻扫）不能用惯性瞬翻
+        assertTrue(!CardFlipMath.shouldUseInertia(
+            CardFlipMath.inertiaAngularVelocityDegPerSec(0f, 200f, 100, true)
+        ))
+    }
+
+    @Test
+    fun inertiaDeltaAndFinalTotalAngleSupportMultipleTurnsAndParity() {
+        assertEquals(360f, CardFlipMath.inertiaDeltaDeg(720f), 0.01f)
+        // 从 54° 开始，900 deg/s × 0.5s = 450° -> 累计 504°，吸附最近的 540°（3×180 奇数 = 背面）
+        val totalA = CardFlipMath.inertiaFinalTotalAngleDeg(54f, 900f)
+        assertEquals(540f, totalA, 0.01f)
+        assertTrue(CardFlipMath.snappedFaceIsBack(totalA))
+        // 从 234° 开始，+450° = 684° -> 吸附 720°（4×180 偶数 = 正面），跨多圈
+        val totalB = CardFlipMath.inertiaFinalTotalAngleDeg(234f, 900f)
+        assertEquals(720f, totalB, 0.01f)
+        assertTrue(!CardFlipMath.snappedFaceIsBack(totalB))
+        // 负方向多圈：从 27° 开始，-450° = -423° -> 吸附 -360°（偶数 = 正面）
+        val totalC = CardFlipMath.inertiaFinalTotalAngleDeg(27f, -900f)
+        assertEquals(-360f, totalC, 0.01f)
+        assertTrue(!CardFlipMath.snappedFaceIsBack(totalC))
+        // 面奇偶在正负多圈都一致
+        assertTrue(!CardFlipMath.snappedFaceIsBack(0f))
+        assertTrue(CardFlipMath.snappedFaceIsBack(180f))
+        assertTrue(!CardFlipMath.snappedFaceIsBack(360f))
+        assertTrue(CardFlipMath.snappedFaceIsBack(540f))
+        assertTrue(!CardFlipMath.snappedFaceIsBack(720f))
+        assertTrue(CardFlipMath.snappedFaceIsBack(-180f))
+        assertTrue(!CardFlipMath.snappedFaceIsBack(-360f))
+        assertTrue(CardFlipMath.snappedFaceIsBack(-540f))
+    }
+
+    @Test
+    fun inertiaDurationGrowsWithTurnsAndStaysBounded() {
+        assertTrue(CardFlipMath.inertiaDurationMs(0f) >= 220L)
+        assertTrue(CardFlipMath.inertiaDurationMs(540f) > CardFlipMath.inertiaDurationMs(180f))
+        assertTrue(CardFlipMath.inertiaDurationMs(99999f) <= 1200L)
+    }
 }

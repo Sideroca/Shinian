@@ -669,6 +669,19 @@ object Settings {
         sp.edit().putString("burn_sound", v).apply()
     }
 
+    // ===== 首页笔记卡片翻转惯性 =====
+    /** 卡片翻转甩动惯性：默认开启；关闭后恢复旧行为（只按 0.5 阈值吸附，不甩多圈）。 */
+    fun cardFlipInertia(): Boolean = sp.getBoolean("card_flip_inertia", true)
+    fun setCardFlipInertia(on: Boolean) {
+        sp.edit().putBoolean("card_flip_inertia", on).apply()
+    }
+
+    /** 卡片翻转惯性强度/灵敏度 0..100，默认 50（中等）；0 等效关闭甩动。 */
+    fun cardFlipInertiaStrength(): Int = sp.getInt("card_flip_inertia_strength", 50).coerceIn(0, 100)
+    fun setCardFlipInertiaStrength(v: Int) {
+        sp.edit().putInt("card_flip_inertia_strength", v.coerceIn(0, 100)).apply()
+    }
+
     /** 黑洞皮肤风格：cosmic = 星环/星尘（默认），lotus = 莲华（不旋转） */
     fun bhStyle(): String = sp.getString("bh_style", "cosmic") ?: "cosmic"
     fun setBhStyle(v: String) = sp.edit().putString("bh_style", v).apply()

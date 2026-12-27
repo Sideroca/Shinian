@@ -98,8 +98,89 @@ class CustomStyleActivity : AppCompatActivity() {
         updateCursor()
         updateSound()
 
+        buildCardFlipSection(findViewById(R.id.csBody))
+
         // 第三节：黑洞配色
         buildBlackHoleSection(findViewById(R.id.csBody))
+    }
+
+    // ───────────────────────── 首页卡片翻转惯性 ─────────────────────────
+
+    private fun buildCardFlipSection(body: LinearLayout) {
+        body.addView(sectionLabel("首页卡片翻转"))
+        val cInk = Themes.color(this, R.attr.cInk)
+        val cSub = Themes.color(this, R.attr.cSub)
+        val cAccent = Themes.color(this, R.attr.cAccent)
+
+        val switchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        val chips = LinkedHashMap<Boolean, TextView>()
+        fun refreshSwitch() {
+            for ((enabled, tv) in chips) {
+                val on = Settings.cardFlipInertia() == enabled
+                tv.background = ContextCompat.getDrawable(
+                    this,
+                    if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line
+                )
+                tv.setTextColor(if (on) cAccent else cInk)
+            }
+        }
+        listOf("开启 · 甩动惯性（默认）" to true, "关闭 · 旧吸附行为" to false).forEach { (label, enabled) ->
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+                isClickable = true
+                setOnClickListener {
+                    Settings.setCardFlipInertia(enabled)
+                    refreshSwitch()
+                }
+            }
+            Touch.press(chip, 0.95f)
+            chips[enabled] = chip
+            switchRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8f) }
+            )
+        }
+        body.addView(switchRow)
+        refreshSwitch()
+
+        val strengthLabel = TextView(this).apply {
+            val v = Settings.cardFlipInertiaStrength()
+            text = "惯性强度 / 灵敏度 · $v" + if (v == 0) "（等效关闭）" else ""
+            textSize = 14f
+            setTextColor(cInk)
+            setPadding(0, dp(10f), 0, dp(2f))
+        }
+        body.addView(strengthLabel)
+        val seek = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = Settings.cardFlipInertiaStrength().coerceIn(0, 100)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        Ratchet.attach(seek, 5, {
+            val v = seek.progress.coerceIn(0, 100)
+            Settings.setCardFlipInertiaStrength(v)
+            strengthLabel.text = "惯性强度 / 灵敏度 · $v" + if (v == 0) "（等效关闭）" else ""
+        })
+        body.addView(seek, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(2f) })
+
+        body.addView(hint(
+            "手指快速划过笔记卡片松手后，会沿当前翻转轴继续转：速度越快、强度越高，越容易连续翻过 180° 甚至多圈，再逐渐减速并吸附到最近的正/反面。\n" +
+                "慢拖不受影响：仍由手指控制角度，松手只看是否拖过一半（0.5 阈值）。\n" +
+                "关闭或强度调到 0 = 恢复旧行为，不会甩动多圈。\n" +
+                "默认：开启 · 强度 50（中等）。设置即时生效，不需要重开 App。"
+        ))
     }
 
     // ───────────────────────── 光标 ─────────────────────────

@@ -346,6 +346,8 @@ class MainActivity : AppCompatActivity() {
             override fun onScaleBegin(d: android.view.ScaleGestureDetector): Boolean {
                 scaleGestureActive = true
                 scaleAtGestureBegin = canvasScale
+                // 双指缩放开始：中止首页卡片可能还在继续的翻转惯性，避免一边甩卡一边缩放画布
+                abortCardFlipInertia()
                 return true
             }
 
@@ -1880,6 +1882,24 @@ class MainActivity : AppCompatActivity() {
         var multi = false
         /** 本次手势已经进入翻面（短滑跟手旋转，后续不再触发长按拖动） */
         var flipActive = false
+        /** 按下时正在惯性/吸附中被冻结：本次触摸只用于继续拖或轻点停面，不当作卡片点击 */
+        var grabbedMotion = false
+        var velocityTracker: android.view.VelocityTracker? = null
+
+        fun flipSpan(): Float {
+            val minSideOnScreen =
+                minOf(block.width.toFloat(), block.height.toFloat()).coerceAtLeast(1f) * canvasScale
+            return CardFlipMath.flipSpanPx(minSideOnScreen, resources.displayMetrics.density)
+        }
+
+        fun recycleTracker() {
+            try {
+                velocityTracker?.recycle()
+            } catch (_: Throwable) {
+            }
+            velocityTracker = null
+        }
+
         val startDrag = Runnable {
             if (dragGhost == null && !multi && !scaleDetector.isInProgress) {
                 beginDragNote(block, note, lastX, lastY)
@@ -1890,10 +1910,16 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_DOWN -> {
                     multi = false
                     flipActive = false
+                    // 惯性/吸附中再次触摸：先冻结在当前角度（可继续拖；轻点则在 UP 时吸附到最近面）
+                    grabbedMotion = flip?.stopMotionForTouch() == true
                     downX = e.rawX
                     downY = e.rawY
                     lastX = downX
                     lastY = downY
+                    // 甩动惯性需要松手速度：整段手势喂给 VelocityTracker
+                    recycleTracker()
+                    velocityTracker = android.view.VelocityTracker.obtain()
+                    velocityTracker?.addMovement(e)
                     // 触碰/拖动哪张卡片，声音就切到哪张卡片（同时只有一个出声）
                     lastAudibleCardId = note.id
                     cardAudioMutedByBlank = false
@@ -1905,12 +1931,13 @@ class MainActivity : AppCompatActivity() {
                     // 它会在缩放过程中单独缩一下再弹回，看起来像卡片位置闪了一下。
                     if (!scaleDetector.isInProgress) {
                         v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
-                        handler.postDelayed(startDrag, 380)
+                        if (!grabbedMotion) handler.postDelayed(startDrag, 380)
                     }
                     false
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
-                    // 双指落下：取消长按拖拽/翻面 + 立刻把按下缩小归零（不要用 120ms 动画慢慢回，
+                    velocityTracker?.addMovement(e)
+                    // 双指落下：取消长按拖拽/翻面/惯性 + 立刻把按下缩小归零（不要用 120ms 动画慢慢回，
                     // 那会在缩放的开头几帧继续改变卡片大小，观感就是位置闪）。
                     multi = true
                     handler.removeCallbacks(startDrag)
@@ -1918,6 +1945,8 @@ class MainActivity : AppCompatActivity() {
                     if (flipActive) {
                         flip?.cancelDrag()
                         flipActive = false
+                    } else if (flip?.isInertiaRunning == true) {
+                        flip?.abortInertia()
                     }
                     v.animate().cancel()
                     v.scaleX = 1f
@@ -1925,6 +1954,7 @@ class MainActivity : AppCompatActivity() {
                     false
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    velocityTracker?.addMovement(e)
                     lastX = e.rawX
                     lastY = e.rawY
                     if (multi || e.pointerCount > 1) {
@@ -1948,10 +1978,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         if (flipActive && flip != null) {
-                            val minSideOnScreen =
-                                minOf(block.width.toFloat(), block.height.toFloat()).coerceAtLeast(1f) * canvasScale
-                            val span = CardFlipMath.flipSpanPx(minSideOnScreen, resources.displayMetrics.density)
-                            flip.updateDrag(dx, dy, span)
+                            flip.updateDrag(dx, dy, flipSpan())
                             true
                         } else {
                             false
@@ -1960,13 +1987,32 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(startDrag)
+                    velocityTracker?.addMovement(e)
+                    var vx = 0f
+                    var vy = 0f
+                    velocityTracker?.let {
+                        try {
+                            it.computeCurrentVelocity(1000)
+                            vx = it.xVelocity
+                            vy = it.yVelocity
+                        } catch (_: Throwable) {
+                        }
+                        try {
+                            it.recycle()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    velocityTracker = null
                     if (multi) {
                         multi = false
-                        // 缩放结束：如果长按幽灵/翻面还在（极端时序），先无条件取消并复原
+                        // 缩放结束：如果长按幽灵/翻面/惯性还在（极端时序），先无条件取消并复原
                         if (dragGhost != null) endDrag(e.rawX, e.rawY, true)
                         if (flipActive) {
                             flip?.cancelDrag()
                             flipActive = false
+                        } else if (grabbedMotion) {
+                            flip?.settleToNearestFace()
+                            grabbedMotion = false
                         }
                         v.animate().cancel()
                         v.scaleX = 1f
@@ -1976,11 +2022,20 @@ class MainActivity : AppCompatActivity() {
                         val moved = abs(e.rawX - downX) > slop || abs(e.rawY - downY) > slop
                         // 原地松手只是取消拖拽（不弹菜单）；拖动过才落位
                         endDrag(e.rawX, e.rawY, !moved)
+                        grabbedMotion = false
                         true
                     } else if (flipActive && flip != null) {
-                        // 松手只按阈值吸附；不走点击，避免翻面后误打开笔记
-                        flip.endDrag()
+                        // 松手：慢拖按 0.5 阈值；有足够速度则沿当前轴继续多圈惯性再吸附
+                        val axisVelocity = CardFlipMath.axisVelocity(vx, vy, flip.axis)
+                        flip.endDrag(axisVelocityPxPerSec = axisVelocity, spanPx = flipSpan())
                         flipActive = false
+                        grabbedMotion = false
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        true
+                    } else if (grabbedMotion && flip != null) {
+                        // 惯性中轻点：吸附到最近整面，不触发卡片点击
+                        flip.settleToNearestFace()
+                        grabbedMotion = false
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
                         true
                     } else {
@@ -1990,11 +2045,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(startDrag)
+                    recycleTracker()
                     multi = false
                     if (flipActive) {
                         flip?.cancelDrag()
                         flipActive = false
+                    } else if (grabbedMotion) {
+                        flip?.settleToNearestFace()
                     }
+                    grabbedMotion = false
                     if (dragGhost != null) {
                         endDrag(lastX, lastY, true)
                     } else {
@@ -2004,6 +2063,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 else -> false
             }
+        }
+    }
+
+    /** 双指缩放开始：中止所有首页笔记卡片上还在跑的翻转惯性。 */
+    private fun abortCardFlipInertia() {
+        for (v in noteViews) {
+            (v as? CardFlipView)?.abortInertia()
         }
     }
 

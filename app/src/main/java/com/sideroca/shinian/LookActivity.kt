@@ -213,7 +213,7 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("文件夹按钮 · 形状 / 大小 / 颜色", R.attr.cInk) {
             startActivity(Intent(this, ButtonStyleActivity::class.java))
         })
-        body.addView(entry("自定义外观 · 光标 / 音效 / 黑洞配色", R.attr.cInk) {
+        body.addView(entry("自定义外观 · 光标 / 音效 / 黑洞配色 / 卡片翻转", R.attr.cInk) {
             startActivity(Intent(this, CustomStyleActivity::class.java))
         })
         body.addView(fontEntry())
