@@ -80,4 +80,13 @@ class RichImageSpan(
     override fun flowMode(): String = mode
     override fun flowWidthPx(): Float = widthPx.toFloat()
     override fun flowHeightPx(): Float = targetHeight().toFloat()
+
+    override fun drawFlow(
+        canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, paint: Paint?
+    ) {
+        if (right <= left || bottom <= top) return
+        val d = super.getDrawable()
+        d.setBounds(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+        d.draw(canvas)
+    }
 }

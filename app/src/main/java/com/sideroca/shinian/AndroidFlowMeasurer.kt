@@ -21,7 +21,7 @@ class AndroidFlowMeasurer(
         if (from >= 0 && to <= text.length && from < to) {
             val spans = text.getSpans(from, to, MetricAffectingSpan::class.java)
             // Spanned 返回顺序不保证按优先级；按 priority 从低到高应用（Android 实际绘制也是类似）
-            spans.sortedBy { text.getSpanPriority(it) }.forEach { s ->
+            spans.sortedByDescending { text.getSpanPriority(it) }.forEach { s ->
                 val st = text.getSpanStart(s)
                 val en = text.getSpanEnd(s)
                 if (st < to && en > from) {
@@ -40,7 +40,7 @@ class AndroidFlowMeasurer(
         val tp = TextPaint(basePaint)
         tp.textSize = baseFontPx
         val spans = text.getSpans(start, end, MetricAffectingSpan::class.java)
-        spans.sortedBy { text.getSpanPriority(it) }.forEach { s ->
+        spans.sortedByDescending { text.getSpanPriority(it) }.forEach { s ->
             try { s.updateMeasureState(tp) } catch (_: Throwable) {}
         }
         val fm = Paint.FontMetricsInt()

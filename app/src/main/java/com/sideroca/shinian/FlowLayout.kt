@@ -14,6 +14,16 @@ interface FlowElementSpan {
     fun flowMode(): String = Doc.FloatMode.INLINE
     fun flowWidthPx(): Float
     fun flowHeightPx(): Float
+
+    /** 把媒体元素画进给定矩形（B 渲染层/测试可统一调用；视频/GIF 将来在此画实时帧）。 */
+    fun drawFlow(
+        canvas: android.graphics.Canvas,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        paint: android.graphics.Paint?
+    ) {}
 }
 
 /**
