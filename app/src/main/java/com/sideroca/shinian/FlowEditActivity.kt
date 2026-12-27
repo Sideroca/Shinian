@@ -79,6 +79,7 @@ class FlowEditActivity : AppCompatActivity() {
     private lateinit var magic: MagicPaperView
     private var pendingTargetPage = -1
     private var selectionMenuPopup: android.widget.PopupWindow? = null
+    private var restVideoPaused = false
     private var lookBar: LookBar? = null
     private val lastFolds = HashMap<FoldSpan, Int>()
     private var foldFixing = false
@@ -393,6 +394,7 @@ class FlowEditActivity : AppCompatActivity() {
                     pageHost.post {
                         updateRestMedia()
                         magic.enterRest()
+                        if (restVideoPaused) magic.setRestPaused(true)
                     }
                 }
                 override fun onTurnCancelled() {
@@ -1914,20 +1916,29 @@ class FlowEditActivity : AppCompatActivity() {
         }
         if (element is FlowVideoSpan) {
             val play = TextView(this).apply {
-                text = "▶ 播放视频"
+                text = if (restVideoPaused) "▶ 在本页继续播放" else "⏸ 暂停页内播放"
                 textSize = 14f
                 gravity = Gravity.CENTER
                 setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
                 setTextColor(Themes.color(this@FlowEditActivity, R.attr.cAccent))
                 setBackgroundResource(R.drawable.bg_btn_line)
-                setOnClickListener { playVideo(element) }
+                setOnClickListener {
+                    restVideoPaused = !restVideoPaused
+                    try { magic.setRestPaused(restVideoPaused) } catch (_: Throwable) {}
+                    Toast.makeText(
+                        this@FlowEditActivity,
+                        if (restVideoPaused) "已暂停页内播放" else "已在笔记内继续播放",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    dlgRefForElement?.dismiss()
+                }
             }
             box.addView(play, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8f) })
         }
         val label = TextView(this).apply {
-            text = "宽度 ${origW.toInt()} px"
+            text = "面积 100%（宽高同步）"
             setTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
         }
         box.addView(label)
@@ -1980,7 +1991,9 @@ class FlowEditActivity : AppCompatActivity() {
                 changed = true
                 val w = minW + (maxW - minW) * progress / 1000f
                 element.flowSetWidthPx(w)
-                label.text = "宽度 ${w.toInt()} px"
+                val ratio = w / origW.coerceAtLeast(1f)
+                val areaPct = (ratio * ratio * 100f).roundToInt()
+                label.text = "面积 ${areaPct}%（宽高同步）"
                 editor.refreshFlowLayout()
             }
             override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
@@ -2460,6 +2473,7 @@ class FlowEditActivity : AppCompatActivity() {
         try {
             val specs = mediaSpecs(editor.visiblePage, scrollView.scrollY, onlyVideo = true)
             magic.setRestMedia(specs)
+            if (restVideoPaused) magic.setRestPaused(true)
             editor.setLiveVideoPaths(specs.filter { it.kind == LIVE_KIND_VIDEO }.map { it.path }.toSet())
         } catch (_: Throwable) {}
     }

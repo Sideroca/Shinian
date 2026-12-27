@@ -253,8 +253,20 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             // 2) 媒体占位符 offset（光标在图片前/后）
             for (p in pages) for (pl in p.placements) {
                 if (target == pl.offset || target == pl.offset + 1) {
-                    val row = p.rows.minByOrNull { kotlin.math.abs(it.y - pl.y) } ?: continue
-                    val x = if (target == pl.offset) pl.x
+                    // 占位符前面同一锚点行/后续流里的文字会先排到媒体右侧；
+                    // 光标在占位符后就应落在这些前置文字的行尾，而不是右侧列起点。
+                    var prevRow: Row? = null
+                    var prevX: Float? = null
+                    if (target == pl.offset + 1) {
+                        for (row in p.rows) for (g in row.glyphs) {
+                            if (g.to == pl.offset && g.element == null && row.y >= pl.y - 0.5f) {
+                                prevRow = row
+                                prevX = g.x + g.width
+                            }
+                        }
+                    }
+                    val row = prevRow ?: p.rows.minByOrNull { kotlin.math.abs(it.y - pl.y) } ?: continue
+                    val x = prevX ?: if (target == pl.offset) pl.x
                         else (row.intervals.firstOrNull()?.x0 ?: (pl.x + pl.width))
                     val (top, bottom) = baseCaretY(row)
                     out.add(CaretSlot(target, x, top, bottom, row, intervalIndexAt(row, x), true))
@@ -433,18 +445,34 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             }
 
             val rowStart = off
-            var restarts = 0
-            var rowResult: RowBuildResult
-            do {
-                rowResult = buildRow(text, cfg, rowStart, y, live, placements)
-                if (rowResult.restarted) {
-                    restarts++
-                    if (restarts > 24) {
-                        // 防止极端情况死循环：放弃本次新激活的浮动块并继续
-                        break
+            var rowResult = RowBuildResult(null, rowStart, false, false, false)
+            var accepted = false
+            var boundaryGuard = 0
+            while (!accepted && boundaryGuard++ < 16) {
+                var restarts = 0
+                do {
+                    rowResult = buildRow(text, cfg, rowStart, y, live, placements)
+                    if (rowResult.restarted) {
+                        restarts++
+                        if (restarts > 24) break
+                    }
+                } while (rowResult.restarted && restarts <= 24)
+
+                val candidate = rowResult.row
+                if (candidate != null && candidate.glyphs.isNotEmpty()) {
+                    // 行不能跨过浮动媒体的下沿：若这一行实际高度会伸到 y1 以下，
+                    // 把整行移到浮动下沿之后重排（避免光标/文字一半在媒体内、一半在外）。
+                    val boundary = live.filter {
+                        it.y0 <= y + 0.001f && it.y1 > y + 0.001f &&
+                            it.y1 < y + candidate.height - 0.5f
+                    }.minOfOrNull { it.y1 }
+                    if (boundary != null && boundary > y + 0.5f) {
+                        y = boundary
+                        continue
                     }
                 }
-            } while (rowResult.restarted && restarts <= 24)
+                accepted = true
+            }
 
             val row = rowResult.row
             if (row != null) rows.add(row)
@@ -715,10 +743,33 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val maxW = (cfg.contentWidth - cfg.mediaGapPx - minColumn).coerceAtLeast(1f)
         val w = rawW.coerceAtMost(maxW)
         val h = if (rawW > 0f) rawH * (w / rawW) else rawH
-        val x0 = when (elem.flowMode()) {
+        var x0 = when (elem.flowMode()) {
             Doc.FloatMode.RIGHT -> cfg.contentWidth - w
             Doc.FloatMode.CENTER -> (cfg.contentWidth - w) / 2f
             else -> 0f
+        }
+        // 同一行多个浮动媒体：按当前活跃浮动块的矩形做避让（可用空间不够时再退让重叠）
+        val gap = cfg.mediaGapPx
+        val active = live.filter { it.y0 < rowY + h && it.y1 > rowY }
+        fun overlaps(x: Float): Boolean = active.any {
+            x < it.x1 + gap && x + w + gap > it.x0
+        }
+        if (active.isNotEmpty() && overlaps(x0)) {
+            // 先尝试从左往右塞：放在已有块右边
+            var cand = 0f
+            for (f in active.sortedBy { it.x0 }) {
+                if (cand + w + gap > f.x0 && cand < f.x1 + gap) cand = f.x1 + gap
+            }
+            if (cand + w <= cfg.contentWidth + 0.5f) {
+                x0 = cand
+            } else {
+                // 再从右往左塞：放在已有块左边
+                var candR = cfg.contentWidth - w
+                for (f in active.sortedByDescending { it.x1 }) {
+                    if (candR < f.x1 + gap && candR + w + gap > f.x0) candR = f.x0 - gap - w
+                }
+                if (candR >= -0.5f) x0 = candR.coerceAtLeast(0f)
+            }
         }
         val x1 = x0 + w
         val f = LiveFloat(offset, x0, x1, rowY, rowY + h, elem.flowMode(), elem.flowKind(), elem)

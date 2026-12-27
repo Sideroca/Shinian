@@ -224,6 +224,17 @@ object LiveMedia {
         }
     }
 
+    fun setVideoPausedOnMain(slot: VideoSlot, paused: Boolean) {
+        val mp = slot.player ?: return
+        try {
+            if (paused) {
+                if (mp.isPlaying) mp.pause()
+            } else {
+                if (!mp.isPlaying) mp.start()
+            }
+        } catch (_: Throwable) {}
+    }
+
     fun releaseVideoOnMain(slot: VideoSlot) {
         val mp = slot.player
         slot.player = null

@@ -366,4 +366,57 @@ class FlowLayoutTest {
         assertEquals(14f, slots.first().bottom - slots.first().top, 0.01f)
     }
 
+    @Test
+    fun rowNeverStraddlesFloatBottom() {
+        // 左浮图 80x20，文字行高 14：第 1 行若从 y14 开始会跨过图底 y20 -> 应整行移到 y20 以下全宽
+        val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(32))
+        val img = FakeElement(80f, 20f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        val rows = page.rows
+        assertEquals(0f, rows[0].y, 0.01f)
+        assertEquals(14f, rows[0].height, 0.01f)
+        assertEquals("第 1 行必须从浮动下沿开始，不能跨在图上", 20f, rows[1].y, 0.01f)
+        assertEquals("浮动下方这一行应是整行宽", 200f, rows[1].intervals.first().width, 0.01f)
+        assertEquals(0f, rows[1].pieces.first().x, 0.01f)
+        for (r in rows) {
+            assertTrue("任何一行不能跨过浮动底边", !(r.y < 20f && r.y + r.height > 20.01f))
+        }
+    }
+
+    @Test
+    fun multipleSameRowFloatsAvoidOverlap() {
+        val sb = SpannableStringBuilder("\uFFFC\uFFFC" + "a".repeat(10))
+        val a = FakeElement(60f, 60f, Doc.FloatMode.LEFT)
+        val b = FakeElement(60f, 60f, Doc.FloatMode.LEFT)
+        sb.setSpan(a, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(b, 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        val pls = page.placements.sortedBy { it.x }
+        assertEquals(2, pls.size)
+        assertEquals(0f, pls[0].x, 0.01f)
+        assertEquals("第二个同行浮动块应避开第一个 + gap", 70f, pls[1].x, 0.01f)
+        assertEquals(0f, pls[0].y, 0.01f)
+        assertEquals(0f, pls[1].y, 0.01f)
+    }
+
+    @Test
+    fun caretAfterPlaceholderFollowsPrecedingTextInSameFlowRow() {
+        val sb = SpannableStringBuilder("ab\uFFFC")
+        val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 2, 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val r = FlowLayout(FakeMeasurer()).layout(sb, config())
+        // 占位符前方同段 "ab" 已排在左浮图右侧列 x=90..110；光标在图后(offset3)应在 110，不是列首 90
+        val c = r.caretAt(3)!!
+        assertEquals(110f, c.x, 0.01f)
+        // 换段后另起一行：前面上一段的字不能把光标拉到图右侧列以外
+        val sb2 = SpannableStringBuilder("ab\n\uFFFC")
+        val img2 = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb2.setSpan(img2, 3, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val r2 = FlowLayout(FakeMeasurer()).layout(sb2, config())
+        val c2 = r2.caretAt(4)!!
+        assertEquals(90f, c2.x, 0.01f)
+        assertEquals(14f, c2.row.y, 0.01f)
+    }
+
 }

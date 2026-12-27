@@ -111,6 +111,11 @@ class MagicPaperView @JvmOverloads constructor(
         queueEvent { renderer.setRestSpecs(list) }
     }
 
+    /** 页内 REST 视频暂停/继续（不销毁 MediaPlayer，保持最后一帧）。 */
+    fun setRestPaused(paused: Boolean) {
+        queueEvent { renderer.setRestPaused(paused) }
+    }
+
     /** 主线程把编辑器切到目标页之后调用：退出 HOLD → 透明 REST。 */
     fun enterRest() {
         isClickable = false                  // 恢复触摸穿透

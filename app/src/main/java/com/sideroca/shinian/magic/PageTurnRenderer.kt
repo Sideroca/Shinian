@@ -226,6 +226,7 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
     private var topLive: List<LiveMediaSpec> = emptyList()
     private var underLive: List<LiveMediaSpec> = emptyList()
     private var restLive: List<LiveMediaSpec> = emptyList()
+    private var restPaused = false
 
     private val videos = HashMap<String, VideoSlot>()
     private val gifs = HashMap<String, GifSlot>()
@@ -385,6 +386,17 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
             pruneSlots(list.map { it.key }.toSet())
             cb.requestRender()
         }
+    }
+
+    fun setRestPaused(paused: Boolean) {
+        restPaused = paused
+        val list = videos.values.toList()
+        if (list.isNotEmpty()) {
+            cb.postToMain {
+                for (v in list) LiveMedia.setVideoPausedOnMain(v, paused)
+            }
+        }
+        if (!paused) cb.requestRender()
     }
 
     /** 主线程已把编辑器切到目标页后调用：退出 HOLD、清页纹理、回到透明 rest 模式。 */
@@ -690,7 +702,10 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
             slot = VideoSlot(m.key, m.path, m.mediaW, m.mediaH, m.loop, m.volume, m.bufferW, m.bufferH)
             videos[m.key] = slot
             LiveMedia.createVideoOnGl(slot) { cb.requestRender() }
-            cb.postToMain { LiveMedia.startVideoOnMain(slot) }
+            cb.postToMain {
+                LiveMedia.startVideoOnMain(slot)
+                if (restPaused) cb.postToMain { LiveMedia.setVideoPausedOnMain(slot, true) }
+            }
         }
         return if (slot.failed) null else slot
     }
