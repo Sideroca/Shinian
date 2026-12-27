@@ -172,4 +172,13 @@ class EditorBehaviorTest {
         // 图片高度为 0 时至少保留第一行，不能把整段吞掉
         assertEquals(0, FloatFit.lastFitLine(0, 4, 0f, 0f) { bottoms[it] ?: 0f })
     }
+    @Test
+    fun zeroWidthCleanupCoversAllFormatCharsAndTidySpacesKeepsSingleSpace() {
+        val src = "a\u2060b\u00ADc\u202Ad\u200Be\u034Ff"
+        val out = Cleanup.applyToString(src, listOf(Cleanup.zeroWidth()))
+        assertEquals("abcdef", out)
+        assertEquals("a b\nc", Cleanup.applyToString("a  b   \nc", Cleanup.tidySpaces()))
+        assertEquals("a b", Cleanup.applyToString("a b", Cleanup.tidySpaces()))
+    }
+
 }

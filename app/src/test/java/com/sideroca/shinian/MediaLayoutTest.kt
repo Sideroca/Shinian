@@ -180,4 +180,86 @@ class MediaLayoutTest {
         }
     }
 
+    @Test
+    fun textAfterMiddleMediaKeepsRightColumnOnWrappedLines() {
+        // 媒体在中间：光标在媒体右侧输入，第一行到右边列后，自动换行仍必须留在右列，不能又跑回左列
+        val m = FakeMedia(100f, 80f, true, 100f, 0f)
+        val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(40))
+        sb.setSpan(m, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val c = FlowLayout.Config(contentWidth = 300f, baseFontPx = 10f, mediaGapPx = 10f, textMediaGapPx = 2f)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, c).pages.single()
+        val textRows = page.rows.filter { it.glyphs.isNotEmpty() }
+        assertTrue("应有自动换行后的第二行", textRows.size >= 2)
+        for (r in textRows) {
+            for (g in r.glyphs) {
+                assertTrue("媒体右侧文字换行后仍在右列，x=${g.x}, y=${r.y}", g.x >= 200f)
+            }
+        }
+    }
+
+    @Test
+    fun tinyGapBetweenMediaIsNotUsedForText() {
+        // 两张并排媒体之间只有几像素缝：不能把文字塞进缝里溢出
+        val a = FakeMedia(100f, 80f, true, 0f, 0f)
+        val b = FakeMedia(100f, 80f, true, 106f, 0f)
+        val sb = SpannableStringBuilder("\uFFFC\uFFFC" + "a".repeat(20))
+        sb.setSpan(a, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(b, 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val c = FlowLayout.Config(contentWidth = 300f, baseFontPx = 10f, mediaGapPx = 10f, textMediaGapPx = 2f)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, c).pages.single()
+        for (r in page.rows) for (g in r.glyphs) {
+            assertTrue("不能排进 100..106 的极窄缝，x=${g.x}", g.x >= 205f)
+        }
+    }
+
+    @Test
+    fun textAfterRightEdgeMediaDropsBelowMediaInsteadOfLeftColumn() {
+        val m = FakeMedia(100f, 80f, true, 200f, 0f)
+        val sb = SpannableStringBuilder("\uFFFCabc")
+        sb.setSpan(m, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val c = FlowLayout.Config(contentWidth = 300f, baseFontPx = 10f, mediaGapPx = 10f, textMediaGapPx = 2f)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, c).pages.single()
+        val glyphs = page.rows.flatMap { it.glyphs }
+        assertEquals(3, glyphs.size)
+        for (r in page.rows) for (g in r.glyphs) assertTrue("媒体在最右时，后面的文字应在媒体下方，y 实际=${r.y}", r.y >= 80f - 0.01f)
+    }
+
+    @Test
+    fun leftTextWrapsInLeftColumnInsteadOfSpillingToRightOfMiddleMedia() {
+        // 媒体在中间，左侧先有一长段文字：写满左栏应在左栏下一行继续，不能挤到媒体右边
+        val m = FakeMedia(100f, 160f, true, 100f, 0f)
+        val sb = SpannableStringBuilder("a".repeat(20) + "\uFFFC")
+        sb.setSpan(m, 20, 21, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val c = FlowLayout.Config(contentWidth = 300f, baseFontPx = 10f, mediaGapPx = 10f, textMediaGapPx = 2f)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, c).pages.single()
+        val glyphs = page.rows.flatMap { it.glyphs }
+        assertEquals(20, glyphs.size)
+        for (g in glyphs) assertTrue("左栏文字不应出现在媒体右边，x=${g.x}", g.x <= 100f)
+    }
+
+    @Test
+    fun textBelowMediaGetsSameVerticalGapAsLineSpacingAbove() {
+        val m = FakeMedia(300f, 80f, true, 0f, 0f)
+        val sb = SpannableStringBuilder("\uFFFCabc")
+        sb.setSpan(m, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val c = FlowLayout.Config(contentWidth = 300f, baseFontPx = 10f, mediaGapPx = 10f, textMediaGapPx = 2f, lineSpacingExtra = 6f)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, c).pages.single()
+        val glyphs = page.rows.flatMap { it.glyphs }
+        assertTrue(glyphs.isNotEmpty())
+        for (g in glyphs) assertTrue("媒体下文字应留 6px 与上方行距一致，rowY=${page.rows.first { it.glyphs.isNotEmpty() }.y}", page.rows.first { it.glyphs.isNotEmpty() }.y >= 86f - 0.01f)
+    }
+
+    @Test
+    fun fullWidthMediaAtOffsetBlocksBothSidesAndLeavesNoWritableSlit() {
+        val m = FakeMedia(300f, 80f, true, 120f, 0f)
+        val sb = SpannableStringBuilder("\uFFFCabc")
+        sb.setSpan(m, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val c = FlowLayout.Config(contentWidth = 300f, baseFontPx = 10f, mediaGapPx = 10f, textMediaGapPx = 2f)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, c).pages.single()
+        val glyphs = page.rows.flatMap { it.glyphs }
+        assertEquals(3, glyphs.size)
+        for (r in page.rows) for (g in r.glyphs) assertTrue("满宽媒体后文字应落到下方，y=${r.y}", r.y >= 80f)
+        assertEquals(0f, page.placements.single().x, 0.01f)
+    }
+
 }

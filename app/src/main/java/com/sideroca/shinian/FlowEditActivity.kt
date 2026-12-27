@@ -83,6 +83,8 @@ class FlowEditActivity : AppCompatActivity() {
     private lateinit var bgImage: ImageView
     private lateinit var bgVideo: android.view.TextureView
     private lateinit var bgScrim: View
+    private var bgStableWidth = 0
+    private var bgStableHeight = 0
     private var wallVideoPath: String? = null
     private var wallVideoToken = -1L
     private var wallVideoW = 0
@@ -98,6 +100,7 @@ class FlowEditActivity : AppCompatActivity() {
     private val soundEnabledPaths = HashSet<String>()
     private var pendingTargetPage = -1
     private var selectionMenuPopup: android.widget.PopupWindow? = null
+    private var selectionActionBar: LinearLayout? = null
     private var restVideoPaused = false
     private var restoredState: EditState? = null
     private var fullscreenVideo: VideoFullscreenDialog? = null
@@ -196,6 +199,34 @@ class FlowEditActivity : AppCompatActivity() {
         rootOuter.addView(bgScrim, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
+        // 键盘 adjustResize 会压扁 rootOuter：背景三件套固定为初始满屏尺寸（仅宽度变化/旋转时重置），
+        // 这样呼出键盘时静态壁纸/视频不会被重新 CENTER_CROP 导致“往上动”。
+        rootOuter.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+            val w = r - l; val h = b - t
+            if (w > 0 && h > 0) {
+                var changed = false
+                if (w != bgStableWidth) {
+                    bgStableWidth = w
+                    bgStableHeight = h
+                    changed = true
+                } else if (h > bgStableHeight) {
+                    bgStableHeight = h
+                    changed = true
+                }
+                if (changed && bgStableHeight > 0) {
+                    fun fix(v: View) {
+                        val lp = v.layoutParams ?: return
+                        if (lp.height != bgStableHeight) {
+                            lp.height = bgStableHeight
+                            v.layoutParams = lp
+                        }
+                    }
+                    try { if (::bgImage.isInitialized) fix(bgImage) } catch (_: Throwable) {}
+                    try { if (::bgVideo.isInitialized) fix(bgVideo) } catch (_: Throwable) {}
+                    try { if (::bgScrim.isInitialized) fix(bgScrim) } catch (_: Throwable) {}
+                }
+            }
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -312,7 +343,7 @@ class FlowEditActivity : AppCompatActivity() {
         scrollView = scroll
         editor = FlowEditorView(this).apply {
             setPadding(dp(20f), dp(10f), dp(20f), dp(24f))
-            flowLineSpacingExtra = dp(6f).toFloat()
+            flowLineSpacingExtra = dp(Settings.flowLineSpacingExtraDp().toFloat()).toFloat()
             baseSizeSp = resolveBaseSize(n.content)
             baseFontPx = TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP, baseSizeSp, resources.displayMetrics
@@ -367,6 +398,7 @@ class FlowEditActivity : AppCompatActivity() {
             onSelectionChangedCallback = {
                 val (sa, sb) = editor.selectedRange()
                 if (sa == sb) dismissSelectionMenu()
+                else if (selectionActionBar?.visibility != View.VISIBLE) showSelectionMenuForSelection()
                 formatPanel?.refreshStates()
             }
             try {
@@ -418,8 +450,28 @@ class FlowEditActivity : AppCompatActivity() {
         panel.setTools(toolListForApi)
         root.addView(panel, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+        ).apply { bottomMargin = dp(Settings.flowPanelBottomMarginDp().toFloat()) })
         formatPanel = panel
+        // 固定大号选区操作条：有选区时替代底部格式栏，贴在底部（键盘弹出时自动顶在键盘上方）
+        val selBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+            elevation = dp(8f).toFloat()
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(20f).toFloat()
+                setColor(Themes.color(this@FlowEditActivity, R.attr.cCard))
+            }
+            visibility = View.GONE
+        }
+        root.addView(selBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = dp(8f); rightMargin = dp(8f)
+            bottomMargin = dp(Settings.flowPanelBottomMarginDp().toFloat())
+        })
+        selectionActionBar = selBar
         editor.onContentTap = {
             val p = formatPanel
             if (p?.isDrawerOpen == true) {
@@ -475,8 +527,9 @@ class FlowEditActivity : AppCompatActivity() {
         pageHost.addView(soundOverlay, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
+        // 滚动时同步更新 GL 视频层位置：不能再 pageHost.post 延后一帧，否则视频会落后文字再追上（上下滑动时“摇摆”）。
         scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
-            if (!pageTurning) pageHost.post { updateRestMedia() }
+            if (!pageTurning) updateRestMedia()
         }
         pageHost.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (!pageTurning) pageHost.post { updateRestMedia() }
@@ -489,6 +542,17 @@ class FlowEditActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
         setContentView(rootOuter)
+        // 壁纸/背景 edge-to-edge 铺满状态栏与导航栏；内容层用系统栏/IME insets 避让
+        try {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+                val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+                v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+                insets
+            }
+            root.requestApplyInsets()
+        } catch (_: Throwable) {}
         applyBackground()
         openedId = noteId
         openedTitle = note.title
@@ -1215,7 +1279,15 @@ class FlowEditActivity : AppCompatActivity() {
             isClickable = true
             setOnClickListener { }
         }
-        wrap.addView(content, LinearLayout.LayoutParams(
+        val cardScroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(content, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        wrap.addView(cardScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         val cardLp = FrameLayout.LayoutParams(
@@ -1240,20 +1312,36 @@ class FlowEditActivity : AppCompatActivity() {
             val sw = resources.displayMetrics.widthPixels
             val sh = resources.displayMetrics.heightPixels
             val margin = dp(8f)
-            val w = dp(304f).coerceAtMost(sw - margin * 2)
+            // 始终在屏幕可视区居中（键盘弹出时按键盘上方剩余区域居中，不再贴近长按按钮把卡片顶到屏幕最上方）
+            var topIn = 0; var bottomIn = 0; var leftIn = 0; var rightIn = 0
+            try {
+                val wi = androidx.core.view.ViewCompat.getRootWindowInsets(anchor)
+                if (wi != null) {
+                    val sys = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                    val ime = wi.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+                    topIn = sys.top; leftIn = sys.left; rightIn = sys.right
+                    bottomIn = maxOf(sys.bottom, ime.bottom)
+                }
+            } catch (_: Throwable) {}
+            val visTop = topIn
+            val visBottom = (sh - bottomIn).coerceAtLeast(visTop + dp(80f))
+            val visLeft = leftIn
+            val visRight = (sw - rightIn).coerceAtLeast(visLeft + dp(80f))
+            val visW = visRight - visLeft
+            val visH = visBottom - visTop
+            val w = dp(304f).coerceAtMost((visW - margin * 2).coerceAtLeast(dp(120f)))
             wrap.measure(
                 View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             )
-            val measuredH = wrap.measuredHeight.coerceAtMost((sh * 0.62f).toInt())
+            val maxH = (visH - margin * 2).coerceAtLeast(dp(100f)).coerceAtMost((sh * 0.72f).toInt())
+            val measuredH = wrap.measuredHeight.coerceAtMost(maxH)
             cardLp.width = w
-            cardLp.height = FrameLayout.LayoutParams.WRAP_CONTENT
-            val loc = IntArray(2)
-            anchor.getLocationOnScreen(loc)
-            val ax = loc[0] + anchor.width / 2
-            val x = (ax - w / 2).coerceIn(margin, (sw - w - margin).coerceAtLeast(margin))
-            var y = loc[1] - measuredH - dp(8f)
-            if (y < dp(26f)) y = (loc[1] + anchor.height + dp(8f)).coerceAtMost((sh - measuredH - margin).coerceAtLeast(dp(26f)))
+            cardLp.height = measuredH
+            val cx = (visLeft + visRight) / 2
+            val cy = (visTop + visBottom) / 2
+            val x = (cx - w / 2).coerceIn(visLeft + margin, (visRight - w - margin).coerceAtLeast(visLeft + margin))
+            val y = (cy - measuredH / 2).coerceIn(visTop + margin, (visBottom - measuredH - margin).coerceAtLeast(visTop + margin))
             cardLp.leftMargin = x
             cardLp.topMargin = y
             wrap.layoutParams = cardLp
@@ -1802,6 +1890,8 @@ class FlowEditActivity : AppCompatActivity() {
         action("AI 粘贴清理（去行首 > / 特殊空格 / 多余空格）") { confirmCleanup("AI 粘贴清理", Cleanup.aiPaste()) }
         action("只去掉每行开头的 >") { confirmCleanup("去掉行首 >", listOf(Cleanup.geminiQuote())) }
         action("只清特殊空格 / 零宽字符") { confirmCleanup("清理特殊空格", Cleanup.spacesOnly()) }
+        action("只清零宽 / 不可见格式字符（不动空格）") { confirmCleanup("清理零宽字符", listOf(Cleanup.zeroWidth())) }
+        action("整理半角空格（去行尾空格 / 连续空格压成一个）") { confirmCleanup("整理半角空格", Cleanup.tidySpaces()) }
         action("去掉 Markdown 标记") { confirmCleanup("去 Markdown 标记", Cleanup.markdown()) }
         action("去掉行首列表符号") { confirmCleanup("去行首列表符号", listOf(Cleanup.listBullets())) }
         action("清除选区/全文文字格式（保留图片/折叠/公式）") {
@@ -2232,15 +2322,47 @@ class FlowEditActivity : AppCompatActivity() {
         if (start < 0 || end <= start) return
         ensureExplicitPlacement(element)
         fun dp(v: Float) = (v * d).toInt()
-        val maxW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight - dp(4f))
-            .coerceAtLeast(dp(80f))
+        val maxW = editor.contentWidthForMedia().toInt().coerceAtLeast(dp(80f))
         val minW = dp(24f)
         val origW = element.flowWidthPx()
         val origMode = element.flowMode()
+        val origX = element.flowX()
+        val origY = element.flowY()
+        val origShape = element.flowShape()
+        val origShapeRadius = element.flowShapeRadius()
+        val neighborBackup = try {
+            val tx = editor.text
+            if (tx != null && element.flowHasExplicitPlacement()) {
+                tx.getSpans(0, tx.length, FlowElementSpan::class.java)
+                    .filter { it !== element && it.flowHasExplicitPlacement() }
+                    .map { it to Triple(it.flowWidthPx(), it.flowX(), it.flowY()) }
+            } else emptyList()
+        } catch (_: Throwable) { emptyList() }
         val beforeSnap = takeSnapshot()
         var changed = false
 
         var dlgRefForElement: android.app.AlertDialog? = null
+        var dialogNormalBg: android.graphics.drawable.Drawable? = null
+        var dialogNormalDim = -1f
+        fun setMediaCardPreviewTransparent(on: Boolean) {
+            val win = dlgRefForElement?.window ?: return
+            try {
+                if (on) {
+                    if (dialogNormalDim < 0f) dialogNormalDim = win.attributes.dimAmount
+                    win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                    win.decorView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    val attrs = win.attributes
+                    attrs.dimAmount = 0f
+                    win.attributes = attrs
+                } else {
+                    val bg = dialogNormalBg ?: androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_card)
+                    win.setBackgroundDrawable(bg)
+                    val attrs = win.attributes
+                    attrs.dimAmount = if (dialogNormalDim >= 0f) dialogNormalDim else 0.10f
+                    win.attributes = attrs
+                }
+            } catch (_: Throwable) {}
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
@@ -2458,25 +2580,42 @@ class FlowEditActivity : AppCompatActivity() {
                 val w = minW + (maxW - minW) * progress / 1000f
                 element.flowSetWidthPx(w)
                 if (element.flowHasExplicitPlacement()) {
+                    // 改面积时选中媒体本身的位置绝不动（不因右侧溢出把它往左拉）；
+                    // 只有变大时才挤右侧邻居，且不改变右邻位置（见 MediaLayout.squeezeRightNeighbors）。
                     val cw = editor.contentWidthForMedia()
-                    if (element.flowX() + element.flowWidthPx() > cw + 0.5f) {
-                        element.flowSetPlacement((cw - element.flowWidthPx()).coerceAtLeast(0f), element.flowY())
+                    if (w >= cw - 1f) {
+                        // 拉到满宽 = 从正文左边到右边整行铺满：x 归 0（其他宽度保持原位置不变）
+                        element.flowSetPlacement(0f, element.flowY())
                     }
                     val tt = editor.text
-                    if (tt != null) MediaLayout.squeezeRightNeighbors(tt, element, cw, dp(10f).toFloat(), dp(44f).toFloat())
+                    if (tt != null && w > origW + 0.01f) {
+                        MediaLayout.squeezeRightNeighbors(tt, element, cw, dp(10f).toFloat(), dp(44f).toFloat())
+                    }
                 }
                 val ratio = w / origW.coerceAtLeast(1f)
                 val areaPct = (ratio * ratio * 100f).roundToInt()
                 label.text = "面积 ${areaPct}%（宽高同步）"
                 editor.refreshFlowLayout()
             }
-            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) { scheduleSave() }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {
+                // 手还在拖面积滑条：把媒体卡片背景透明化/去压暗，实时看清媒体缩小成什么样
+                setMediaCardPreviewTransparent(true)
+            }
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
+                setMediaCardPreviewTransparent(false)
+                scheduleSave()
+            }
         })
 
         fun restore() {
             element.flowSetWidthPx(origW)
             element.flowSetMode(origMode)
+            if (element.flowHasExplicitPlacement()) element.flowSetPlacement(origX, origY)
+            element.flowSetShape(origShape, origShapeRadius)
+            for ((el, bak) in neighborBackup) {
+                el.flowSetWidthPx(bak.first)
+                el.flowSetPlacement(bak.second, bak.third)
+            }
             editor.refreshFlowLayout()
         }
 
@@ -2497,6 +2636,13 @@ class FlowEditActivity : AppCompatActivity() {
             .create()
         dlgRefForElement = dlg
         dlg.setOnShowListener {
+            try {
+                val win = dlg.window
+                if (win != null) {
+                    dialogNormalDim = win.attributes.dimAmount
+                    dialogNormalBg = win.decorView.background
+                }
+            } catch (_: Throwable) {}
             dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 restore()
                 try { (element as? FlowGifSpan)?.stop() } catch (_: Throwable) {}
@@ -2509,6 +2655,7 @@ class FlowEditActivity : AppCompatActivity() {
             }
         }
         dlg.setOnCancelListener { restore() }
+        dlg.setOnDismissListener { setMediaCardPreviewTransparent(false) }
         dlg.show()
         try { dlg.window?.setDimAmount(0.10f) } catch (_: Throwable) {}
     }
@@ -2528,24 +2675,26 @@ class FlowEditActivity : AppCompatActivity() {
     private fun dismissSelectionMenu() {
         try { selectionMenuPopup?.dismiss() } catch (_: Throwable) {}
         selectionMenuPopup = null
+        val bar = selectionActionBar
+        if (bar != null && bar.visibility != View.GONE) bar.visibility = View.GONE
+        val p = formatPanel
+        if (p != null && p.visibility != View.VISIBLE) p.visibility = View.VISIBLE
     }
 
     private fun showSelectionMenuForSelection() {
         val (a, b) = editor.selectedRange()
-        if (b <= a) return
+        if (b <= a) { dismissSelectionMenu(); return }
         val mediaOnly = editor.selectedMediaOnly()
         val items = ArrayList<Pair<String, () -> Unit>>()
         items.add("复制" to {
-            dismissSelectionMenu()
             copyFlowSelection(a, b, mediaOnly)
         })
         items.add("剪切" to {
-            dismissSelectionMenu()
             copyFlowSelection(a, b, mediaOnly)
             deleteFlowSelection(a, b)
+            dismissSelectionMenu()
         })
         items.add("分享" to {
-            dismissSelectionMenu()
             shareFlowSelection(a, b, mediaOnly)
         })
         if (mediaOnly != null) {
@@ -2556,13 +2705,12 @@ class FlowEditActivity : AppCompatActivity() {
             })
         }
         items.add("全选" to {
-            dismissSelectionMenu()
             editor.selectAll()
             editor.post { showSelectionMenuForSelection() }
         })
         items.add("删除" to {
-            dismissSelectionMenu()
             deleteFlowSelection(a, b)
+            dismissSelectionMenu()
         })
         showSelectionActionBar(items, editor.selectionScreenRect())
     }
@@ -2571,72 +2719,38 @@ class FlowEditActivity : AppCompatActivity() {
         items: List<Pair<String, () -> Unit>>,
         anchor: android.graphics.RectF?
     ) {
-        dismissSelectionMenu()
+        // 固定大号选区操作条：不再用跟随选区的小 PopupWindow，也不受键盘遮挡。
+        dismissSelectionMenuSilently()
+        val bar = selectionActionBar ?: return
+        bar.removeAllViews()
         val ink = try { Themes.color(this, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK }
-        val root = FrameLayout(this)
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_card)
-            setPadding(dp(5f), dp(3f), dp(5f), dp(3f))
-            elevation = dp(8f).toFloat()
-            isClickable = true
-            setOnClickListener { }
-        }
         for ((label, action) in items) {
             val btn = TextView(this).apply {
                 text = label
-                textSize = 13f
+                textSize = 15f
                 gravity = Gravity.CENTER
+                minHeight = dp(48f)
                 setTextColor(ink)
-                setPadding(dp(11f), dp(8f), dp(11f), dp(8f))
+                setBackgroundResource(R.drawable.bg_btn_line)
+                setPadding(dp(4f), dp(12f), dp(4f), dp(12f))
+                isClickable = true
                 setOnClickListener { action() }
             }
-            card.addView(btn, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
+            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            if (bar.childCount > 0) lp.marginStart = dp(4f)
+            bar.addView(btn, lp)
         }
-        val cardLp = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        )
-        root.addView(card, cardLp)
-        var popup: android.widget.PopupWindow? = null
-        root.isClickable = true
-        root.setOnClickListener { popup?.dismiss() }
-        popup = android.widget.PopupWindow(
-            root,
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            false
-        ).apply {
-            isOutsideTouchable = false
-            isClippingEnabled = false
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        bar.visibility = View.VISIBLE
+        var panel = formatPanel
+        if (panel != null) {
+            try { if (panel.isDrawerOpen) panel.closeDrawer() } catch (_: Throwable) {}
+            panel.visibility = View.GONE
         }
-        selectionMenuPopup = popup
-        popup.setOnDismissListener { if (selectionMenuPopup === popup) selectionMenuPopup = null }
-        editor.post {
-            val sw = resources.displayMetrics.widthPixels
-            val sh = resources.displayMetrics.heightPixels
-            val margin = dp(8f)
-            card.measure(
-                View.MeasureSpec.makeMeasureSpec((sw - margin * 2).coerceAtLeast(1), View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            )
-            val cw = card.measuredWidth
-            val ch = card.measuredHeight
-            val ax = anchor?.centerX() ?: (sw / 2f)
-            val x = (ax - cw / 2f).toInt().coerceIn(margin, (sw - cw - margin).coerceAtLeast(margin))
-            val yBelow = ((anchor?.bottom ?: (sh / 2f)) + dp(8f)).toInt()
-            val yAbove = ((anchor?.top ?: (sh / 2f)) - ch - dp(8f)).toInt()
-            var y = if (yBelow + ch <= sh - margin) yBelow else yAbove
-            y = y.coerceIn(dp(26f), (sh - ch - margin).coerceAtLeast(dp(26f)))
-            cardLp.leftMargin = x
-            cardLp.topMargin = y
-            card.layoutParams = cardLp
-            try { popup.showAtLocation(editor, Gravity.NO_GRAVITY, 0, 0) } catch (_: Throwable) {}
-        }
+    }
+
+    private fun dismissSelectionMenuSilently() {
+        try { selectionMenuPopup?.dismiss() } catch (_: Throwable) {}
+        selectionMenuPopup = null
     }
 
     private fun mediaPathOf(e: FlowElementSpan): String? = when (e) {
@@ -4087,12 +4201,29 @@ class FlowEditActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
+        // 有文字/媒体选区时：返回键先取消选区，不直接退出笔记
+        try {
+            val (sa, sb) = editor.selectedRange()
+            if (sb > sa) {
+                val t = editor.text
+                if (t != null) android.text.Selection.setSelection(t, sb.coerceIn(0, t.length))
+                dismissSelectionMenu()
+                return
+            }
+        } catch (_: Throwable) {}
         if (formatPanel?.onBackPressed() == true) return
         super.onBackPressed()
     }
 
     override fun onResume() {
         super.onResume()
+        // 从自定义外观返回时重读行距/底部操作栏高度设置
+        try { if (::editor.isInitialized) editor.flowLineSpacingExtra = dp(Settings.flowLineSpacingExtraDp().toFloat()).toFloat() } catch (_: Throwable) {}
+        try {
+            val bm = dp(Settings.flowPanelBottomMarginDp().toFloat())
+            (formatPanel?.layoutParams as? LinearLayout.LayoutParams)?.let { it.bottomMargin = bm; formatPanel?.layoutParams = it }
+            (selectionActionBar?.layoutParams as? LinearLayout.LayoutParams)?.let { it.bottomMargin = bm; selectionActionBar?.layoutParams = it }
+        } catch (_: Throwable) {}
         formatPanel?.post { formatPanel?.refreshStates() }
         try { com.sideroca.shinian.magic.LiveMedia.setAllVideosPausedOnMain(false) } catch (_: Throwable) {}
         try { InlineVideoSound.setPaused(false) } catch (_: Throwable) {}

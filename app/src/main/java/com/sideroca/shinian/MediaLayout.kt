@@ -119,6 +119,16 @@ object MediaLayout {
         }.sortedBy { it.flowX() }.toMutableList()
         if (right.isEmpty()) return
         val start = selected.flowX() + selected.flowWidthPx() + gapPx
+        // 若所有右邻当前位置仍不重叠且不出界，就不动它们（保留用户拖好的间距）
+        var cursorCheck = start
+        var fitsAtCurrent = true
+        for (e in right) {
+            if (e.flowX() < cursorCheck - 0.5f) { fitsAtCurrent = false; break }
+            cursorCheck = maxOf(cursorCheck, e.flowX()) + e.flowWidthPx() + gapPx
+            if (cursorCheck - gapPx > contentWidth + 0.5f) { fitsAtCurrent = false; break }
+        }
+        if (fitsAtCurrent) return
+        val originalXs = right.map { it.flowX() }
         // 收集：只有最靠近 selected 的那一组横向连续邻居才挤；先按 x 排序
         val avail = contentWidth - start - gapPx * (right.size - 1)
         if (avail <= 0.5f) return // 已无空间：允许重叠，不再动
@@ -140,10 +150,14 @@ object MediaLayout {
                 }
             }
         }
+        // 右邻保留原位置，只有与选中媒体/前一个邻居重叠时才向右让到刚好不重叠；
+        // 极端空间不足时允许重叠，由用户再拖动媒体调间距。
         var x = start
-        for (e in right) {
-            e.flowSetPlacement(x.coerceAtLeast(0f), e.flowY())
-            x += e.flowWidthPx() + gapPx
+        for (i in right.indices) {
+            val e = right[i]
+            val nx = maxOf(originalXs[i], x)
+            e.flowSetPlacement(nx, e.flowY())
+            x = nx + e.flowWidthPx() + gapPx
         }
     }
 

@@ -17,13 +17,13 @@ object Cleanup {
         // 允许 >> / > > 这种嵌套引用块，一次清干净
         CleanTextRule(Regex("(?m)^[ \\t]*(?:>[ \\t]?)+"), "")
 
-    /** 不换行空格 / 窄空格 / 全角空格 → 普通空格 */
+    /** 不换行空格 / 窄空格 / 全角空格等 → 普通空格 */
     fun specialSpaces(): CleanTextRule =
-        CleanTextRule(Regex("[\\u00A0\\u202F\\u2007\\u3000]"), " ")
+        CleanTextRule(Regex("[\\u00A0\\u2007\\u2009\\u200A\\u202F\\u205F\\u3000]"), " ")
 
-    /** 零宽字符 / BOM → 删掉 */
+    /** 所有零宽 / 不可见格式字符（\p{Cf}：200B-200F、2060-206F、FEFF、软连字符等）+ 组合字形连接符 → 删掉 */
     fun zeroWidth(): CleanTextRule =
-        CleanTextRule(Regex("[\\u200B\\u200C\\u200D\\uFEFF]"), "")
+        CleanTextRule(Regex("[\\p{Cf}\\u034F\\u180E]"), "")
 
     /** 每行行尾的空格/制表符 → 删掉 */
     fun trailingSpaces(): CleanTextRule =
@@ -57,6 +57,12 @@ object Cleanup {
     fun spacesOnly(): List<CleanTextRule> = listOf(
         specialSpaces(),
         zeroWidth(),
+        trailingSpaces(),
+        doubleSpaces()
+    )
+
+    /** 只整理半角空格：去每行行尾空格 + 连续空格压成一个（不删正文里的单个正常空格） */
+    fun tidySpaces(): List<CleanTextRule> = listOf(
         trailingSpaces(),
         doubleSpaces()
     )

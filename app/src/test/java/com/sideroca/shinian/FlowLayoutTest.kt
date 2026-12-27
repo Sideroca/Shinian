@@ -60,7 +60,7 @@ class FlowLayoutTest {
     )
 
     @Test
-    fun centerFloatMakesLeftAndRightIntervalsAndFlowsZigzag() {
+    fun centerFloatKeepsTextInLeftColumnAcrossRows() {
         val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(12))
         val img = FakeElement(80f, 80f, Doc.FloatMode.CENTER)
         sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -75,19 +75,16 @@ class FlowLayoutTest {
         assertEquals(0f, pl.y, 0.01f)
 
         val row0 = page.rows[0]
-        assertEquals(2, row0.pieces.size)
+        // 新规则：一行只排当前列。左栏写满后留在左栏下一行，不再同 y 挤到右栏（zigzag 旧行为已废弃）
+        assertEquals(1, row0.pieces.size)
         assertEquals(0f, row0.pieces[0].x, 0.01f)
         assertEquals(1, row0.pieces[0].from)
         assertEquals(6, row0.pieces[0].to)
-        assertEquals(150f, row0.pieces[1].x, 0.01f)
-        assertEquals(6, row0.pieces[1].from)
-        assertEquals(11, row0.pieces[1].to)
 
-        // 左区间填满、右区间也填满之后自动换下一行（仍从左侧开始）
         val row1 = page.rows[1]
         assertEquals(0f, row1.pieces[0].x, 0.01f)
-        assertEquals(11, row1.pieces[0].from)
-        assertEquals(13, row1.pieces[0].to)
+        assertEquals(6, row1.pieces[0].from)
+        assertEquals(11, row1.pieces[0].to)
     }
 
     @Test
@@ -155,10 +152,14 @@ class FlowLayoutTest {
         assertEquals(0f, row0.pieces[0].x, 0.01f)
         assertEquals(0, row0.pieces[0].from)
         assertEquals(2, row0.pieces[0].to)
-        // "cde" 接在左边（图后继续填满左区间）；"f.." 才去右区间
+        // "cde" 接在左边；左栏写满后换行仍在左栏，不再挤到右区间
         assertEquals(3, row0.pieces[1].from)
         assertEquals(6, row0.pieces[1].to)
-        assertEquals(150f, row0.pieces[2].x, 0.01f)
+        assertEquals(2, row0.pieces.size)
+        val row1 = page.rows[1]
+        assertEquals(0f, row1.pieces[0].x, 0.01f)
+        assertEquals(6, row1.pieces[0].from)
+        assertEquals(11, row1.pieces[0].to)
     }
 
     @Test

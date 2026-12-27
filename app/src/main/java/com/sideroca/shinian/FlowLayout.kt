@@ -497,6 +497,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         var guard = 0
         var lastRowEndedByBreak = false
         var lastWasNewline = false
+        var activeCol: Interval? = null
 
         // 新交互：显式摆放的媒体是固定空间对象（坐标在页内），不是由文字行推算的浮动锚点。
         // 兼容：无显式坐标的媒体（旧笔记/测试）仍走下方 activateFloat 的自动浮动路径。
@@ -514,9 +515,10 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             val list = explicitByPage[pg] ?: return
             for (e in list) {
                 val start = text.getSpanStart(e)
-                val x = e.flowX()
-                val y0 = e.flowY()
                 val w = e.flowWidthPx().coerceAtLeast(1f)
+                // 满宽媒体（宽度=正文宽）视为整行铺满，强制 x=0，不能在左边留下可写缝隙
+                val x = if (w >= cfg.contentWidth - 0.5f) 0f else e.flowX()
+                val y0 = e.flowY()
                 val h = e.flowHeightPx().coerceAtLeast(1f)
                 live.add(LiveFloat(start, x, x + w, y0, y0 + h, e.flowMode(), e.flowKind(), e, explicit = true))
                 placements.add(Placement(start, x, y0, w, h, e.flowMode(), e.flowKind(), e))
@@ -531,6 +533,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             pageStartOffset = endOffset
             y = 0f
             live.clear()
+            activeCol = null
             seedExplicit(pageIndex)
         }
         seedExplicit(0)
@@ -541,7 +544,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             // 固定媒体横向占满整行时没有可写区间：文字行跳到媒体下方，不能压在媒体上
             if (intervalsFor(y, live, cfg).isEmpty()) {
                 val active = live.filter { it.y0 <= y + 0.001f && it.y1 > y + 0.001f }
-                val nextY = active.minOfOrNull { it.y1 } ?: y
+                val nextY = active.minOfOrNull { it.y1 + mediaVSpace(cfg) } ?: y
                 if (nextY > y + 0.5f && emptyGuard++ < 512) { y = nextY; continue }
             }
             if (text[off] == cfg.pageBreakChar) {
@@ -560,7 +563,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             while (!accepted && boundaryGuard++ < (live.size * 2 + 16)) {
                 var restarts = 0
                 do {
-                    rowResult = buildRow(text, cfg, rowStart, y, live, placements)
+                    rowResult = buildRow(text, cfg, rowStart, y, live, placements, activeCol)
                     if (rowResult.restarted) {
                         restarts++
                         if (restarts > 24) break
@@ -570,7 +573,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 val candidate = rowResult.row
                 if (candidate != null) {
                     // 行不能跨过浮动媒体（下沿 / 换行到下方后的顶边）
-                    val boundary = rowBoundaryY(y, candidate.height, live)
+                    val boundary = rowBoundaryY(y, candidate.height, live, cfg)
                     if (boundary != null && boundary > y + 0.5f) {
                         y = boundary
                         continue
@@ -583,6 +586,14 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             if (row != null) rows.add(row)
             off = rowResult.nextOffset
             y += row?.height ?: 0f
+            // 文本列亲和：自动换行/回车后留在同一列，不能因为当前行从最左区间重排又跳回左栏
+            val jumpedBelow = rowResult.skipBelowY
+            if (jumpedBelow != null) {
+                y = maxOf(y, jumpedBelow)
+                activeCol = null
+            } else {
+                activeCol = rowResult.usedCol ?: activeCol
+            }
             lastWasNewline = rowResult.endedByNewline
             lastRowEndedByBreak = rowResult.endedByPageBreak
             if (rowResult.endedByPageBreak) {
@@ -610,7 +621,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             // 空行/末尾 ghost 行也不能跨过浮动媒体（下沿 / 换行后浮块的顶边）
             var ghostGuard = 0
             while (ghostGuard++ < live.size * 2 + 8) {
-                val boundary = rowBoundaryY(y, h, live) ?: break
+                val boundary = rowBoundaryY(y, h, live, cfg) ?: break
                 if (boundary <= y + 0.5f) break
                 y = boundary
             }
@@ -631,15 +642,24 @@ class FlowLayout(private val measurer: FlowMeasurer) {
      *  · 已在行上方开始、底边落在行内的浮动 → 移到它底边（行不能跨过媒体下沿）
      *  · 顶边落在行内的浮动（换行到下方的浮动可能不在行网格上）→ 移到它顶边
      */
-    private fun rowBoundaryY(y: Float, rowH: Float, live: List<LiveFloat>): Float? {
+    private fun rowBoundaryY(y: Float, rowH: Float, live: List<LiveFloat>, cfg: Config): Float? {
+        val vg = mediaVSpace(cfg)
+        // 行不能跨过媒体下沿；媒体下方额外留出与上方相同的行距空档
         val bottomBoundary = live.filter {
             it.y0 <= y + 0.001f && it.y1 > y + 0.001f &&
                 it.y1 < y + rowH - 0.5f
-        }.minOfOrNull { it.y1 }
+        }.minOfOrNull { it.y1 + vg }
+        // 已贴在媒体下沿的行（或刚掉进下方空档的行）：推到空档下方
+        val gapBoundary = live.filter {
+            it.y0 <= y + 0.001f && it.y1 <= y + 0.5f &&
+                y < it.y1 + vg - 0.5f
+        }.minOfOrNull { it.y1 + vg }
         val topBoundary = live.filter {
             it.y0 > y + 0.5f && it.y0 < y + rowH - 0.5f
         }.minOfOrNull { it.y0 }
-        return listOfNotNull(bottomBoundary, topBoundary).minOrNull()
+        return listOfNotNull(bottomBoundary, gapBoundary, topBoundary)
+            .filter { it > y + 0.5f }
+            .minOrNull()
     }
 
     private data class RowBuildResult(
@@ -647,7 +667,9 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val nextOffset: Int,
         val restarted: Boolean,
         val endedByNewline: Boolean,
-        val endedByPageBreak: Boolean
+        val endedByPageBreak: Boolean,
+        val usedCol: Interval? = null,
+        val skipBelowY: Float? = null
     )
 
     private fun buildRow(
@@ -656,7 +678,8 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         rowStart: Int,
         rowY: Float,
         live: MutableList<LiveFloat>,
-        placements: MutableList<Placement>
+        placements: MutableList<Placement>,
+        preferCol: Interval? = null
     ): RowBuildResult {
         var quoteIndent = 0f
         if (rowStart in 0 until text.length) {
@@ -687,8 +710,25 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val allGlyphs = ArrayList<Glyph>()
 
         var intervalIdx = 0
+        if (preferCol != null && intervals.isNotEmpty()) {
+            // 找上一行所在列在当前行重叠最多的区间；列已消失则落回包含旧列中线的区间
+            var bestIdx = -1
+            var bestOverlap = 0f
+            val mid = (preferCol.x0 + preferCol.x1) / 2f
+            for (i in intervals.indices) {
+                val iv = intervals[i]
+                val ov = minOf(iv.x1, preferCol.x1) - maxOf(iv.x0, preferCol.x0)
+                if (ov > bestOverlap + 0.01f) { bestOverlap = ov; bestIdx = i }
+            }
+            if (bestIdx < 0) {
+                bestIdx = intervals.indexOfFirst { mid >= it.x0 - 0.5f && mid <= it.x1 + 0.5f }
+            }
+            if (bestIdx > 0) intervalIdx = bestIdx
+        }
+        var usedCol: Interval? = null
+        var skipBelowY: Float? = null
         while (intervalIdx < intervals.size) {
-            if (endedByNewline || endedByPageBreak || restarted) break
+            if (endedByNewline || endedByPageBreak || restarted || skipBelowY != null) break
             val iv = intervals[intervalIdx]
             var jumpedTo = -1
             var x = iv.x0
@@ -709,6 +749,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 val ch = text[off]
                 if (ch == '\n') {
                     flushPiece()
+                    usedCol = iv
                     val gaps = text.getSpans(off, (off + 1).coerceAtMost(text.length), ParagraphGapSpan::class.java)
                     for (pg in gaps) {
                         if (text.getSpanStart(pg) <= off && off < text.getSpanEnd(pg)) {
@@ -721,6 +762,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 }
                 if (ch == cfg.pageBreakChar) {
                     flushPiece()
+                    usedCol = iv
                     off++
                     endedByPageBreak = true
                     break
@@ -746,8 +788,17 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                             val rightEdge = elem.flowX() + elem.flowWidthPx()
                             val target = intervals.indexOfFirst { it.x0 >= rightEdge - 0.5f }
                             if (target > intervalIdx) {
+                                usedCol = intervals[target]
                                 jumpedTo = target
                                 break
+                            } else if (target < 0) {
+                                // 媒体占满到最右缘：它后面的文字不能倒回左栏/窄缝，应换到媒体下方
+                                usedCol = null
+                                skipBelowY = elem.flowY() + elem.flowHeightPx() + mediaVSpace(cfg)
+                                jumpedTo = intervals.size
+                                break
+                            } else {
+                                usedCol = iv
                             }
                         }
                         continue
@@ -776,6 +827,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                     }
                     val g = Glyph(off, spanEnd, x, w, inlineBase.ascent, h + inlineBase.ascent, null, elem)
                     pieceGlyphs.add(g)
+                    usedCol = iv
                     x += w
                     off = spanEnd
                     continue
@@ -793,6 +845,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                     }
                     val g = Glyph(off, spanEnd, x, w, m.ascent, m.descent, rep, null)
                     pieceGlyphs.add(g)
+                    usedCol = iv
                     x += w
                     off = spanEnd
                     continue
@@ -809,6 +862,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 // 单个字比区间还宽：不能无限换行，独占放进去（会溢出但不丢字）
                 val g = Glyph(off, end, x, w, m.ascent, m.descent, null, null)
                 pieceGlyphs.add(g)
+                usedCol = iv
                 x += w
                 off = end
             }
@@ -816,7 +870,9 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             if (jumpedTo >= 0) {
                 intervalIdx = jumpedTo
             } else {
-                intervalIdx++
+                // 一行只处理当前列：左栏文字写满后应在本列继续换行（下一行靠 activeCol 留在此列），
+                // 不能在同一 y 把溢出文字挤到媒体另一边变成右栏（用户反馈“左边文字被挤到视频右边”）。
+                break
             }
         }
 
@@ -841,7 +897,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val h = (baseH + newlineExtra).coerceAtLeast(minH)
         val baseline = rowY - minAscent
         val row = Row(rowY, h, baseline, pieces, allGlyphs, intervals, rowStart, off, quoteIndent)
-        return RowBuildResult(row, off, false, endedByNewline, endedByPageBreak)
+        return RowBuildResult(row, off, false, endedByNewline, endedByPageBreak, usedCol, skipBelowY)
     }
 
     private fun lineHeight(m: Measured, cfg: Config): Float =
@@ -850,6 +906,9 @@ class FlowLayout(private val measurer: FlowMeasurer) {
     private fun lineHeight(ascent: Float, descent: Float, cfg: Config): Float =
         ((descent - ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
             .coerceAtLeast(1f)
+
+    /** 媒体下方留白 = 行距额外量，使媒体上方（上一行行距）与下方文字视觉距离一致。 */
+    private fun mediaVSpace(cfg: Config): Float = cfg.lineSpacingExtra.coerceAtLeast(0f)
 
     private fun intervalsFor(
         y: Float, live: List<LiveFloat>, cfg: Config
@@ -886,6 +945,9 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         // 媒体把整行横向占满时返回空区间；排版主循环会把文字行跳到媒体下方，避免压字。
         if (out.isEmpty()) return out
 
+        // 太窄的缝（不足约 0.7 字宽）不作为可写文字区：否则文字会被塞进几像素的窄缝里溢出、压到媒体。
+        val minTextW = (cfg.baseFontPx * 0.7f).coerceAtLeast(1f)
+        val usableOut = out.filter { it.x1 - it.x0 >= minTextW }
         // 并排媒体高度不同：较矮的那张结束后，它下方的文字列要和它的左/右边缘对齐，
         // 不能从较高媒体的边缘一路铺进原缝隙/压到较矮媒体的左边界以内。
         val activeExplicit = active.filter { it.explicit }
@@ -921,10 +983,12 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                     }
                     if (nx1 > nx0 + 1f) adjusted.add(Interval(nx0, nx1))
                 }
-                if (adjusted.isNotEmpty()) return adjusted
+                val usableAdjusted = adjusted.filter { it.x1 - it.x0 >= minTextW }
+                if (usableAdjusted.isNotEmpty()) return usableAdjusted
+                return emptyList()
             }
         }
-        return out
+        return usableOut
     }
 
     private fun activateFloat(

@@ -133,6 +133,8 @@ class CustomStyleActivity : AppCompatActivity() {
         buildBurnSection(findViewById(R.id.csBody))
         buildVideoSoundSection(findViewById(R.id.csBody))
         buildMediaTextGapSection(findViewById(R.id.csBody))
+        buildFlowPanelBottomSection(findViewById(R.id.csBody))
+        buildLineSpacingSection(findViewById(R.id.csBody))
 
         // 第三节：黑洞配色
         buildBlackHoleSection(findViewById(R.id.csBody))
@@ -983,6 +985,70 @@ class CustomStyleActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
             setPadding(0, dp(2f), 0, dp(10f))
+        }
+        body.addView(hint)
+    }
+
+    private fun buildLineSpacingSection(body: LinearLayout) {
+        fun dp(v: Float) = (v * d).toInt()
+        body.addView(sectionLabel("正文排版 · 行距 / 媒体上下距离"))
+        val label = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            text = "行距额外量 · ${Settings.flowLineSpacingExtraDp()} dp（默认 6dp）"
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = 24
+            progress = Settings.flowLineSpacingExtraDp()
+        }
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                Settings.setFlowLineSpacingExtraDp(progress)
+                label.text = "行距额外量 · ${progress} dp" + if (progress == 6) "（默认 6dp）" else ""
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        body.addView(label)
+        body.addView(seek)
+        val hint = TextView(this).apply {
+            text = "调整正文每行额外行距，同时也是图片/视频上下方文字的统一留白（上下对称）；默认 6dp，可调 0–24dp。修改后返回笔记即重排。"
+            textSize = 12f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
+            setPadding(0, dp(2f), 0, dp(12f))
+        }
+        body.addView(hint)
+    }
+
+    private fun buildFlowPanelBottomSection(body: LinearLayout) {
+        fun dp(v: Float) = (v * d).toInt()
+        body.addView(sectionLabel("笔记编辑页 · 底部操作栏位置"))
+        val label = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            text = "底部操作栏离底边 · ${Settings.flowPanelBottomMarginDp()} dp"
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = 160
+            progress = Settings.flowPanelBottomMarginDp()
+        }
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                Settings.setFlowPanelBottomMarginDp(progress)
+                label.text = "底部操作栏离底边 · ${progress} dp" + if (progress == 50) "（默认）" else ""
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        body.addView(label)
+        body.addView(seek)
+        val hint = TextView(this).apply {
+            text = "控制笔记编辑页底部整排按钮与抽屉离屏幕底边的距离：默认 50dp，可自由上调或下调（0–160dp）。修改后返回笔记即生效。"
+            textSize = 12f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
+            setPadding(0, dp(2f), 0, dp(12f))
         }
         body.addView(hint)
     }

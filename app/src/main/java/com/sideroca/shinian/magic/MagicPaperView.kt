@@ -40,7 +40,9 @@ class MagicPaperView @JvmOverloads constructor(
 
     var listener: Listener? = null
     private val main = Handler(Looper.getMainLooper())
+    private val restLock = Any()
     private var restSpecs: List<LiveMediaSpec> = emptyList()
+    private var restQueued = false
 
     private val renderer = PageTurnRenderer(object : PageTurnRenderer.Callback {
         override fun requestRender() {
@@ -107,8 +109,24 @@ class MagicPaperView @JvmOverloads constructor(
 
     /** REST 透明层要显示的 live 列表（当前页可见视频/GIF）；滚动或切页后更新。 */
     fun setRestMedia(list: List<LiveMediaSpec>) {
-        restSpecs = list
-        queueEvent { renderer.setRestSpecs(list) }
+        synchronized(restLock) {
+            restSpecs = list
+            if (restQueued) return
+            restQueued = true
+        }
+        // 滚动会高频调用：合并 GL 事件队列，只保留最新一份规格，避免旧事件积压导致视频追赶文字
+        queueEvent {
+            while (true) {
+                val snap = synchronized(restLock) { restSpecs }
+                renderer.setRestSpecs(snap)
+                synchronized(restLock) {
+                    if (snap === restSpecs) {
+                        restQueued = false
+                        return@queueEvent
+                    }
+                }
+            }
+        }
     }
 
     /** 页内 REST 视频暂停/继续（不销毁 MediaPlayer，保持最后一帧）。 */

@@ -1161,12 +1161,14 @@ class FlowEditorView @JvmOverloads constructor(
                     val (a, b) = wordRangeAt(t, off)
                     selectionAnchor = a
                     longPressSelecting = true
+                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                     parent?.requestDisallowInterceptTouchEvent(true)
                     Selection.setSelection(t, a, b)
                     invalidate()
                 }
                 longPressRunnable = r
-                longPressHandler.postDelayed(r, 420L)
+                // 选词比媒体长按更快：约 300ms 就选定并弹出选区操作条
+                longPressHandler.postDelayed(r, 300L)
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {

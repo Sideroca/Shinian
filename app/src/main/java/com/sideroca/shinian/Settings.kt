@@ -683,6 +683,14 @@ object Settings {
     fun mediaTextGapDp(): Int = sp.getInt("media_text_gap_dp", 3).coerceIn(0, 24)
     fun setMediaTextGapDp(v: Int) { sp.edit().putInt("media_text_gap_dp", v.coerceIn(0, 24)).apply() }
 
+    // ===== 笔记底部操作栏离底/导航栏的上移距离（默认 50dp，可在自定义外观里自由调 0–160dp） =====
+    fun flowPanelBottomMarginDp(): Int = sp.getInt("flow_panel_bottom_margin_dp", 50).coerceIn(0, 160)
+    fun setFlowPanelBottomMarginDp(v: Int) { sp.edit().putInt("flow_panel_bottom_margin_dp", v.coerceIn(0, 160)).apply() }
+
+    // ===== 正文行距额外量（同时作为媒体上下留白，默认 6dp，0–24dp） =====
+    fun flowLineSpacingExtraDp(): Int = sp.getInt("flow_line_spacing_extra_dp", 6).coerceIn(0, 24)
+    fun setFlowLineSpacingExtraDp(v: Int) { sp.edit().putInt("flow_line_spacing_extra_dp", v.coerceIn(0, 24)).apply() }
+
     // ===== 正文视频右下角声音按钮 =====
     /** 视频声音按钮图标透明度 0..100（默认 85；0=完全隐形但方块仍可点击）。 */
     fun videoSoundButtonAlpha(): Int = sp.getInt("video_sound_btn_alpha", 85).coerceIn(0, 100)
