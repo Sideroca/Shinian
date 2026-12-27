@@ -40,6 +40,7 @@ class FlowEditorView @JvmOverloads constructor(
     /** 自定义光标图案（火把/导入图）与热点；null=细线 */
     var caretDrawable: android.graphics.drawable.Drawable? = null
     var caretHotspot: Float = 0.5f
+    var suppressBurnFx = false
 
     /** 当前显示的页（0-based）；每页独立显示，页内仍可上下滚动。 */
     var visiblePage: Int = 0
@@ -79,6 +80,8 @@ class FlowEditorView @JvmOverloads constructor(
         color = 0x334A90E2
         style = Paint.Style.FILL
     }
+    private val burnFx = BurnFx(this)
+    private var pendingBurn: Pair<String, List<BurnFx.GlyphPos>>? = null
     private val pageLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x22000000
         strokeWidth = dp(1f)
@@ -134,12 +137,46 @@ class FlowEditorView @JvmOverloads constructor(
         gravity = android.view.Gravity.TOP or android.view.Gravity.START
         // 默认字体跟随设置；由调用方也可覆盖 typeface
         basePaint.typeface = try { Fonts.typeface(context, Settings.editorFont()) } catch (_: Throwable) { Typeface.DEFAULT }
+        typeface = basePaint.typeface
         basePaint.color = try { Themes.color(context, R.attr.cInk) } catch (_: Throwable) { Color.BLACK }
         rebuildHelpers()
         addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                if (suppressBurnFx || s == null) return
+                if (count > after && count <= 60 && start >= 0 && start + count <= s.length) {
+                    try {
+                        val res = buildLayout()
+                        if (res != null) {
+                            val items = ArrayList<BurnFx.GlyphPos>()
+                            val end = minOf(start + count, start + 12)
+                            for (off in start until end) {
+                                val c = res.caretAt(off) ?: continue
+                                if (c.pageIndex != visiblePage) continue
+                                var scale = 1f
+                                if (s is Spanned) {
+                                    val spans = s.getSpans(off, (off + 1).coerceAtMost(s.length), android.text.style.RelativeSizeSpan::class.java)
+                                    for (sp in spans) scale *= sp.sizeChange
+                                }
+                                val size = baseFontPx * scale.coerceIn(0.3f, 4f)
+                                val cx = paddingLeft + c.x
+                                val cy = paddingTop + c.top + (c.bottom - c.top) / 2f
+                                items.add(BurnFx.GlyphPos(cx, cy, size))
+                            }
+                            if (items.isNotEmpty()) {
+                                pendingBurn = s.subSequence(start, (start + items.size).coerceAtMost(s.length)).toString() to items
+                            }
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 invalidateLayout()
+                val pb = pendingBurn
+                pendingBurn = null
+                if (pb != null && !suppressBurnFx) {
+                    burnFx.fireAt(pb.first, pb.second)
+                }
             }
             override fun afterTextChanged(s: Editable?) {
                 invalidateLayout()
@@ -264,6 +301,7 @@ class FlowEditorView @JvmOverloads constructor(
         drawElementSelection(canvas, res, page)
         drawCaret(canvas, res, page, idx, t)
         canvas.restore()
+        if (burnFx.draw(canvas)) postInvalidateOnAnimation()
     }
 
 
@@ -879,6 +917,7 @@ class FlowEditorView @JvmOverloads constructor(
     /** 修改正文字体（从外观设置选字体时同步）。 */
     fun setEditorTypeface(tf: android.graphics.Typeface?) {
         basePaint.typeface = tf
+        typeface = tf
         rebuildHelpers()
         requestLayout()
         invalidate()

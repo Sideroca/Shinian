@@ -63,6 +63,19 @@ class BurnFx(private val host: TextView) {
         }
     }
 
+
+    data class GlyphPos(val x: Float, val y: Float, val size: Float)
+
+    /** 给 FlowLayout 等自定义排版用：直接按字符位置列表点火。 */
+    fun fireAt(snippet: String, items: List<GlyphPos>) {
+        if (snippet.isEmpty() || items.isEmpty()) return
+        val count = minOf(snippet.length, items.size, MAX_CHARS)
+        for (i in 0 until count) {
+            val it = items[i]
+            spawnOne(snippet[i], it.x, it.y, it.size.coerceIn(4f, 400f), i * 0.035f)
+        }
+    }
+
     /**
      * 那个字**真正**的字号 = 基准 × 它身上所有 [RelativeSizeSpan] 的倍数。
      *

@@ -964,7 +964,9 @@ class FlowEditActivity : AppCompatActivity() {
         restoring = true
         try {
             val t = android.text.SpannableStringBuilder(snap.text)
+            editor.suppressBurnFx = true
             editor.setText(t)
+            editor.suppressBurnFx = false
             val a = snap.selStart.coerceIn(0, t.length)
             val b = snap.selEnd.coerceIn(0, t.length)
             editor.setSelection(a, b)
