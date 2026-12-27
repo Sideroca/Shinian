@@ -119,7 +119,7 @@ object RichText {
                     is ParagraphSizeHintSpan -> arr.put(entry("PS", st, en, s.size))
                     is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
                     is FlowGifSpan -> arr.put(gifEntry("GIF", st, en, s.widthPx, s.path, s.mode, s.lines))
-                    is FlowVideoSpan -> arr.put(gifEntry("VIDEO", st, en, s.widthPx, s.path, s.mode, s.lines))
+                    is FlowVideoSpan -> arr.put(videoEntry(st, en, s.widthPx, s.path, s.mode, s.lines, s.rotationOffsetDeg()))
                     is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density), s.title))
                     is MathSpan -> arr.put(mathEntry(st, en, s.latex, s.display))
                 }
@@ -145,6 +145,12 @@ object RichText {
         a.put(path)
         a.put(mode)
         a.put(lines.toDouble())
+        return a
+    }
+
+    private fun videoEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float, rotationOffset: Int): JSONArray {
+        val a = gifEntry("VIDEO", start, end, w, path, mode, lines)
+        a.put(rotationOffset)
         return a
     }
 
@@ -363,9 +369,10 @@ object RichText {
                         val path = e.optString(4)
                         val mode = e.optString(5, Doc.FloatMode.INLINE)
                         val lines = e.optDouble(6, 0.0).toFloat()
+                        val rotOffset = e.optInt(7, 0)
                         if (w > 0 && path.isNotEmpty() && java.io.File(path).exists()) {
                             sb.setSpan(
-                                FlowVideoSpan(path, w, mode, lines),
+                                FlowVideoSpan(path, w, mode, lines, rotOffset),
                                 st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                         }

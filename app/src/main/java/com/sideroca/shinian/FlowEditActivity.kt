@@ -50,6 +50,16 @@ class FlowEditActivity : AppCompatActivity() {
         val widthPx: Float,
         val mode: String
     )
+    private data class EditState(
+        val noteId: Long,
+        val undo: List<Snapshot>,
+        val redo: List<Snapshot>,
+        val selStart: Int,
+        val selEnd: Int,
+        val scrollY: Int,
+        val visiblePage: Int,
+        val restPaused: Boolean
+    )
     private data class Snapshot(
         val text: android.text.SpannableStringBuilder,
         val selStart: Int,
@@ -80,6 +90,7 @@ class FlowEditActivity : AppCompatActivity() {
     private var pendingTargetPage = -1
     private var selectionMenuPopup: android.widget.PopupWindow? = null
     private var restVideoPaused = false
+    private var restoredState: EditState? = null
     private var lookBar: LookBar? = null
     private val lastFolds = HashMap<FoldSpan, Int>()
     private var foldFixing = false
@@ -132,6 +143,9 @@ class FlowEditActivity : AppCompatActivity() {
         note = n
         noteWall = n.wall
         extraJson = RichText.extractExtra(n.content)
+        (lastCustomNonConfigurationInstance as? EditState)?.let {
+            if (it.noteId == noteId) restoredState = it
+        }
 
         val ink = Themes.color(this, R.attr.cInk)
         val sub = Themes.color(this, R.attr.cSub)
@@ -424,19 +438,33 @@ class FlowEditActivity : AppCompatActivity() {
         openedId = noteId
         openedTitle = note.title
         openedContent = note.content
-        // 跨进出撤销：把上次离开前的状态放到撤销栈底
-        try {
-            Settings.prevNoteContent(noteId)?.let { pc ->
-                val parsedPrev = RichText.fromJsonOrNull(this, pc, d)
-                val prevText = if (parsedPrev != null) SpannableStringBuilder(parsedPrev) else SpannableStringBuilder(RichText.rawText(pc))
-                val states = ArrayList<MediaState>()
-                for (m in prevText.getSpans(0, prevText.length, FlowElementSpan::class.java)) {
-                    states.add(MediaState(m, m.flowWidthPx(), m.flowMode()))
+        val retained = restoredState
+        if (retained != null) {
+            // 横屏/分屏等配置变化重建：恢复撤销栈、选区、滚动位置、当前页与页内播放状态
+            undoStack.clear(); redoStack.clear()
+            undoStack.addAll(retained.undo)
+            redoStack.addAll(retained.redo)
+            val len = editor.text?.length ?: 0
+            editor.setSelection(retained.selStart.coerceIn(0, len), retained.selEnd.coerceIn(0, len))
+            editor.setVisiblePage(retained.visiblePage)
+            restVideoPaused = retained.restPaused
+            val targetScroll = retained.scrollY
+            scrollView.post { scrollView.scrollTo(0, targetScroll) }
+        } else {
+            // 跨进出撤销：把上次离开前的状态放到撤销栈底
+            try {
+                Settings.prevNoteContent(noteId)?.let { pc ->
+                    val parsedPrev = RichText.fromJsonOrNull(this, pc, d)
+                    val prevText = if (parsedPrev != null) SpannableStringBuilder(parsedPrev) else SpannableStringBuilder(RichText.rawText(pc))
+                    val states = ArrayList<MediaState>()
+                    for (m in prevText.getSpans(0, prevText.length, FlowElementSpan::class.java)) {
+                        states.add(MediaState(m, m.flowWidthPx(), m.flowMode()))
+                    }
+                    undoStack.addLast(Snapshot(prevText, 0, 0, states, Settings.prevNoteTitle(noteId) ?: note.title))
+                    Settings.setPrevNote(noteId, null, null)
                 }
-                undoStack.addLast(Snapshot(prevText, 0, 0, states, Settings.prevNoteTitle(noteId) ?: note.title))
-                Settings.setPrevNote(noteId, null, null)
-            }
-        } catch (e: Throwable) { Logs.w("FlowEditActivity", "读取上次撤销快照失败: ${e.message}") }
+            } catch (e: Throwable) { Logs.w("FlowEditActivity", "读取上次撤销快照失败: ${e.message}") }
+        }
         pageHost.postDelayed({ updateRestMedia(); try { if (::magic.isInitialized) magic.enterRest() } catch (_: Throwable) {} }, 220L)
     }
 
@@ -1936,6 +1964,25 @@ class FlowEditActivity : AppCompatActivity() {
             box.addView(play, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8f) })
+            val rotate = TextView(this).apply {
+                text = "↻ 旋转 90°（当前 ${element.rotation}°）"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
+                setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
+                setBackgroundResource(R.drawable.bg_btn_line)
+                setOnClickListener {
+                    element.rotateBy90()
+                    editor.refreshFlowLayout()
+                    scheduleSave()
+                    pageHost.post { if (!pageTurning) updateRestMedia() }
+                    Toast.makeText(this@FlowEditActivity, "已旋转为 ${element.rotation}°", Toast.LENGTH_SHORT).show()
+                    dlgRefForElement?.dismiss()
+                }
+            }
+            box.addView(rotate, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8f) })
         }
         val label = TextView(this).apply {
             text = "面积 100%（宽高同步）"
@@ -2985,6 +3032,20 @@ class FlowEditActivity : AppCompatActivity() {
         }
     }
 
+    override fun onRetainCustomNonConfigurationInstance(): Any? {
+        if (!::editor.isInitialized) return null
+        return EditState(
+            noteId,
+            undoStack.toList(),
+            redoStack.toList(),
+            editor.selectionStart,
+            editor.selectionEnd,
+            if (::scrollView.isInitialized) scrollView.scrollY else 0,
+            editor.visiblePage,
+            restVideoPaused
+        )
+    }
+
     override fun onPause() {
         dismissSelectionMenu()
         try { if (::magic.isInitialized) magic.onPause() } catch (_: Throwable) {}
@@ -2992,7 +3053,7 @@ class FlowEditActivity : AppCompatActivity() {
         if (wallVideoPath != null) VideoPlayback.setPlaying(backgroundOwner(), false)
         // 内容变了 → 留下“打开时的样子”，下次进来能撤回上次修改
         try {
-            if (openedId > 0 && openedContent != null && ::editor.isInitialized) {
+            if (!isChangingConfigurations && openedId > 0 && openedContent != null && ::editor.isInitialized) {
                 val nowContent = RichText.toJsonKeeping(editor.text ?: "", d, extraJson)
                 if (nowContent != openedContent) {
                     Settings.setPrevNote(openedId, openedTitle ?: titleView.text.toString(), openedContent)

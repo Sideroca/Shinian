@@ -642,9 +642,9 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(prog.uTexMatrix, 1, false, slot.texMatrix, 0)
         val c = m.crop()
         GLES20.glUniform4f(prog.uCrop, c[0], c[1], c[2], c[3])
-        // Android MediaPlayer + SurfaceTexture 输出的帧已按视频 metadata 摆正，
-        // 这里再按 rotation 反旋转会二次翻转（L25 里静止首帧正常、GL live 层倒置）。
-        GLES20.glUniform1f(prog.uRotation, 0f)
+        // MediaCodec 解出的是编码原始帧（不含容器 rotation），这里统一按 metadata + 用户偏移旋转
+        var deg = ((m.rotation % 360) + 360) % 360
+        GLES20.glUniform1f(prog.uRotation, deg.toFloat())
         GLES20.glUniform1f(prog.uGrainScale, 1f / 220f)
         GLES20.glUniform4f(prog.uShadow, foldX, shadowW, shadowStrength, shadowMode)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

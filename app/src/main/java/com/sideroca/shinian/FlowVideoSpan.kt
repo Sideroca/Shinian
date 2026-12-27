@@ -12,22 +12,29 @@ import android.text.style.ReplacementSpan
 
 /**
  * 正文里的视频元素（B 方案）：
- *  - 作为 FlowElementSpan 参与单文字流排版（随文/左浮/右浮/居中、可调宽）
- *  - 用 MediaMetadataRetriever 取首帧与宽高比，绘制缩略图 + 播放按钮
- *  - 点击由 FlowEditActivity 弹出播放器播放本地文件
- * 后续魔法报纸渲染层会在同一 FlowElementSpan 上画实时视频纹理，不改数据模型。
+ *  - 作为 FlowElementSpan 参与单文字流排版（左浮/右浮/居中、可调宽）
+ *  - 用 MediaMetadataRetriever 取首帧与宽高比；方向元数据 + 用户手动偏移统一成 effectiveRotation
+ *  - 点击由 FlowEditActivity 打开媒体面板（页内播放/暂停/旋转），不再默认全屏播放
+ *
+ * 注意：实时播放层（MediaCodec/MediaExtractor）拿到的是编码原始帧，方向由 shader 统一按
+ * `rotation` 旋转；静态首帧也按同一方向旋转，避免两层方向互相猜。
  */
 class FlowVideoSpan(
     val path: String,
     var widthPx: Int,
     var mode: String = Doc.FloatMode.INLINE,
-    var lines: Float = 0f
+    var lines: Float = 0f,
+    rotationOffsetDeg: Int = 0
 ) : ReplacementSpan(), FlowElementSpan {
 
+    /** 用户手动旋转偏移（0/90/180/270），与文件 metadata rotation 相加。 */
+    private var rotationOffset: Int = normalizeDeg(rotationOffsetDeg)
+    private var baseRotation: Int = 0
+    private var baseFrame: Bitmap? = null
     private var frame: Bitmap? = null
     private var intrinsicW: Int = 16
     private var intrinsicH: Int = 9
-    /** 显示需要的顺时针旋转角度（0/90/180/270） */
+    /** 显示需要的总顺时针旋转角度（metadata + 用户偏移） */
     var rotation: Int = 0
         private set
     private var rawW: Int = 16
@@ -49,49 +56,98 @@ class FlowVideoSpan(
             val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             if (w > 0 && h > 0) { rawW = w; rawH = h }
             val deg = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            rotation = ((deg % 360) + 360) % 360
+            baseRotation = normalizeDeg(deg)
             val f0 = r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             if (f0 != null) {
-                val f = if (rotation != 0) rotateBitmap(f0, rotation) else f0
-                frame = f
-                intrinsicW = f.width
-                intrinsicH = f.height
-                if (rotation == 0 && (w <= 0 || h <= 0)) { rawW = f.width; rawH = f.height }
-            } else if (w > 0 && h > 0) {
-                if (rotation == 90 || rotation == 270) {
-                    intrinsicW = h; intrinsicH = w
+                // 有些 Android/机型/编码组合的 retriever 已经把 90/270 转好了：
+                // 用帧尺寸与 metadata 原始宽高比对，避免第二次旋转。
+                val retrieverAlreadyRotated = (baseRotation == 90 || baseRotation == 270) &&
+                    rawW > 0 && rawH > 0 && rawW != rawH &&
+                    f0.width == rawH && f0.height == rawW
+                val upright: Bitmap
+                if (baseRotation == 0 || retrieverAlreadyRotated) {
+                    upright = f0
                 } else {
-                    intrinsicW = w; intrinsicH = h
+                    val rotated = rotateBitmap(f0, baseRotation)
+                    if (rotated !== f0) { try { f0.recycle() } catch (_: Throwable) {} }
+                    upright = rotated
                 }
+                baseFrame = upright
+                if (baseRotation != 0 && retrieverAlreadyRotated) {
+                    // retriever 已按 metadata 转过；后续 shader 仍用 metadata+offset，
+                    // 但静态/GL 由各自路径保证同方向即可。rawW/H 保持编码尺寸。
+                }
+                if (baseRotation == 0 && (rawW <= 0 || rawH <= 0)) {
+                    rawW = upright.width
+                    rawH = upright.height
+                }
+            } else if (rawW > 0 && rawH > 0) {
+                // no frame; dimensions computed from metadata below
             }
-            if (rawW <= 0 || rawH <= 0) { rawW = intrinsicW; rawH = intrinsicH }
+            if (rawW <= 0 || rawH <= 0) { rawW = 16; rawH = 9 }
+            rebuildDisplayFrame()
         } catch (_: Throwable) {
+            rebuildDisplayFrame()
         } finally {
             try { r?.release() } catch (_: Throwable) {}
         }
     }
 
+    private fun normalizeDeg(d: Int): Int = ((d % 360) + 360) % 360
 
     private fun rotateBitmap(src: Bitmap, degrees: Int): Bitmap {
-        if (degrees % 360 == 0) return src
-        val m = android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }
+        val d = normalizeDeg(degrees)
+        if (d == 0) return src
+        val m = android.graphics.Matrix().apply { postRotate(d.toFloat()) }
         val out = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
-        if (out !== src) {
-            try { src.recycle() } catch (_: Throwable) {}
-        }
         return out
     }
 
+    private fun rebuildDisplayFrame() {
+        val old = frame
+        val base = baseFrame
+        val off = rotationOffset
+        rotation = normalizeDeg(baseRotation + off)
+        if (base != null) {
+            frame = if (off == 0) base else rotateBitmap(base, off)
+            intrinsicW = frame!!.width.coerceAtLeast(1)
+            intrinsicH = frame!!.height.coerceAtLeast(1)
+            if (old != null && old !== base && old !== frame) {
+                try { old.recycle() } catch (_: Throwable) {}
+            }
+        } else {
+            val rotate90 = rotation == 90 || rotation == 270
+            intrinsicW = if (rotate90) rawH else rawW
+            intrinsicH = if (rotate90) rawW else rawH
+            if (old != null) {
+                try { old.recycle() } catch (_: Throwable) {}
+                frame = null
+            }
+        }
+    }
+
+    /** 手动旋转当前视频 90°；静态与 live 共用 rotation。 */
+    fun rotateBy90() {
+        rotationOffset = normalizeDeg(rotationOffset + 90)
+        rebuildDisplayFrame()
+    }
+
+    fun rotationOffsetDeg(): Int = rotationOffset
+
     fun aspectRatio(): Float = intrinsicH.toFloat() / intrinsicW.coerceAtLeast(1)
     fun mediaSize(): Pair<Int, Int> = intrinsicW.coerceAtLeast(1) to intrinsicH.coerceAtLeast(1)
-    /** 编码帧原始宽高（未按 rotation 旋转）；GL 的 SurfaceTexture 缓冲尺寸用这个。 */
+    /** 编码帧原始宽高（未旋转）；供 MediaCodec/GL 缓冲尺寸参考。 */
     fun bufferSize(): Pair<Int, Int> = rawW.coerceAtLeast(1) to rawH.coerceAtLeast(1)
     private fun targetHeight(): Int =
         (widthPx.toFloat() * intrinsicH / intrinsicW.coerceAtLeast(1)).toInt().coerceAtLeast(1)
 
     fun release() {
-        try { frame?.recycle() } catch (_: Throwable) {}
+        val f = frame
+        val b = baseFrame
+        if (f != null && f !== b) { try { f.recycle() } catch (_: Throwable) {} }
+        if (b != null) { try { b.recycle() } catch (_: Throwable) {} }
         frame = null
+        baseFrame = null
     }
 
     override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
@@ -143,7 +199,7 @@ class FlowVideoSpan(
             boxPaint.color = 0xFF2A2A2A.toInt()
             canvas.drawRoundRect(dst.apply { set(left, top, right, bottom) }, 6f, 6f, boxPaint)
         }
-        // 中央播放按钮
+        // 中央播放按钮（静态兜底；live 层可用时上层会遮住）
         val r = minOf(w, h) * 0.16f
         val cx = (left + right) / 2f
         val cy = (top + bottom) / 2f

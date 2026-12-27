@@ -8,6 +8,9 @@ import android.graphics.SurfaceTexture
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.media.MediaPlayer
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLUtils
@@ -73,7 +76,9 @@ class VideoSlot(
     var texId: Int = 0
     var surfaceTexture: SurfaceTexture? = null
     var surface: Surface? = null
-    var player: MediaPlayer? = null
+    @Volatile var worker: Thread? = null
+    @Volatile var released: Boolean = false
+    @Volatile var paused: Boolean = false
     val texMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
     @Volatile var frameAvailable: Boolean = false
     @Volatile var prepared: Boolean = false
@@ -142,12 +147,11 @@ object LiveMedia {
     }
 
     fun releaseVideoOnGl(slot: VideoSlot) {
+        // 只删 GL 纹理并通知解码线程停；Surface/SurfaceTexture 在 main 线程 join 线程后释放，避免解码中释放 Surface 崩溃
+        slot.released = true
+        try { slot.worker?.interrupt() } catch (_: Throwable) {}
         if (slot.texId != 0) GLES20.glDeleteTextures(1, intArrayOf(slot.texId), 0)
         slot.texId = 0
-        try { slot.surfaceTexture?.release() } catch (_: Throwable) {}
-        slot.surfaceTexture = null
-        try { slot.surface?.release() } catch (_: Throwable) {}
-        slot.surface = null
         slot.hasFrame = false
     }
 
@@ -196,53 +200,134 @@ object LiveMedia {
 
     // ───────────────────────────── 主线程 ─────────────────────────────
 
-    /** 创建/准备 MediaPlayer 并开始播放。Surface 来自 GL 线程建好的 SurfaceTexture。 */
+    /**
+     * 用 MediaExtractor + MediaCodec 直接解码视频轨道到 SurfaceTexture（只解画面，静音）。
+     * 解码器输出的是编码原始帧（不含容器 rotation metadata），因此方向完全由我们在 shader 中
+     * 按「metadata + 用户手动旋转偏移」决定，不再依赖 MediaPlayer 是否替我们旋转。
+     */
     fun startVideoOnMain(slot: VideoSlot) {
-        val surface = slot.surface ?: return
-        try {
-            val mp = MediaPlayer()
-            slot.player = mp
-            mp.setDataSource(slot.path)
-            mp.setSurface(surface)
-            mp.isLooping = slot.loop
-            val v = slot.volume.coerceIn(0f, 1f)
-            mp.setVolume(v, v)
-            mp.setOnPreparedListener {
-                slot.prepared = true
-                try { it.start() } catch (_: Throwable) {}
-            }
-            mp.setOnErrorListener { _, what, extra ->
-                slot.failed = true
-                Logs.w("LiveMedia", "视频播放错误 path=${slot.path} what=$what extra=$extra")
-                true
-            }
-            mp.setOnCompletionListener { slot.prepared = false }
-            mp.prepareAsync()
-        } catch (e: Throwable) {
+        if (slot.released || slot.worker != null) return
+        if (slot.surface == null) return
+        val t = Thread({ runVideoDecoder(slot) }, "FlowVideo-${slot.key.hashCode()}")
+        t.isDaemon = true
+        slot.worker = t
+        try { t.start() } catch (e: Throwable) {
             slot.failed = true
-            Logs.e("LiveMedia", e, "视频开始失败 path=${slot.path}")
+            Logs.e("LiveMedia", e, "视频解码线程启动失败 path=${slot.path}")
+        }
+    }
+
+    private fun runVideoDecoder(slot: VideoSlot) {
+        var extractor: MediaExtractor? = null
+        var codec: MediaCodec? = null
+        try {
+            var firstLoop = true
+            while (!slot.released) {
+                extractor?.release(); extractor = null
+                codec?.let { try { it.stop() } catch (_: Throwable) {}; try { it.release() } catch (_: Throwable) {} }; codec = null
+                val ex = MediaExtractor()
+                extractor = ex
+                ex.setDataSource(slot.path)
+                var trackIndex = -1
+                var mime: String? = null
+                for (i in 0 until ex.trackCount) {
+                    val fmt = ex.getTrackFormat(i)
+                    val m = fmt.getString(MediaFormat.KEY_MIME)
+                    if (m != null && m.startsWith("video/")) {
+                        trackIndex = i; mime = m; break
+                    }
+                }
+                if (trackIndex < 0 || mime == null) {
+                    slot.failed = true
+                    Logs.w("LiveMedia", "找不到视频轨道 path=${slot.path}")
+                    return
+                }
+                ex.selectTrack(trackIndex)
+                val format = ex.getTrackFormat(trackIndex)
+                val dec = MediaCodec.createDecoderByType(mime)
+                codec = dec
+                dec.configure(format, slot.surface, null, 0)
+                dec.start()
+                slot.prepared = true
+                if (firstLoop) {
+                    firstLoop = false
+                    // prepare 完成后再检查暂停状态
+                }
+                val info = MediaCodec.BufferInfo()
+                var inputDone = false
+                var outputDone = false
+                while (!slot.released && !outputDone) {
+                    if (slot.paused) {
+                        try { Thread.sleep(12) } catch (_: InterruptedException) { return }
+                        continue
+                    }
+                    var progressed = false
+                    if (!inputDone) {
+                        val inIdx = try { dec.dequeueInputBuffer(8_000) } catch (_: Throwable) { -1 }
+                        if (inIdx >= 0) {
+                            val buf = dec.getInputBuffer(inIdx)
+                            val sampleSize = if (buf != null) ex.readSampleData(buf, 0) else -1
+                            if (sampleSize < 0) {
+                                try { dec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM) } catch (_: Throwable) {}
+                                inputDone = true
+                            } else {
+                                val pts = ex.sampleTime
+                                try {
+                                    dec.queueInputBuffer(inIdx, 0, sampleSize, pts, 0)
+                                    ex.advance()
+                                } catch (_: Throwable) { slot.failed = true; return }
+                                progressed = true
+                            }
+                        }
+                    }
+                    val outIdx = try { dec.dequeueOutputBuffer(info, if (inputDone) 8_000 else 0) } catch (_: Throwable) { -1 }
+                    when {
+                        outIdx >= 0 -> {
+                            val render = info.size > 0 && !slot.released
+                            try { dec.releaseOutputBuffer(outIdx, render) } catch (_: Throwable) {}
+                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                            progressed = true
+                        }
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {}
+                        else -> {}
+                    }
+                    if (!progressed) {
+                        try { Thread.sleep(1) } catch (_: InterruptedException) { return }
+                    }
+                }
+                if (slot.released || !slot.loop) break
+            }
+        } catch (e: InterruptedException) {
+            // release
+        } catch (e: Throwable) {
+            if (!slot.released) {
+                slot.failed = true
+                Logs.e("LiveMedia", e, "视频解码失败 path=${slot.path}")
+            }
+        } finally {
+            slot.prepared = false
+            try { codec?.stop() } catch (_: Throwable) {}
+            try { codec?.release() } catch (_: Throwable) {}
+            try { extractor?.release() } catch (_: Throwable) {}
         }
     }
 
     fun setVideoPausedOnMain(slot: VideoSlot, paused: Boolean) {
-        val mp = slot.player ?: return
-        try {
-            if (paused) {
-                if (mp.isPlaying) mp.pause()
-            } else {
-                if (!mp.isPlaying) mp.start()
-            }
-        } catch (_: Throwable) {}
+        slot.paused = paused
     }
 
     fun releaseVideoOnMain(slot: VideoSlot) {
-        val mp = slot.player
-        slot.player = null
+        slot.released = true
+        slot.paused = false
+        val t = slot.worker
+        slot.worker = null
+        try { t?.interrupt() } catch (_: Throwable) {}
+        try { t?.join(450) } catch (_: Throwable) {}
+        try { slot.surface?.release() } catch (_: Throwable) {}
+        slot.surface = null
+        try { slot.surfaceTexture?.release() } catch (_: Throwable) {}
+        slot.surfaceTexture = null
         slot.prepared = false
-        if (mp != null) {
-            try { mp.reset() } catch (_: Throwable) {}
-            try { mp.release() } catch (_: Throwable) {}
-        }
     }
 
     fun loadGifOnMain(slot: GifSlot, onDirty: () -> Unit) {
