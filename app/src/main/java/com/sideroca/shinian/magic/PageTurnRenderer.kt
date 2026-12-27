@@ -682,7 +682,7 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
     private fun ensureVideo(m: LiveMediaSpec): VideoSlot? {
         var slot = videos[m.key]
         if (slot == null) {
-            slot = VideoSlot(m.key, m.path, m.mediaW, m.mediaH, m.loop, m.volume)
+            slot = VideoSlot(m.key, m.path, m.mediaW, m.mediaH, m.loop, m.volume, m.bufferW, m.bufferH)
             videos[m.key] = slot
             LiveMedia.createVideoOnGl(slot) { cb.requestRender() }
             cb.postToMain { LiveMedia.startVideoOnMain(slot) }

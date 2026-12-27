@@ -40,7 +40,10 @@ class LiveMediaSpec(
     val loop: Boolean = true,
     val volume: Float = 0f,
     /** 视频编码方向（顺时针旋转角度 0/90/180/270）；外纹理采样前需按它反向旋转 UV */
-    val rotation: Int = 0
+    val rotation: Int = 0,
+    /** 编码帧原始缓冲宽高（未旋转）；SurfaceTexture 默认缓冲尺寸用这个 */
+    val bufferW: Int = mediaW,
+    val bufferH: Int = mediaH
 ) {
     val key: String get() = "$kind:$path"
 
@@ -63,7 +66,8 @@ class LiveMediaSpec(
 /** 一个正文视频的 live 槽：SurfaceTexture(OES 外纹理) + MediaPlayer。 */
 class VideoSlot(
     val key: String, val path: String, val mediaW: Int, val mediaH: Int,
-    val loop: Boolean, val volume: Float
+    val loop: Boolean, val volume: Float,
+    val bufferW: Int = mediaW, val bufferH: Int = mediaH
 ) {
     var texId: Int = 0
     var surfaceTexture: SurfaceTexture? = null
@@ -110,7 +114,7 @@ object LiveMedia {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         val st = SurfaceTexture(ids[0])
-        st.setDefaultBufferSize(slot.mediaW.coerceAtLeast(1), slot.mediaH.coerceAtLeast(1))
+        st.setDefaultBufferSize(slot.bufferW.coerceAtLeast(1), slot.bufferH.coerceAtLeast(1))
         st.setOnFrameAvailableListener {
             slot.frameAvailable = true
             requestRender()

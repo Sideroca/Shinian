@@ -45,10 +45,16 @@ class FlowEditActivity : AppCompatActivity() {
     private var pendingSave: Runnable? = null
     private var toolbarButtons = ArrayList<TextView>()
     private lateinit var mathRenderer: MathRenderer
+    private data class MediaState(
+        val span: FlowElementSpan,
+        val widthPx: Float,
+        val mode: String
+    )
     private data class Snapshot(
         val text: android.text.SpannableStringBuilder,
         val selStart: Int,
-        val selEnd: Int
+        val selEnd: Int,
+        val mediaStates: List<MediaState> = emptyList()
     )
     private val undoStack = ArrayDeque<Snapshot>()
     private val redoStack = ArrayDeque<Snapshot>()
@@ -71,6 +77,7 @@ class FlowEditActivity : AppCompatActivity() {
     private var pageTurning = false
     private lateinit var magic: MagicPaperView
     private var pendingTargetPage = -1
+    private var selectionMenuPopup: android.widget.PopupWindow? = null
     private val wallPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) setWallpaperFromUri(uri)
     }
@@ -280,6 +287,11 @@ class FlowEditActivity : AppCompatActivity() {
             onElementResized = { scheduleSave() }
             onReplacementTap = { handleReplacementTap(it) }
             onPageTurn = { next -> turnPage(next) }
+            onSelectionSettled = { showSelectionMenuForSelection() }
+            onSelectionChangedCallback = {
+                val (sa, sb) = editor.selectedRange()
+                if (sa == sb) dismissSelectionMenu()
+            }
             try {
                 val style = Settings.cursorStyle()
                 if (style != "default" && style != "line") {
@@ -791,10 +803,13 @@ class FlowEditActivity : AppCompatActivity() {
             dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
             dialog.setContentView(container, android.view.ViewGroup.LayoutParams(dw.toInt(), dh.toInt()))
             var player: android.media.MediaPlayer? = null
+            var mediaSurface: android.view.Surface? = null
             fun releasePlayer() {
                 try { player?.reset() } catch (_: Throwable) {}
                 try { player?.release() } catch (_: Throwable) {}
                 player = null
+                try { mediaSurface?.release() } catch (_: Throwable) {}
+                mediaSurface = null
             }
             tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
@@ -802,7 +817,9 @@ class FlowEditActivity : AppCompatActivity() {
                         val mp = android.media.MediaPlayer()
                         player = mp
                         mp.setDataSource(file.absolutePath)
-                        mp.setSurface(android.view.Surface(st))
+                        val surf = android.view.Surface(st)
+                        mediaSurface = surf
+                        mp.setSurface(surf)
                         mp.isLooping = true
                         mp.setVolume(1f, 1f)
                         mp.setOnPreparedListener { p -> try { p.start() } catch (_: Throwable) {} }
@@ -912,6 +929,8 @@ class FlowEditActivity : AppCompatActivity() {
         val minW = dp(24f)
         val origW = element.flowWidthPx()
         val origMode = element.flowMode()
+        val beforeSnap = takeSnapshot()
+        var changed = false
 
         var dlgRefForElement: android.app.AlertDialog? = null
         val box = LinearLayout(this).apply {
@@ -959,8 +978,14 @@ class FlowEditActivity : AppCompatActivity() {
             progress = (((origW - minW) / (maxW - minW).toFloat().coerceAtLeast(1f)) * 1000).toInt().coerceIn(0, 1000)
         }
         box.addView(seek)
-        val modes = arrayOf(Doc.FloatMode.INLINE, Doc.FloatMode.LEFT, Doc.FloatMode.RIGHT, Doc.FloatMode.CENTER)
-        val names = arrayOf("随文", "左浮", "右浮", "居中")
+        val modes = if (element is FlowVideoSpan)
+            arrayOf(Doc.FloatMode.LEFT, Doc.FloatMode.RIGHT, Doc.FloatMode.CENTER)
+        else
+            arrayOf(Doc.FloatMode.INLINE, Doc.FloatMode.LEFT, Doc.FloatMode.RIGHT, Doc.FloatMode.CENTER)
+        val names = if (element is FlowVideoSpan)
+            arrayOf("左浮", "右浮", "居中")
+        else
+            arrayOf("随文", "左浮", "右浮", "居中")
         val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val modeBtns = ArrayList<TextView>()
         for (i in modes.indices) {
@@ -972,6 +997,7 @@ class FlowEditActivity : AppCompatActivity() {
                 setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
                 setBackgroundResource(R.drawable.bg_btn_line)
                 setOnClickListener {
+                    changed = true
                     element.flowSetMode(modes[i])
                     editor.refreshFlowLayout()
                     scheduleSave()
@@ -986,10 +1012,14 @@ class FlowEditActivity : AppCompatActivity() {
         box.addView(modeRow, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8f) })
-        updateModeButtons(modeBtns, names, modes, origMode)
+        val activeOrigin = if (element is FlowVideoSpan && origMode == Doc.FloatMode.INLINE)
+            Doc.FloatMode.LEFT else origMode
+        updateModeButtons(modeBtns, names, modes, activeOrigin)
 
         seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                changed = true
                 val w = minW + (maxW - minW) * progress / 1000f
                 element.flowSetWidthPx(w)
                 label.text = "宽度 ${w.toInt()} px"
@@ -1005,10 +1035,18 @@ class FlowEditActivity : AppCompatActivity() {
             editor.refreshFlowLayout()
         }
 
+        val dlgTitle = when (element) {
+            is FlowVideoSpan -> "视频"
+            is FlowGifSpan -> "动态图"
+            else -> "图片"
+        }
         val dlg = android.app.AlertDialog.Builder(this)
-            .setTitle("图片 / 动态图")
+            .setTitle(dlgTitle)
             .setView(box)
-            .setPositiveButton("完成") { _, _ -> scheduleSave() }
+            .setPositiveButton("完成") { _, _ ->
+                if (changed) beforeSnap?.let { pushUndo(it) }
+                scheduleSave()
+            }
             .setNegativeButton("取消") { _, _ -> restore() }
             .setNeutralButton("删除", null)
             .create()
@@ -1039,11 +1077,293 @@ class FlowEditActivity : AppCompatActivity() {
         }
     }
 
+    // ───────────────────────── 选区菜单 / 复制 / 分享 / 删除 ─────────────────────────
+
+    private fun dismissSelectionMenu() {
+        try { selectionMenuPopup?.dismiss() } catch (_: Throwable) {}
+        selectionMenuPopup = null
+    }
+
+    private fun showSelectionMenuForSelection() {
+        val (a, b) = editor.selectedRange()
+        if (b <= a) return
+        val mediaOnly = editor.selectedMediaOnly()
+        // 纯文字选区先不弹操作条（避免挡住格式栏）；选区覆盖到媒体才弹复制/分享/改尺寸
+        val hasMedia = mediaOnly != null || try {
+            editor.text?.getSpans(a, b, FlowElementSpan::class.java)?.any {
+                val ss = editor.text?.getSpanStart(it) ?: -1
+                val se = editor.text?.getSpanEnd(it) ?: -1
+                ss < b && se > a
+            } == true
+        } catch (_: Throwable) { false }
+        if (!hasMedia) return
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add("复制" to {
+            dismissSelectionMenu()
+            copyFlowSelection(a, b, mediaOnly)
+        })
+        items.add("分享" to {
+            dismissSelectionMenu()
+            shareFlowSelection(a, b, mediaOnly)
+        })
+        if (mediaOnly != null) {
+            items.add("改尺寸" to {
+                dismissSelectionMenu()
+                editor.selectElement(mediaOnly)
+                showElementDialog(mediaOnly)
+            })
+        }
+        items.add("删除" to {
+            dismissSelectionMenu()
+            deleteFlowSelection(a, b)
+        })
+        showSelectionActionBar(items, editor.selectionScreenRect())
+    }
+
+    private fun showSelectionActionBar(
+        items: List<Pair<String, () -> Unit>>,
+        anchor: android.graphics.RectF?
+    ) {
+        dismissSelectionMenu()
+        val ink = try { Themes.color(this, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK }
+        val root = FrameLayout(this)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_card)
+            setPadding(dp(5f), dp(3f), dp(5f), dp(3f))
+            elevation = dp(8f).toFloat()
+            isClickable = true
+            setOnClickListener { }
+        }
+        for ((label, action) in items) {
+            val btn = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(ink)
+                setPadding(dp(11f), dp(8f), dp(11f), dp(8f))
+                setOnClickListener { action() }
+            }
+            card.addView(btn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        val cardLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+        root.addView(card, cardLp)
+        var popup: android.widget.PopupWindow? = null
+        root.isClickable = true
+        root.setOnClickListener { popup?.dismiss() }
+        popup = android.widget.PopupWindow(
+            root,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            false
+        ).apply {
+            isOutsideTouchable = false
+            isClippingEnabled = false
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        }
+        selectionMenuPopup = popup
+        popup.setOnDismissListener { if (selectionMenuPopup === popup) selectionMenuPopup = null }
+        editor.post {
+            val sw = resources.displayMetrics.widthPixels
+            val sh = resources.displayMetrics.heightPixels
+            val margin = dp(8f)
+            card.measure(
+                View.MeasureSpec.makeMeasureSpec((sw - margin * 2).coerceAtLeast(1), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val cw = card.measuredWidth
+            val ch = card.measuredHeight
+            val ax = anchor?.centerX() ?: (sw / 2f)
+            val x = (ax - cw / 2f).toInt().coerceIn(margin, (sw - cw - margin).coerceAtLeast(margin))
+            val yBelow = ((anchor?.bottom ?: (sh / 2f)) + dp(8f)).toInt()
+            val yAbove = ((anchor?.top ?: (sh / 2f)) - ch - dp(8f)).toInt()
+            var y = if (yBelow + ch <= sh - margin) yBelow else yAbove
+            y = y.coerceIn(dp(26f), (sh - ch - margin).coerceAtLeast(dp(26f)))
+            cardLp.leftMargin = x
+            cardLp.topMargin = y
+            card.layoutParams = cardLp
+            try { popup.showAtLocation(editor, Gravity.NO_GRAVITY, 0, 0) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun mediaPathOf(e: FlowElementSpan): String? = when (e) {
+        is RichImageSpan -> e.path
+        is FlowVideoSpan -> e.path
+        is FlowGifSpan -> e.path
+        else -> null
+    }
+
+    private fun mediaMimeOf(e: FlowElementSpan, path: String): String {
+        val ext = path.substringAfterLast('.', "").lowercase()
+        return when {
+            e is FlowVideoSpan -> when (ext) {
+                "webm" -> "video/webm"
+                "mkv" -> "video/x-matroska"
+                "3gp" -> "video/3gpp"
+                else -> "video/mp4"
+            }
+            e is FlowGifSpan -> when (ext) {
+                "webp" -> "image/webp"
+                "png" -> "image/apng"
+                else -> "image/gif"
+            }
+            else -> "image/png"
+        }
+    }
+
+    private fun copyMediaToShareCache(e: FlowElementSpan, path: String): java.io.File? {
+        val src = java.io.File(path)
+        if (!src.exists() || src.length() <= 0L) return null
+        val ext = src.extension.ifBlank { "bin" }
+        val out = java.io.File(cacheDir, "share_media_" + System.currentTimeMillis() + "." + ext)
+        try {
+            src.inputStream().use { ins -> out.outputStream().use { os -> ins.copyTo(os) } }
+            return out
+        } catch (_: Throwable) {
+            return null
+        }
+    }
+
+    private fun flowSelectionPlainText(a: Int, b: Int): String {
+        val t = editor.text ?: return ""
+        val s = a.coerceIn(0, t.length)
+        val e = b.coerceIn(s, t.length)
+        val sb = StringBuilder()
+        var i = s
+        while (i < e) {
+            val ch = t[i]
+            if (ch == Doc.PH) {
+                val spans = t.getSpans(i, (i + 1).coerceAtMost(t.length), FlowElementSpan::class.java)
+                val el = spans.firstOrNull { t.getSpanStart(it) <= i && i < t.getSpanEnd(it) }
+                sb.append(when (el) {
+                    is FlowVideoSpan -> "［视频］"
+                    is FlowGifSpan -> "［动图］"
+                    is RichImageSpan -> "［图片］"
+                    else -> "［媒体］"
+                })
+                i = if (el != null) t.getSpanEnd(el).coerceAtLeast(i + 1) else i + 1
+                continue
+            }
+            if (ch == RichText.FOLD_MARK) {
+                sb.append("［折叠］")
+            } else if (ch == RichText.MATH_MARK) {
+                val m = t.getSpans(i, i + 1, MathSpan::class.java).firstOrNull()
+                sb.append(if (m != null) "$" + m.latex + "$" else "［公式］")
+            } else if (ch == FlowLayout.PAGE_BREAK) {
+                sb.append("\n\n")
+            } else if (ch != Doc.PH) {
+                sb.append(ch)
+            }
+            i++
+        }
+        return sb.toString()
+    }
+
+    private fun copyFlowSelection(a: Int, b: Int, mediaOnly: FlowElementSpan?) {
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            if (mediaOnly != null) {
+                val path = mediaPathOf(mediaOnly) ?: run {
+                    Toast.makeText(this, "没有可复制的媒体文件", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val cacheFile = copyMediaToShareCache(mediaOnly, path) ?: run {
+                    Toast.makeText(this, "媒体文件不存在", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    this, "com.sideroca.shinian.files", cacheFile
+                )
+                val clip = android.content.ClipData.newUri(contentResolver, "拾念媒体", uri)
+                clip.addItem(android.content.ClipData.Item(path))
+                cm.setPrimaryClip(clip)
+                Toast.makeText(this, "已复制媒体", Toast.LENGTH_SHORT).show()
+            } else {
+                val text = flowSelectionPlainText(a, b)
+                if (text.isEmpty()) {
+                    Toast.makeText(this, "选区没有可复制文字", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("拾念", text))
+                Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "复制失败")
+            Toast.makeText(this, "复制失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareFlowSelection(a: Int, b: Int, mediaOnly: FlowElementSpan?) {
+        try {
+            if (mediaOnly != null) {
+                val path = mediaPathOf(mediaOnly)
+                if (path == null) {
+                    Toast.makeText(this, "没有可分享的媒体文件", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val cacheFile = copyMediaToShareCache(mediaOnly, path) ?: run {
+                    Toast.makeText(this, "媒体文件不存在", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    this, "com.sideroca.shinian.files", cacheFile
+                )
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = mediaMimeOf(mediaOnly, path)
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    clipData = android.content.ClipData.newUri(contentResolver, "拾念媒体", uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(android.content.Intent.createChooser(intent, "分享媒体"))
+            } else {
+                val text = flowSelectionPlainText(a, b)
+                if (text.isEmpty()) {
+                    Toast.makeText(this, "选区没有可分享内容", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, text)
+                }
+                startActivity(android.content.Intent.createChooser(intent, "分享"))
+            }
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "分享失败")
+            Toast.makeText(this, "分享失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun deleteFlowSelection(a: Int, b: Int) {
+        val t = editor.text ?: return
+        val s = a.coerceIn(0, t.length)
+        val e = b.coerceIn(s, t.length)
+        if (e <= s) return
+        try {
+            t.getSpans(s, e, FlowGifSpan::class.java).forEach { it.stop() }
+        } catch (_: Throwable) {}
+        try { t.delete(s, e) } catch (_: Throwable) {}
+        editor.clearElementSelection()
+        editor.refreshFlowLayout()
+        scheduleSave()
+    }
+
     private fun takeSnapshot(): Snapshot? {
         val t = editor.text ?: return null
         val s = editor.selectionStart.coerceIn(0, t.length)
         val e = editor.selectionEnd.coerceIn(0, t.length)
-        return Snapshot(android.text.SpannableStringBuilder(t), minOf(s, e), maxOf(s, e))
+        val states = ArrayList<MediaState>()
+        try {
+            for (m in t.getSpans(0, t.length, FlowElementSpan::class.java)) {
+                states.add(MediaState(m, m.flowWidthPx(), m.flowMode()))
+            }
+        } catch (_: Throwable) {}
+        return Snapshot(android.text.SpannableStringBuilder(t), minOf(s, e), maxOf(s, e), states)
     }
 
     private fun pushUndo(snap: Snapshot) {
@@ -1066,6 +1386,12 @@ class FlowEditActivity : AppCompatActivity() {
             editor.suppressBurnFx = false
             val a = snap.selStart.coerceIn(0, t.length)
             val b = snap.selEnd.coerceIn(0, t.length)
+            for (ms in snap.mediaStates) {
+                try {
+                    ms.span.flowSetWidthPx(ms.widthPx)
+                    ms.span.flowSetMode(ms.mode)
+                } catch (_: Throwable) {}
+            }
             editor.setSelection(a, b)
             editor.refreshFlowLayout()
             editor.bindMediaHosts()
@@ -1100,7 +1426,8 @@ class FlowEditActivity : AppCompatActivity() {
                     elL = mr.rect.left, elT = mr.rect.top, elR = mr.rect.right, elB = mr.rect.bottom,
                     clL = mr.clip.left, clT = mr.clip.top, clR = mr.clip.right, clB = mr.clip.bottom,
                     mediaW = mr.mediaW, mediaH = mr.mediaH,
-                    loop = true, volume = 0f, rotation = mr.rotation
+                    loop = true, volume = 0f, rotation = mr.rotation,
+                    bufferW = mr.bufferW, bufferH = mr.bufferH
                 )
             )
         }
@@ -1573,6 +1900,7 @@ class FlowEditActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        dismissSelectionMenu()
         try { if (::magic.isInitialized) magic.onPause() } catch (_: Throwable) {}
         hideHolePreview()
         if (wallVideoPath != null) VideoPlayback.setPlaying(backgroundOwner(), false)

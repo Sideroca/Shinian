@@ -35,6 +35,10 @@ class FlowEditorView @JvmOverloads constructor(
     var onElementLongPress: ((FlowElementSpan) -> Unit)? = null
     var onElementResized: ((FlowElementSpan) -> Unit)? = null
     var onReplacementTap: ((android.text.style.ReplacementSpan) -> Unit)? = null
+    /** 长按选词/拖动选区把手松手后回调（Activity 弹复制/分享/改尺寸菜单）。 */
+    var onSelectionSettled: (() -> Unit)? = null
+    /** 选区变化回调（用于收起旧菜单/刷新状态）。 */
+    var onSelectionChangedCallback: (() -> Unit)? = null
     /** 边缘翻页回调：true=下一页（右边缘向内滑），false=上一页（左边缘向内滑）。 */
     var onPageTurn: ((Boolean) -> Unit)? = null
     /** 自定义光标图案（火把/导入图）与热点；null=细线 */
@@ -104,6 +108,8 @@ class FlowEditorView @JvmOverloads constructor(
     private var downX = 0f
     private var downY = 0f
     private var draggingSelection = false
+    private var draggingHandle = 0 // 0=无 1=选区起点把手 2=选区终点把手
+    private var fixedSelectionOffset = -1
     private var longPressSelecting = false
     private var selectionAnchor = -1
     private var pressedElement: FlowElementSpan? = null
@@ -299,6 +305,7 @@ class FlowEditorView @JvmOverloads constructor(
         drawSelection(canvas, res, page, idx, t)
         painter.drawPage(canvas, res, page)
         drawElementSelection(canvas, res, page)
+        drawSelectionHandles(canvas, res, page, idx, t)
         drawCaret(canvas, res, page, idx, t)
         canvas.restore()
         if (burnFx.draw(canvas)) postInvalidateOnAnimation()
@@ -450,7 +457,124 @@ class FlowEditorView @JvmOverloads constructor(
         glyphRectsForSelection(res, page, s, e) { l, tp, r, bt ->
             canvas.drawRect(l, tp, r, bt, selectionPaint)
         }
-        // 选区跨到只有占位符/空行时至少给出可见反馈：交由光标处处理
+        // 浮动/块级媒体占位符在选区里也一起高亮
+        for (pl in page.placements) {
+            if (pl.offset in s until e) {
+                val rr = android.graphics.RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+                canvas.drawRoundRect(rr, dp(4f), dp(4f), selectionPaint)
+            }
+        }
+        // 选区只包含一个媒体占位符：再画一圈选中边框，提示它现在是“被选中的视频/图片”
+        val only = selectedMediaOnly(s, e, t)
+        if (only != null) {
+            val rr = elementRect(res, page, only)
+            if (rr != null) {
+                rr.inset(-dp(4f), -dp(4f))
+                canvas.drawRoundRect(rr, dp(6f), dp(6f), elementBorderPaint)
+            }
+        }
+    }
+
+    /** 当前选区是否只包含一个媒体占位符（允许两端/中间夹空白或换行；有可见文字就返回 null）。 */
+    fun selectedMediaOnly(): FlowElementSpan? {
+        val t = text ?: return null
+        val (a, b) = selectedRange()
+        return selectedMediaOnly(a, b, t)
+    }
+
+    private fun selectedMediaOnly(a: Int, b: Int, t: Spanned): FlowElementSpan? {
+        if (b <= a) return null
+        var found: FlowElementSpan? = null
+        var i = a
+        while (i < b) {
+            val ch = t[i]
+            if (ch == Doc.PH) {
+                val spans = t.getSpans(i, (i + 1).coerceAtMost(t.length), FlowElementSpan::class.java)
+                val e = spans.firstOrNull { t.getSpanStart(it) <= i && i < t.getSpanEnd(it) } ?: return null
+                if (found != null && found !== e) return null
+                found = e
+                i = t.getSpanEnd(e).coerceAtLeast(i + 1)
+            } else if (ch == '\n' || ch == ' ' || ch == '\t' || ch == '\u200B') {
+                i++
+            } else {
+                return null
+            }
+        }
+        val e = found ?: return null
+        val ss = t.getSpanStart(e)
+        val se = t.getSpanEnd(e)
+        return if (ss >= a && se <= b) e else null
+    }
+
+    private data class HandlePoint(val x: Float, val y: Float, val offset: Int)
+
+    private fun selectionHandlePoints(
+        res: FlowLayout.Result, pageIndex: Int, t: Spanned
+    ): Pair<HandlePoint, HandlePoint>? {
+        val a = Selection.getSelectionStart(t)
+        val b = Selection.getSelectionEnd(t)
+        if (a < 0 || b < 0 || a == b) return null
+        val s = min(a, b); val e = max(a, b)
+        val cs = res.caretAt(s) ?: return null
+        val ce = res.caretAt(e) ?: return null
+        if (cs.pageIndex != pageIndex || ce.pageIndex != pageIndex) return null
+        // 起点把手在行顶、终点把手在行底，方便区分
+        return HandlePoint(
+            paddingLeft + cs.x, paddingTop + cs.top - dp(1f), s
+        ) to HandlePoint(
+            paddingLeft + ce.x, paddingTop + ce.bottom + dp(1f), e
+        )
+    }
+
+    private fun drawSelectionHandles(
+        canvas: Canvas, res: FlowLayout.Result, page: FlowLayout.Page,
+        pageIndex: Int, t: Spanned
+    ) {
+        val a = Selection.getSelectionStart(t)
+        val b = Selection.getSelectionEnd(t)
+        if (a < 0 || b < 0 || a == b) return
+        val s = min(a, b); val e = max(a, b)
+        val cs = res.caretAt(s) ?: return
+        val ce = res.caretAt(e) ?: return
+        if (cs.pageIndex != pageIndex || ce.pageIndex != pageIndex) return
+        val r = dp(5f)
+        // 起点：行顶圆点
+        cursorPaint.strokeWidth = dp(1.6f)
+        canvas.drawLine(cs.x, cs.top, cs.x, cs.top + dp(8f), cursorPaint)
+        canvas.drawCircle(cs.x, cs.top - dp(1f), r, cursorPaint)
+        // 终点：行底圆点
+        canvas.drawLine(ce.x, ce.bottom - dp(8f), ce.x, ce.bottom, cursorPaint)
+        canvas.drawCircle(ce.x, ce.bottom + dp(1f), r, cursorPaint)
+    }
+
+    private fun hitSelectionHandle(x: Float, y: Float): Int {
+        val res = buildLayout() ?: return 0
+        val t = text ?: return 0
+        val idx = currentPageIndex(res)
+        val (p1, p2) = selectionHandlePoints(res, idx, t) ?: return 0
+        val r = dp(18f)
+        val d1 = kotlin.math.hypot((x - p1.x).toDouble(), (y - p1.y).toDouble()).toFloat()
+        val d2 = kotlin.math.hypot((x - p2.x).toDouble(), (y - p2.y).toDouble()).toFloat()
+        return when {
+            d1 <= r && d1 <= d2 -> 1
+            d2 <= r -> 2
+            else -> 0
+        }
+    }
+
+    private fun offsetAtForSelection(x: Float, y: Float): Int? {
+        val res = buildLayout() ?: return null
+        val idx = currentPageIndex(res)
+        val page = res.pages.getOrNull(idx) ?: return null
+        val px = x - paddingLeft
+        val py = y - paddingTop
+        // 拖把手经过浮动媒体时吸附到占位符前/后边界
+        val pl = page.placements.firstOrNull {
+            px >= it.x - dp(8f) && px <= it.x + it.width + dp(8f) &&
+                py >= it.y - dp(8f) && py <= it.y + it.height + dp(8f)
+        }
+        if (pl != null) return if (px < pl.x + pl.width / 2f) pl.offset else pl.offset + 1
+        return res.offsetAt(idx, px, py)
     }
 
     private fun drawCaret(
@@ -603,6 +727,22 @@ class FlowEditorView @JvmOverloads constructor(
                 pinching = false
                 pinchElement = null
                 consumeUpAfterPinch = false
+                draggingHandle = 0
+                fixedSelectionOffset = -1
+                val handleHit = hitSelectionHandle(event.x, event.y)
+                if (handleHit != 0) {
+                    val t = text
+                    val (sa, sb) = selectedRange()
+                    if (t != null && sb > sa) {
+                        fixedSelectionOffset = if (handleHit == 1) sb else sa
+                        draggingHandle = handleHit
+                        draggingSelection = true
+                        requestFocus()
+                        cancelFlowLongPress()
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        return true
+                    }
+                }
                 val edge = dp(28f)
                 if (event.x >= width - edge) pageSwipeNext = true
                 else if (event.x <= edge) pageSwipeNext = false
@@ -697,9 +837,18 @@ class FlowEditorView @JvmOverloads constructor(
                     }
                     return true
                 }
+                if (draggingHandle != 0) {
+                    val t = text
+                    val off = offsetAtForSelection(event.x, event.y)
+                    if (t != null && off != null && fixedSelectionOffset >= 0) {
+                        Selection.setSelection(t, fixedSelectionOffset, off.coerceIn(0, t.length))
+                        invalidate()
+                    }
+                    return true
+                }
                 if (longPressSelecting) {
                     val t = text
-                    val off = offsetAtView(event.x, event.y)
+                    val off = offsetAtForSelection(event.x, event.y)
                     if (t != null && off != null && selectionAnchor >= 0) {
                         Selection.setSelection(t, selectionAnchor, off)
                         invalidate()
@@ -738,6 +887,14 @@ class FlowEditorView @JvmOverloads constructor(
                     parent?.requestDisallowInterceptTouchEvent(false)
                     return true
                 }
+                if (draggingHandle != 0) {
+                    draggingHandle = 0
+                    fixedSelectionOffset = -1
+                    draggingSelection = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    post { onSelectionSettled?.invoke() }
+                    return true
+                }
                 val rep = pressedReplacement
                 pressedReplacement = null
                 if (rep != null) {
@@ -760,8 +917,10 @@ class FlowEditorView @JvmOverloads constructor(
                 }
                 if (longPressSelecting) {
                     longPressSelecting = false
+                    draggingSelection = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                     invalidate()
+                    post { onSelectionSettled?.invoke() }
                     return true
                 }
                 val t = text
@@ -781,6 +940,9 @@ class FlowEditorView @JvmOverloads constructor(
                 pageSwipeNext = null
                 pageSwipeFired = false
                 longPressSelecting = false
+                draggingSelection = false
+                draggingHandle = 0
+                fixedSelectionOffset = -1
                 pressedElement = null
                 pressedReplacement = null
                 parent?.requestDisallowInterceptTouchEvent(false)
@@ -807,6 +969,7 @@ class FlowEditorView @JvmOverloads constructor(
         super.onSelectionChanged(selStart, selEnd)
         caretShown = true
         invalidate()
+        try { onSelectionChangedCallback?.invoke() } catch (_: Throwable) {}
         post { bringCursorIntoView() }
     }
 
@@ -821,6 +984,8 @@ class FlowEditorView @JvmOverloads constructor(
         val clip: android.graphics.RectF,
         val mediaW: Int,
         val mediaH: Int,
+        val bufferW: Int,
+        val bufferH: Int,
         val rotation: Int
     )
 
@@ -846,6 +1011,10 @@ class FlowEditorView @JvmOverloads constructor(
                 is FlowGifSpan -> e.mediaSize()
                 else -> 1 to 1
             }
+            val (bw, bh) = when (e) {
+                is FlowVideoSpan -> e.bufferSize()
+                else -> mw to mh
+            }
             val rot = when (e) {
                 is FlowVideoSpan -> e.rotation
                 else -> 0
@@ -858,7 +1027,7 @@ class FlowEditorView @JvmOverloads constructor(
             )
             val c = android.graphics.RectF(r)
             if (!c.intersect(0f, 0f, vw.toFloat(), vh.toFloat())) return
-            out.add(FlowMediaRect(e, kind, path, r, c, mw, mh, rot))
+            out.add(FlowMediaRect(e, kind, path, r, c, mw, mh, bw, bh, rot))
         }
         for (pl in page.placements) add(pl.element, pl.x, pl.y, pl.width, pl.height)
         for (row in page.rows) {
@@ -961,6 +1130,41 @@ class FlowEditorView @JvmOverloads constructor(
     }
 
     /** 外部改了 span（粗体/图片尺寸/模式）后，强制重排行表。 */
+
+    /** 当前选区在屏幕上的外接矩形（给选择操作菜单定位）。 */
+    fun selectionScreenRect(): android.graphics.RectF? {
+        val res = buildLayout() ?: return null
+        val t = text ?: return null
+        val (s, e) = selectedRange()
+        if (e <= s) return null
+        val idx = currentPageIndex(res)
+        val page = res.pages.getOrNull(idx) ?: return null
+        var left = Float.MAX_VALUE; var top = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE; var bottom = -Float.MAX_VALUE
+        for (row in page.rows) for (g in row.glyphs) {
+            if (g.to <= s || g.from >= e) continue
+            val gl = g.x; val gr = g.x + max(g.width, 1f)
+            val gt = row.baseline + g.ascent; val gb = row.baseline + g.descent
+            if (gl < left) left = gl
+            if (gr > right) right = gr
+            if (gt < top) top = gt
+            if (gb > bottom) bottom = gb
+        }
+        for (pl in page.placements) {
+            if (pl.offset !in s until e) continue
+            if (pl.x < left) left = pl.x
+            if (pl.x + pl.width > right) right = pl.x + pl.width
+            if (pl.y < top) top = pl.y
+            if (pl.y + pl.height > bottom) bottom = pl.y + pl.height
+        }
+        if (right <= left || bottom <= top) return null
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        return android.graphics.RectF(
+            loc[0] + paddingLeft + left, loc[1] + paddingTop + top,
+            loc[0] + paddingLeft + right, loc[1] + paddingTop + bottom
+        )
+    }
 
     /** 扫描正文里的 GIF/动态图并绑定宿主回调（让 AnimatedImageDrawable 能驱动 invalidate）。 */
     fun bindMediaHosts() {

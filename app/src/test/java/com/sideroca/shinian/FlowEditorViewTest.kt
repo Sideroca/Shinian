@@ -41,4 +41,18 @@ class FlowEditorViewTest {
         // 避免走 NoteEditText 的扩展；FlowEditorView 继承原生 EditText，直接用 setText
         setText(sb)
     }
+    @Test
+    fun selectedMediaOnlyDetectsSingleMediaPlaceholder() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val view = FlowEditorView(ctx)
+        val gif = FlowGifSpan("/nonexistent_test.gif", 80, Doc.FloatMode.LEFT, 0f)
+        val sb = SpannableStringBuilder("￼")
+        sb.setSpan(gif, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        view.setTextProgrammaticForTest(sb)
+        view.setSelection(0, 1)
+        assertTrue("只选中媒体占位符应识别为媒体", view.selectedMediaOnly() === gif)
+        view.setSelection(0, 0)
+        assertTrue("空选区不应识别媒体", view.selectedMediaOnly() == null)
+    }
+
 }

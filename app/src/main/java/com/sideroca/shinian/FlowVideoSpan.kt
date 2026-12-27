@@ -84,6 +84,8 @@ class FlowVideoSpan(
 
     fun aspectRatio(): Float = intrinsicH.toFloat() / intrinsicW.coerceAtLeast(1)
     fun mediaSize(): Pair<Int, Int> = intrinsicW.coerceAtLeast(1) to intrinsicH.coerceAtLeast(1)
+    /** 编码帧原始宽高（未按 rotation 旋转）；GL 的 SurfaceTexture 缓冲尺寸用这个。 */
+    fun bufferSize(): Pair<Int, Int> = rawW.coerceAtLeast(1) to rawH.coerceAtLeast(1)
     private fun targetHeight(): Int =
         (widthPx.toFloat() * intrinsicH / intrinsicW.coerceAtLeast(1)).toInt().coerceAtLeast(1)
 

@@ -176,7 +176,7 @@ class FlowLayoutTest {
 
     @Test
     fun imageResizeRelayoutsColumnWidthAutomatically() {
-        val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(20))
+        val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(40))
         val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
         sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val layout = FlowLayout(FakeMeasurer())
@@ -256,6 +256,49 @@ class FlowLayoutTest {
         assertEquals("带段距的回车行应加高 20", 34f, page.rows[0].height, 0.01f)
         assertEquals("下一行紧接实际高度", 34f, page.rows[1].y, 0.01f)
         assertEquals("普通行高不变", 14f, page.rows[1].height, 0.01f)
+    }
+
+    @Test
+    fun caretOnEmptyRowNextToLeftFloatStartsAtRightInterval() {
+        // 左浮 80 + gap10 = 90；右侧一行排满 11 字后按回车，空行光标应在右侧列 x=90，不是 x=0
+        val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(11) + "\n")
+        val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val res = FlowLayout(FakeMeasurer()).layout(sb, config())
+        val caret = res.caretAt(sb.length)!!
+        assertEquals(90f, caret.x, 0.01f)
+        // 光标高度应是文字基准行高 14，而不是视频高度 80
+        assertEquals(14f, caret.bottom - caret.top, 0.01f)
+    }
+
+    @Test
+    fun inlineMediaIsTopAlignedAndCaretKeepsTextHeight() {
+        val sb = SpannableStringBuilder("\uFFFCa")
+        val img = FakeElement(40f, 30f, Doc.FloatMode.INLINE)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val res = FlowLayout(FakeMeasurer()).layout(sb, config())
+        val page = res.pages.single()
+        val row = page.rows[0]
+        val g = row.glyphs.first { it.element != null }
+        // 图片顶边应在行顶 row.y（不是垂直居中）
+        assertEquals(row.y, row.baseline + g.ascent, 0.01f)
+        assertEquals(30f, g.ascent * -1f + g.descent, 0.01f)
+        // 光标在图片后仍用文字行高 14，不随图片 30 变高
+        val c = res.caretAt(1)!!
+        assertEquals(40f, c.x, 0.01f)
+        assertEquals(14f, c.bottom - c.top, 0.01f)
+    }
+
+    @Test
+    fun offsetAtTallFloatLowerVisibleRowHitsMediaBoundary() {
+        val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(40))
+        val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val res = FlowLayout(FakeMeasurer()).layout(sb, config())
+        // 图高 80，第 4 行 y>56 仍处在视频覆盖高度；点在视频左半边 -> 占位符前
+        val row3 = res.pages.single().rows[3]
+        val off = res.offsetAt(0, 20f, row3.y + 2f)
+        assertEquals(0, off)
     }
 
 }

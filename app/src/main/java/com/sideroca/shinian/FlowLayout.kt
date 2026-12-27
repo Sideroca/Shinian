@@ -143,7 +143,10 @@ class FlowLayout(private val measurer: FlowMeasurer) {
     class Result(
         val text: Spanned,
         val config: Config,
-        val pages: List<Page>
+        val pages: List<Page>,
+        /** 基准文字行高（用于旁边/媒体/空行光标的正常文字高度，不跟随大媒体行高）。 */
+        val baseAscent: Float = -config.baseFontPx,
+        val baseDescent: Float = config.baseFontPx * 0.25f
     ) {
         /** 返回包含 [offset] 的 glyph（仅普通/替换文字；媒体占位符见 placement）。 */
         fun glyphAtOffset(offset: Int): Triple<Int, Row, Glyph>? {
@@ -176,12 +179,22 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             val row: Row
         )
 
+        private fun baseCaretY(row: Row): Pair<Float, Float> {
+            val rh = max(row.height, 1f)
+            val rowBottom = row.y + rh
+            val top = (row.baseline + baseAscent).coerceIn(row.y, max(row.y, rowBottom - 1f))
+            val bottom = (row.baseline + baseDescent).coerceIn(top + 1f, rowBottom)
+            return top to bottom
+        }
+
         /**
          * 给一个字符 offset 找光标坐标（支持换行后空行、文本末尾、媒体占位符）。
+         * 光标 y 用字符/基准字体行高，不拿浮动/行内媒体的整行高度当光标高度；
+         * 空行光标 x 用该行第一个可用区间起点（左浮视频旁的空行光标应在右侧列，不是 x=0）。
          */
         fun caretAt(offset: Int): Caret? {
             val target = offset.coerceIn(0, text.length)
-            // 1) 普通字/替换元素的范围内
+            // 1) 普通字/替换元素/行内媒体的范围内
             for (p in pages) for (row in p.rows) for (g in row.glyphs) {
                 if (target in g.from..g.to) {
                     val x = when {
@@ -190,7 +203,14 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                         g.to - g.from <= 1 -> if (target == g.from) g.x else g.x + g.width
                         else -> g.x + g.width * (target - g.from) / (g.to - g.from).toFloat()
                     }
-                    return Caret(p.index, x, row.y, row.y + row.height, row)
+                    val (top, bottom) = if (g.element != null) {
+                        baseCaretY(row)
+                    } else {
+                        val t = (row.baseline + g.ascent).coerceIn(row.y, row.y + row.height)
+                        val b = (row.baseline + g.descent).coerceIn(t, row.y + row.height)
+                        t to max(b, t + 1f)
+                    }
+                    return Caret(p.index, x, top, bottom, row)
                 }
             }
             // 2) 媒体占位符 offset（光标在图片前/后）
@@ -198,7 +218,8 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 if (target == pl.offset || target == pl.offset + 1) {
                     val row = p.rows.minByOrNull { kotlin.math.abs(it.y - pl.y) } ?: continue
                     val x = if (target == pl.offset) pl.x else pl.x + pl.width
-                    return Caret(p.index, x, row.y, row.y + row.height, row)
+                    val (top, bottom) = baseCaretY(row)
+                    return Caret(p.index, x, top, bottom, row)
                 }
             }
             // 3) 空行 / 行间占位符间隙 / 最后一行末尾
@@ -209,32 +230,42 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                     if (target in gf..gl) {
                         val x = if (target <= gf) row.glyphs.first().x
                         else row.glyphs.last().let { it.x + it.width }
-                        return Caret(p.index, x, row.y, row.y + row.height, row)
+                        val (top, bottom) = baseCaretY(row)
+                        return Caret(p.index, x, top, bottom, row)
                     }
                 } else if (target in row.startOffset..row.endOffset) {
-                    return Caret(p.index, 0f, row.y, row.y + row.height, row)
+                    val x = row.intervals.firstOrNull()?.x0 ?: 0f
+                    val (top, bottom) = baseCaretY(row)
+                    return Caret(p.index, x, top, bottom, row)
                 }
             }
             // 4) 任意兜底：最后一行末尾
             val p = pages.lastOrNull() ?: return null
             val row = p.rows.lastOrNull() ?: return null
-            val x = row.glyphs.lastOrNull()?.let { it.x + it.width } ?: 0f
-            return Caret(p.index, x, row.y, row.y + row.height, row)
+            val x = row.glyphs.lastOrNull()?.let { it.x + it.width }
+                ?: row.intervals.firstOrNull()?.x0 ?: 0f
+            val (top, bottom) = baseCaretY(row)
+            return Caret(p.index, x, top, bottom, row)
         }
 
         /** 点击命中最接近的字符 offset。y 为页内坐标。 */
         fun offsetAt(pageIndex: Int, x: Float, y: Float): Int? {
             val page = pages.getOrNull(pageIndex) ?: return null
             if (page.rows.isEmpty()) return page.startOffset
+            // 浮动媒体（可能跨很多行）：点在媒体矩形上直接吸附到占位符前/后
+            val hitPl = page.placements.firstOrNull {
+                x >= it.x - 4f && x <= it.x + it.width + 4f &&
+                    y >= it.y - 4f && y <= it.y + it.height + 4f
+            }
+            if (hitPl != null) return if (x < hitPl.x + hitPl.width / 2f) hitPl.offset else hitPl.offset + 1
             val row = page.rows.firstOrNull { y >= it.y && y < it.y + it.height }
                 ?: page.rows.last()
             val glyphs = row.glyphs
             if (glyphs.isEmpty()) {
-                // 空行/只有图片：优先按图片占位符水平位置判断，否则给该行起点
-                val pl = page.placements.firstOrNull {
-                    kotlin.math.abs(it.y - row.y) < row.height && x >= it.x - 4f && x <= it.x + it.width + 4f
-                }
-                if (pl != null) return if (x < pl.x + pl.width / 2f) pl.offset else pl.offset + 1
+                // 空行/只有媒体：点击位置落在哪个区间就从该区间起点开始
+                val iv = row.intervals.firstOrNull { x >= it.x0 - 4f && x <= it.x1 + 4f }
+                    ?: row.intervals.minByOrNull { kotlin.math.abs((it.x0 + it.x1) / 2f - x) }
+                if (iv != null && x >= iv.x0 - 4f) return row.startOffset
                 return row.startOffset
             }
             var best = glyphs.first()
@@ -269,6 +300,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
     )
 
     fun layout(text: Spanned, cfg: Config): Result {
+        val baseMetrics = measurer.base()
         val pages = ArrayList<Page>()
         var rows = ArrayList<Row>()
         var placements = ArrayList<Placement>()
@@ -336,13 +368,13 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val needGhostLine = text.isEmpty() ||
             (off >= text.length && (lastWasNewline || lastRowEndedByBreak || text.lastOrNull() == cfg.pageBreakChar))
         if (text.isEmpty()) {
-            val base = measurer.base()
+            val base = baseMetrics
             val h = lineHeight(base, cfg)
             rows.add(Row(0f, h, -base.ascent, emptyList(), emptyList(),
                 listOf(Interval(0f, cfg.contentWidth)), 0, 0))
             y = h
         } else if (needGhostLine) {
-            val base = measurer.base()
+            val base = baseMetrics
             val h = lineHeight(base, cfg)
             val intervals = intervalsFor(y, live, cfg)
             rows.add(Row(y, h, y - base.ascent, emptyList(), emptyList(), intervals, off, off))
@@ -353,7 +385,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             (text.isNotEmpty() && text.lastOrNull() == cfg.pageBreakChar)) {
             pages.add(Page(pageIndex, rows, placements, y, pageStartOffset, text.length))
         }
-        return Result(text, cfg, pages)
+        return Result(text, cfg, pages, baseMetrics.ascent, baseMetrics.descent)
     }
 
     private data class RowBuildResult(
@@ -383,6 +415,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             }
         }
         val baseIntervals = intervalsFor(rowY, live, cfg)
+        val inlineBase = measurer.base()
         val intervals = if (quoteIndent > 0f) {
             val adjusted = baseIntervals.mapNotNull { iv ->
                 val nx0 = maxOf(iv.x0, quoteIndent)
@@ -456,14 +489,14 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                         pieceStartX = x
                         continue
                     }
-                    // 行内媒体 = 一个超大的字（中线对齐基线）
+                    // 行内媒体：顶边对齐本行第一行文字顶（不再是中线居中大 glyph）
                     val w = elem.flowWidthPx().coerceAtLeast(1f)
                     val h = elem.flowHeightPx().coerceAtLeast(1f)
                     if (pieceGlyphs.isNotEmpty() && x + w > iv.x1 + 0.01f) {
                         flushPiece()
                         break
                     }
-                    val g = Glyph(off, spanEnd, x, w, -h / 2f, h - h / 2f, null, elem)
+                    val g = Glyph(off, spanEnd, x, w, inlineBase.ascent, h + inlineBase.ascent, null, elem)
                     pieceGlyphs.add(g)
                     x += w
                     off = spanEnd
@@ -508,7 +541,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             return RowBuildResult(null, rowStart, true, false, false)
         }
 
-        val base = measurer.base()
+        val base = inlineBase
         var minAscent = base.ascent
         var maxDescent = base.descent
         if (allGlyphs.isNotEmpty()) {
