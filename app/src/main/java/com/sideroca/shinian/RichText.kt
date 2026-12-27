@@ -117,9 +117,9 @@ object RichText {
                     // 否则读回来会变成两层引用。
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
                     is ParagraphSizeHintSpan -> arr.put(entry("PS", st, en, s.size))
-                    is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
-                    is FlowGifSpan -> arr.put(gifEntry("GIF", st, en, s.widthPx, s.path, s.mode, s.lines))
-                    is FlowVideoSpan -> arr.put(videoEntry(st, en, s.widthPx, s.path, s.mode, s.lines, s.rotationOffsetDeg(), s.baseRotationDeg()))
+                    is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines, s.flowX(), s.flowY(), s.flowHasExplicitPlacement(), s.flowShape(), s.flowShapeRadius()))
+                    is FlowGifSpan -> arr.put(gifEntry("GIF", st, en, s.widthPx, s.path, s.mode, s.lines, s.flowX(), s.flowY(), s.flowHasExplicitPlacement(), s.flowShape(), s.flowShapeRadius()))
+                    is FlowVideoSpan -> arr.put(videoEntry(st, en, s.widthPx, s.path, s.mode, s.lines, s.rotationOffsetDeg(), s.baseRotationDeg(), s.flowX(), s.flowY(), s.flowHasExplicitPlacement(), s.flowShape(), s.flowShapeRadius()))
                     is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density), s.title))
                     is MathSpan -> arr.put(mathEntry(st, en, s.latex, s.display))
                 }
@@ -136,7 +136,15 @@ object RichText {
      *   用户插入/删除/移动图片都不会让元数据错位（如果另存一个 blocks 数组，就会失步）。
      * 旧数据只有前 5 项 → 读取时按默认值兜底，**完全无感兼容**。
      */
-    private fun gifEntry(kind: String, start: Int, end: Int, w: Int, path: String, mode: String, lines: Float): JSONArray {
+    private fun appendPlacement(a: JSONArray, x: Float, y: Float, has: Boolean, shape: String, radius: Float) {
+        a.put(if (has) x.toDouble() else -1.0)
+        a.put(if (has) y.toDouble() else -1.0)
+        a.put(shape)
+        a.put(radius.toDouble())
+    }
+
+    private fun gifEntry(kind: String, start: Int, end: Int, w: Int, path: String, mode: String, lines: Float,
+                         x: Float = 0f, y: Float = 0f, hasPos: Boolean = false, shape: String = MediaShape.RECT, radius: Float = 0f): JSONArray {
         val a = JSONArray()
         a.put(kind)
         a.put(start)
@@ -145,25 +153,27 @@ object RichText {
         a.put(path)
         a.put(mode)
         a.put(lines.toDouble())
+        appendPlacement(a, x, y, hasPos, shape, radius)
         return a
     }
 
-    private fun videoEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float, rotationOffset: Int, baseRotation: Int): JSONArray {
-        val a = gifEntry("VIDEO", start, end, w, path, mode, lines)
+    private fun videoEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float, rotationOffset: Int, baseRotation: Int,
+                           x: Float = 0f, y: Float = 0f, hasPos: Boolean = false, shape: String = MediaShape.RECT, radius: Float = 0f): JSONArray {
+        val a = JSONArray()
+        a.put("VIDEO")
+        a.put(start); a.put(end); a.put(w); a.put(path); a.put(mode); a.put(lines.toDouble())
         a.put(rotationOffset)
         a.put(baseRotation)
+        appendPlacement(a, x, y, hasPos, shape, radius)
         return a
     }
 
-    private fun imgEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float): JSONArray {
+    private fun imgEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float,
+                         x: Float = 0f, y: Float = 0f, hasPos: Boolean = false, shape: String = MediaShape.RECT, radius: Float = 0f): JSONArray {
         val a = JSONArray()
         a.put("IMG")
-        a.put(start)
-        a.put(end)
-        a.put(w)
-        a.put(path)
-        a.put(mode)
-        a.put(lines.toDouble())
+        a.put(start); a.put(end); a.put(w); a.put(path); a.put(mode); a.put(lines.toDouble())
+        appendPlacement(a, x, y, hasPos, shape, radius)
         return a
     }
 
@@ -342,12 +352,18 @@ object RichText {
                         val path = e.optString(4)
                         val mode = e.optString(5, Doc.FloatMode.INLINE)
                         val lines = e.optDouble(6, 0.0).toFloat()
+                        val ex = e.optDouble(7, -1.0).toFloat()
+                        val ey = e.optDouble(8, -1.0).toFloat()
+                        val shape = e.optString(9, MediaShape.RECT)
+                        val radius = e.optDouble(10, 0.0).toFloat()
                         if (w > 0 && path.isNotEmpty()) {
                             // 按正文实际显示宽度解码，避免竖图被 1400 长边限制压窄后再拉伸
                             val bmp = Settings.decodeToWidth(path, w)
                             if (bmp != null) {
                                 sb.setSpan(
-                                    RichImageSpan(c, bmp, path, w, mode, lines),
+                                    RichImageSpan(c, bmp, path, w, mode, lines,
+                                        if (ex >= 0f && ey >= 0f) ex else null,
+                                        if (ex >= 0f && ey >= 0f) ey else null, shape, radius),
                                     st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                                 )
                             }
@@ -358,9 +374,15 @@ object RichText {
                         val path = e.optString(4)
                         val mode = e.optString(5, Doc.FloatMode.INLINE)
                         val lines = e.optDouble(6, 0.0).toFloat()
+                        val ex = e.optDouble(7, -1.0).toFloat()
+                        val ey = e.optDouble(8, -1.0).toFloat()
+                        val shape = e.optString(9, MediaShape.RECT)
+                        val radius = e.optDouble(10, 0.0).toFloat()
                         if (w > 0 && path.isNotEmpty() && java.io.File(path).exists()) {
                             sb.setSpan(
-                                FlowGifSpan(path, w, mode, lines),
+                                FlowGifSpan(path, w, mode, lines, null,
+                                    if (ex >= 0f && ey >= 0f) ex else null,
+                                    if (ex >= 0f && ey >= 0f) ey else null, shape, radius),
                                 st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                         }
@@ -372,9 +394,15 @@ object RichText {
                         val lines = e.optDouble(6, 0.0).toFloat()
                         val rotOffset = e.optInt(7, 0)
                         val baseRot = if (e.length() > 8) e.optInt(8, -1) else -1
+                        val ex = e.optDouble(9, -1.0).toFloat()
+                        val ey = e.optDouble(10, -1.0).toFloat()
+                        val shape = e.optString(11, MediaShape.RECT)
+                        val radius = e.optDouble(12, 0.0).toFloat()
                         if (w > 0 && path.isNotEmpty() && java.io.File(path).exists()) {
                             sb.setSpan(
-                                FlowVideoSpan(path, w, mode, lines, rotOffset, if (baseRot >= 0) baseRot else null),
+                                FlowVideoSpan(path, w, mode, lines, rotOffset, if (baseRot >= 0) baseRot else null,
+                                    if (ex >= 0f && ey >= 0f) ex else null,
+                                    if (ex >= 0f && ey >= 0f) ey else null, shape, radius),
                                 st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                         }

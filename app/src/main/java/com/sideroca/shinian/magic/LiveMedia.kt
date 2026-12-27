@@ -47,7 +47,10 @@ class LiveMediaSpec(
     val rotation: Int = 0,
     /** 编码帧原始缓冲宽高（未旋转）；SurfaceTexture 默认缓冲尺寸用这个 */
     val bufferW: Int = mediaW,
-    val bufferH: Int = mediaH
+    val bufferH: Int = mediaH,
+    /** 0=rect, 1=round rect, 2=ellipse/circle */
+    val shape: Int = 0,
+    val cornerPx: Float = 0f
 ) {
     val key: String get() = "$kind:$path"
 

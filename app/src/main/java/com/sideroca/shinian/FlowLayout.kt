@@ -17,6 +17,16 @@ interface FlowElementSpan {
     fun flowSetWidthPx(px: Float) {}
     fun flowSetMode(mode: String) {}
 
+    /** 独立空间对象：是否已有显式页面坐标（新交互）；老/测试媒体无坐标时走旧 auto 浮动兼容。 */
+    fun flowHasExplicitPlacement(): Boolean = false
+    fun flowX(): Float = 0f
+    fun flowY(): Float = 0f
+    fun flowSetPlacement(x: Float, y: Float) {}
+    /** 正文内部形状：rect / round / circle。 */
+    fun flowShape(): String = MediaShape.RECT
+    fun flowShapeRadius(): Float = 0f
+    fun flowSetShape(shape: String, radius: Float = 0f) {}
+
     /** 把媒体元素画进给定矩形（B 渲染层/测试可统一调用；视频/GIF 将来在此画实时帧）。 */
     fun drawFlow(
         canvas: android.graphics.Canvas,
@@ -484,6 +494,31 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         var lastRowEndedByBreak = false
         var lastWasNewline = false
 
+        // 新交互：显式摆放的媒体是固定空间对象（坐标在页内），不是由文字行推算的浮动锚点。
+        // 兼容：无显式坐标的媒体（旧笔记/测试）仍走下方 activateFloat 的自动浮动路径。
+        val explicitByPage = HashMap<Int, MutableList<FlowElementSpan>>()
+        for (e in text.getSpans(0, text.length, FlowElementSpan::class.java)) {
+            if (!e.flowHasExplicitPlacement()) continue
+            val start = text.getSpanStart(e)
+            if (start < 0) continue
+            var pg = 0
+            for (i in 0 until start.coerceAtMost(text.length)) if (text[i] == cfg.pageBreakChar) pg++
+            explicitByPage.getOrPut(pg) { ArrayList() }.add(e)
+        }
+        fun seedExplicit(pg: Int) {
+            live.clear()
+            val list = explicitByPage[pg] ?: return
+            for (e in list) {
+                val start = text.getSpanStart(e)
+                val x = e.flowX()
+                val y0 = e.flowY()
+                val w = e.flowWidthPx().coerceAtLeast(1f)
+                val h = e.flowHeightPx().coerceAtLeast(1f)
+                live.add(LiveFloat(start, x, x + w, y0, y0 + h, e.flowMode(), e.flowKind(), e))
+                placements.add(Placement(start, x, y0, w, h, e.flowMode(), e.flowKind(), e))
+            }
+        }
+
         fun closePage(endOffset: Int) {
             pages.add(Page(pageIndex, rows, placements, extentHeight(y, placements), pageStartOffset, endOffset))
             pageIndex++
@@ -492,10 +527,19 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             pageStartOffset = endOffset
             y = 0f
             live.clear()
+            seedExplicit(pageIndex)
         }
+        seedExplicit(0)
 
+        var emptyGuard = 0
         while (off < text.length) {
             if (guard++ > 100_000) break
+            // 固定媒体横向占满整行时没有可写区间：文字行跳到媒体下方，不能压在媒体上
+            if (intervalsFor(y, live, cfg).isEmpty()) {
+                val active = live.filter { it.y0 <= y + 0.001f && it.y1 > y + 0.001f }
+                val nextY = active.minOfOrNull { it.y1 } ?: y
+                if (nextY > y + 0.5f && emptyGuard++ < 512) { y = nextY; continue }
+            }
             if (text[off] == cfg.pageBreakChar) {
                 off++
                 // 页边界结束当前页；如果当前页没有内容也建一页，保证页数与手动分页一致
@@ -680,6 +724,14 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 if (elem != null) {
                     val spanEnd = elementEnd(text, elem, off)
                     val mode = elem.flowMode()
+                    if (elem.flowHasExplicitPlacement()) {
+                        // 独立媒体已由 seedExplicit 固定摆放；占位符只作内容顺序/选择锚点，
+                        // 不再占文字行宽、不推动媒体，也不因回车改变 y。
+                        flushPiece()
+                        off = spanEnd
+                        pieceStartX = x
+                        continue
+                    }
                     if (mode != Doc.FloatMode.INLINE) {
                         val already = live.any { it.anchorOffset == off }
                         if (!already) {
@@ -803,8 +855,8 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             cur = max(cur, m.x1)
         }
         if (cur < cfg.contentWidth - 1f) out.add(Interval(cur, cfg.contentWidth))
-        // 兜底：极端情况下仍给一个整行区间，绝不能导致排版没有推进
-        return if (out.isEmpty()) listOf(Interval(0f, cfg.contentWidth)) else out
+        // 媒体把整行横向占满时返回空区间；排版主循环会把文字行跳到媒体下方，避免压字。
+        return out
     }
 
     private fun activateFloat(

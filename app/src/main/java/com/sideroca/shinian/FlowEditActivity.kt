@@ -48,7 +48,12 @@ class FlowEditActivity : AppCompatActivity() {
     private data class MediaState(
         val span: FlowElementSpan,
         val widthPx: Float,
-        val mode: String
+        val mode: String,
+        val hasPos: Boolean,
+        val x: Float,
+        val y: Float,
+        val shape: String,
+        val shapeRadius: Float
     )
     private data class EditState(
         val noteId: Long,
@@ -352,7 +357,20 @@ class FlowEditActivity : AppCompatActivity() {
                 if (el is FlowVideoSpan) playVideoFullscreen(el) else showElementDialog(el)
             }
             onElementLongPress = { showElementDialog(it) }
-            onElementResized = { scheduleSave() }
+            onElementResized = { el ->
+                val tt = editor.text
+                if (tt != null) MediaLayout.squeezeRightNeighbors(tt, el, editor.contentWidthForMedia(), dp(10f).toFloat(), dp(44f).toFloat())
+                editor.refreshFlowLayout()
+                scheduleSave()
+            }
+            onElementMoved = { _ ->
+                editor.refreshFlowLayout()
+                scheduleSave()
+                pageHost.post { if (!pageTurning) updateRestMedia() }
+            }
+            onElementInteractionStart = {
+                if (!restoring) takeSnapshot()?.let { pushUndo(it) }
+            }
             onReplacementTap = { handleReplacementTap(it) }
             onPageTurn = { next -> turnPage(next) }
             onSelectionSettled = { showSelectionMenuForSelection() }
@@ -461,7 +479,11 @@ class FlowEditActivity : AppCompatActivity() {
                     val prevText = if (parsedPrev != null) SpannableStringBuilder(parsedPrev) else SpannableStringBuilder(RichText.rawText(pc))
                     val states = ArrayList<MediaState>()
                     for (m in prevText.getSpans(0, prevText.length, FlowElementSpan::class.java)) {
-                        states.add(MediaState(m, m.flowWidthPx(), m.flowMode()))
+                        states.add(MediaState(
+                    m, m.flowWidthPx(), m.flowMode(),
+                    m.flowHasExplicitPlacement(), m.flowX(), m.flowY(),
+                    m.flowShape(), m.flowShapeRadius()
+                ))
                     }
                     undoStack.addLast(Snapshot(prevText, 0, 0, states, Settings.prevNoteTitle(noteId) ?: note.title))
                     Settings.setPrevNote(noteId, null, null)
@@ -1683,6 +1705,9 @@ class FlowEditActivity : AppCompatActivity() {
                     Toast.makeText(this, "动态图读取失败", Toast.LENGTH_SHORT).show()
                     return
                 }
+                val rowY = editor.insertionRowY(pos)
+                val cw = editor.contentWidthForMedia()
+                val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
                 val temp = FlowGifSpan(file.absolutePath, 1, mode, 0f)
                 val ratio = temp.aspectRatio().coerceAtLeast(0.05f)
                 val baseW = if (mode == Doc.FloatMode.INLINE) (maxW * 0.42f).toInt() else (maxW * 0.55f).toInt()
@@ -1690,6 +1715,7 @@ class FlowEditActivity : AppCompatActivity() {
                 val hPx = w * ratio
                 val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
                 val span = FlowGifSpan(file.absolutePath, w, mode, lines, editor)
+                MediaLayout.placeNew(t, span, cw, rowY, gap)
                 t.insert(pos, Doc.PH.toString())
                 t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 editor.setSelection(pos + 1)
@@ -1699,6 +1725,9 @@ class FlowEditActivity : AppCompatActivity() {
                 return
             }
 
+            val rowY = editor.insertionRowY(pos)
+            val cw = editor.contentWidthForMedia()
+            val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
             val bmp = contentResolver.openInputStream(uri)?.use { input ->
                 val tmp = java.io.File(cacheDir, "flow_img_src.jpg")
                 tmp.outputStream().use { out -> input.copyTo(out) }
@@ -1718,6 +1747,7 @@ class FlowEditActivity : AppCompatActivity() {
             val hPx = w.toFloat() * bmp.height / bmp.width
             val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
             val span = RichImageSpan(this, bmp, file.absolutePath, w, mode, lines)
+            MediaLayout.placeNew(t, span, cw, rowY, gap)
             t.insert(pos, Doc.PH.toString())
             t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             editor.setSelection(pos + 1)
@@ -1754,6 +1784,9 @@ class FlowEditActivity : AppCompatActivity() {
             val atLineStart = pos == 0 || t[pos - 1] == '\n'
             // 正文视频默认左浮：右侧文字从第一行开始排、回车仍在视频右侧列内，光标高度=正常文字行高
             val mode = Doc.FloatMode.LEFT
+            val rowY = editor.insertionRowY(pos)
+            val cw = editor.contentWidthForMedia()
+            val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
             val temp = FlowVideoSpan(file.absolutePath, 1, mode, 0f)
             val ratio = temp.aspectRatio().coerceIn(0.1f, 3f)
             temp.release()
@@ -1766,6 +1799,7 @@ class FlowEditActivity : AppCompatActivity() {
             val hPx = w * ratio
             val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
             val span = FlowVideoSpan(file.absolutePath, w, mode, lines)
+            MediaLayout.placeNew(t, span, cw, rowY, gap)
             t.insert(pos, Doc.PH.toString())
             t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             editor.setSelection(pos + 1)
@@ -1923,6 +1957,8 @@ class FlowEditActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ))
             fun doRotate(delta: Int, reset: Boolean = false) {
+                beforeSnap?.let { pushUndo(it) }
+                changed = false
                 if (reset) element.resetRotationOffset() else element.rotateBy(delta)
                 editor.refreshFlowLayout()
                 scheduleSave()
@@ -2008,12 +2044,56 @@ class FlowEditActivity : AppCompatActivity() {
             Doc.FloatMode.LEFT else origMode
         updateModeButtons(modeBtns, names, modes, activeOrigin)
 
+        val shapeModes = arrayOf(MediaShape.RECT, MediaShape.ROUND, MediaShape.CIRCLE)
+        val shapeNames = arrayOf("长方形", "圆角", "圆形/椭圆")
+        val shapeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val shapeBtns = ArrayList<TextView>()
+        for (i in shapeModes.indices) {
+            val sb = TextView(this).apply {
+                text = shapeNames[i]
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+                setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
+                setBackgroundResource(R.drawable.bg_btn_line)
+                setOnClickListener {
+                    val curW = element.flowWidthPx().coerceAtLeast(1f)
+                    val curH = element.flowHeightPx().coerceAtLeast(1f)
+                    val radius = when (shapeModes[i]) {
+                        MediaShape.ROUND -> minOf(curW, curH) * 0.20f
+                        else -> 0f
+                    }
+                    changed = true
+                    element.flowSetShape(shapeModes[i], radius)
+                    editor.refreshFlowLayout()
+                    scheduleSave()
+                    updateModeButtons(shapeBtns, shapeNames, shapeModes, shapeModes[i])
+                }
+            }
+            shapeRow.addView(sb, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = if (i < shapeModes.size - 1) dp(4f) else 0
+            })
+            shapeBtns.add(sb)
+        }
+        box.addView(shapeRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6f) })
+        updateModeButtons(shapeBtns, shapeNames, shapeModes, element.flowShape())
+
         seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 changed = true
                 val w = minW + (maxW - minW) * progress / 1000f
                 element.flowSetWidthPx(w)
+                if (element.flowHasExplicitPlacement()) {
+                    val cw = editor.contentWidthForMedia()
+                    if (element.flowX() + element.flowWidthPx() > cw + 0.5f) {
+                        element.flowSetPlacement((cw - element.flowWidthPx()).coerceAtLeast(0f), element.flowY())
+                    }
+                    val tt = editor.text
+                    if (tt != null) MediaLayout.squeezeRightNeighbors(tt, element, cw, dp(10f).toFloat(), dp(44f).toFloat())
+                }
                 val ratio = w / origW.coerceAtLeast(1f)
                 val areaPct = (ratio * ratio * 100f).roundToInt()
                 label.text = "面积 ${areaPct}%（宽高同步）"
@@ -2396,7 +2476,11 @@ class FlowEditActivity : AppCompatActivity() {
         val states = ArrayList<MediaState>()
         try {
             for (m in t.getSpans(0, t.length, FlowElementSpan::class.java)) {
-                states.add(MediaState(m, m.flowWidthPx(), m.flowMode()))
+                states.add(MediaState(
+                    m, m.flowWidthPx(), m.flowMode(),
+                    m.flowHasExplicitPlacement(), m.flowX(), m.flowY(),
+                    m.flowShape(), m.flowShapeRadius()
+                ))
             }
         } catch (_: Throwable) {}
         val title = if (::titleView.isInitialized) titleView.text.toString() else ""
@@ -2430,6 +2514,8 @@ class FlowEditActivity : AppCompatActivity() {
                 try {
                     ms.span.flowSetWidthPx(ms.widthPx)
                     ms.span.flowSetMode(ms.mode)
+                    if (ms.hasPos) ms.span.flowSetPlacement(ms.x, ms.y)
+                    ms.span.flowSetShape(ms.shape, ms.shapeRadius)
                 } catch (_: Throwable) {}
             }
             editor.setSelection(a, b)
@@ -2482,7 +2568,8 @@ class FlowEditActivity : AppCompatActivity() {
                     clL = cl.left, clT = cl.top, clR = cl.right, clB = cl.bottom,
                     mediaW = mr.mediaW, mediaH = mr.mediaH,
                     loop = true, volume = 0f, rotation = mr.rotation,
-                    bufferW = mr.bufferW, bufferH = mr.bufferH
+                    bufferW = mr.bufferW, bufferH = mr.bufferH,
+                    shape = MediaShape.shapeCode(mr.shape), cornerPx = mr.shapeRadius
                 )
             )
         }

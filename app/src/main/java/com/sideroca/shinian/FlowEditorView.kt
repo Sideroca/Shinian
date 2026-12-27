@@ -34,6 +34,8 @@ class FlowEditorView @JvmOverloads constructor(
     var onElementTap: ((FlowElementSpan) -> Unit)? = null
     var onElementLongPress: ((FlowElementSpan) -> Unit)? = null
     var onElementResized: ((FlowElementSpan) -> Unit)? = null
+    var onElementMoved: ((FlowElementSpan) -> Unit)? = null
+    var onElementInteractionStart: (() -> Unit)? = null
     var onReplacementTap: ((android.text.style.ReplacementSpan) -> Unit)? = null
     /** 长按选词/拖动选区把手松手后回调（Activity 弹复制/分享/改尺寸菜单）。 */
     var onSelectionSettled: (() -> Unit)? = null
@@ -126,6 +128,9 @@ class FlowEditorView @JvmOverloads constructor(
     private var pageSwipeNext: Boolean? = null
     private var pageSwipeFired = false
     private var selectedElement: FlowElementSpan? = null
+    private var draggingElement: FlowElementSpan? = null
+    private var dragStartElX = 0f
+    private var dragStartElY = 0f
     private val liveOverlayPaths = HashSet<String>()
     var autoPaperEnabled: Boolean = false
         set(v) { field = v; invalidate() }
@@ -336,6 +341,20 @@ class FlowEditorView @JvmOverloads constructor(
     fun pageCount(): Int {
         val res = buildLayout() ?: return 1
         return res.pages.size.coerceAtLeast(1)
+    }
+
+    fun layoutSnapshot(): FlowLayout.Result? = buildLayout()
+
+    fun contentWidthForMedia(): Float = contentWidthPx().toFloat()
+
+    /** 光标所在文字行 top（用于把新插入的媒体放到同一横向区域）。 */
+    fun insertionRowY(offset: Int): Float {
+        val res = buildLayout() ?: return 0f
+        val pg = res.pages.getOrNull(currentPageIndex(res)) ?: return 0f
+        val o = offset.coerceIn(0, (text?.length ?: 0))
+        pg.rows.firstOrNull { o >= it.startOffset && o <= it.endOffset }?.let { return it.y }
+        pg.rows.minByOrNull { kotlin.math.abs(it.y - 0f) }?.let { return pg.rows.lastOrNull()?.y ?: it.y }
+        return 0f
     }
 
     fun setVisiblePage(index: Int) {
@@ -1018,6 +1037,7 @@ class FlowEditorView @JvmOverloads constructor(
                 pageSwipeFired = false
                 pinching = false
                 pinchElement = null
+                draggingElement = null
                 consumeUpAfterPinch = false
                 draggingHandle = 0
                 fixedSelectionOffset = -1
@@ -1050,6 +1070,8 @@ class FlowEditorView @JvmOverloads constructor(
                 pressedElement = pressed
                 if (pressed != null) {
                     selectedElement = pressed
+                    dragStartElX = pressed.flowX()
+                    dragStartElY = pressed.flowY()
                     invalidate()
                     // 点媒体：由 Activity 打开大小/排布/删除面板；长按也打开
                     val r = Runnable {
@@ -1089,6 +1111,7 @@ class FlowEditorView @JvmOverloads constructor(
                 if (pe != null && event.pointerCount >= 2) {
                     pinching = true
                     pinchElement = pe
+                    onElementInteractionStart?.invoke()
                     pinchBaseWidth = pe.flowWidthPx()
                     pinchStartDist = pointerDistance(event)
                     cancelFlowLongPress()
@@ -1103,8 +1126,36 @@ class FlowEditorView @JvmOverloads constructor(
                         val maxW = contentWidthPx().toFloat().coerceAtLeast(dp(40f))
                         val pw = pinchElement
                         pw?.flowSetWidthPx(w.coerceIn(dp(20f), maxW))
+                        val tt = text
+                        if (pw != null && tt != null) {
+                            MediaLayout.squeezeRightNeighbors(tt, pw, contentWidthPx().toFloat(), dp(10f), dp(44f))
+                        }
                         refreshFlowLayout()
                     }
+                    return true
+                }
+                val de = draggingElement
+                if (de != null) {
+                    val maxX = (contentWidthPx() - de.flowWidthPx()).coerceAtLeast(0f)
+                    val nx = (dragStartElX + (event.x - downX)).coerceIn(0f, maxX)
+                    de.flowSetPlacement(nx, dragStartElY)
+                    refreshFlowLayout()
+                    invalidate()
+                    return true
+                }
+                val pe0 = pressedElement
+                if (pe0 != null && !elementLongPressed &&
+                    (kotlin.math.abs(event.x - downX) > touchSlop || kotlin.math.abs(event.y - downY) > touchSlop)) {
+                    cancelFlowLongPress()
+                    draggingElement = pe0
+                    onElementInteractionStart?.invoke()
+                    selectedElement = pe0
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    val maxX = (contentWidthPx() - pe0.flowWidthPx()).coerceAtLeast(0f)
+                    val nx = (dragStartElX + (event.x - downX)).coerceIn(0f, maxX)
+                    pe0.flowSetPlacement(nx, dragStartElY)
+                    refreshFlowLayout()
+                    invalidate()
                     return true
                 }
                 val dir = pageSwipeNext
@@ -1170,6 +1221,15 @@ class FlowEditorView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 cancelFlowLongPress()
+                val deUp = draggingElement
+                if (deUp != null) {
+                    draggingElement = null
+                    pressedElement = null
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+                    onElementMoved?.invoke(deUp)
+                    return true
+                }
                 if (consumeUpAfterPinch) {
                     consumeUpAfterPinch = false
                     pinching = false
@@ -1334,7 +1394,9 @@ class FlowEditorView @JvmOverloads constructor(
         val mediaH: Int,
         val bufferW: Int,
         val bufferH: Int,
-        val rotation: Int
+        val rotation: Int,
+        val shape: String = MediaShape.RECT,
+        val shapeRadius: Float = 0f
     )
 
     /**
@@ -1377,7 +1439,7 @@ class FlowEditorView @JvmOverloads constructor(
                 paddingLeft + x + w,
                 paddingTop + y + h
             )
-            out.add(FlowMediaRect(e, kind, path, r, android.graphics.RectF(), mw, mh, bw, bh, rot))
+            out.add(FlowMediaRect(e, kind, path, r, android.graphics.RectF(), mw, mh, bw, bh, rot, e.flowShape(), e.flowShapeRadius()))
         }
         for (pl in page.placements) add(pl.element, pl.x, pl.y, pl.width, pl.height)
         for (row in page.rows) {

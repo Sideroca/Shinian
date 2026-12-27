@@ -26,8 +26,17 @@ class FlowVideoSpan(
     var mode: String = Doc.FloatMode.INLINE,
     var lines: Float = 0f,
     rotationOffsetDeg: Int = 0,
-    baseRotationDeg: Int? = null
+    baseRotationDeg: Int? = null,
+    x: Float? = null,
+    y: Float? = null,
+    shape: String = MediaShape.RECT,
+    shapeRadius: Float = 0f
 ) : ReplacementSpan(), FlowElementSpan {
+
+    private var explicitX: Float = x ?: -1f
+    private var explicitY: Float = y ?: -1f
+    private var shapeName: String = shape
+    private var cornerRadius: Float = shapeRadius
 
     /** 实际使用的文件路径：带旋转 metadata 的旧文件会被无损归一化为 .rot0.mp4（可能改变路径）。 */
     var path: String = path
@@ -166,6 +175,14 @@ class FlowVideoSpan(
         Logs.w("FlowVideoSpan", "重置手动旋转: base=$baseRotation path=${File(path).name}")
     }
 
+    override fun flowHasExplicitPlacement(): Boolean = explicitX >= 0f && explicitY >= 0f
+    override fun flowX(): Float = explicitX
+    override fun flowY(): Float = explicitY
+    override fun flowSetPlacement(x: Float, y: Float) { explicitX = x; explicitY = y }
+    override fun flowShape(): String = shapeName
+    override fun flowShapeRadius(): Float = cornerRadius
+    override fun flowSetShape(shape: String, radius: Float) { shapeName = shape; cornerRadius = radius }
+
     fun rotationOffsetDeg(): Int = rotationOffset
 
     /** 文件本身的源旋转（顺时针 0/90/180/270）；与用户手动偏移分开保存。 */
@@ -215,6 +232,8 @@ class FlowVideoSpan(
 
     override fun drawFlow(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, paint: Paint?) {
         if (right <= left || bottom <= top) return
+        val shapeSave = canvas.save()
+        MediaShape.clip(canvas, left, top, right, bottom, shapeName, cornerRadius)
         val w = right - left
         val h = bottom - top
         val b = frame
@@ -247,5 +266,6 @@ class FlowVideoSpan(
         pathTri.lineTo(cx - r * 0.28f, cy + r * 0.48f)
         pathTri.close()
         canvas.drawPath(pathTri, playFg)
+        canvas.restoreToCount(shapeSave)
     }
 }

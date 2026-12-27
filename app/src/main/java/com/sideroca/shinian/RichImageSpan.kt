@@ -17,8 +17,17 @@ class RichImageSpan(
     /** 排布方式（元数据）：随文 / 左浮 / 右浮 / 居中。由版式层消费。 */
     var mode: String = Doc.FloatMode.INLINE,
     /** 高度，单位「行」；0 = 未知（按 4:3 估）。总纲 四·保险① */
-    var lines: Float = 0f
+    var lines: Float = 0f,
+    x: Float? = null,
+    y: Float? = null,
+    shape: String = MediaShape.RECT,
+    shapeRadius: Float = 0f
 ) : ImageSpan(BitmapDrawable(context.resources, bmp), ALIGN_BOTTOM), FlowElementSpan {
+
+    private var explicitX: Float = x ?: -1f
+    private var explicitY: Float = y ?: -1f
+    private var shapeName: String = shape
+    private var cornerRadius: Float = shapeRadius
 
     init {
         // 缩放绘制时开双线性过滤，避免缩小/放大时锯齿或马赛克
@@ -82,6 +91,13 @@ class RichImageSpan(
     override fun flowHeightPx(): Float = targetHeight().toFloat()
     override fun flowSetWidthPx(px: Float) { widthPx = px.toInt().coerceAtLeast(1) }
     override fun flowSetMode(mode: String) { this.mode = mode }
+    override fun flowHasExplicitPlacement(): Boolean = explicitX >= 0f && explicitY >= 0f
+    override fun flowX(): Float = explicitX
+    override fun flowY(): Float = explicitY
+    override fun flowSetPlacement(x: Float, y: Float) { explicitX = x; explicitY = y }
+    override fun flowShape(): String = shapeName
+    override fun flowShapeRadius(): Float = cornerRadius
+    override fun flowSetShape(shape: String, radius: Float) { shapeName = shape; cornerRadius = radius }
 
     override fun drawFlow(
         canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, paint: Paint?
@@ -89,6 +105,9 @@ class RichImageSpan(
         if (right <= left || bottom <= top) return
         val d = super.getDrawable()
         d.setBounds(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+        val save = canvas.save()
+        MediaShape.clip(canvas, left, top, right, bottom, shapeName, cornerRadius)
         d.draw(canvas)
+        canvas.restoreToCount(save)
     }
 }

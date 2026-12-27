@@ -130,9 +130,20 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
             uniform mat4 uTexMatrix;   // SurfaceTexture.getTransformMatrix
             uniform vec4 uCrop;        // 元素矩形中心裁剪后的显示 UV 窗口
             uniform float uRotation;   // 0/90/180/270 视频旋转
+            uniform float uShape;      // 0=rect 1=round 2=ellipse
+            uniform vec2 uRound;       // 圆角占宽/高比例
             uniform float uGrainScale;
             uniform vec4 uShadow;
             void main() {
+                if (uShape > 0.5) {
+                    if (uShape > 1.5) {
+                        vec2 p2 = (vUv - 0.5) * 2.0;
+                        if (dot(p2, p2) > 1.0) discard;
+                    } else {
+                        vec2 q2 = abs(vUv - 0.5) - (vec2(0.5) - uRound);
+                        if (length(max(q2, vec2(0.0))) + min(max(q2.x, q2.y), 0.0) > 0.001) discard;
+                    }
+                }
                 // 先在显示空间裁切，再映射到原始帧方向（90/270 时 uCrop 两根轴才不会套错）
                 vec2 cuv = uCrop.xy + vUv * (uCrop.zw - uCrop.xy);
                 vec2 ruv = cuv;
@@ -174,6 +185,8 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
         val uTexMatrix = GLES20.glGetUniformLocation(id, "uTexMatrix")
         val uCrop = GLES20.glGetUniformLocation(id, "uCrop")
         val uRotation = GLES20.glGetUniformLocation(id, "uRotation")
+        val uShape = GLES20.glGetUniformLocation(id, "uShape")
+        val uRound = GLES20.glGetUniformLocation(id, "uRound")
         val uGrainScale = GLES20.glGetUniformLocation(id, "uGrainScale")
         val uShadow = GLES20.glGetUniformLocation(id, "uShadow")
     }
@@ -646,6 +659,10 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
         // MediaCodec 解出的是编码原始帧（不含容器 rotation），这里统一按 metadata + 用户偏移旋转
         var deg = ((m.rotation % 360) + 360) % 360
         GLES20.glUniform1f(prog.uRotation, deg.toFloat())
+        GLES20.glUniform1f(prog.uShape, m.shape.toFloat())
+        val ew = (m.elR - m.elL).coerceAtLeast(1f)
+        val eh = (m.elB - m.elT).coerceAtLeast(1f)
+        GLES20.glUniform2f(prog.uRound, (m.cornerPx / ew).coerceIn(0f, 0.5f), (m.cornerPx / eh).coerceIn(0f, 0.5f))
         GLES20.glUniform1f(prog.uGrainScale, 1f / 220f)
         GLES20.glUniform4f(prog.uShadow, foldX, shadowW, shadowStrength, shadowMode)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

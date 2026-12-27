@@ -20,8 +20,17 @@ class FlowGifSpan(
     var widthPx: Int,
     var mode: String = Doc.FloatMode.INLINE,
     var lines: Float = 0f,
-    private val host: Drawable.Callback? = null
+    private val host: Drawable.Callback? = null,
+    x: Float? = null,
+    y: Float? = null,
+    shape: String = MediaShape.RECT,
+    shapeRadius: Float = 0f
 ) : ReplacementSpan(), FlowElementSpan {
+
+    private var explicitX: Float = x ?: -1f
+    private var explicitY: Float = y ?: -1f
+    private var shapeName: String = shape
+    private var cornerRadius: Float = shapeRadius
 
     private var drawable: Drawable? = null
     private var intrinsicW: Int = 1
@@ -109,12 +118,22 @@ class FlowGifSpan(
     override fun flowHeightPx(): Float = targetHeight().toFloat()
     override fun flowSetWidthPx(px: Float) { widthPx = px.toInt().coerceAtLeast(1) }
     override fun flowSetMode(mode: String) { this.mode = mode }
+    override fun flowHasExplicitPlacement(): Boolean = explicitX >= 0f && explicitY >= 0f
+    override fun flowX(): Float = explicitX
+    override fun flowY(): Float = explicitY
+    override fun flowSetPlacement(x: Float, y: Float) { explicitX = x; explicitY = y }
+    override fun flowShape(): String = shapeName
+    override fun flowShapeRadius(): Float = cornerRadius
+    override fun flowSetShape(shape: String, radius: Float) { shapeName = shape; cornerRadius = radius }
 
     override fun drawFlow(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, paint: Paint?) {
         val d = drawable ?: return
         if (right <= left || bottom <= top) return
         if (host != null && d.callback !== host) d.callback = host
         d.setBounds(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+        val save = canvas.save()
+        MediaShape.clip(canvas, left, top, right, bottom, shapeName, cornerRadius)
         d.draw(canvas)
+        canvas.restoreToCount(save)
     }
 }
