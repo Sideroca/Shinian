@@ -21,6 +21,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.sideroca.shinian.magic.LiveMediaSpec
+import com.sideroca.shinian.magic.LIVE_KIND_GIF
+import com.sideroca.shinian.magic.LIVE_KIND_VIDEO
+import com.sideroca.shinian.magic.MagicPaperView
+import com.sideroca.shinian.magic.TurnSpec
 import kotlin.math.roundToInt
 
 /**
@@ -64,6 +69,8 @@ class FlowEditActivity : AppCompatActivity() {
     private lateinit var pageHost: FrameLayout
     private lateinit var scrollView: ScrollView
     private var pageTurning = false
+    private lateinit var magic: MagicPaperView
+    private var pendingTargetPage = -1
     private val wallPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) setWallpaperFromUri(uri)
     }
@@ -286,6 +293,7 @@ class FlowEditActivity : AppCompatActivity() {
                     }
                     pendingBeforeSnapshot = null
                     scheduleSave()
+                    pageHost.post { if (!pageTurning) updateRestMedia() }
                 }
             })
         }
@@ -300,6 +308,35 @@ class FlowEditActivity : AppCompatActivity() {
         root.addView(pageHost, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
+        magic = MagicPaperView(this).apply {
+            isClickable = false
+            listener = object : MagicPaperView.Listener {
+                override fun onTurnFinished() {
+                    val target = pendingTargetPage
+                    pendingTargetPage = -1
+                    if (target >= 0) {
+                        editor.setVisiblePage(target)
+                        scrollView.scrollTo(0, 0)
+                        editor.visibility = View.VISIBLE
+                    }
+                    pageTurning = false
+                    pageHost.post {
+                        updateRestMedia()
+                        magic.enterRest()
+                    }
+                }
+                override fun onTurnCancelled() {
+                    pageTurning = false
+                    editor.visibility = View.VISIBLE
+                }
+            }
+        }
+        pageHost.addView(magic, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
+            if (!pageTurning) pageHost.post { updateRestMedia() }
+        }
         holePreview = HolePreviewView(this).apply {
             visibility = View.GONE
             onCloseRequest = { hideHolePreview() }
@@ -309,6 +346,7 @@ class FlowEditActivity : AppCompatActivity() {
         ))
         setContentView(rootOuter)
         applyBackground()
+        pageHost.postDelayed({ updateRestMedia() }, 220L)
     }
 
     private fun eatSelectionWithHole() {
@@ -991,6 +1029,35 @@ class FlowEditActivity : AppCompatActivity() {
         restoreSnapshot(snap)
     }
 
+    private fun mediaSpecs(pageIdx: Int, scrollY: Int, vw: Int, vh: Int, onlyVideo: Boolean): List<LiveMediaSpec> {
+        val out = ArrayList<LiveMediaSpec>()
+        for (mr in editor.mediaRectsInViewport(pageIdx, scrollY, vw, vh)) {
+            if (onlyVideo && mr.kind != "video") continue
+            val kind = if (mr.kind == "video") LIVE_KIND_VIDEO else LIVE_KIND_GIF
+            out.add(
+                LiveMediaSpec(
+                    kind = kind,
+                    path = mr.path,
+                    elL = mr.rect.left, elT = mr.rect.top, elR = mr.rect.right, elB = mr.rect.bottom,
+                    clL = mr.clip.left, clT = mr.clip.top, clR = mr.clip.right, clB = mr.clip.bottom,
+                    mediaW = mr.mediaW, mediaH = mr.mediaH,
+                    loop = true, volume = 0f
+                )
+            )
+        }
+        return out
+    }
+
+    private fun updateRestMedia() {
+        if (!::magic.isInitialized || !::editor.isInitialized || pageTurning) return
+        val vw = scrollView.width
+        val vh = scrollView.height
+        if (vw <= 0 || vh <= 0) return
+        try {
+            magic.setRestMedia(mediaSpecs(editor.visiblePage, scrollView.scrollY, vw, vh, onlyVideo = true))
+        } catch (_: Throwable) {}
+    }
+
     private fun turnPage(next: Boolean) {
         if (pageTurning) return
         val count = editor.pageCount()
@@ -999,27 +1066,41 @@ class FlowEditActivity : AppCompatActivity() {
         if (target == cur) return
         val vw = scrollView.width
         val vh = scrollView.height
-        val oldBmp = if (vw > 0 && vh > 0) editor.capturePageViewport(cur, scrollView.scrollY, vw, vh) else null
-        val newBmp = if (vw > 0 && vh > 0) editor.capturePageViewport(target, 0, vw, vh) else null
-        if (oldBmp == null || newBmp == null) {
+        val oldScroll = scrollView.scrollY
+        val oldContent = if (vw > 0 && vh > 0) editor.capturePageViewport(cur, oldScroll, vw, vh) else null
+        val newContent = if (vw > 0 && vh > 0) editor.capturePageViewport(target, 0, vw, vh) else null
+        if (oldContent == null || newContent == null) {
             editor.setVisiblePage(target)
             editor.post { scrollView.scrollTo(0, 0) }
             return
         }
-        pageTurning = true
-        val overlay = PageTurnOverlayView(this)
-        overlay.onFinished = {
-            editor.setVisiblePage(target)
-            editor.visibility = View.VISIBLE
-            scrollView.scrollTo(0, 0)
-            try { pageHost.removeView(overlay) } catch (_: Throwable) {}
+        try {
+            val paper = try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFFBF8F0.toInt() }
+            val scrimPct = try { Settings.noteScrim(noteId) } catch (_: Throwable) { 0 }
+            val scrimColor = PagePaperBaker.scrimArgb(paper, scrimPct)
+            val bgDrawable = if (::bgImage.isInitialized && bgImage.visibility == View.VISIBLE) bgImage.drawable else null
+            var bgFrame: android.graphics.Bitmap? = null
+            if (::bgVideo.isInitialized && bgVideo.visibility == View.VISIBLE) {
+                try { bgFrame = bgVideo.getBitmap(vw, vh) } catch (_: Throwable) {}
+            }
+            val oldPage = PagePaperBaker.bake(oldContent, vw, vh, paper, scrimColor, bgDrawable, bgFrame)
+            val newPage = PagePaperBaker.bake(newContent, vw, vh, paper, scrimColor, bgDrawable, bgFrame)
+            val oldLive = mediaSpecs(cur, oldScroll, vw, vh, onlyVideo = false)
+            val newLive = mediaSpecs(target, 0, vw, vh, onlyVideo = false)
+            try { oldContent.recycle() } catch (_: Throwable) {}
+            try { newContent.recycle() } catch (_: Throwable) {}
+            pendingTargetPage = target
+            pageTurning = true
+            editor.visibility = View.INVISIBLE
+            magic.beginTurn(TurnSpec(oldPage, newPage, next, oldLive, newLive, 460L, paper))
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "GL 翻页启动失败，回退直接切页")
+            pendingTargetPage = -1
             pageTurning = false
+            editor.visibility = View.VISIBLE
+            editor.setVisiblePage(target)
+            editor.post { scrollView.scrollTo(0, 0) }
         }
-        pageHost.addView(overlay, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-        editor.visibility = View.INVISIBLE
-        overlay.start(oldBmp, newBmp, next)
     }
 
     private fun insertPageBreak() {
@@ -1433,6 +1514,7 @@ class FlowEditActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        try { if (::magic.isInitialized) magic.onPause() } catch (_: Throwable) {}
         hideHolePreview()
         if (wallVideoPath != null) VideoPlayback.setPlaying(backgroundOwner(), false)
         saveNow()
@@ -1441,6 +1523,8 @@ class FlowEditActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        try { if (::magic.isInitialized) magic.onResume() } catch (_: Throwable) {}
+        if (::pageHost.isInitialized) pageHost.postDelayed({ updateRestMedia() }, 160L)
         if (wallVideoPath != null && java.io.File(wallVideoPath!!).exists()) {
             if (bgVideo.isAvailable) bindBackgroundVideoSurface()
             else bindBackgroundVideo(java.io.File(wallVideoPath!!))
@@ -1449,6 +1533,7 @@ class FlowEditActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         saveHandler.removeCallbacksAndMessages(null)
+        try { if (::magic.isInitialized) { magic.listener = null; magic.shutdown() } } catch (_: Throwable) {}
         try { stopBackgroundVideo() } catch (_: Throwable) {}
         try { if (::mathRenderer.isInitialized) mathRenderer.destroy() } catch (_: Throwable) {}
         super.onDestroy()

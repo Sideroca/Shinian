@@ -813,6 +813,57 @@ class FlowEditorView @JvmOverloads constructor(
 
 
 
+    data class FlowMediaRect(
+        val element: FlowElementSpan,
+        val kind: String,
+        val path: String,
+        val rect: android.graphics.RectF,
+        val clip: android.graphics.RectF,
+        val mediaW: Int,
+        val mediaH: Int
+    )
+
+    /** 当前页视口内可见的 live 媒体（视频/GIF）矩形，供 GL 魔法报纸 live 层使用。 */
+    fun mediaRectsInViewport(pageIndex: Int, scrollY: Int, vw: Int, vh: Int): List<FlowMediaRect> {
+        val res = buildLayout() ?: return emptyList()
+        val page = res.pages.getOrNull(pageIndex) ?: return emptyList()
+        val out = ArrayList<FlowMediaRect>()
+        fun add(e: FlowElementSpan?, x: Float, y: Float, w: Float, h: Float) {
+            e ?: return
+            val kind = when (e.flowKind()) {
+                "video" -> "video"
+                "gif" -> "gif"
+                else -> return
+            }
+            val path = when (e) {
+                is FlowVideoSpan -> e.path
+                is FlowGifSpan -> e.path
+                else -> return
+            }
+            val (mw, mh) = when (e) {
+                is FlowVideoSpan -> e.mediaSize()
+                is FlowGifSpan -> e.mediaSize()
+                else -> 1 to 1
+            }
+            val r = android.graphics.RectF(
+                paddingLeft + x,
+                paddingTop + y - scrollY,
+                paddingLeft + x + w,
+                paddingTop + y - scrollY + h
+            )
+            val c = android.graphics.RectF(r)
+            if (!c.intersect(0f, 0f, vw.toFloat(), vh.toFloat())) return
+            out.add(FlowMediaRect(e, kind, path, r, c, mw, mh))
+        }
+        for (pl in page.placements) add(pl.element, pl.x, pl.y, pl.width, pl.height)
+        for (row in page.rows) {
+            for (g in row.glyphs) {
+                g.element?.let { add(it, g.x, row.baseline + g.ascent, g.width, g.descent - g.ascent) }
+            }
+        }
+        return out
+    }
+
     data class SelectionCapture(
         val bitmap: android.graphics.Bitmap,
         val left: Float,
@@ -881,6 +932,10 @@ class FlowEditorView @JvmOverloads constructor(
         val c = Canvas(bmp)
         c.translate(0f, -scrollY.toFloat())
         c.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+        val t = text as? Spanned
+        if (t != null) {
+            try { drawPaperBackdrops(c, page, t) } catch (_: Throwable) {}
+        }
         painter.drawPage(c, res, page)
         return bmp
     }

@@ -1,0 +1,314 @@
+package com.sideroca.shinian.magic
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ImageDecoder
+import android.graphics.SurfaceTexture
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.media.MediaPlayer
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLUtils
+import android.opengl.Matrix
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
+import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+
+const val LIVE_KIND_VIDEO = 0
+const val LIVE_KIND_GIF = 1
+
+/**
+ * live 媒体层描述（视口像素坐标，与截图位图 1:1）：
+ *   elL/elT/elR/elB = 元素的完整矩形（UV 归一、中心裁剪按它算）；
+ *   clL/clT/clR/clB = 与视口 [0,vw]×[0,vh] 求交后的可见区（几何只用可见区，避免滚出屏幕的部分参与）。
+ * 例：FlowEditorView 里 FlowVideoSpan 元素在页内 (pl.x, pl.y, w, h)：
+ *   el = (paddingLeft + pl.x, paddingTop + pl.y - scrollY, +w, +h)
+ *   cl = el ∩ (0,0,vw,vh)
+ */
+class LiveMediaSpec(
+    val kind: Int,
+    val path: String,
+    val elL: Float, val elT: Float, val elR: Float, val elB: Float,
+    val clL: Float, val clT: Float, val clR: Float, val clB: Float,
+    val mediaW: Int, val mediaH: Int,
+    val loop: Boolean = true,
+    val volume: Float = 0f
+) {
+    val key: String get() = "$kind:$path"
+
+    /** 与 FlowVideoSpan.drawFlow 一致的中心裁剪（cover）：返回 (u0, v0, u1, v1)。 */
+    fun crop(): FloatArray {
+        val elW = (elR - elL).coerceAtLeast(1f)
+        val elH = (elB - elT).coerceAtLeast(1f)
+        val va = mediaW.toFloat().coerceAtLeast(1f) / mediaH.toFloat().coerceAtLeast(1f)
+        val ea = elW / elH
+        return if (va > ea) {
+            val c = (1f - ea / va) * 0.5f
+            floatArrayOf(c, 0f, 1f - c, 1f)
+        } else {
+            val c = (1f - va / ea) * 0.5f
+            floatArrayOf(0f, c, 1f, 1f - c)
+        }
+    }
+}
+
+/** 一个正文视频的 live 槽：SurfaceTexture(OES 外纹理) + MediaPlayer。 */
+class VideoSlot(
+    val key: String, val path: String, val mediaW: Int, val mediaH: Int,
+    val loop: Boolean, val volume: Float
+) {
+    var texId: Int = 0
+    var surfaceTexture: SurfaceTexture? = null
+    var surface: Surface? = null
+    var player: MediaPlayer? = null
+    val texMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+    @Volatile var frameAvailable: Boolean = false
+    @Volatile var prepared: Boolean = false
+    @Volatile var failed: Boolean = false
+    var hasFrame: Boolean = false
+}
+
+/** 一个动态图（GIF/动态 WebP/APNG）的 live 槽：drawable 每帧画进小位图 → glTexSubImage2D。 */
+class GifSlot(val key: String, val path: String, val mediaW: Int, val mediaH: Int) {
+    var texId: Int = 0
+    var bitmap: Bitmap? = null
+    var drawable: Drawable? = null
+    var uploaded: Boolean = false
+    @Volatile var dirty: Boolean = true
+    var textureW: Int = 0
+    var textureH: Int = 0
+}
+
+/**
+ * live 媒体底层：GL 线程调用 *OnGl，主线程调用 *OnMain。
+ * 视频：MediaPlayer + SurfaceTexture，OnFrameAvailableListener 只置位并 requestRender；
+ *       真正的 updateTexImage()/getTransformMatrix() 在 GL 线程 onDrawFrame 里调用。
+ * GIF：API 28+ ImageDecoder → AnimatedImageDrawable；回调 invalidateDrawable → 主线程重画到 ≤720px 位图
+ *       → 置 dirty → GL 线程 glTexSubImage2D；API 26–27 退化为静态首帧（与 FlowGifSpan 行为一致）。
+ */
+object LiveMedia {
+    private val main = Handler(Looper.getMainLooper())
+    private const val GIF_MAX_SIDE = 720
+
+    // ───────────────────────────── GL 线程 ─────────────────────────────
+
+    fun createVideoOnGl(slot: VideoSlot, requestRender: () -> Unit) {
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        slot.texId = ids[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, ids[0])
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        val st = SurfaceTexture(ids[0])
+        st.setDefaultBufferSize(slot.mediaW.coerceAtLeast(1), slot.mediaH.coerceAtLeast(1))
+        st.setOnFrameAvailableListener {
+            slot.frameAvailable = true
+            requestRender()
+        }
+        slot.surfaceTexture = st
+        slot.surface = Surface(st)
+    }
+
+    /** onDrawFrame 里调用：有新帧才 updateTexImage（必须在 GL 线程 + 纹理已 attach 的上下文）。 */
+    fun updateVideoOnGl(slot: VideoSlot) {
+        if (!slot.frameAvailable) return
+        slot.frameAvailable = false
+        val st = slot.surfaceTexture ?: return
+        try {
+            st.updateTexImage()
+            st.getTransformMatrix(slot.texMatrix)
+            slot.hasFrame = true
+        } catch (_: Throwable) {
+            slot.failed = true
+        }
+    }
+
+    fun releaseVideoOnGl(slot: VideoSlot) {
+        if (slot.texId != 0) GLES20.glDeleteTextures(1, intArrayOf(slot.texId), 0)
+        slot.texId = 0
+        try { slot.surfaceTexture?.release() } catch (_: Throwable) {}
+        slot.surfaceTexture = null
+        try { slot.surface?.release() } catch (_: Throwable) {}
+        slot.surface = null
+        slot.hasFrame = false
+    }
+
+    fun createGifOnGl(slot: GifSlot) {
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        slot.texId = ids[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+        setDefault2D()
+    }
+
+    /** onDrawFrame 里调用：首帧 glTexImage2D，之后脏帧 glTexSubImage2D。返回是否可画。 */
+    fun uploadGifOnGl(slot: GifSlot): Boolean {
+        val bmp = slot.bitmap ?: return false
+        if (bmp.isRecycled || slot.texId == 0) return false
+        synchronized(slot) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, slot.texId)
+            if (!slot.uploaded) {
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+                setDefault2D()
+                slot.textureW = bmp.width
+                slot.textureH = bmp.height
+                slot.uploaded = true
+                slot.dirty = false
+                return true
+            }
+            if (!slot.dirty) return true
+            GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bmp)
+            slot.dirty = false
+            return true
+        }
+    }
+
+    fun releaseGifOnGl(slot: GifSlot) {
+        if (slot.texId != 0) GLES20.glDeleteTextures(1, intArrayOf(slot.texId), 0)
+        slot.texId = 0
+        slot.uploaded = false
+    }
+
+    private fun setDefault2D() {
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+    }
+
+    // ───────────────────────────── 主线程 ─────────────────────────────
+
+    /** 创建/准备 MediaPlayer 并开始播放。Surface 来自 GL 线程建好的 SurfaceTexture。 */
+    fun startVideoOnMain(slot: VideoSlot) {
+        val surface = slot.surface ?: return
+        try {
+            val mp = MediaPlayer()
+            slot.player = mp
+            mp.setDataSource(slot.path)
+            mp.setSurface(surface)
+            mp.isLooping = slot.loop
+            val v = slot.volume.coerceIn(0f, 1f)
+            mp.setVolume(v, v)
+            mp.setOnPreparedListener {
+                slot.prepared = true
+                try { it.start() } catch (_: Throwable) {}
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                slot.failed = true
+                true
+            }
+            mp.setOnCompletionListener { slot.prepared = false }
+            mp.prepareAsync()
+        } catch (_: Throwable) {
+            slot.failed = true
+        }
+    }
+
+    fun releaseVideoOnMain(slot: VideoSlot) {
+        val mp = slot.player
+        slot.player = null
+        slot.prepared = false
+        if (mp != null) {
+            try { mp.reset() } catch (_: Throwable) {}
+            try { mp.release() } catch (_: Throwable) {}
+        }
+    }
+
+    fun loadGifOnMain(slot: GifSlot, onDirty: () -> Unit) {
+        val f = File(slot.path)
+        if (!f.exists() || f.length() <= 0L) return
+        var bmp: Bitmap? = null
+        var dr: Drawable? = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val src = ImageDecoder.createSource(f)
+                val d = ImageDecoder.decodeDrawable(src)
+                val iw = d.intrinsicWidth.coerceAtLeast(1)
+                val ih = d.intrinsicHeight.coerceAtLeast(1)
+                val sc = min(1f, GIF_MAX_SIDE.toFloat() / max(iw, ih))
+                val bw = max(1, (iw * sc).toInt())
+                val bh = max(1, (ih * sc).toInt())
+                bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                d.setBounds(0, 0, bw, bh)
+                dr = d
+            } catch (_: Throwable) {
+                bmp = null
+                dr = null
+            }
+        }
+        if (bmp == null) {
+            val b = BitmapFactory.decodeFile(slot.path)
+            if (b != null) {
+                val sc = min(1f, GIF_MAX_SIDE.toFloat() / max(b.width, b.height))
+                bmp = if (sc < 1f) Bitmap.createScaledBitmap(b, (b.width * sc).toInt().coerceAtLeast(1), (b.height * sc).toInt().coerceAtLeast(1), true) else b
+            }
+        }
+        val b = bmp ?: return
+        synchronized(slot) {
+            slot.bitmap = b
+            slot.drawable = dr
+        }
+        val d = dr ?: return
+        var queued = false
+        d.callback = object : Drawable.Callback {
+            override fun invalidateDrawable(who: Drawable) {
+                if (queued) return
+                queued = true
+                main.postDelayed({
+                    queued = false
+                    val bm = slot.bitmap ?: return@postDelayed
+                    if (bm.isRecycled) return@postDelayed
+                    synchronized(slot) {
+                        if (slot.drawable == null) return@synchronized
+                        try {
+                            val c = Canvas(bm)
+                            c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
+                            who.draw(c)
+                        } catch (_: Throwable) {}
+                    }
+                    slot.dirty = true
+                    onDirty()
+                }, 8L)
+            }
+
+            override fun scheduleDrawable(who: Drawable, what: Runnable, whenMs: Long) {}
+            override fun unscheduleDrawable(who: Drawable, what: Runnable) {}
+        }
+        // 立刻画首帧（API28+ 动画 drawable 的当前帧；静态图也是这一帧）
+        try {
+            val c = Canvas(b)
+            c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
+            d.draw(c)
+        } catch (_: Throwable) {}
+        if (d is AnimatedImageDrawable) {
+            try {
+                d.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                d.start()
+            } catch (_: Throwable) {}
+        }
+        slot.dirty = true
+        onDirty()
+    }
+
+    fun releaseGifOnMain(slot: GifSlot) {
+        synchronized(slot) {
+            val d = slot.drawable
+            slot.drawable = null
+            if (d is AnimatedImageDrawable) {
+                try { d.stop() } catch (_: Throwable) {}
+            }
+            try { d?.callback = null } catch (_: Throwable) {}
+            val b = slot.bitmap
+            slot.bitmap = null
+            try { b?.recycle() } catch (_: Throwable) {}
+        }
+    }
+}
