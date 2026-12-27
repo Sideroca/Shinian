@@ -128,6 +128,7 @@ class FlowEditorView @JvmOverloads constructor(
             }
             override fun afterTextChanged(s: Editable?) {
                 invalidateLayout()
+                applyParagraphGaps()
                 requestLayout()
                 invalidate()
             }
@@ -242,10 +243,88 @@ class FlowEditorView @JvmOverloads constructor(
         canvas.save()
         canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
         canvas.clipRect(0f, 0f, contentWidthPx().toFloat(), page.height + 1f)
+        drawPaperBackdrops(canvas, page, t)
         drawSelection(canvas, res, page, idx, t)
         painter.drawPage(canvas, res, page)
         drawCaret(canvas, res, page, idx, t)
         canvas.restore()
+    }
+
+
+    private fun drawPaperBackdrops(canvas: Canvas, page: FlowLayout.Page, t: Spanned) {
+        val d = density
+        val from = page.startOffset.coerceIn(0, t.length)
+        val to = page.endOffset.coerceIn(0, t.length)
+        if (to <= from) return
+        val spans = t.getSpans(from, to, PaperBackdropSpan::class.java)
+        if (spans.isEmpty()) return
+        for (sp in spans) {
+            val s = t.getSpanStart(sp); val e = t.getSpanEnd(sp)
+            if (e <= from || s >= to) continue
+            var left = Float.MAX_VALUE; var top = Float.MAX_VALUE
+            var right = -Float.MAX_VALUE; var bottom = -Float.MAX_VALUE
+            for (row in page.rows) {
+                for (g in row.glyphs) {
+                    if (g.to <= s || g.from >= e) continue
+                    val gl = g.x
+                    val gr = g.x + max(g.width, 1f)
+                    val gt = row.y
+                    val gb = row.y + row.height
+                    if (gl < left) left = gl
+                    if (gr > right) right = gr
+                    if (gt < top) top = gt
+                    if (gb > bottom) bottom = gb
+                }
+            }
+            if (right > left && bottom > top) {
+                PaperBackdropPainter.drawFeathered(
+                    canvas, android.graphics.RectF(left, top, right, bottom),
+                    sp.color, 220, sp.heightPct, d
+                )
+            }
+        }
+    }
+
+    /** 给选区所在自然段加/去掉引用（竖线+留白+引用灰）。 */
+    fun toggleQuote() {
+        val t = text ?: return
+        val (a0, b0) = selectedRange()
+        if (a0 >= b0) return
+        var a = a0
+        while (a > 0 && t[a - 1] != '\n') a--
+        var b = b0
+        while (b < t.length && t[b] != '\n') b++
+        if (b < t.length && t[b] == '\n') b++
+        val existing = t.getSpans(a, b, QuoteBarSpan::class.java)
+        if (existing.isNotEmpty()) {
+            existing.forEach { t.removeSpan(it) }
+            t.getSpans(a, b, QuoteTextSpan::class.java).forEach { t.removeSpan(it) }
+            t.getSpans(a, b, android.text.style.ForegroundColorSpan::class.java)
+                .filter { it.foregroundColor == RichText.QUOTE_TEXT }
+                .forEach { t.removeSpan(it) }
+        } else {
+            t.setSpan(QuoteBarSpan(dp(4f).toInt(), RichText.QUOTE_BAR), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            t.setSpan(
+                QuoteTextSpan(), a, b,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0x10 shl 16)
+            )
+        }
+        refreshFlowLayout()
+    }
+
+    /** 按设置页的段落间距，给每个换行符挂 ParagraphGapSpan（只影响回车换行处）。 */
+    fun applyParagraphGaps() {
+        val t = text ?: return
+        t.getSpans(0, t.length, ParagraphGapSpan::class.java).forEach { t.removeSpan(it) }
+        val v = try { Settings.paraGap() } catch (_: Throwable) { 50 }
+        val unit = baseFontPx * flowLineSpacing
+        val extra = (((v - 50) / 50f) * unit * 0.50f).toInt()
+        if (extra == 0) return
+        for (i in 0 until t.length) {
+            if (t[i] == '\n') {
+                t.setSpan(ParagraphGapSpan(extra), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
     }
 
     private fun glyphRectsForSelection(

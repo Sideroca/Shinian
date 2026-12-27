@@ -36,6 +36,7 @@ class FlowTextPainter(
         }
         // 再画每行文字/行内元素
         for (row in page.rows) {
+            if (row.quoteIndent > 0f) drawQuoteBar(canvas, row)
             for (piece in row.pieces) {
                 drawPiece(canvas, text, row, piece)
             }
@@ -99,6 +100,22 @@ class FlowTextPainter(
     }
 
     /** 处理拾念自定义的下划线（离字距离/虚线）与删除线（粗细/位置/颜色）。 */
+
+    private fun drawQuoteBar(canvas: Canvas, row: FlowLayout.Row) {
+        val d = android.content.res.Resources.getSystem().displayMetrics.density
+        val w = (runCatching { Settings.quoteBarWidthDp() }.getOrDefault(4f)).coerceAtLeast(1f) * d
+        val pref = runCatching { Settings.quoteBarColor() }.getOrDefault(0)
+        val color = if (pref == 0) RichText.QUOTE_BAR else (0xFF000000.toInt() or (pref and 0x00FFFFFF))
+        deco.color = color
+        deco.style = Paint.Style.FILL
+        deco.pathEffect = null
+        val r = w / 2f
+        val left = 0f
+        val top = row.y + d
+        val bottom = (row.y + row.height - d).coerceAtLeast(top + 1f)
+        canvas.drawRoundRect(left, top, left + w, bottom, r, r, deco)
+    }
+
     private fun drawCustomDecorations(
         canvas: Canvas, text: Spanned, from: Int, to: Int,
         x0: Float, x1: Float, baseline: Float, size: Float, textColor: Int

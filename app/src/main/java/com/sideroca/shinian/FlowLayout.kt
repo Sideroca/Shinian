@@ -110,7 +110,9 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val intervals: List<Interval>,
         /** 本行对应的文字流起止 offset（含换行符/占位符）。 */
         val startOffset: Int = 0,
-        val endOffset: Int = 0
+        val endOffset: Int = 0,
+        /** 引用左侧留白（>0 表示这一行属于引用段，需要画竖线）。 */
+        val quoteIndent: Float = 0f
     )
 
     /** 一行中的一个可用横向区间（[x0,x1]）。 */
@@ -370,11 +372,30 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         live: MutableList<LiveFloat>,
         placements: MutableList<Placement>
     ): RowBuildResult {
-        val intervals = intervalsFor(rowY, live, cfg)
+        var quoteIndent = 0f
+        if (rowStart in 0 until text.length) {
+            val qs = text.getSpans(rowStart, (rowStart + 1).coerceAtMost(text.length), QuoteBarSpan::class.java)
+            for (q in qs) {
+                val qs0 = text.getSpanStart(q); val qe = text.getSpanEnd(q)
+                if (qs0 <= rowStart && rowStart < qe) {
+                    quoteIndent = maxOf(quoteIndent, try { q.getLeadingMargin(true).toFloat() } catch (_: Throwable) { 0f })
+                }
+            }
+        }
+        val baseIntervals = intervalsFor(rowY, live, cfg)
+        val intervals = if (quoteIndent > 0f) {
+            val adjusted = baseIntervals.mapNotNull { iv ->
+                val nx0 = maxOf(iv.x0, quoteIndent)
+                if (iv.x1 > nx0 + 1f) Interval(nx0, iv.x1) else null
+            }
+            if (adjusted.isEmpty()) listOf(Interval(quoteIndent.coerceAtMost(cfg.contentWidth - 1f), cfg.contentWidth))
+            else adjusted
+        } else baseIntervals
         var off = rowStart
         var endedByNewline = false
         var endedByPageBreak = false
         var restarted = false
+        var newlineExtra = 0
         val pieces = ArrayList<Piece>()
         val allGlyphs = ArrayList<Glyph>()
 
@@ -398,6 +419,12 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 val ch = text[off]
                 if (ch == '\n') {
                     flushPiece()
+                    val gaps = text.getSpans(off, (off + 1).coerceAtMost(text.length), ParagraphGapSpan::class.java)
+                    for (pg in gaps) {
+                        if (text.getSpanStart(pg) <= off && off < text.getSpanEnd(pg)) {
+                            newlineExtra += pg.extra
+                        }
+                    }
                     off++
                     endedByNewline = true
                     break
@@ -493,9 +520,11 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 maxDescent = max(maxDescent, g.descent)
             }
         }
-        val h = lineHeight(minAscent, maxDescent, cfg)
+        val baseH = lineHeight(minAscent, maxDescent, cfg)
+        val minH = (maxDescent - minAscent).coerceAtLeast(1f)
+        val h = (baseH + newlineExtra).coerceAtLeast(minH)
         val baseline = rowY - minAscent
-        val row = Row(rowY, h, baseline, pieces, allGlyphs, intervals, rowStart, off)
+        val row = Row(rowY, h, baseline, pieces, allGlyphs, intervals, rowStart, off, quoteIndent)
         return RowBuildResult(row, off, false, endedByNewline, endedByPageBreak)
     }
 

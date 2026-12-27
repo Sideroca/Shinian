@@ -247,4 +247,15 @@ class FlowLayoutTest {
         assertEquals(90f, c1.x, 0.01f)
     }
 
+
+    @Test
+    fun paragraphGapSpanOnNewlineOnlyGrowsThatRow() {
+        val sb = SpannableStringBuilder("a\nb")
+        sb.setSpan(ParagraphGapSpan(20), 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        assertEquals("带段距的回车行应加高 20", 34f, page.rows[0].height, 0.01f)
+        assertEquals("下一行紧接实际高度", 34f, page.rows[1].y, 0.01f)
+        assertEquals("普通行高不变", 14f, page.rows[1].height, 0.01f)
+    }
+
 }

@@ -153,6 +153,7 @@ class FlowEditActivity : AppCompatActivity() {
         tools.addView(tool("A-") { withUndo { editor.scaleSelectionSize(0.9f) }; scheduleSave() })
         tools.addView(tool("A+") { withUndo { editor.scaleSelectionSize(1.12f) }; scheduleSave() })
         tools.addView(tool("字色") { showColorDialog() })
+        tools.addView(tool("引用") { withUndo { editor.toggleQuote() }; scheduleSave() })
         tools.addView(tool("插图") { imagePicker.launch("image/*") })
         tools.addView(tool("视频") { videoPicker.launch("video/*") })
         tools.addView(tool("公式") { showFormulaDialog(null) })
