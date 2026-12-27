@@ -799,6 +799,20 @@ class FlowEditorView @JvmOverloads constructor(
     fun toggleStrike() = toggleCharacterSpan(StrikeStyleSpan::class.java) { StrikeStyleSpan() }
 
 
+
+    /** 给选区设文字透明度（0..255；255=不透明=清除该 span）。 */
+    fun applySelectionAlpha(alpha: Int) {
+        val t = text ?: return
+        val (a, b) = selectedRange()
+        if (a >= b) return
+        t.getSpans(a, b, TextAlphaSpan::class.java).forEach { t.removeSpan(it) }
+        val al = alpha.coerceIn(0, 255)
+        if (al < 255) {
+            t.setSpan(TextAlphaSpan(al), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        refreshFlowLayout()
+    }
+
     /** 给选区设字色；color=0 清除字色（恢复默认）。 */
     fun applySelectionColor(color: Int) {
         val t = text ?: return

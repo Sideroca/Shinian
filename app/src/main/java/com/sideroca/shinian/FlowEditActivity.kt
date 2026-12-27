@@ -154,6 +154,9 @@ class FlowEditActivity : AppCompatActivity() {
         tools.addView(tool("A+") { withUndo { editor.scaleSelectionSize(1.12f) }; scheduleSave() })
         tools.addView(tool("字色") { showColorDialog() })
         tools.addView(tool("引用") { withUndo { editor.toggleQuote() }; scheduleSave() })
+        tools.addView(tool("透明") { showAlphaDialog() })
+        tools.addView(tool("—") { insertDivider() })
+        tools.addView(tool("段距") { showParaGapDialog() })
         tools.addView(tool("插图") { imagePicker.launch("image/*") })
         tools.addView(tool("视频") { videoPicker.launch("video/*") })
         tools.addView(tool("公式") { showFormulaDialog(null) })
@@ -484,7 +487,6 @@ class FlowEditActivity : AppCompatActivity() {
             dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 restore()
                 try { (element as? FlowGifSpan)?.stop() } catch (_: Throwable) {}
-                try { (element as? FlowVideoSpan)?.release() } catch (_: Throwable) {}
                 t.removeSpan(element)
                 t.delete(start.coerceIn(0, t.length), end.coerceIn(0, t.length))
                 editor.clearElementSelection()
@@ -534,6 +536,7 @@ class FlowEditActivity : AppCompatActivity() {
             val b = snap.selEnd.coerceIn(0, t.length)
             editor.setSelection(a, b)
             editor.refreshFlowLayout()
+            editor.bindMediaHosts()
             editor.post { editor.revealSelection() }
         } finally {
             restoring = false
@@ -572,6 +575,111 @@ class FlowEditActivity : AppCompatActivity() {
         editor.refreshFlowLayout()
         editor.post { editor.revealSelection() }
         scheduleSave()
+    }
+
+    private fun showAlphaDialog() {
+        val (a, b) = editor.selectedRange()
+        if (a >= b) {
+            Toast.makeText(this, "先选中要调透明度的文字", Toast.LENGTH_SHORT).show()
+            return
+        }
+        fun dp(v: Float) = (v * d).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(10f), dp(20f), dp(4f))
+        }
+        val label = TextView(this).apply {
+            text = "不透明度：100%"
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
+        }
+        val seek = android.widget.SeekBar(this).apply { max = 255; progress = 255 }
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                label.text = "不透明度：${(progress * 100 / 255)}%"
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        box.addView(label)
+        box.addView(seek)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("文字透明度")
+            .setView(box)
+            .setPositiveButton("确定") { _, _ ->
+                withUndo { editor.applySelectionAlpha(seek.progress) }
+                scheduleSave()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun insertDivider() {
+        val t = editor.text ?: return
+        val pos = editor.selectionStart.coerceIn(0, t.length)
+        var lineStart = pos
+        while (lineStart > 0 && t[lineStart - 1] != '\n') lineStart--
+        var lineEnd = pos
+        while (lineEnd < t.length && t[lineEnd] != '\n') lineEnd++
+        val line = t.subSequence(lineStart, lineEnd).toString()
+        val ch = try { Settings.dividerChar() } catch (_: Throwable) { "─" }
+        val contentW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight)
+            .coerceAtLeast(1).toFloat()
+        val cols = DividerMath.fullCols(contentW, editor.baseFontPx * 0.95f).coerceIn(6, 80)
+        val divider = ch.repeat(cols)
+        if (line.isBlank()) {
+            t.replace(lineStart, lineEnd, divider)
+            editor.setSelection((lineStart + divider.length).coerceAtMost(t.length))
+        } else {
+            val ins = "\n" + divider + "\n"
+            t.insert(pos, ins)
+            editor.setSelection((pos + ins.length).coerceAtMost(t.length))
+        }
+        editor.refreshFlowLayout()
+        scheduleSave()
+    }
+
+    private fun showParaGapDialog() {
+        fun dp(v: Float) = (v * d).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(10f), dp(20f), dp(4f))
+        }
+        val label = TextView(this).apply {
+            text = "段落间距：${Settings.paraGap()}"
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = 90
+            progress = (Settings.paraGap() - 10).coerceIn(0, 90)
+        }
+        var value = Settings.paraGap()
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                value = progress + 10
+                label.text = "段落间距：$value"
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        box.addView(label)
+        box.addView(seek)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("段落间距（只影响回车/空行处）")
+            .setView(box)
+            .setPositiveButton("确定") { _, _ ->
+                Settings.setParaGap(value)
+                editor.applyParagraphGaps()
+                editor.refreshFlowLayout()
+                scheduleSave()
+            }
+            .setNeutralButton("恢复默认 50") { _, _ ->
+                Settings.setParaGap(50)
+                editor.applyParagraphGaps()
+                editor.refreshFlowLayout()
+                scheduleSave()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun showColorDialog() {
