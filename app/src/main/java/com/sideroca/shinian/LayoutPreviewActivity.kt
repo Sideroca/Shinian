@@ -76,6 +76,11 @@ class LayoutPreviewActivity : AppCompatActivity() {
         }
         row3.addView(chip("存进笔记") { save() }, weight())
         row3.addView(chip("换一篇") { nextNote() }, weight())
+        row3.addView(chip("新编辑器") {
+            if (noteId > 0L) {
+                startActivity(android.content.Intent(this@LayoutPreviewActivity, FlowEditActivity::class.java).putExtra("id", noteId))
+            } else toast("先在首页选一篇真实笔记")
+        }, weight())
         root.addView(row3)
 
         tip = TextView(this).apply {

@@ -313,6 +313,11 @@ class FlowEditorView @JvmOverloads constructor(
                     if (t != null && off != null) {
                         Selection.setSelection(t, off.coerceIn(0, t.length))
                         invalidate()
+                        try {
+                            val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                            imm.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                        } catch (_: Throwable) {
+                        }
                     }
                 } else {
                     // 若拖动只是滚动意图：交回父容器（这里暂不滚动）

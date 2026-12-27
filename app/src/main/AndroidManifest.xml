@@ -27,6 +27,13 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+
+        <!-- B 方案新编辑器（FlowLayout） -->
+        <activity
+            android:name=".FlowEditActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".VideoCropActivity"
             android:exported="false" />
