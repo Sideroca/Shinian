@@ -266,6 +266,13 @@ class FlowEditActivity : AppCompatActivity() {
             onElementResized = { scheduleSave() }
             onReplacementTap = { handleReplacementTap(it) }
             onPageTurn = { next -> turnPage(next) }
+            try {
+                val style = Settings.cursorStyle()
+                if (style != "default" && style != "line") {
+                    caretDrawable = Cursors.previewDrawable(this@FlowEditActivity)
+                    caretHotspot = if (style == "torch") 0.5f else 0f
+                }
+            } catch (_: Throwable) {}
             bindMediaHosts()
             post { scheduleMathRenders(); revealSelection() }
             addTextChangedListener(object : TextWatcher {

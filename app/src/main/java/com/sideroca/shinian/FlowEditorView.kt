@@ -37,6 +37,9 @@ class FlowEditorView @JvmOverloads constructor(
     var onReplacementTap: ((android.text.style.ReplacementSpan) -> Unit)? = null
     /** 边缘翻页回调：true=下一页（右边缘向内滑），false=上一页（左边缘向内滑）。 */
     var onPageTurn: ((Boolean) -> Unit)? = null
+    /** 自定义光标图案（火把/导入图）与热点；null=细线 */
+    var caretDrawable: android.graphics.drawable.Drawable? = null
+    var caretHotspot: Float = 0.5f
 
     /** 当前显示的页（0-based）；每页独立显示，页内仍可上下滚动。 */
     var visiblePage: Int = 0
@@ -425,7 +428,24 @@ class FlowEditorView @JvmOverloads constructor(
         val x = caret.x
         val top = caret.top + dp(2f)
         val bottom = caret.bottom - dp(2f)
-        canvas.drawLine(x, top, x, max(bottom, top + 1f), cursorPaint)
+        val cd = caretDrawable
+        if (cd != null && cd.intrinsicHeight > 0) {
+            val h = (bottom - top).coerceAtLeast(dp(12f))
+            val scale = h / cd.intrinsicHeight
+            val w = (cd.intrinsicWidth * scale).coerceAtLeast(dp(1.2f))
+            var left = x - w * caretHotspot.coerceIn(0f, 1f)
+            val minLeft = 0f
+            val maxLeft = (contentWidthPx() - w).coerceAtLeast(minLeft)
+            left = left.coerceIn(minLeft, maxLeft)
+            cd.setBounds(
+                (left + 0f).toInt(), top.toInt(),
+                (left + w).toInt(), (top + h).toInt()
+            )
+            cd.alpha = 235
+            cd.draw(canvas)
+        } else {
+            canvas.drawLine(x, top, x, max(bottom, top + 1f), cursorPaint)
+        }
     }
 
     private fun offsetAtView(x: Float, y: Float): Int? {
