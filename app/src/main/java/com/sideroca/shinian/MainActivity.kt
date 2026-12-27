@@ -91,6 +91,15 @@ class MainActivity : AppCompatActivity() {
     private var trashHot = false
     private var dragNote: Note? = null
     private val noteViews = mutableListOf<View>()
+    /** 首页卡片翻转原型：记住已翻到背面的笔记 id（内存态，重建首页时保持当前面）。 */
+    private val flippedNoteIds = HashSet<Long>()
+
+    /**
+     * 原型事件回调：点击卡片背面时触发。
+     * 返回 true = 已处理（后续可在这里打开「背面笔记」/自由文本编辑器）；
+     * 返回 false / 未设置 = 走默认的原型占位弹窗。
+     */
+    var onNoteBackFaceClick: ((Note) -> Boolean)? = null
 
     /** 首页卡片视频缩略图（封面继承内部视频 / 独立封面视频） */
     private class CardVideoHolder(
@@ -1678,28 +1687,28 @@ class MainActivity : AppCompatActivity() {
         }
         val inkColor = fadeAlpha(rawInk)
         val subColor = fadeAlpha(rawSub)
-        val block = FrameLayout(this).apply {
+        // 笔记的壁纸跟着上卡片：图片壁纸 / 预设纸色 / 默认卡（放在正面，随翻转一起动）
+        val rawCardBg: android.graphics.drawable.Drawable? = when {
+            bmp != null -> CardWallDrawable(
+                bmp,
+                dp(12f).toFloat(),
+                scrimColor,
+                Themes.color(this@MainActivity, R.attr.cLine),
+                dp(1f).toFloat(),
+                0.5f,
+                0.5f,
+                fillBounds = true
+            )
+            wallIdx != null -> Settings.presetDrawable(wallIdx, "note").apply {
+                cornerRadius = dp(12f).toFloat()
+                setStroke(dp(1f), Themes.color(this@MainActivity, R.attr.cLine))
+            }
+            else -> ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
+        }
+        val cardBg = rawCardBg?.mutate() ?: android.graphics.drawable.GradientDrawable()
+        val block = CardFlipView(this).apply {
             tag = n.id
             setTag(R.id.ui_edit_key, "note_card_" + n.id)
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
-            // 笔记的壁纸跟着上卡片：图片壁纸 / 预设纸色 / 默认卡
-            if (bmp != null) {
-                background = CardWallDrawable(
-                    bmp,
-                    dp(12f).toFloat(),
-                    scrimColor,
-                    Themes.color(this@MainActivity, R.attr.cLine),
-                    dp(1f).toFloat(),
-                    0.5f,
-                    0.5f,
-                    fillBounds = true
-                )
-            } else if (wallIdx != null) {
-                val d = Settings.presetDrawable(wallIdx, "note")
-                d.cornerRadius = dp(12f).toFloat()
-                d.setStroke(dp(1f), Themes.color(this@MainActivity, R.attr.cLine))
-                background = d
-            }
             isClickable = true
             isFocusable = true
             // 叠在别的卡片上时，默认 6dp 的黑影会显得特别重；统一压成 2.5dp 的浅影
@@ -1709,15 +1718,25 @@ class MainActivity : AppCompatActivity() {
                 outlineAmbientShadowColor = 0x1223201A
             }
         }
+        block.front.background = cardBg
+        block.back.background = (
+            ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
+                ?.mutate() ?: android.graphics.drawable.GradientDrawable()
+            )
+        block.clipFaceToRoundRect(block.front, dp(12f).toFloat())
+        block.clipFaceToRoundRect(block.back, dp(12f).toFloat())
+        block.back.addView(
+            CardFlipBackContent.build(this, n),
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        if (n.id in flippedNoteIds) block.setShowingBack(true, notify = false)
+        block.onFaceCommitted = { back ->
+            if (back) flippedNoteIds.add(n.id) else flippedNoteIds.remove(n.id)
+            refreshCardVideos()
+        }
         // 视频/GIF 封面层：放在内容文字下面，随卡片圆角裁切
         if (cardMedia != null) {
             val (mf, mk) = cardMedia
-            block.clipToOutline = true
-            block.outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(v: View, o: android.graphics.Outline) {
-                    o.setRoundRect(0, 0, v.width, v.height, dp(12f).toFloat())
-                }
-            }
             cardVideos.remove(n.id)?.let { releaseCardVideo(it) }
             val holder = CardVideoHolder(n.id, block, mf, mk)
             val coverW = Settings.noteCoverWall(n.id)
@@ -1757,14 +1776,14 @@ class MainActivity : AppCompatActivity() {
                     holder.matrixApplied = false
                     applyCardVideoMatrix(holder)
                 }
-                block.addView(tv, FrameLayout.LayoutParams(
+                block.front.addView(tv, FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                 ))
             } else {
                 val iv = ImageView(this)
                 iv.scaleType = ImageView.ScaleType.CENTER_CROP
                 holder.image = iv
-                block.addView(iv, FrameLayout.LayoutParams(
+                block.front.addView(iv, FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                 ))
             }
@@ -1811,7 +1830,7 @@ class MainActivity : AppCompatActivity() {
             lpEx.topMargin = dp(4f)
             content.addView(excerpt, lpEx)
         }
-        block.addView(
+        block.front.addView(
             content,
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
         )
@@ -1834,27 +1853,33 @@ class MainActivity : AppCompatActivity() {
         )
         lp2.leftMargin = dp(14f)
         lp2.bottomMargin = dp(10f)
-        block.addView(date, lp2)
+        block.front.addView(date, lp2)
         block.setOnClickListener {
-            // B 方案正式入口：笔记卡片直接进 Flow 新编辑器；背景视频由 FlowEditActivity 自己建 flowbg 会话
-            startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", n.id))
+            if (block.isShowingBack) {
+                // 原型预留：点击背面进入「背面笔记/自由文本」；宿主可先接管回调。
+                if (onNoteBackFaceClick?.invoke(n) == true) return@setOnClickListener
+                openBackNotePrototype(n)
+            } else {
+                // B 方案正式入口：笔记卡片直接进 Flow 新编辑器；背景视频由 FlowEditActivity 自己建 flowbg 会话
+                startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", n.id))
+            }
         }
-        block.background?.let {
-            it.mutate()
-            it.alpha = (Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255)
-        }
+        block.setFaceAlpha((Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255))
         return block
     }
 
     private fun attachNoteTouch(block: View, note: Note) {
-        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        val slop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val flip = block as? CardFlipView
         var downX = 0f
         var downY = 0f
         var lastX = 0f
         var lastY = 0f
-        /** 这次手势里出现过第二根手指 = 捏合缩放，绝不能再当成长按拖拽 */
+        /** 这次手势里出现过第二根手指 = 捏合缩放，绝不能再当成长按拖拽/翻面 */
         var multi = false
+        /** 本次手势已经进入翻面（短滑跟手旋转，后续不再触发长按拖动） */
+        var flipActive = false
         val startDrag = Runnable {
             if (dragGhost == null && !multi && !scaleDetector.isInProgress) {
                 beginDragNote(block, note, lastX, lastY)
@@ -1864,6 +1889,7 @@ class MainActivity : AppCompatActivity() {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     multi = false
+                    flipActive = false
                     downX = e.rawX
                     downY = e.rawY
                     lastX = downX
@@ -1884,11 +1910,15 @@ class MainActivity : AppCompatActivity() {
                     false
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
-                    // 双指落下：取消长按拖拽 + 立刻把按下缩小归零（不要用 120ms 动画慢慢回，
+                    // 双指落下：取消长按拖拽/翻面 + 立刻把按下缩小归零（不要用 120ms 动画慢慢回，
                     // 那会在缩放的开头几帧继续改变卡片大小，观感就是位置闪）。
                     multi = true
                     handler.removeCallbacks(startDrag)
                     if (dragGhost != null) endDrag(lastX, lastY, true)
+                    if (flipActive) {
+                        flip?.cancelDrag()
+                        flipActive = false
+                    }
                     v.animate().cancel()
                     v.scaleX = 1f
                     v.scaleY = 1f
@@ -1905,18 +1935,39 @@ class MainActivity : AppCompatActivity() {
                         moveDrag(e.rawX, e.rawY)
                         true
                     } else {
-                        if (abs(e.rawX - downX) > slop || abs(e.rawY - downY) > slop) {
+                        val dx = e.rawX - downX
+                        val dy = e.rawY - downY
+                        // 短滑（在 380ms 长按触发前离开 slop）= 翻面；长按后走上面的 dragGhost 拖动，
+                        // 两条路互斥，不会一边转卡一边拖走。
+                        if (!flipActive && flip != null && (abs(dx) > slop || abs(dy) > slop)) {
                             handler.removeCallbacks(startDrag)
+                            val ax = CardFlipMath.axisForDrag(dx, dy, slop)
+                            if (ax != null && ax != CardFlipMath.Axis.NONE) {
+                                flip.beginDrag(ax)
+                                flipActive = true
+                            }
                         }
-                        false
+                        if (flipActive && flip != null) {
+                            val minSideOnScreen =
+                                minOf(block.width.toFloat(), block.height.toFloat()).coerceAtLeast(1f) * canvasScale
+                            val span = CardFlipMath.flipSpanPx(minSideOnScreen, resources.displayMetrics.density)
+                            flip.updateDrag(dx, dy, span)
+                            true
+                        } else {
+                            false
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(startDrag)
                     if (multi) {
                         multi = false
-                        // 缩放结束：如果长按幽灵还在（极端时序），先无条件取消并复原
+                        // 缩放结束：如果长按幽灵/翻面还在（极端时序），先无条件取消并复原
                         if (dragGhost != null) endDrag(e.rawX, e.rawY, true)
+                        if (flipActive) {
+                            flip?.cancelDrag()
+                            flipActive = false
+                        }
                         v.animate().cancel()
                         v.scaleX = 1f
                         v.scaleY = 1f
@@ -1926,6 +1977,12 @@ class MainActivity : AppCompatActivity() {
                         // 原地松手只是取消拖拽（不弹菜单）；拖动过才落位
                         endDrag(e.rawX, e.rawY, !moved)
                         true
+                    } else if (flipActive && flip != null) {
+                        // 松手只按阈值吸附；不走点击，避免翻面后误打开笔记
+                        flip.endDrag()
+                        flipActive = false
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        true
                     } else {
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
                         false
@@ -1934,6 +1991,10 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(startDrag)
                     multi = false
+                    if (flipActive) {
+                        flip?.cancelDrag()
+                        flipActive = false
+                    }
                     if (dragGhost != null) {
                         endDrag(lastX, lastY, true)
                     } else {
@@ -1944,6 +2005,19 @@ class MainActivity : AppCompatActivity() {
                 else -> false
             }
         }
+    }
+
+    /** 背面点击的默认原型占位（后续由 onNoteBackFaceClick / 背面笔记替代）。 */
+    private fun openBackNotePrototype(note: Note) {
+        AlertDialog.Builder(this)
+            .setTitle("背面笔记（原型）")
+            .setMessage(
+                "《" + note.title.trim().ifEmpty { "无标题" } + "》\n\n" +
+                    "背面自由文本区域已预留。\n" +
+                    "后续可通过 onNoteBackFaceClick 打开独立的背面笔记/自由文本编辑器。"
+            )
+            .setPositiveButton("知道了", null)
+            .show()
     }
 
     private fun beginDragNote(view: View, note: Note, rawX: Float, rawY: Float) {
@@ -1964,6 +2038,10 @@ class MainActivity : AppCompatActivity() {
 
         val ghost = makeNoteBlock(note)
         ghost.tag = "drag_ghost"
+        // 拖拽幽灵保持原卡片当前面（背面卡片被拖起时也显示背面）
+        if (ghost is CardFlipView && view is CardFlipView) {
+            ghost.setShowingBack(view.isShowingBack, notify = false)
+        }
         host.addView(ghost, FrameLayout.LayoutParams(view.width, view.height))
         ghost.x = viewScreenX - hostLoc[0]
         ghost.y = viewScreenY - hostLoc[1]
@@ -2419,7 +2497,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateBlockAlpha() {
         val a = (Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255)
         for (v in blockViews.values) v.background?.alpha = a
-        for (v in noteViews) v.background?.alpha = a
+        for (v in noteViews) {
+            if (v is CardFlipView) v.setFaceAlpha(a) else v.background?.alpha = a
+        }
     }
 
     private fun blockWidth(name: String): Int {
@@ -3628,7 +3708,8 @@ class MainActivity : AppCompatActivity() {
         val candidates = ArrayList<Pair<CardVideoHolder, Int>>()
         for (h in cardVideos.values) {
             val r = android.graphics.Rect()
-            val vis = canvasVisible &&
+            val frontAvailable = (h.block as? CardFlipView)?.isShowingBack != true
+            val vis = canvasVisible && frontAvailable &&
                 h.block.visibility == View.VISIBLE &&
                 h.block.getGlobalVisibleRect(r) &&
                 android.graphics.Rect.intersects(r, viewRect) &&
