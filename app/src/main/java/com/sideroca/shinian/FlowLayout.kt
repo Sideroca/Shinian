@@ -615,7 +615,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                     if (mode != Doc.FloatMode.INLINE) {
                         val already = live.any { it.anchorOffset == off }
                         if (!already) {
-                            activateFloat(text, cfg, elem, off, rowY, live, placements)
+                            activateFloat(text, cfg, elem, off, rowY, x, allGlyphs.isNotEmpty() || pieceGlyphs.isNotEmpty(), live, placements)
                             restarted = true
                             // 回到本行起点，用新的区间把本行重新排一遍
                             break
@@ -745,6 +745,8 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         elem: FlowElementSpan,
         offset: Int,
         rowY: Float,
+        anchorX: Float,
+        hasPrefix: Boolean,
         live: MutableList<LiveFloat>,
         placements: MutableList<Placement>
     ) {
@@ -753,15 +755,23 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         // 始终给文字留一条窄列（用户说过“硬缩成窄列也可以”），避免浮动块吃满整行导致死循环
         val minColumn = min(cfg.baseFontPx * 2f, cfg.contentWidth * 0.25f)
         val maxW = (cfg.contentWidth - cfg.mediaGapPx - minColumn).coerceAtLeast(1f)
-        val w = rawW.coerceAtMost(maxW)
-        val h = if (rawW > 0f) rawH * (w / rawW) else rawH
+        var w = rawW.coerceAtMost(maxW)
+        // 左浮媒体如果插在一行文字后面（光标处已有前置文字），锚在文字右侧，
+        // 而不是跳回整页最左边把前面的文字挤到右边。
+        val gap = cfg.mediaGapPx
+        val anchorAfterText = hasPrefix && anchorX > 0.5f && elem.flowMode() != Doc.FloatMode.INLINE
         var x0 = when (elem.flowMode()) {
             Doc.FloatMode.RIGHT -> cfg.contentWidth - w
             Doc.FloatMode.CENTER -> (cfg.contentWidth - w) / 2f
-            else -> 0f
+            else -> if (anchorAfterText && anchorX + gap <= cfg.contentWidth - minColumn - gap) {
+                anchorX + gap
+            } else 0f
         }
+        if (x0 > 0f && x0 + w > cfg.contentWidth) {
+            w = (cfg.contentWidth - x0).coerceAtLeast(1f)
+        }
+        val h = if (rawW > 0f) rawH * (w / rawW) else rawH
         // 同一行多个浮动媒体：按当前活跃浮动块的矩形做避让（可用空间不够时再退让重叠）
-        val gap = cfg.mediaGapPx
         val active = live.filter { it.y0 < rowY + h && it.y1 > rowY }
         fun overlaps(x: Float): Boolean = active.any {
             x < it.x1 + gap && x + w + gap > it.x0

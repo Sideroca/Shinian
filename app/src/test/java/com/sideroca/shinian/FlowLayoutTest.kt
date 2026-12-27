@@ -406,9 +406,11 @@ class FlowLayoutTest {
         val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
         sb.setSpan(img, 2, 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val r = FlowLayout(FakeMeasurer()).layout(sb, config())
-        // 占位符前方同段 "ab" 已排在左浮图右侧列 x=90..110；光标在图后(offset3)应在 110，不是列首 90
+        // 占位符前方同段 "ab" 保持在左侧 0..20，左浮图锚在文字右侧；光标在图后(offset3)应接在前置文字末尾 x=20
         val c = r.caretAt(3)!!
-        assertEquals(110f, c.x, 0.01f)
+        assertEquals(20f, c.x, 0.01f)
+        val pl = r.pages.single().placements.single()
+        assertTrue("插在文字后的左浮媒体应锚在文字右侧，而不是跳回 x=0", pl.x > 20f)
         // 换段后另起一行：前面上一段的字不能把光标拉到图右侧列以外
         val sb2 = SpannableStringBuilder("ab\n\uFFFC")
         val img2 = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
@@ -441,6 +443,19 @@ class FlowLayoutTest {
         val slots = r2.caretSlots(sb2.length)
         val rows2 = r2.pages.single().rows
         assertTrue("末尾光标应在视频下方 slots=${slots.map { it.top to it.row.y }} rows=${rows2.map { it.y to it.height }} len=${sb2.length}", slots.firstOrNull()?.top?.let { it >= 80f - 0.01f } == true)
+    }
+
+    @Test
+    fun floatInsertedAfterTextStaysRightOfPrecedingText() {
+        val sb = SpannableStringBuilder("ab\uFFFC")
+        val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 2, 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        val pl = page.placements.single()
+        assertTrue("媒体不应跳到 x=0", pl.x >= 30f)
+        val firstGlyphs = page.rows.first().glyphs
+        assertTrue("前置文字 ab 仍在左侧", firstGlyphs.first().x < 1f)
+        assertEquals(20f, firstGlyphs.last().x + firstGlyphs.last().width, 0.01f)
     }
 
 }

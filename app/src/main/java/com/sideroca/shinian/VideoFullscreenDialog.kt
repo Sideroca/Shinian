@@ -15,6 +15,9 @@ import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.ViewGroup
 import android.view.Window
@@ -49,6 +52,20 @@ class VideoFullscreenDialog(
     @Volatile private var videoThread: Thread? = null
     @Volatile private var audioThread: Thread? = null
     @Volatile private var audioTrack: AudioTrack? = null
+    private var zoom = 1f
+    private var panX = 0f
+    private var panY = 0f
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    private var scaling = false
+    private var lastFocusNdcX = 0f
+    private var lastFocusNdcY = 0f
+    private var haveFocus = false
+    private var scaleDetector: ScaleGestureDetector? = null
+    private var gestureDetector: GestureDetector? = null
 
     fun show() {
         val file = java.io.File(span.path)
@@ -71,7 +88,6 @@ class VideoFullscreenDialog(
             setEGLConfigChooser(8, 8, 8, 8, 16, 0)
             setRenderer(r)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-            setOnClickListener { dismiss() }
         }
         r.attachView(gv)
         glView = gv
@@ -82,7 +98,7 @@ class VideoFullscreenDialog(
         container.addView(gv, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
-        container.setOnClickListener { dismiss() }
+        installGestures(gv)
 
         val d = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -113,6 +129,108 @@ class VideoFullscreenDialog(
         try { d?.dismiss() } catch (_: Throwable) {}
         stopDecoders()
         try { glView?.onPause() } catch (_: Throwable) {}
+    }
+
+    private fun applyTransform() {
+        val r = renderer ?: return
+        val c = r.clampPan(zoom, panX, panY)
+        panX = c[0]; panY = c[1]
+        r.setViewTransform(zoom, panX, panY)
+    }
+
+    private fun installGestures(gv: GLSurfaceView) {
+        val density = activity.resources.displayMetrics.density
+        val slop = android.view.ViewConfiguration.get(activity).scaledTouchSlop
+        gestureDetector = GestureDetector(activity, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                dismiss()
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                val w = gv.width.coerceAtLeast(1).toFloat()
+                val h = gv.height.coerceAtLeast(1).toFloat()
+                val fx = 2f * e.x / w - 1f
+                val fy = 1f - 2f * e.y / h
+                if (zoom > 1.01f) {
+                    zoom = 1f; panX = 0f; panY = 0f
+                } else {
+                    val nz = 2.5f
+                    val k = nz / zoom
+                    panX = fx - (fx - panX) * k
+                    panY = fy - (fy - panY) * k
+                    zoom = nz
+                }
+                applyTransform()
+                return true
+            }
+        })
+        scaleDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                scaling = true
+                haveFocus = false
+                return true
+            }
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val w = gv.width.coerceAtLeast(1).toFloat()
+                val h = gv.height.coerceAtLeast(1).toFloat()
+                val fx = 2f * detector.focusX / w - 1f
+                val fy = 1f - 2f * detector.focusY / h
+                var ox = panX
+                var oy = panY
+                if (haveFocus) {
+                    ox += fx - lastFocusNdcX
+                    oy += fy - lastFocusNdcY
+                }
+                val nz = (zoom * detector.scaleFactor).coerceIn(1f, 8f)
+                val k = nz / zoom.coerceAtLeast(0.001f)
+                ox = fx - (fx - ox) * k
+                oy = fy - (fy - oy) * k
+                zoom = nz
+                panX = ox; panY = oy
+                lastFocusNdcX = fx; lastFocusNdcY = fy; haveFocus = true
+                applyTransform()
+                return true
+            }
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                scaling = false
+                haveFocus = false
+            }
+        })
+        gv.setOnTouchListener { v, e ->
+            scaleDetector?.onTouchEvent(e)
+            gestureDetector?.onTouchEvent(e)
+            val w = v.width.coerceAtLeast(1).toFloat()
+            val h = v.height.coerceAtLeast(1).toFloat()
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastTouchX = e.x; lastTouchY = e.y
+                    downX = e.x; downY = e.y
+                    moved = false
+                    haveFocus = false
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    moved = true
+                    haveFocus = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (e.pointerCount == 1 && !scaling && !(scaleDetector?.isInProgress ?: false)) {
+                        val dx = e.x - lastTouchX
+                        val dy = e.y - lastTouchY
+                        if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop * 1.2) moved = true
+                        if (moved && zoom > 1.001f) {
+                            panX += dx * 2f / w
+                            panY -= dy * 2f / h
+                            applyTransform()
+                        }
+                    }
+                    lastTouchX = e.x; lastTouchY = e.y
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    haveFocus = false
+                }
+            }
+            true
+        }
     }
 
     private fun startDecoders(surface: Surface) {
@@ -390,6 +508,13 @@ class VideoFullscreenDialog(
         private var uTexMatrix = 0
         private var uRotation = 0
         private var uTex = 0
+        private var uViewScaleLoc = 0
+        private var uViewOffsetLoc = 0
+        @Volatile private var viewScale = 1f
+        @Volatile private var viewOffsetX = 0f
+        @Volatile private var viewOffsetY = 0f
+        @Volatile private var fitSx = 1f
+        @Volatile private var fitSy = 1f
         private var vertexBuf: FloatBuffer? = null
         private var glViewRef: GLSurfaceView? = null
 
@@ -397,9 +522,11 @@ class VideoFullscreenDialog(
             attribute vec3 aPos;
             attribute vec2 aUv;
             varying vec2 vUv;
+            uniform float uViewScale;
+            uniform vec2 uViewOffset;
             void main() {
                 vUv = aUv;
-                gl_Position = vec4(aPos, 1.0);
+                gl_Position = vec4(aPos.xy * uViewScale + uViewOffset, 0.0, 1.0);
             }
         """.trimIndent()
 
@@ -445,6 +572,8 @@ class VideoFullscreenDialog(
             uTexMatrix = GLES20.glGetUniformLocation(prog, "uTexMatrix")
             uRotation = GLES20.glGetUniformLocation(prog, "uRotation")
             uTex = GLES20.glGetUniformLocation(prog, "uTex")
+            uViewScaleLoc = GLES20.glGetUniformLocation(prog, "uViewScale")
+            uViewOffsetLoc = GLES20.glGetUniformLocation(prog, "uViewOffset")
             onSurfaceReady(s)
         }
 
@@ -469,6 +598,7 @@ class VideoFullscreenDialog(
                 sx = 1f
                 sy = viewAspect / dispAspect
             }
+            fitSx = sx; fitSy = sy
             // UV 的 v=0 在屏幕上方，与 PageTurnRenderer 的 quad 约定一致
             val data = floatArrayOf(
                 -sx,  sy, 0f,  0f, 0f,
@@ -503,6 +633,8 @@ class VideoFullscreenDialog(
             GLES20.glUseProgram(prog)
             GLES20.glUniformMatrix4fv(uTexMatrix, 1, false, texMatrix, 0)
             GLES20.glUniform1f(uRotation, ((rotation % 360 + 360) % 360).toFloat())
+            GLES20.glUniform1f(uViewScaleLoc, viewScale)
+            GLES20.glUniform2f(uViewOffsetLoc, viewOffsetX, viewOffsetY)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
             GLES20.glUniform1i(uTex, 0)
@@ -515,6 +647,19 @@ class VideoFullscreenDialog(
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
             GLES20.glDisableVertexAttribArray(aPos)
             GLES20.glDisableVertexAttribArray(aUv)
+        }
+
+        fun setViewTransform(scale: Float, ox: Float, oy: Float) {
+            viewScale = scale
+            viewOffsetX = ox
+            viewOffsetY = oy
+        }
+
+        fun clampPan(scale: Float, ox: Float, oy: Float): FloatArray {
+            val s = scale.coerceIn(1f, 8f)
+            val maxX = (fitSx * s - 1f).coerceAtLeast(0f)
+            val maxY = (fitSy * s - 1f).coerceAtLeast(0f)
+            return floatArrayOf(ox.coerceIn(-maxX, maxX), oy.coerceIn(-maxY, maxY))
         }
 
         fun releaseGl() {
