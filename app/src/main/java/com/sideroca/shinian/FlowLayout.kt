@@ -285,6 +285,12 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                         out.add(CaretSlot(target, x, top, bottom, row, intervalIndexAt(row, x), false))
                     }
                 } else if (target in row.startOffset..row.endOffset) {
+                    // 换行边界：offset 在上一行 endOffset（换行之后）时应属于下一行/ghost 行，
+                    // 不能把光标吸回上一行（尤其视频旁最后一行）。
+                    if (target == row.endOffset && target > row.startOffset &&
+                        target - 1 < text.length && text[target - 1] == '\n') {
+                        continue
+                    }
                     val x = row.intervals.firstOrNull()?.x0 ?: 0f
                     val (top, bottom) = baseCaretY(row)
                     out.add(CaretSlot(target, x, top, bottom, row, 0, false))
@@ -459,7 +465,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 } while (rowResult.restarted && restarts <= 24)
 
                 val candidate = rowResult.row
-                if (candidate != null && candidate.glyphs.isNotEmpty()) {
+                if (candidate != null) {
                     // 行不能跨过浮动媒体的下沿：若这一行实际高度会伸到 y1 以下，
                     // 把整行移到浮动下沿之后重排（避免光标/文字一半在媒体内、一半在外）。
                     val boundary = live.filter {
@@ -502,6 +508,12 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         } else if (needGhostLine) {
             val base = baseMetrics
             val h = lineHeight(base, cfg)
+            // 空行/末尾 ghost 行也不能跨过浮动媒体下沿：若会跨过，整行移到下沿之后
+            val boundary = live.filter {
+                it.y0 <= y + 0.001f && it.y1 > y + 0.001f &&
+                    it.y1 < y + h - 0.5f
+            }.minOfOrNull { it.y1 }
+            if (boundary != null && boundary > y + 0.5f) y = boundary
             val intervals = intervalsFor(y, live, cfg)
             rows.add(Row(y, h, y - base.ascent, emptyList(), emptyList(), intervals, off, off))
             y += h

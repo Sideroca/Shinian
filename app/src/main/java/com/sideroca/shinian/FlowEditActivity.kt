@@ -91,6 +91,7 @@ class FlowEditActivity : AppCompatActivity() {
     private var selectionMenuPopup: android.widget.PopupWindow? = null
     private var restVideoPaused = false
     private var restoredState: EditState? = null
+    private var fullscreenVideo: VideoFullscreenDialog? = null
     private var lookBar: LookBar? = null
     private val lastFolds = HashMap<FoldSpan, Int>()
     private var foldFixing = false
@@ -347,7 +348,9 @@ class FlowEditActivity : AppCompatActivity() {
             setTextProgrammatic(loaded)
             setSelection(0)
             rebuildFolds()
-            onElementTap = { showElementDialog(it) }
+            onElementTap = { el ->
+                if (el is FlowVideoSpan) playVideoFullscreen(el) else showElementDialog(el)
+            }
             onElementLongPress = { showElementDialog(it) }
             onElementResized = { scheduleSave() }
             onReplacementTap = { handleReplacementTap(it) }
@@ -1760,6 +1763,18 @@ class FlowEditActivity : AppCompatActivity() {
         }
     }
 
+    private fun playVideoFullscreen(span: FlowVideoSpan) {
+        try {
+            fullscreenVideo?.dismiss()
+            val d = VideoFullscreenDialog(this, span)
+            fullscreenVideo = d
+            d.show()
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "打开全屏视频失败")
+            Toast.makeText(this, "视频播放失败：${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun playVideo(span: FlowVideoSpan) {
         try {
             fun dp(v: Float) = (v * d).toInt()
@@ -2083,6 +2098,7 @@ class FlowEditActivity : AppCompatActivity() {
         }
         dlg.setOnCancelListener { restore() }
         dlg.show()
+        try { dlg.window?.setDimAmount(0.10f) } catch (_: Throwable) {}
     }
 
     private fun updateModeButtons(
@@ -3047,6 +3063,7 @@ class FlowEditActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        try { fullscreenVideo?.dismiss(); fullscreenVideo = null } catch (_: Throwable) {}
         dismissSelectionMenu()
         try { if (::magic.isInitialized) magic.onPause() } catch (_: Throwable) {}
         hideHolePreview()

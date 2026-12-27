@@ -113,6 +113,7 @@ class FlowEditorView @JvmOverloads constructor(
     private var longPressSelecting = false
     private var selectionAnchor = -1
     private var pressedElement: FlowElementSpan? = null
+    private var elementLongPressed = false
     private var pressedReplacement: android.text.style.ReplacementSpan? = null
     private var elementPressOffset = -1
     private var pageSwipeNext: Boolean? = null
@@ -928,6 +929,7 @@ class FlowEditorView @JvmOverloads constructor(
                 }
                 requestFocus()
                 cancelFlowLongPress()
+                elementLongPressed = false
                 val pressed = elementAtView(event.x, event.y)
                 pressedElement = pressed
                 if (pressed != null) {
@@ -936,6 +938,7 @@ class FlowEditorView @JvmOverloads constructor(
                     // 点媒体：由 Activity 打开大小/排布/删除面板；长按也打开
                     val r = Runnable {
                         if (pressedElement === pressed) {
+                            elementLongPressed = true
                             selectedElement = pressed
                             invalidate()
                             onElementLongPress?.invoke(pressed)
@@ -1082,7 +1085,10 @@ class FlowEditorView @JvmOverloads constructor(
                 val elem = pressedElement
                 pressedElement = null
                 if (elem != null) {
-                    if (kotlin.math.abs(event.x - downX) <= touchSlop &&
+                    val wasLong = elementLongPressed
+                    elementLongPressed = false
+                    if (!wasLong &&
+                        kotlin.math.abs(event.x - downX) <= touchSlop &&
                         kotlin.math.abs(event.y - downY) <= touchSlop) {
                         selectedElement = elem
                         invalidate()
@@ -1120,6 +1126,7 @@ class FlowEditorView @JvmOverloads constructor(
                 draggingHandle = 0
                 fixedSelectionOffset = -1
                 pressedElement = null
+                elementLongPressed = false
                 pressedReplacement = null
                 parent?.requestDisallowInterceptTouchEvent(false)
                 return true

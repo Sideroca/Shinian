@@ -419,4 +419,28 @@ class FlowLayoutTest {
         assertEquals(14f, c2.row.y, 0.01f)
     }
 
+    @Test
+    fun emptyAndGhostRowsNeverStraddleFloatBottom() {
+        // 只有视频占位符 + 若干空行：所有行（包括无 glyph 的空行和 ghost 行）都不能跨过视频底边
+        val sb = SpannableStringBuilder("\uFFFC" + "\n".repeat(6))
+        val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        for (r in page.rows) {
+            assertTrue("空行/ghost 行不能跨过浮动底边: y=${r.y} h=${r.height}",
+                !(r.y < 80f - 0.01f && r.y + r.height > 80.01f))
+        }
+        val last = page.rows.last()
+        assertTrue("最后可放光标的空行应已落到视频下方", last.y >= 80f - 0.01f)
+        assertEquals("视频下方空行应是整行宽", 200f, last.intervals.first().width, 0.01f)
+        // 末尾 ghost 行若从视频带内开始，也应被推到下沿之后
+        val sb2 = SpannableStringBuilder("\uFFFC" + "\n".repeat(5))
+        val img2 = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb2.setSpan(img2, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val r2 = FlowLayout(FakeMeasurer()).layout(sb2, config())
+        val slots = r2.caretSlots(sb2.length)
+        val rows2 = r2.pages.single().rows
+        assertTrue("末尾光标应在视频下方 slots=${slots.map { it.top to it.row.y }} rows=${rows2.map { it.y to it.height }} len=${sb2.length}", slots.firstOrNull()?.top?.let { it >= 80f - 0.01f } == true)
+    }
+
 }

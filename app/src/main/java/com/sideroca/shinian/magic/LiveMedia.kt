@@ -244,6 +244,10 @@ object LiveMedia {
                 }
                 ex.selectTrack(trackIndex)
                 val format = ex.getTrackFormat(trackIndex)
+                // 关键：MediaExtractor 会把容器旋转写进 KEY_ROTATION；若原样交给 MediaCodec，
+                // 某些解码器会先转一次，我们 shader 再转一次 → 视频上下颠倒。这里清掉，
+                // 让解码器只输出编码原始帧，方向完全由 FlowVideoSpan + shader 决定。
+                try { format.setInteger(MediaFormat.KEY_ROTATION, 0) } catch (_: Throwable) {}
                 val dec = MediaCodec.createDecoderByType(mime)
                 codec = dec
                 dec.configure(format, slot.surface, null, 0)
@@ -256,9 +260,14 @@ object LiveMedia {
                 val info = MediaCodec.BufferInfo()
                 var inputDone = false
                 var outputDone = false
+                // 按 PTS 实时节奏播放（之前直接全速 release 导致几倍速）
+                var basePtsUs = -1L
+                var baseWallNs = 0L
+                var accPauseNs = 0L
+                var pauseStartNs = -1L
                 while (!slot.released && !outputDone) {
                     if (slot.paused) {
-                        try { Thread.sleep(12) } catch (_: InterruptedException) { return }
+                        try { Thread.sleep(8) } catch (_: InterruptedException) { return }
                         continue
                     }
                     var progressed = false
@@ -284,6 +293,31 @@ object LiveMedia {
                     when {
                         outIdx >= 0 -> {
                             val render = info.size > 0 && !slot.released
+                            if (render) {
+                                if (basePtsUs < 0) {
+                                    basePtsUs = info.presentationTimeUs
+                                    baseWallNs = System.nanoTime()
+                                }
+                                val targetNs = (info.presentationTimeUs - basePtsUs).coerceAtLeast(0L) * 1000L
+                                // 等到该帧 PTS 再交给 SurfaceTexture；暂停时把暂停时长从播放时钟里扣掉
+                                while (!slot.released) {
+                                    if (slot.paused) {
+                                        if (pauseStartNs < 0) pauseStartNs = System.nanoTime()
+                                        try { Thread.sleep(8) } catch (_: InterruptedException) { return }
+                                        continue
+                                    }
+                                    if (pauseStartNs >= 0) {
+                                        accPauseNs += (System.nanoTime() - pauseStartNs)
+                                        pauseStartNs = -1L
+                                    }
+                                    val activeNs = System.nanoTime() - baseWallNs - accPauseNs
+                                    val remain = targetNs - activeNs
+                                    if (remain <= 0) break
+                                    val sleepMs = (remain / 1_000_000L).coerceIn(1L, 6L)
+                                    try { Thread.sleep(sleepMs) } catch (_: InterruptedException) { return }
+                                }
+                                if (slot.released) return
+                            }
                             try { dec.releaseOutputBuffer(outIdx, render) } catch (_: Throwable) {}
                             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                             progressed = true
