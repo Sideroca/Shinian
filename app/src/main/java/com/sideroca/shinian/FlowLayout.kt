@@ -1,0 +1,529 @@
+package com.sideroca.shinian
+
+import android.text.Spanned
+import android.text.style.ReplacementSpan
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * 流内媒体元素（图片/GIF/视频等）参与 B 方案排版时暴露给 FlowLayout 的最小接口。
+ * 媒体仍是正文文字流里的一个占位元素：位置跟着字符流走，不会另存并列数组而失步。
+ */
+interface FlowElementSpan {
+    fun flowKind(): String = "image"
+    fun flowMode(): String = Doc.FloatMode.INLINE
+    fun flowWidthPx(): Float
+    fun flowHeightPx(): Float
+}
+
+/**
+ * B 方案的排版核心：把「一条文字流 + 样式 spans + 媒体元素」切成页 / 行 / 区间。
+ *
+ * 这是旧 `Pager` 的正式升级版（旧 Pager 只给只读预览、固定字号/行高）：
+ *  - 支持按每个字的实际 span 字号测宽与行高（混排字号，不同行高）
+ *  - 每行可以有多个区间（左浮 / 右浮 / 居中左右两栏 / zigzag 统一成同一种模型）
+ *  - 图片/媒体可插在任意光标 offset：落在哪一行就从那一行顶部开始浮动，行从行首重新排
+ *  - 回车是显式意图：左区间填满默认续到右区间；遇到 '\n' 就强制下一行左区间开始
+ *  - 分页符 '\f' 把文字流切成页（手动分页，不是自动分页）
+ *  - 行表同时提供绘制、点击、光标所需的 glyph 坐标
+ *
+ * 约定：坐标都以各自页的左上角为原点；页可以比屏幕高（页内滚动）。
+ */
+class FlowLayout(private val measurer: FlowMeasurer) {
+
+    /** 预留分页符；与旧讨论里的 \u000C 一致。绘制/编辑层应把它当作不可见的页边界。 */
+    companion object {
+        const val PAGE_BREAK: Char = '\u000C'
+        const val DEFAULT_MEDIA_GAP_EM: Float = 0.65f
+    }
+
+    interface FlowMeasurer {
+        /** 测量一段普通文字（[from,to)）在当前 span 样式下的宽与上下行高。 */
+        fun measure(text: Spanned, from: Int, to: Int): Measured
+
+        /** 测量 ReplacementSpan（公式/折叠等）的占位尺寸；调用方保证 [span] 覆盖 [start,end)。 */
+        fun measureReplacement(text: Spanned, span: ReplacementSpan, start: Int, end: Int): Measured
+
+        /** 空行/基准行的字形上下行高（宽为 0）。 */
+        fun base(): Measured
+    }
+
+    data class Measured(
+        val width: Float,
+        val ascent: Float,
+        val descent: Float,
+        val replacement: ReplacementSpan? = null
+    )
+
+    data class Config(
+        val contentWidth: Float,
+        val baseFontPx: Float,
+        val lineSpacingMultiplier: Float = 1f,
+        val lineSpacingExtra: Float = 0f,
+        val mediaGapPx: Float = baseFontPx * DEFAULT_MEDIA_GAP_EM,
+        val pageBreakChar: Char = PAGE_BREAK
+    ) {
+        init {
+            require(contentWidth > 0f) { "contentWidth must > 0" }
+            require(baseFontPx > 0f) { "baseFontPx must > 0" }
+        }
+    }
+
+    data class Glyph(
+        val from: Int,
+        val to: Int,
+        val x: Float,
+        val width: Float,
+        val ascent: Float,
+        val descent: Float,
+        val replacement: ReplacementSpan? = null,
+        val element: FlowElementSpan? = null
+    )
+
+    data class Piece(
+        val x: Float,
+        val width: Float,
+        val from: Int,
+        val to: Int,
+        val glyphs: List<Glyph>
+    )
+
+    class Row(
+        val y: Float,
+        val height: Float,
+        val baseline: Float,
+        val pieces: List<Piece>,
+        val glyphs: List<Glyph>,
+        /** 本行实际可用的横向区间（供调试/光标/测试）。 */
+        val intervals: List<Interval>
+    )
+
+    /** 一行中的一个可用横向区间（[x0,x1]）。 */
+    data class Interval(val x0: Float, val x1: Float) {
+        val width: Float get() = x1 - x0
+    }
+
+    data class Placement(
+        val offset: Int,
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float,
+        val mode: String,
+        val kind: String,
+        val element: FlowElementSpan? = null
+    )
+
+    class Page(
+        val index: Int,
+        val rows: List<Row>,
+        val placements: List<Placement>,
+        val height: Float,
+        val startOffset: Int,
+        val endOffset: Int
+    )
+
+    class Result(
+        val text: Spanned,
+        val config: Config,
+        val pages: List<Page>
+    ) {
+        /** 返回包含 [offset] 的 glyph（仅普通/替换文字；媒体占位符见 placement）。 */
+        fun glyphAtOffset(offset: Int): Triple<Int, Row, Glyph>? {
+            for (p in pages) for (row in p.rows) for (g in row.glyphs) {
+                if (offset >= g.from && offset < g.to) return Triple(p.index, row, g)
+            }
+            return null
+        }
+
+        /** 字符 offset 左上角坐标（页内本地坐标）；返回 (pageIndex, x, rowTop)。 */
+        fun xyAt(offset: Int): Triple<Int, Float, Float>? {
+            for (p in pages) for (row in p.rows) for (g in row.glyphs) {
+                if (offset in g.from..g.to) {
+                    val dx = if (offset <= g.from) 0f else {
+                        // 只有 range > 1 的重排 span 才需要细拆；普通字符 range=1
+                        g.width * (offset - g.from) / max(1, g.to - g.from).toFloat()
+                    }
+                    return Triple(p.index, g.x + dx, row.y)
+                }
+            }
+            return null
+        }
+
+        /** 点击命中最接近的字符 offset。y 为页内坐标。 */
+        fun offsetAt(pageIndex: Int, x: Float, y: Float): Int? {
+            val page = pages.getOrNull(pageIndex) ?: return null
+            if (page.rows.isEmpty()) return page.startOffset
+            val row = page.rows.firstOrNull { y >= it.y && y < it.y + it.height }
+                ?: page.rows.last()
+            val glyphs = row.glyphs
+            if (glyphs.isEmpty()) return rowIntervalStart(row, page)
+            var best = glyphs.first()
+            var bestD = Float.MAX_VALUE
+            for (g in glyphs) {
+                val d = when {
+                    x < g.x -> g.x - x
+                    x > g.x + g.width -> x - (g.x + g.width)
+                    else -> 0f
+                }
+                if (d < bestD) { bestD = d; best = g }
+            }
+            if (x <= best.x) return best.from
+            if (x >= best.x + best.width) return best.to
+            // 在字内：按比例取最近的字符边界（普通中文按半字判断）
+            val mid = best.x + best.width / 2f
+            return if (x < mid) best.from else best.to
+        }
+
+        private fun rowIntervalStart(row: Row, page: Page): Int {
+            // 空行：取该行之后最近的 glyph / 页尾 offset
+            return page.rows.firstOrNull { it.y > row.y }
+                ?.glyphs?.firstOrNull()?.from ?: page.endOffset
+        }
+    }
+
+    /**
+     * 浮动块的运行态。x0/x1 是媒体本身占的矩形；[expanded] 计算区间时会再加左右 gap。
+     */
+    private data class LiveFloat(
+        val anchorOffset: Int,
+        val x0: Float,
+        val x1: Float,
+        val y0: Float,
+        val y1: Float,
+        val mode: String,
+        val kind: String,
+        val element: FlowElementSpan?
+    )
+
+    fun layout(text: Spanned, cfg: Config): Result {
+        val pages = ArrayList<Page>()
+        var rows = ArrayList<Row>()
+        var placements = ArrayList<Placement>()
+        var pageStartOffset = 0
+        var pageIndex = 0
+        var y = 0f
+        var off = 0
+        val live = ArrayList<LiveFloat>()
+        var guard = 0
+        var lastRowEndedByBreak = false
+        var lastWasNewline = false
+
+        fun closePage(endOffset: Int) {
+            pages.add(Page(pageIndex, rows, placements, y, pageStartOffset, endOffset))
+            pageIndex++
+            rows = ArrayList()
+            placements = ArrayList()
+            pageStartOffset = endOffset
+            y = 0f
+            live.clear()
+        }
+
+        while (off < text.length) {
+            if (guard++ > 100_000) break
+            if (text[off] == cfg.pageBreakChar) {
+                off++
+                // 页边界结束当前页；如果当前页没有内容也建一页，保证页数与手动分页一致
+                closePage(off)
+                lastWasNewline = false
+                lastRowEndedByBreak = false
+                continue
+            }
+
+            val rowStart = off
+            var restarts = 0
+            var rowResult: RowBuildResult
+            do {
+                rowResult = buildRow(text, cfg, rowStart, y, live, placements)
+                if (rowResult.restarted) {
+                    restarts++
+                    if (restarts > 24) {
+                        // 防止极端情况死循环：放弃本次新激活的浮动块并继续
+                        break
+                    }
+                }
+            } while (rowResult.restarted && restarts <= 24)
+
+            val row = rowResult.row
+            if (row != null) rows.add(row)
+            off = rowResult.nextOffset
+            y += row?.height ?: 0f
+            lastWasNewline = rowResult.endedByNewline
+            lastRowEndedByBreak = rowResult.endedByPageBreak
+            if (rowResult.endedByPageBreak) {
+                closePage(off)
+                lastWasNewline = false
+                lastRowEndedByBreak = false
+            } else if (off == rowStart && !rowResult.restarted) {
+                // 理论上不会发生：强制推进一格防死循环
+                off = (off + 1).coerceAtMost(text.length)
+            }
+        }
+
+        // 空笔记 / 以换行或分页符结尾：保留一个可放光标的空行（与 EditText 习惯一致）
+        val needGhostLine = text.isEmpty() ||
+            (off >= text.length && (lastWasNewline || lastRowEndedByBreak || text.lastOrNull() == cfg.pageBreakChar))
+        if (text.isEmpty()) {
+            val base = measurer.base()
+            val h = lineHeight(base, cfg)
+            rows.add(Row(0f, h, -base.ascent, emptyList(), emptyList(),
+                listOf(Interval(0f, cfg.contentWidth))))
+            y = h
+        } else if (needGhostLine) {
+            val base = measurer.base()
+            val h = lineHeight(base, cfg)
+            val intervals = intervalsFor(y, live, cfg)
+            rows.add(Row(y, h, y - base.ascent, emptyList(), emptyList(), intervals))
+            y += h
+        }
+
+        if (pages.isEmpty() || rows.isNotEmpty() || pageStartOffset < text.length ||
+            (text.isNotEmpty() && text.lastOrNull() == cfg.pageBreakChar)) {
+            pages.add(Page(pageIndex, rows, placements, y, pageStartOffset, text.length))
+        }
+        return Result(text, cfg, pages)
+    }
+
+    private data class RowBuildResult(
+        val row: Row?,
+        val nextOffset: Int,
+        val restarted: Boolean,
+        val endedByNewline: Boolean,
+        val endedByPageBreak: Boolean
+    )
+
+    private fun buildRow(
+        text: Spanned,
+        cfg: Config,
+        rowStart: Int,
+        rowY: Float,
+        live: MutableList<LiveFloat>,
+        placements: MutableList<Placement>
+    ): RowBuildResult {
+        val intervals = intervalsFor(rowY, live, cfg)
+        var off = rowStart
+        var endedByNewline = false
+        var endedByPageBreak = false
+        var restarted = false
+        val pieces = ArrayList<Piece>()
+        val allGlyphs = ArrayList<Glyph>()
+
+        for (iv in intervals) {
+            if (endedByNewline || endedByPageBreak || restarted) break
+            var x = iv.x0
+            var pieceStartX = iv.x0
+            val pieceGlyphs = ArrayList<Glyph>()
+
+            fun flushPiece() {
+                if (pieceGlyphs.isNotEmpty()) {
+                    pieces.add(Piece(pieceStartX, x - pieceStartX,
+                        pieceGlyphs.first().from, pieceGlyphs.last().to,
+                        ArrayList(pieceGlyphs)))
+                    allGlyphs.addAll(pieceGlyphs)
+                    pieceGlyphs.clear()
+                }
+            }
+
+            while (off < text.length) {
+                val ch = text[off]
+                if (ch == '\n') {
+                    flushPiece()
+                    off++
+                    endedByNewline = true
+                    break
+                }
+                if (ch == cfg.pageBreakChar) {
+                    flushPiece()
+                    off++
+                    endedByPageBreak = true
+                    break
+                }
+
+                // ── 流内媒体元素（图片/GIF/视频）─────────────────────────
+                val elem = coveringElement(text, off)
+                if (elem != null) {
+                    val spanEnd = elementEnd(text, elem, off)
+                    val mode = elem.flowMode()
+                    if (mode != Doc.FloatMode.INLINE) {
+                        val already = live.any { it.anchorOffset == off }
+                        if (!already) {
+                            activateFloat(text, cfg, elem, off, rowY, live, placements)
+                            restarted = true
+                            // 回到本行起点，用新的区间把本行重新排一遍
+                            break
+                        }
+                        // 占位符本身不占字宽；把所在 Piece 在占位符处切开，
+                        // 保证 Piece.from/to 里的文字范围不包含占位符。
+                        flushPiece()
+                        off = spanEnd
+                        pieceStartX = x
+                        continue
+                    }
+                    // 行内媒体 = 一个超大的字（中线对齐基线）
+                    val w = elem.flowWidthPx().coerceAtLeast(1f)
+                    val h = elem.flowHeightPx().coerceAtLeast(1f)
+                    if (pieceGlyphs.isNotEmpty() && x + w > iv.x1 + 0.01f) {
+                        flushPiece()
+                        break
+                    }
+                    val g = Glyph(off, spanEnd, x, w, -h / 2f, h - h / 2f, null, elem)
+                    pieceGlyphs.add(g)
+                    x += w
+                    off = spanEnd
+                    continue
+                }
+
+                // ── ReplacementSpan（公式/折叠等）────────────────────────
+                val rep = coveringReplacement(text, off)
+                if (rep != null) {
+                    val spanEnd = replacementEnd(text, rep, off)
+                    val m = measurer.measureReplacement(text, rep, off, spanEnd)
+                    val w = m.width
+                    if (pieceGlyphs.isNotEmpty() && x + w > iv.x1 + 0.01f) {
+                        flushPiece()
+                        break
+                    }
+                    val g = Glyph(off, spanEnd, x, w, m.ascent, m.descent, rep, null)
+                    pieceGlyphs.add(g)
+                    x += w
+                    off = spanEnd
+                    continue
+                }
+
+                // ── 普通文字（按 code point，避免拆坏 emoji）────────────
+                val end = nextCodePoint(text, off)
+                val m = measurer.measure(text, off, end)
+                val w = m.width
+                if (pieceGlyphs.isNotEmpty() && x + w > iv.x1 + 0.01f) {
+                    flushPiece()
+                    break
+                }
+                // 单个字比区间还宽：不能无限换行，独占放进去（会溢出但不丢字）
+                val g = Glyph(off, end, x, w, m.ascent, m.descent, null, null)
+                pieceGlyphs.add(g)
+                x += w
+                off = end
+            }
+            flushPiece()
+        }
+
+        if (restarted) {
+            return RowBuildResult(null, rowStart, true, false, false)
+        }
+
+        val base = measurer.base()
+        var minAscent = base.ascent
+        var maxDescent = base.descent
+        if (allGlyphs.isNotEmpty()) {
+            // 非空行完全按本行实际字号算行高：小字号行可以变矮，塞进更多行
+            minAscent = Float.MAX_VALUE
+            maxDescent = -Float.MAX_VALUE
+            for (g in allGlyphs) {
+                minAscent = min(minAscent, g.ascent)
+                maxDescent = max(maxDescent, g.descent)
+            }
+        }
+        val h = lineHeight(minAscent, maxDescent, cfg)
+        val baseline = rowY - minAscent
+        val row = Row(rowY, h, baseline, pieces, allGlyphs, intervals)
+        return RowBuildResult(row, off, false, endedByNewline, endedByPageBreak)
+    }
+
+    private fun lineHeight(m: Measured, cfg: Config): Float =
+        lineHeight(m.ascent, m.descent, cfg)
+
+    private fun lineHeight(ascent: Float, descent: Float, cfg: Config): Float =
+        ((descent - ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
+            .coerceAtLeast(1f)
+
+    private fun intervalsFor(
+        y: Float, live: List<LiveFloat>, cfg: Config
+    ): List<Interval> {
+        val active = live.filter { it.y0 <= y + 0.001f && it.y1 > y + 0.001f }
+        if (active.isEmpty()) return listOf(Interval(0f, cfg.contentWidth))
+
+        val occupied = ArrayList<Interval>()
+        for (f in active) {
+            val a = (f.x0 - cfg.mediaGapPx).coerceIn(0f, cfg.contentWidth)
+            val b = (f.x1 + cfg.mediaGapPx).coerceIn(0f, cfg.contentWidth)
+            if (b > a + 0.01f) occupied.add(Interval(a, b))
+        }
+        occupied.sortBy { it.x0 }
+        val merged = ArrayList<Interval>()
+        for (o in occupied) {
+            if (merged.isEmpty() || o.x0 > merged.last().x1 + 0.01f) {
+                merged.add(Interval(o.x0, o.x1))
+            } else {
+                val last = merged.removeAt(merged.size - 1)
+                merged.add(Interval(last.x0, max(last.x1, o.x1)))
+            }
+        }
+        val out = ArrayList<Interval>()
+        var cur = 0f
+        for (m in merged) {
+            if (m.x0 > cur + 1f) out.add(Interval(cur, m.x0))
+            cur = max(cur, m.x1)
+        }
+        if (cur < cfg.contentWidth - 1f) out.add(Interval(cur, cfg.contentWidth))
+        // 兜底：极端情况下仍给一个整行区间，绝不能导致排版没有推进
+        return if (out.isEmpty()) listOf(Interval(0f, cfg.contentWidth)) else out
+    }
+
+    private fun activateFloat(
+        text: Spanned,
+        cfg: Config,
+        elem: FlowElementSpan,
+        offset: Int,
+        rowY: Float,
+        live: MutableList<LiveFloat>,
+        placements: MutableList<Placement>
+    ) {
+        val rawW = elem.flowWidthPx().coerceAtLeast(1f)
+        val rawH = elem.flowHeightPx().coerceAtLeast(1f)
+        // 始终给文字留一条窄列（用户说过“硬缩成窄列也可以”），避免浮动块吃满整行导致死循环
+        val minColumn = min(cfg.baseFontPx * 2f, cfg.contentWidth * 0.25f)
+        val maxW = (cfg.contentWidth - cfg.mediaGapPx - minColumn).coerceAtLeast(1f)
+        val w = rawW.coerceAtMost(maxW)
+        val h = if (rawW > 0f) rawH * (w / rawW) else rawH
+        val x0 = when (elem.flowMode()) {
+            Doc.FloatMode.RIGHT -> cfg.contentWidth - w
+            Doc.FloatMode.CENTER -> (cfg.contentWidth - w) / 2f
+            else -> 0f
+        }
+        val x1 = x0 + w
+        val f = LiveFloat(offset, x0, x1, rowY, rowY + h, elem.flowMode(), elem.flowKind(), elem)
+        live.add(f)
+        placements.add(Placement(offset, x0, rowY, w, h, elem.flowMode(), elem.flowKind(), elem))
+    }
+
+    private fun coveringElement(text: Spanned, off: Int): FlowElementSpan? {
+        val spans = text.getSpans(off, (off + 1).coerceAtMost(text.length), FlowElementSpan::class.java)
+        return spans.firstOrNull {
+            val s = text.getSpanStart(it); val e = text.getSpanEnd(it)
+            s <= off && off < e
+        }
+    }
+
+    private fun elementEnd(text: Spanned, elem: FlowElementSpan, off: Int): Int =
+        text.getSpanEnd(elem).coerceIn(off + 1, text.length)
+
+    private fun coveringReplacement(text: Spanned, off: Int): ReplacementSpan? {
+        val spans = text.getSpans(off, (off + 1).coerceAtMost(text.length), ReplacementSpan::class.java)
+        return spans.firstOrNull {
+            val s = text.getSpanStart(it); val e = text.getSpanEnd(it)
+            s <= off && off < e
+        }
+    }
+
+    private fun replacementEnd(text: Spanned, span: ReplacementSpan, off: Int): Int =
+        text.getSpanEnd(span).coerceIn(off + 1, text.length)
+
+    private fun nextCodePoint(text: CharSequence, off: Int): Int {
+        if (off + 1 < text.length) {
+            val c = text[off]
+            val d = text[off + 1]
+            if (Character.isHighSurrogate(c) && Character.isLowSurrogate(d)) return off + 2
+        }
+        return off + 1
+    }
+}

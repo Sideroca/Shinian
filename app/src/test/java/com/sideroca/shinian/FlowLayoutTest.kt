@@ -1,0 +1,220 @@
+package com.sideroca.shinian
+
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.ReplacementSpan
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.math.max
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class FlowLayoutTest {
+
+    /** 等宽假字体：每字 10px，基准 ascent=-10 / descent=4；RelativeSizeSpan 会缩放。 */
+    private class FakeMeasurer :
+        FlowLayout.FlowMeasurer {
+        override fun measure(text: Spanned, from: Int, to: Int): FlowLayout.Measured {
+            var scale = 1f
+            val spans = text.getSpans(from, to, RelativeSizeSpan::class.java)
+            if (spans.isNotEmpty()) scale = spans[0].sizeChange
+            return FlowLayout.Measured(
+                width = 10f * (to - from) * scale,
+                ascent = -10f * scale,
+                descent = 4f * scale
+            )
+        }
+
+        override fun measureReplacement(
+            text: Spanned, span: ReplacementSpan, start: Int, end: Int
+        ): FlowLayout.Measured = FlowLayout.Measured(40f, -20f, 20f, span)
+
+        override fun base(): FlowLayout.Measured = FlowLayout.Measured(0f, -10f, 4f)
+    }
+
+    private class FakeElement(
+        var w: Float,
+        var h: Float,
+        var mode: String = Doc.FloatMode.INLINE
+    ) : FlowElementSpan {
+        override fun flowKind() = "image"
+        override fun flowMode() = mode
+        override fun flowWidthPx() = w
+        override fun flowHeightPx() = h
+    }
+
+    private fun config(
+        width: Float = 200f,
+        baseFont: Float = 10f,
+        gap: Float = 10f
+    ) = FlowLayout.Config(
+        contentWidth = width,
+        baseFontPx = baseFont,
+        mediaGapPx = gap
+    )
+
+    @Test
+    fun centerFloatMakesLeftAndRightIntervalsAndFlowsZigzag() {
+        val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(12))
+        val img = FakeElement(80f, 80f, Doc.FloatMode.CENTER)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+        val r = FlowLayout(FakeMeasurer()).layout(sb, config())
+        val page = r.pages.single()
+
+        // 图片居中 x=60..140，加 gap 10 后可用区间 [0,50] 和 [150,200]
+        val pl = page.placements.single()
+        assertEquals(60f, pl.x, 0.01f)
+        assertEquals(80f, pl.width, 0.01f)
+        assertEquals(0f, pl.y, 0.01f)
+
+        val row0 = page.rows[0]
+        assertEquals(2, row0.pieces.size)
+        assertEquals(0f, row0.pieces[0].x, 0.01f)
+        assertEquals(1, row0.pieces[0].from)
+        assertEquals(6, row0.pieces[0].to)
+        assertEquals(150f, row0.pieces[1].x, 0.01f)
+        assertEquals(6, row0.pieces[1].from)
+        assertEquals(11, row0.pieces[1].to)
+
+        // 左区间填满、右区间也填满之后自动换下一行（仍从左侧开始）
+        val row1 = page.rows[1]
+        assertEquals(0f, row1.pieces[0].x, 0.01f)
+        assertEquals(11, row1.pieces[0].from)
+        assertEquals(13, row1.pieces[0].to)
+    }
+
+    @Test
+    fun enterForcesNextRowLeftInsteadOfRightInterval() {
+        val sb = SpannableStringBuilder("\uFFFC" + "abc" + "\n" + "defghijkl")
+        val img = FakeElement(80f, 80f, Doc.FloatMode.CENTER)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        val row0 = page.rows[0]
+        assertEquals(1, row0.pieces.size)
+        assertEquals(1, row0.pieces[0].from)
+        assertEquals(4, row0.pieces[0].to)
+
+        val row1 = page.rows[1]
+        // 回车后新行从左区间开始，不是接到右区间
+        assertEquals(0f, row1.pieces[0].x, 0.01f)
+        assertEquals(5, row1.pieces[0].from)
+    }
+
+    @Test
+    fun mixedFontSizeChangesLineHeightDynamically() {
+        val sb = SpannableStringBuilder("a\nb")
+        sb.setSpan(RelativeSizeSpan(2f), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        val h0 = page.rows[0].height
+        val h1 = page.rows[1].height
+        assertEquals("2 倍字号行应高 28", 28f, h0, 0.01f)
+        assertEquals("普通字号行应高 14", 14f, h1, 0.01f)
+        assertEquals("下一行 y 应紧接上一行实际高度", 28f, page.rows[1].y, 0.01f)
+    }
+
+    @Test
+    fun bottomRowEnterExitsBelowFloatAtFullWidth() {
+        // 左浮图 80x28 + gap10 => 列宽 110；每行 11 字（10px/字）
+        val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(16) + "\n" + "b")
+        val img = FakeElement(80f, 28f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        val rows = page.rows
+        // 第 0 行 11 字；第 1 行（图像最底一行）5 字 + 回车；第 2 行在图片下方、从最左整行宽开始
+        assertEquals(11, rows[0].pieces[0].to - rows[0].pieces[0].from)
+        assertTrue(rows[1].y < 28f)
+        assertEquals(0f, rows[2].pieces[0].x, 0.01f)
+        assertTrue("回车后的下一行应在图片下沿之外", rows[2].y >= 28f - 0.01f)
+        // 图片下方的新行区间是整行宽
+        assertEquals(200f, rows[2].intervals.single().width, 0.01f)
+        assertEquals(200f, rows[2].intervals.single().x1, 0.01f)
+    }
+
+    @Test
+    fun imageInsertedAfterTextStartsFromAnchorRowAndKeepsStreamOrder() {
+        val sb = SpannableStringBuilder("ab\uFFFCcdefghij")
+        val img = FakeElement(80f, 80f, Doc.FloatMode.CENTER)
+        sb.setSpan(img, 2, 3, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        val pl = page.placements.single()
+        assertEquals(2, pl.offset)
+        assertEquals(0f, pl.y, 0.01f)
+
+        val row0 = page.rows[0]
+        // 行首 "ab" 仍在左区间里；Piece 在图片占位符处切开，不包含 U+FFFC
+        assertEquals(0f, row0.pieces[0].x, 0.01f)
+        assertEquals(0, row0.pieces[0].from)
+        assertEquals(2, row0.pieces[0].to)
+        // "cde" 接在左边（图后继续填满左区间）；"f.." 才去右区间
+        assertEquals(3, row0.pieces[1].from)
+        assertEquals(6, row0.pieces[1].to)
+        assertEquals(150f, row0.pieces[2].x, 0.01f)
+    }
+
+    @Test
+    fun inlineElementContributesToRowHeightAndWidth() {
+        val sb = SpannableStringBuilder("\uFFFCa")
+        val img = FakeElement(40f, 30f, Doc.FloatMode.INLINE)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        val row = page.rows[0]
+        assertEquals(50f, row.pieces[0].width, 0.01f)
+        assertEquals(30f, row.height, 0.01f)
+        assertEquals(40f, row.glyphs[0].width, 0.01f)
+    }
+
+    @Test
+    fun imageResizeRelayoutsColumnWidthAutomatically() {
+        val sb = SpannableStringBuilder("\uFFFC" + "a".repeat(20))
+        val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val layout = FlowLayout(FakeMeasurer())
+
+        val p1 = layout.layout(sb, config()).pages.single()
+        assertEquals("左浮 80 + gap10 => 11 字/行", 11, p1.rows[0].pieces[0].to - p1.rows[0].pieces[0].from)
+
+        img.w = 120f
+        val p2 = layout.layout(sb, config()).pages.single()
+        assertEquals("左浮 120 + gap10 => 7 字/行", 7, p2.rows[0].pieces[0].to - p2.rows[0].pieces[0].from)
+        assertEquals(120f, p2.placements.single().width, 0.01f)
+    }
+
+    @Test
+    fun pageBreakSplitsIntoPagesWithLocalCoordinates() {
+        val sb = SpannableStringBuilder("abc" + FlowLayout.PAGE_BREAK + "def")
+        val res = FlowLayout(FakeMeasurer()).layout(sb, config())
+        assertEquals(2, res.pages.size)
+        val p0 = res.pages[0]
+        val p1 = res.pages[1]
+        assertEquals("abc", p0.rows[0].glyphs.joinToString("") { sb.substring(it.from, it.to) })
+        assertEquals("def", p1.rows[0].glyphs.joinToString("") { sb.substring(it.from, it.to) })
+        assertEquals(0f, p1.rows[0].y, 0.01f)
+        assertEquals(4, p1.startOffset)
+    }
+
+    @Test
+    fun offsetMappingFindsGlyphsAndClickPosition() {
+        val sb = SpannableStringBuilder("abc\ndef")
+        val res = FlowLayout(FakeMeasurer()).layout(sb, config())
+        val g = res.glyphAtOffset(1)
+        assertNotNull(g)
+        assertEquals(1, g!!.third.from)
+        assertEquals(10f, g.third.x, 0.01f)
+        val xy = res.xyAt(2)
+        assertNotNull(xy)
+        assertEquals(20f, xy!!.second, 0.01f)
+        val off = res.offsetAt(0, 25f, 5f)
+        assertEquals(3, off)
+    }
+}

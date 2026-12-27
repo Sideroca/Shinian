@@ -18,7 +18,7 @@ class RichImageSpan(
     var mode: String = Doc.FloatMode.INLINE,
     /** 高度，单位「行」；0 = 未知（按 4:3 估）。总纲 四·保险① */
     var lines: Float = 0f
-) : ImageSpan(BitmapDrawable(context.resources, bmp), ALIGN_BOTTOM) {
+) : ImageSpan(BitmapDrawable(context.resources, bmp), ALIGN_BOTTOM), FlowElementSpan {
 
     init {
         // 缩放绘制时开双线性过滤，避免缩小/放大时锯齿或马赛克
@@ -74,4 +74,10 @@ class RichImageSpan(
         d.setBounds(0, 0, widthPx, targetHeight())
         return d
     }
+
+    // FlowElementSpan：B 方案排版层消费
+    override fun flowKind(): String = "image"
+    override fun flowMode(): String = mode
+    override fun flowWidthPx(): Float = widthPx.toFloat()
+    override fun flowHeightPx(): Float = targetHeight().toFloat()
 }
