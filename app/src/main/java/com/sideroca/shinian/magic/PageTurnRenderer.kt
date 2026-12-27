@@ -133,12 +133,13 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
             uniform float uGrainScale;
             uniform vec4 uShadow;
             void main() {
-                vec2 ruv = vUv;
-                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(1.0 - vUv.y, vUv.x);
-                else if (uRotation > 135.0 && uRotation < 225.0) ruv = vec2(1.0 - vUv.x, 1.0 - vUv.y);
-                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(vUv.y, 1.0 - vUv.x);
-                vec2 duv = uCrop.xy + ruv * (uCrop.zw - uCrop.xy);
-                vec2 suv = (uTexMatrix * vec4(duv, 0.0, 1.0)).xy;
+                // 先在显示空间裁切，再映射到原始帧方向（90/270 时 uCrop 两根轴才不会套错）
+                vec2 cuv = uCrop.xy + vUv * (uCrop.zw - uCrop.xy);
+                vec2 ruv = cuv;
+                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(cuv.y, 1.0 - cuv.x);
+                else if (uRotation > 135.0 && uRotation < 225.0) ruv = vec2(1.0 - cuv.x, 1.0 - cuv.y);
+                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(1.0 - cuv.y, cuv.x);
+                vec2 suv = (uTexMatrix * vec4(ruv, 0.0, 1.0)).xy;
                 vec3 col = texture2D(uTex, suv).rgb * vShade;
                 float g = texture2D(uGrain, vPage * uGrainScale).r;
                 col *= 0.955 + 0.08 * g;

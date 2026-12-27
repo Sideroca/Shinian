@@ -268,7 +268,19 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                     val row = prevRow ?: p.rows.minByOrNull { kotlin.math.abs(it.y - pl.y) } ?: continue
                     val x = prevX ?: if (target == pl.offset) pl.x
                         else (row.intervals.firstOrNull()?.x0 ?: (pl.x + pl.width))
-                    val (top, bottom) = baseCaretY(row)
+                    // 换行到下方的浮动块 pl.y 可能不在任何行上：光标“在媒体前”贴着媒体顶边，
+                    // 不借用离得远的最近行的 y（否则会画到上一张媒体里）。
+                    val (rowTop, rowBottom) = baseCaretY(row)
+                    val farFromRow = prevRow == null && kotlin.math.abs(row.y - pl.y) > 0.5f
+                    val top: Float
+                    val bottom: Float
+                    if (target == pl.offset && farFromRow) {
+                        top = pl.y
+                        bottom = pl.y + (baseDescent - baseAscent).coerceAtLeast(1f)
+                    } else {
+                        top = rowTop
+                        bottom = rowBottom
+                    }
                     out.add(CaretSlot(target, x, top, bottom, row, intervalIndexAt(row, x), true))
                     // 占位符之后也可能落在媒体右侧的空区间（左/中浮媒体右侧、有多列时）
                     if (target == pl.offset + 1) {
@@ -497,7 +509,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             var rowResult = RowBuildResult(null, rowStart, false, false, false)
             var accepted = false
             var boundaryGuard = 0
-            while (!accepted && boundaryGuard++ < 16) {
+            while (!accepted && boundaryGuard++ < (live.size * 2 + 16)) {
                 var restarts = 0
                 do {
                     rowResult = buildRow(text, cfg, rowStart, y, live, placements)
@@ -509,12 +521,8 @@ class FlowLayout(private val measurer: FlowMeasurer) {
 
                 val candidate = rowResult.row
                 if (candidate != null) {
-                    // 行不能跨过浮动媒体的下沿：若这一行实际高度会伸到 y1 以下，
-                    // 把整行移到浮动下沿之后重排（避免光标/文字一半在媒体内、一半在外）。
-                    val boundary = live.filter {
-                        it.y0 <= y + 0.001f && it.y1 > y + 0.001f &&
-                            it.y1 < y + candidate.height - 0.5f
-                    }.minOfOrNull { it.y1 }
+                    // 行不能跨过浮动媒体（下沿 / 换行到下方后的顶边）
+                    val boundary = rowBoundaryY(y, candidate.height, live)
                     if (boundary != null && boundary > y + 0.5f) {
                         y = boundary
                         continue
@@ -551,12 +559,13 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         } else if (needGhostLine) {
             val base = baseMetrics
             val h = lineHeight(base, cfg)
-            // 空行/末尾 ghost 行也不能跨过浮动媒体下沿：若会跨过，整行移到下沿之后
-            val boundary = live.filter {
-                it.y0 <= y + 0.001f && it.y1 > y + 0.001f &&
-                    it.y1 < y + h - 0.5f
-            }.minOfOrNull { it.y1 }
-            if (boundary != null && boundary > y + 0.5f) y = boundary
+            // 空行/末尾 ghost 行也不能跨过浮动媒体（下沿 / 换行后浮块的顶边）
+            var ghostGuard = 0
+            while (ghostGuard++ < live.size * 2 + 8) {
+                val boundary = rowBoundaryY(y, h, live) ?: break
+                if (boundary <= y + 0.5f) break
+                y = boundary
+            }
             val intervals = intervalsFor(y, live, cfg)
             rows.add(Row(y, h, y - base.ascent, emptyList(), emptyList(), intervals, off, off))
             y += h
@@ -567,6 +576,22 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             pages.add(Page(pageIndex, rows, placements, extentHeight(y, placements), pageStartOffset, text.length))
         }
         return Result(text, cfg, pages, baseMetrics.ascent, baseMetrics.descent)
+    }
+
+    /**
+     * 行 [y, y+rowH) 与浮动媒体相交时的安全起点：
+     *  · 已在行上方开始、底边落在行内的浮动 → 移到它底边（行不能跨过媒体下沿）
+     *  · 顶边落在行内的浮动（换行到下方的浮动可能不在行网格上）→ 移到它顶边
+     */
+    private fun rowBoundaryY(y: Float, rowH: Float, live: List<LiveFloat>): Float? {
+        val bottomBoundary = live.filter {
+            it.y0 <= y + 0.001f && it.y1 > y + 0.001f &&
+                it.y1 < y + rowH - 0.5f
+        }.minOfOrNull { it.y1 }
+        val topBoundary = live.filter {
+            it.y0 > y + 0.5f && it.y0 < y + rowH - 0.5f
+        }.minOfOrNull { it.y0 }
+        return listOfNotNull(bottomBoundary, topBoundary).minOrNull()
     }
 
     private data class RowBuildResult(
@@ -836,10 +861,32 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 if (candR >= -0.5f) x0 = candR.coerceAtLeast(0f)
             }
         }
+        // 横向实在放不下（例如先插了一张大图，再插一个大视频）：
+        // 不能回退到重叠位置，而是把新浮块换到已占浮块的下方（保留 mediaGap 间距）。
+        fun defaultModeX(): Float = when (elem.flowMode()) {
+            Doc.FloatMode.RIGHT -> cfg.contentWidth - w
+            Doc.FloatMode.CENTER -> (cfg.contentWidth - w) / 2f
+            else -> 0f
+        }
+        var y0 = rowY
+        var wrapGuard = 0
+        val wrapLimit = live.size + 2
+        while (wrapGuard++ < wrapLimit) {
+            val blocking = live.filter {
+                it.y0 < y0 + h + 0.01f && it.y1 > y0 - 0.01f &&
+                    x0 < it.x1 + gap && x0 + w + gap > it.x0
+            }
+            if (blocking.isEmpty()) break
+            val ny = blocking.maxOf { it.y1 } + gap
+            if (ny <= y0 + 0.01f) break
+            y0 = ny
+            // 换到新一行后，左右/居中浮动回到该模式的标准 x，不再沿用旧行的文字锚点 x
+            x0 = defaultModeX()
+        }
         val x1 = x0 + w
-        val f = LiveFloat(offset, x0, x1, rowY, rowY + h, elem.flowMode(), elem.flowKind(), elem)
+        val f = LiveFloat(offset, x0, x1, y0, y0 + h, elem.flowMode(), elem.flowKind(), elem)
         live.add(f)
-        placements.add(Placement(offset, x0, rowY, w, h, elem.flowMode(), elem.flowKind(), elem))
+        placements.add(Placement(offset, x0, y0, w, h, elem.flowMode(), elem.flowKind(), elem))
     }
 
     private fun coveringElement(text: Spanned, off: Int): FlowElementSpan? {

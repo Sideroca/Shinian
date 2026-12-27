@@ -476,4 +476,25 @@ class FlowLayoutTest {
         assertTrue("右侧光标槽应在媒体右边", rightSlot.x >= pl.x + pl.width)
     }
 
+    @Test
+    fun consecutiveLargeFloatsWrapBelowInsteadOfOverlapping() {
+        // 空笔记先插大图片再插大视频：横向放不下时不能重叠，应换到下方并保持 gap
+        val sb = SpannableStringBuilder("\uFFFC\uFFFC")
+        val img = FakeElement(120f, 80f, Doc.FloatMode.LEFT)
+        val vid = FakeElement(120f, 100f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(vid, 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val cfg = config()
+        val page = FlowLayout(FakeMeasurer()).layout(sb, cfg).pages.single()
+        val pls = page.placements.sortedBy { it.y }
+        assertEquals(2, pls.size)
+        val a = pls[0]; val b = pls[1]
+        assertEquals(0f, a.x, 0.01f)
+        assertEquals(0f, b.x, 0.01f)
+        assertTrue("第二个浮块必须在第一个下方", b.y >= a.y + a.height + cfg.mediaGapPx - 0.01f)
+        val overlapX = a.x < b.x + b.width && a.x + a.width > b.x
+        val overlapY = a.y < b.y + b.height && a.y + a.height > b.y
+        assertTrue("两个媒体矩形不能重叠", !(overlapX && overlapY))
+    }
+
 }

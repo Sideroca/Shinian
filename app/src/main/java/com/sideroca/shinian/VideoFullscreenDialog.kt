@@ -543,9 +543,9 @@ class VideoFullscreenDialog(
             uniform float uRotation;
             void main() {
                 vec2 ruv = vUv;
-                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(1.0 - vUv.y, vUv.x);
+                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(vUv.y, 1.0 - vUv.x);
                 else if (uRotation > 135.0 && uRotation < 225.0) ruv = vec2(1.0 - vUv.x, 1.0 - vUv.y);
-                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(vUv.y, 1.0 - vUv.x);
+                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(1.0 - vUv.y, vUv.x);
                 vec2 suv = (uTexMatrix * vec4(ruv, 0.0, 1.0)).xy;
                 gl_FragColor = vec4(texture2D(uTex, suv).rgb, 1.0);
             }
