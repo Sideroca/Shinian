@@ -38,6 +38,9 @@ class FlowEditActivity : AppCompatActivity() {
     private val imagePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) insertImage(uri)
     }
+    private val videoPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) insertVideo(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.applyTheme(this)
@@ -127,6 +130,7 @@ class FlowEditActivity : AppCompatActivity() {
         tools.addView(tool("A-") { editor.scaleSelectionSize(0.9f); scheduleSave() })
         tools.addView(tool("A+") { editor.scaleSelectionSize(1.12f); scheduleSave() })
         tools.addView(tool("插图") { imagePicker.launch("image/*") })
+        tools.addView(tool("视频") { videoPicker.launch("video/*") })
         barScroll.addView(tools)
         root.addView(barScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -274,6 +278,78 @@ class FlowEditActivity : AppCompatActivity() {
         }
     }
 
+    private fun insertVideo(uri: Uri) {
+        try {
+            fun dp(v: Float) = (v * d).toInt()
+            val maxW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight - dp(8f))
+                .coerceAtLeast(dp(120f))
+            val minW = dp(32f)
+            val mime = contentResolver.getType(uri) ?: "video/mp4"
+            val ext = when {
+                mime.contains("webm", true) -> ".webm"
+                mime.contains("mkv", true) -> ".mkv"
+                mime.contains("3gpp", true) -> ".3gp"
+                else -> ".mp4"
+            }
+            val file = java.io.File(filesDir, "video_" + System.currentTimeMillis() + ext)
+            contentResolver.openInputStream(uri)?.use { ins ->
+                file.outputStream().use { out -> ins.copyTo(out) }
+            } ?: run {
+                Toast.makeText(this, "视频读取失败", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val t = editor.text ?: return
+            val pos = editor.selectionStart.coerceIn(0, t.length)
+            val atLineStart = pos == 0 || t[pos - 1] == '\n'
+            val mode = if (atLineStart) Doc.FloatMode.LEFT else Doc.FloatMode.INLINE
+            val temp = FlowVideoSpan(file.absolutePath, 1, mode, 0f)
+            val ratio = temp.aspectRatio().coerceIn(0.1f, 3f)
+            temp.release()
+            val baseW = if (mode == Doc.FloatMode.INLINE) (maxW * 0.55f).toInt() else (maxW * 0.62f).toInt()
+            val w = baseW.coerceAtLeast(minW.coerceAtMost(maxW - 1))
+            val hPx = w * ratio
+            val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
+            val span = FlowVideoSpan(file.absolutePath, w, mode, lines)
+            t.insert(pos, Doc.PH.toString())
+            t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            editor.setSelection(pos + 1)
+            editor.refreshFlowLayout()
+            scheduleSave()
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "插入视频失败")
+            Toast.makeText(this, "视频插入失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun playVideo(span: FlowVideoSpan) {
+        try {
+            fun dp(v: Float) = (v * d).toInt()
+            val vv = android.widget.VideoView(this)
+            vv.setMediaController(android.widget.MediaController(this).apply { setAnchorView(vv) })
+            vv.setVideoPath(span.path)
+            vv.setOnPreparedListener { mp ->
+                try { mp.isLooping = true } catch (_: Throwable) {}
+                vv.start()
+            }
+            val w = (resources.displayMetrics.widthPixels - dp(32f)).coerceAtLeast(dp(120f))
+            val h = (w * span.aspectRatio()).toInt().coerceIn(dp(120f), (resources.displayMetrics.heightPixels * 0.72f).toInt())
+            val container = android.widget.FrameLayout(this).apply {
+                setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            }
+            container.addView(vv, android.widget.FrameLayout.LayoutParams(w, h))
+            val dlg = android.app.AlertDialog.Builder(this)
+                .setTitle("正文视频")
+                .setView(container)
+                .setPositiveButton("关闭", null)
+                .create()
+            dlg.setOnDismissListener { try { vv.stopPlayback() } catch (_: Throwable) {} }
+            dlg.show()
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "播放视频失败")
+            Toast.makeText(this, "视频播放失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showElementDialog(element: FlowElementSpan) {
         val t = editor.text ?: return
         val start = t.getSpanStart(element as Any)
@@ -289,6 +365,20 @@ class FlowEditActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
+        }
+        if (element is FlowVideoSpan) {
+            val play = TextView(this).apply {
+                text = "▶ 播放视频"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
+                setTextColor(Themes.color(this@FlowEditActivity, R.attr.cAccent))
+                setBackgroundResource(R.drawable.bg_btn_line)
+                setOnClickListener { playVideo(element) }
+            }
+            box.addView(play, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8f) })
         }
         val label = TextView(this).apply {
             text = "宽度 ${origW.toInt()} px"
@@ -357,6 +447,7 @@ class FlowEditActivity : AppCompatActivity() {
             dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 restore()
                 try { (element as? FlowGifSpan)?.stop() } catch (_: Throwable) {}
+                try { (element as? FlowVideoSpan)?.release() } catch (_: Throwable) {}
                 t.removeSpan(element)
                 t.delete(start.coerceIn(0, t.length), end.coerceIn(0, t.length))
                 editor.refreshFlowLayout()
