@@ -301,4 +301,42 @@ class FlowLayoutTest {
         assertEquals(0, off)
     }
 
+    @Test
+    fun tapBesideVideoOnEmptyRowPutsCursorAfterMediaAndEnterKeepsVideoInPlace() {
+        // 模拟用户：只有视频占位符时，在视频右侧空白处点光标 -> 应在占位符之后，而不是之前
+        val sb = SpannableStringBuilder("\uFFFC")
+        val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val layout = FlowLayout(FakeMeasurer())
+        val r0 = layout.layout(sb, config())
+        val off = r0.offsetAt(0, 150f, 4f)
+        assertEquals("点在左浮视频右侧空白区应落在视频占位符之后", 1, off)
+        // 在右侧打四个字，再回车：视频必须留在第 0 行，四个字在视频右边第一行，不能跑到视频上方最左
+        sb.insert(1, "四个文字")
+        val r1 = layout.layout(sb, config())
+        assertEquals(0f, r1.pages.single().placements.single().y, 0.01f)
+        val row0 = r1.pages.single().rows[0]
+        assertEquals(90f, row0.glyphs.first().x, 0.01f)
+        sb.insert(sb.length, "\n")
+        val r2 = layout.layout(sb, config())
+        val page2 = r2.pages.single()
+        assertEquals("回车后视频应仍在第 0 行", 0f, page2.placements.single().y, 0.01f)
+        val g2 = page2.rows[0].glyphs.first()
+        assertEquals("回车后四个字应仍在视频右侧列", 90f, g2.x, 0.01f)
+        // 0 是视频占位符，四个字从 offset=1 开始
+        assertEquals(1, g2.from)
+        // 下一空行光标也在右侧列
+        val c = r2.caretAt(sb.length)!!
+        assertEquals(90f, c.x, 0.01f)
+    }
+
+    @Test
+    fun pageHeightIncludesTrailingFloatBottom() {
+        val sb = SpannableStringBuilder("\uFFFC")
+        val img = FakeElement(80f, 120f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val page = FlowLayout(FakeMeasurer()).layout(sb, config()).pages.single()
+        assertEquals("只有一行文字高度时，页高也必须覆盖浮动媒体下沿，否则下方不能点/长按", 120f, page.height, 0.01f)
+    }
+
 }

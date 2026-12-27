@@ -620,6 +620,40 @@ class FlowEditorView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * 点在最后一个浮动媒体的下方空白区（而没有走到媒体矩形上）：
+     * 相当于用户想直接从视频下方另起一块地方写；补足换行直到末尾光标落到视频下沿之外，
+     * 然后把光标放到末尾。这样点击视频下方就能把光标移到视频下方，而不是永远停在视频旁边第一行。
+     */
+    private fun clickBelowTrailingFloat(viewY: Float): Boolean {
+        val res = buildLayout() ?: return false
+        val idx = currentPageIndex(res)
+        val page = res.pages.getOrNull(idx) ?: return false
+        if (page.placements.isEmpty()) return false
+        val localY = viewY - paddingTop
+        val lastRowBottom = page.rows.lastOrNull()?.let { it.y + it.height } ?: 0f
+        val maxPlBottom = page.placements.maxOfOrNull { it.y + it.height } ?: 0f
+        // 仅当浮动媒体比末尾文字行更靠下，且点确实在媒体下沿之外才处理
+        if (lastRowBottom >= maxPlBottom - dp(1f)) return false
+        if (localY < maxPlBottom - dp(2f)) return false
+        val t = text ?: return false
+        var guard = 0
+        while (guard++ < 80) {
+            val rr = buildLayout() ?: break
+            val pg = rr.pages.getOrNull(currentPageIndex(rr)) ?: break
+            val lb = pg.rows.lastOrNull()?.let { it.y + it.height } ?: 0f
+            if (lb >= maxPlBottom - 0.5f) break
+            t.insert(t.length, "\n")
+        }
+        if (t.isEmpty()) return false
+        Selection.setSelection(t, t.length)
+        refreshFlowLayout()
+        invalidate()
+        showKeyboard()
+        post { bringCursorIntoView() }
+        return true
+    }
+
     private fun offsetAtView(x: Float, y: Float): Int? {
         val res = buildLayout() ?: return null
         val idx = currentPageIndex(res)
@@ -934,10 +968,11 @@ class FlowEditorView @JvmOverloads constructor(
                     return true
                 }
                 val t = text
+                val isTap = kotlin.math.abs(event.x - downX) <= touchSlop &&
+                    kotlin.math.abs(event.y - downY) <= touchSlop
+                if (t != null && isTap && clickBelowTrailingFloat(event.y)) return true
                 val off = offsetAtView(event.x, event.y)
-                if (t != null && off != null &&
-                    kotlin.math.abs(event.x - downX) <= touchSlop &&
-                    kotlin.math.abs(event.y - downY) <= touchSlop) {
+                if (t != null && off != null && isTap) {
                     Selection.setSelection(t, off.coerceIn(0, t.length))
                     invalidate()
                     showKeyboard()

@@ -217,7 +217,8 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             for (p in pages) for (pl in p.placements) {
                 if (target == pl.offset || target == pl.offset + 1) {
                     val row = p.rows.minByOrNull { kotlin.math.abs(it.y - pl.y) } ?: continue
-                    val x = if (target == pl.offset) pl.x else pl.x + pl.width
+                    val x = if (target == pl.offset) pl.x
+                        else (row.intervals.firstOrNull()?.x0 ?: (pl.x + pl.width))
                     val (top, bottom) = baseCaretY(row)
                     return Caret(p.index, x, top, bottom, row)
                 }
@@ -262,10 +263,14 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 ?: page.rows.last()
             val glyphs = row.glyphs
             if (glyphs.isEmpty()) {
-                // 空行/只有媒体：点击位置落在哪个区间就从该区间起点开始
-                val iv = row.intervals.firstOrNull { x >= it.x0 - 4f && x <= it.x1 + 4f }
-                    ?: row.intervals.minByOrNull { kotlin.math.abs((it.x0 + it.x1) / 2f - x) }
-                if (iv != null && x >= iv.x0 - 4f) return row.startOffset
+                // 空行/只有媒体：
+                // 若本行是媒体锚点（占位符在 row.startOffset..row.endOffset 里），点在媒体外的空白区
+                // 应把光标放在占位符之后（row.endOffset），这样继续打字/回车都留在媒体旁边，
+                // 而不是插到占位符前面导致回车把媒体挤到下一行。
+                val anchorPl = page.placements.firstOrNull {
+                    it.offset >= row.startOffset && it.offset <= row.endOffset
+                }
+                if (anchorPl != null) return row.endOffset.coerceIn(row.startOffset, row.endOffset)
                 return row.startOffset
             }
             var best = glyphs.first()
@@ -299,6 +304,15 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val element: FlowElementSpan?
     )
 
+    private fun extentHeight(rowsBottom: Float, placements: List<Placement>): Float {
+        var h = rowsBottom
+        for (pl in placements) {
+            val b = pl.y + pl.height
+            if (b > h) h = b
+        }
+        return h
+    }
+
     fun layout(text: Spanned, cfg: Config): Result {
         val baseMetrics = measurer.base()
         val pages = ArrayList<Page>()
@@ -314,7 +328,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         var lastWasNewline = false
 
         fun closePage(endOffset: Int) {
-            pages.add(Page(pageIndex, rows, placements, y, pageStartOffset, endOffset))
+            pages.add(Page(pageIndex, rows, placements, extentHeight(y, placements), pageStartOffset, endOffset))
             pageIndex++
             rows = ArrayList()
             placements = ArrayList()
@@ -383,7 +397,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
 
         if (pages.isEmpty() || rows.isNotEmpty() || pageStartOffset < text.length ||
             (text.isNotEmpty() && text.lastOrNull() == cfg.pageBreakChar)) {
-            pages.add(Page(pageIndex, rows, placements, y, pageStartOffset, text.length))
+            pages.add(Page(pageIndex, rows, placements, extentHeight(y, placements), pageStartOffset, text.length))
         }
         return Result(text, cfg, pages, baseMetrics.ascent, baseMetrics.descent)
     }
