@@ -33,7 +33,8 @@ object Sweep {
                 val arr = JSONObject(json).optJSONArray("s") ?: continue
                 for (i in 0 until arr.length()) {
                     val e = arr.optJSONArray(i) ?: continue
-                    if (e.optString(0) != "IMG") continue
+                    val kind = e.optString(0)
+                    if (kind != "IMG" && kind != "GIF" && kind != "VIDEO") continue
                     val p = e.optString(4)
                     if (p.isNotEmpty()) set.add(File(p).name)
                 }

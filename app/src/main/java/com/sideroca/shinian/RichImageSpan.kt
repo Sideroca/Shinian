@@ -80,6 +80,8 @@ class RichImageSpan(
     override fun flowMode(): String = mode
     override fun flowWidthPx(): Float = widthPx.toFloat()
     override fun flowHeightPx(): Float = targetHeight().toFloat()
+    override fun flowSetWidthPx(px: Float) { widthPx = px.toInt().coerceAtLeast(1) }
+    override fun flowSetMode(mode: String) { this.mode = mode }
 
     override fun drawFlow(
         canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, paint: Paint?

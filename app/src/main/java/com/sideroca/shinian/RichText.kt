@@ -118,6 +118,7 @@ object RichText {
                     is QuoteBarSpan -> arr.put(entry("Q", st, en, 0f))
                     is ParagraphSizeHintSpan -> arr.put(entry("PS", st, en, s.size))
                     is RichImageSpan -> arr.put(imgEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
+                    is FlowGifSpan -> arr.put(gifEntry(st, en, s.widthPx, s.path, s.mode, s.lines))
                     is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density), s.title))
                     is MathSpan -> arr.put(mathEntry(st, en, s.latex, s.display))
                 }
@@ -134,6 +135,18 @@ object RichText {
      *   用户插入/删除/移动图片都不会让元数据错位（如果另存一个 blocks 数组，就会失步）。
      * 旧数据只有前 5 项 → 读取时按默认值兜底，**完全无感兼容**。
      */
+    private fun gifEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float): JSONArray {
+        val a = JSONArray()
+        a.put("GIF")
+        a.put(start)
+        a.put(end)
+        a.put(w)
+        a.put(path)
+        a.put(mode)
+        a.put(lines.toDouble())
+        return a
+    }
+
     private fun imgEntry(start: Int, end: Int, w: Int, path: String, mode: String, lines: Float): JSONArray {
         val a = JSONArray()
         a.put("IMG")
@@ -330,6 +343,18 @@ object RichText {
                                     st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                                 )
                             }
+                        }
+                    }
+                    "GIF" -> {
+                        val w = e.optInt(3, 0)
+                        val path = e.optString(4)
+                        val mode = e.optString(5, Doc.FloatMode.INLINE)
+                        val lines = e.optDouble(6, 0.0).toFloat()
+                        if (w > 0 && path.isNotEmpty() && java.io.File(path).exists()) {
+                            sb.setSpan(
+                                FlowGifSpan(path, w, mode, lines),
+                                st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
                         }
                     }
                     "MATH" -> {

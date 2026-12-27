@@ -157,6 +157,9 @@ class FlowEditActivity : AppCompatActivity() {
             }
             setText(loaded)
             setSelection(loaded.length)
+            onElementTap = { showElementDialog(it) }
+            onElementLongPress = { showElementDialog(it) }
+            bindMediaHosts()
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -175,8 +178,72 @@ class FlowEditActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    private fun isAnimatedUri(uri: Uri): Boolean {
+        val mime = contentResolver.getType(uri) ?: ""
+        if (mime.contains("gif", true) || mime.contains("webp", true) || mime.contains("png", true)) {
+            // gif/webp 可能是动态；png 需看 acTL，交给下面嗅探
+        }
+        if (mime.contains("gif", true)) return true
+        return try {
+            contentResolver.openInputStream(uri)?.use { ins ->
+                val buf = ByteArray(64 * 1024)
+                val n = ins.read(buf)
+                if (n <= 0) return@use false
+                val head = String(buf, 0, minOf(n, 12), Charsets.ISO_8859_1)
+                if (head.startsWith("GIF8")) return@use true
+                val body = String(buf, 0, n, Charsets.ISO_8859_1)
+                if (body.contains("WEBP") && (body.contains("ANIM") || body.contains("ANMF"))) return@use true
+                if (body.contains("PNG") && body.contains("acTL")) return@use true
+                false
+            } ?: false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun insertImage(uri: Uri) {
         try {
+            fun dp(v: Float) = (v * d).toInt()
+            val maxW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight - dp(8f))
+                .coerceAtLeast(dp(120f))
+            val minW = dp(28f)
+            val t = editor.text ?: return
+            val pos = editor.selectionStart.coerceIn(0, t.length)
+            val atLineStart = pos == 0 || t[pos - 1] == '\n'
+            val mode = if (atLineStart) Doc.FloatMode.LEFT else Doc.FloatMode.INLINE
+
+            if (isAnimatedUri(uri)) {
+                // 动态图片：保留原始文件（GIF/动态 WebP/APNG），交给 FlowGifSpan 按帧播放
+                val mime = contentResolver.getType(uri) ?: ""
+                val ext = when {
+                    mime.contains("gif", true) -> ".gif"
+                    mime.contains("webp", true) -> ".webp"
+                    mime.contains("png", true) -> ".png"
+                    else -> ".gif"
+                }
+                val file = java.io.File(filesDir, "image_" + System.currentTimeMillis() + ext)
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    file.outputStream().use { out -> ins.copyTo(out) }
+                } ?: run {
+                    Toast.makeText(this, "动态图读取失败", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val temp = FlowGifSpan(file.absolutePath, 1, mode, 0f)
+                val ratio = temp.aspectRatio().coerceAtLeast(0.05f)
+                val baseW = if (mode == Doc.FloatMode.INLINE) (maxW * 0.42f).toInt() else (maxW * 0.55f).toInt()
+                val w = baseW.coerceAtLeast(minW.coerceAtMost(maxW - 1))
+                val hPx = w * ratio
+                val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
+                val span = FlowGifSpan(file.absolutePath, w, mode, lines, editor)
+                t.insert(pos, Doc.PH.toString())
+                t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                editor.setSelection(pos + 1)
+                editor.bindMediaHosts()
+                editor.refreshFlowLayout()
+                scheduleSave()
+                return
+            }
+
             val bmp = contentResolver.openInputStream(uri)?.use { input ->
                 val tmp = java.io.File(cacheDir, "flow_img_src.jpg")
                 tmp.outputStream().use { out -> input.copyTo(out) }
@@ -188,32 +255,126 @@ class FlowEditActivity : AppCompatActivity() {
             }
             val file = java.io.File(filesDir, "image_" + System.currentTimeMillis() + ".png")
             file.outputStream().use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out) }
-            val t = editor.text ?: return
-            val pos = editor.selectionStart.coerceIn(0, t.length)
-            val atLineStart = pos == 0 || t[pos - 1] == '\n'
-            val inline = pos > 0 && !atLineStart
-            val seg = if (atLineStart) Doc.PH.toString() else "\n" + Doc.PH
-            t.insert(pos, seg)
-            val imgPos = if (atLineStart) pos else pos + 1
-            fun dp(v: Float) = (v * d).toInt()
-            val maxW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight - dp(8f))
-                .coerceAtLeast(dp(120f))
-            val minW = dp(28f)
-            val inW = if (inline) (maxW * 0.38f).toInt().coerceAtLeast(minW) else maxW
-            val w = inW.coerceAtMost(bmp.width).coerceAtLeast(minW.coerceAtMost(maxW - 1))
+            // 任意光标位置直接插入，不强加换行；排布（随文/左/右/居中）可在点图片后的面板里改
+            val w = when (mode) {
+                Doc.FloatMode.INLINE -> (maxW * 0.38f).toInt()
+                else -> (maxW * 0.55f).toInt()
+            }.coerceAtMost(bmp.width).coerceAtLeast(minW.coerceAtMost(maxW - 1))
             val hPx = w.toFloat() * bmp.height / bmp.width
             val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
-            val span = RichImageSpan(
-                this, bmp, file.absolutePath, w,
-                if (inline) Doc.FloatMode.INLINE else Doc.FloatMode.LEFT, lines
-            )
-            t.setSpan(span, imgPos, imgPos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            editor.setSelection(imgPos + 1)
+            val span = RichImageSpan(this, bmp, file.absolutePath, w, mode, lines)
+            t.insert(pos, Doc.PH.toString())
+            t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            editor.setSelection(pos + 1)
             editor.refreshFlowLayout()
             scheduleSave()
         } catch (e: Throwable) {
             Logs.e("FlowEditActivity", e, "插图失败")
             Toast.makeText(this, "图片插入失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showElementDialog(element: FlowElementSpan) {
+        val t = editor.text ?: return
+        val start = t.getSpanStart(element as Any)
+        val end = t.getSpanEnd(element as Any)
+        if (start < 0 || end <= start) return
+        fun dp(v: Float) = (v * d).toInt()
+        val maxW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight - dp(4f))
+            .coerceAtLeast(dp(80f))
+        val minW = dp(24f)
+        val origW = element.flowWidthPx()
+        val origMode = element.flowMode()
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
+        }
+        val label = TextView(this).apply {
+            text = "宽度 ${origW.toInt()} px"
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
+        }
+        box.addView(label)
+        val seek = android.widget.SeekBar(this).apply {
+            max = 1000
+            progress = (((origW - minW) / (maxW - minW).toFloat().coerceAtLeast(1f)) * 1000).toInt().coerceIn(0, 1000)
+        }
+        box.addView(seek)
+        val modes = arrayOf(Doc.FloatMode.INLINE, Doc.FloatMode.LEFT, Doc.FloatMode.RIGHT, Doc.FloatMode.CENTER)
+        val names = arrayOf("随文", "左浮", "右浮", "居中")
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val modeBtns = ArrayList<TextView>()
+        for (i in modes.indices) {
+            val btn = TextView(this).apply {
+                text = names[i]
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
+                setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
+                setBackgroundResource(R.drawable.bg_btn_line)
+                setOnClickListener {
+                    element.flowSetMode(modes[i])
+                    editor.refreshFlowLayout()
+                    scheduleSave()
+                    updateModeButtons(modeBtns, names, modes, modes[i])
+                }
+            }
+            modeRow.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = if (i < modes.size - 1) dp(4f) else 0
+            })
+            modeBtns.add(btn)
+        }
+        box.addView(modeRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8f) })
+        updateModeButtons(modeBtns, names, modes, origMode)
+
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                val w = minW + (maxW - minW) * progress / 1000f
+                element.flowSetWidthPx(w)
+                label.text = "宽度 ${w.toInt()} px"
+                editor.refreshFlowLayout()
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) { scheduleSave() }
+        })
+
+        fun restore() {
+            element.flowSetWidthPx(origW)
+            element.flowSetMode(origMode)
+            editor.refreshFlowLayout()
+        }
+
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle("图片 / 动态图")
+            .setView(box)
+            .setPositiveButton("完成") { _, _ -> scheduleSave() }
+            .setNegativeButton("取消") { _, _ -> restore() }
+            .setNeutralButton("删除", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                restore()
+                try { (element as? FlowGifSpan)?.stop() } catch (_: Throwable) {}
+                t.removeSpan(element)
+                t.delete(start.coerceIn(0, t.length), end.coerceIn(0, t.length))
+                editor.refreshFlowLayout()
+                scheduleSave()
+                dlg.dismiss()
+            }
+        }
+        dlg.setOnCancelListener { restore() }
+        dlg.show()
+    }
+
+    private fun updateModeButtons(
+        btns: List<TextView>, names: Array<String>, modes: Array<String>, active: String
+    ) {
+        for (i in btns.indices) {
+            val on = modes[i] == active
+            btns[i].text = if (on) "● " + names[i] else names[i]
+            btns[i].alpha = if (on) 1f else 0.72f
         }
     }
 

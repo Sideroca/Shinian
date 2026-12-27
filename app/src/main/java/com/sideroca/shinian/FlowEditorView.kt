@@ -30,6 +30,10 @@ class FlowEditorView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : AppCompatEditText(context, attrs) {
 
+    /** 点中图片/GIF 等媒体元素（传回给 Activity 弹大小/排布/删除面板）。 */
+    var onElementTap: ((FlowElementSpan) -> Unit)? = null
+    var onElementLongPress: ((FlowElementSpan) -> Unit)? = null
+
     var baseFontPx: Float = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_SP, 18f, resources.displayMetrics
     )
@@ -88,6 +92,8 @@ class FlowEditorView @JvmOverloads constructor(
     private var draggingSelection = false
     private var longPressSelecting = false
     private var selectionAnchor = -1
+    private var pressedElement: FlowElementSpan? = null
+    private var elementPressOffset = -1
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressHandler = Handler(Looper.getMainLooper())
     private var longPressRunnable: Runnable? = null
@@ -283,6 +289,39 @@ class FlowEditorView @JvmOverloads constructor(
         return res.offsetAt(pageIndex, x - paddingLeft, localY)
     }
 
+
+    private fun elementAtView(x: Float, y: Float): FlowElementSpan? {
+        val res = buildLayout() ?: return null
+        val tops = pageTops(res)
+        var pageIndex = -1
+        for (i in res.pages.indices) {
+            val top = tops[i]
+            val bottom = top + res.pages[i].height
+            if (y >= top && y <= bottom) { pageIndex = i; break }
+        }
+        if (pageIndex < 0) return null
+        val px = x - paddingLeft
+        val py = y - tops[pageIndex]
+        val pad = dp(6f)
+        val page = res.pages[pageIndex]
+        for (pl in page.placements) {
+            if (px >= pl.x - pad && px <= pl.x + pl.width + pad &&
+                py >= pl.y - pad && py <= pl.y + pl.height + pad) {
+                return pl.element
+            }
+        }
+        for (row in page.rows) {
+            for (g in row.glyphs) {
+                val e = g.element ?: continue
+                val top = row.baseline + g.ascent
+                val bottom = row.baseline + g.descent
+                if (px >= g.x - pad && px <= g.x + g.width + pad &&
+                    py >= top - pad && py <= bottom + pad) return e
+            }
+        }
+        return null
+    }
+
     private fun cancelFlowLongPress() {
         longPressRunnable?.let { longPressHandler.removeCallbacks(it) }
         longPressRunnable = null
@@ -340,6 +379,17 @@ class FlowEditorView @JvmOverloads constructor(
                 selectionAnchor = -1
                 requestFocus()
                 cancelFlowLongPress()
+                val pressed = elementAtView(event.x, event.y)
+                pressedElement = pressed
+                if (pressed != null) {
+                    // 点媒体：由 Activity 打开大小/排布/删除面板；长按也打开
+                    val r = Runnable {
+                        if (pressedElement === pressed) onElementLongPress?.invoke(pressed)
+                    }
+                    longPressRunnable = r
+                    longPressHandler.postDelayed(r, 420L)
+                    return true
+                }
                 val startOffset = offsetAtView(event.x, event.y)
                 val r = Runnable {
                     if (longPressSelecting || draggingSelection) return@Runnable
@@ -375,6 +425,15 @@ class FlowEditorView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 cancelFlowLongPress()
+                val elem = pressedElement
+                pressedElement = null
+                if (elem != null) {
+                    if (kotlin.math.abs(event.x - downX) <= touchSlop &&
+                        kotlin.math.abs(event.y - downY) <= touchSlop) {
+                        onElementTap?.invoke(elem)
+                    }
+                    return true
+                }
                 if (longPressSelecting) {
                     longPressSelecting = false
                     parent?.requestDisallowInterceptTouchEvent(false)
@@ -396,11 +455,17 @@ class FlowEditorView @JvmOverloads constructor(
             MotionEvent.ACTION_CANCEL -> {
                 cancelFlowLongPress()
                 longPressSelecting = false
+                pressedElement = null
                 parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        bindMediaHosts()
     }
 
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
@@ -420,6 +485,18 @@ class FlowEditorView @JvmOverloads constructor(
 
 
     /** 外部改了 span（粗体/图片尺寸/模式）后，强制重排行表。 */
+
+    /** 扫描正文里的 GIF/动态图并绑定宿主回调（让 AnimatedImageDrawable 能驱动 invalidate）。 */
+    fun bindMediaHosts() {
+        val t = text ?: return
+        try {
+            for (g in t.getSpans(0, t.length, FlowGifSpan::class.java)) {
+                g.bindHost(this)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     fun refreshFlowLayout() {
         invalidateLayout()
         requestLayout()
