@@ -34,6 +34,12 @@ class FlowEditorView @JvmOverloads constructor(
     var onElementTap: ((FlowElementSpan) -> Unit)? = null
     var onElementLongPress: ((FlowElementSpan) -> Unit)? = null
     var onReplacementTap: ((android.text.style.ReplacementSpan) -> Unit)? = null
+    /** 边缘翻页回调：true=下一页（右边缘向内滑），false=上一页（左边缘向内滑）。 */
+    var onPageTurn: ((Boolean) -> Unit)? = null
+
+    /** 当前显示的页（0-based）；每页独立显示，页内仍可上下滚动。 */
+    var visiblePage: Int = 0
+        private set
 
     var baseFontPx: Float = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_SP, 18f, resources.displayMetrics
@@ -96,6 +102,8 @@ class FlowEditorView @JvmOverloads constructor(
     private var pressedElement: FlowElementSpan? = null
     private var pressedReplacement: android.text.style.ReplacementSpan? = null
     private var elementPressOffset = -1
+    private var pageSwipeNext: Boolean? = null
+    private var pageSwipeFired = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressHandler = Handler(Looper.getMainLooper())
     private var longPressRunnable: Runnable? = null
@@ -167,21 +175,43 @@ class FlowEditorView @JvmOverloads constructor(
         return res
     }
 
-    private fun pageTops(res: FlowLayout.Result): FloatArray {
-        val tops = FloatArray(res.pages.size)
-        var y = paddingTop.toFloat()
-        for (i in res.pages.indices) {
-            tops[i] = y
-            y += res.pages[i].height + pageGapPx
+    private fun currentPageIndex(res: FlowLayout.Result): Int =
+        visiblePage.coerceIn(0, (res.pages.size - 1).coerceAtLeast(0))
+
+    fun pageCount(): Int {
+        val res = buildLayout() ?: return 1
+        return res.pages.size.coerceAtLeast(1)
+    }
+
+    fun setVisiblePage(index: Int) {
+        val count = pageCount()
+        val v = index.coerceIn(0, count - 1)
+        if (v != visiblePage) {
+            visiblePage = v
+            invalidateLayout()
+            requestLayout()
+            invalidate()
         }
-        return tops
+    }
+
+    /** 把当前选区/光标所在的页显示出来（打开笔记、撤销、插入分页后调用）。 */
+    fun revealSelection() {
+        val res = buildLayout() ?: return
+        val t = text ?: return
+        val a = Selection.getSelectionStart(t)
+        if (a < 0) return
+        val caret = res.caretAt(a) ?: return
+        if (caret.pageIndex != visiblePage) {
+            visiblePage = caret.pageIndex.coerceIn(0, res.pages.lastIndex.coerceAtLeast(0))
+            requestLayout()
+            invalidate()
+        }
     }
 
     private fun desiredContentHeight(): Float {
         val res = buildLayout() ?: return baseFontPx * 2f
-        val tops = pageTops(res)
-        val last = res.pages.lastOrNull() ?: return baseFontPx * 2f
-        return tops.last() + last.height + paddingBottom
+        val page = res.pages.getOrNull(currentPageIndex(res)) ?: return baseFontPx * 2f
+        return paddingTop + page.height + paddingBottom
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -206,26 +236,16 @@ class FlowEditorView @JvmOverloads constructor(
             super.onDraw(canvas)
             return
         }
-        val tops = pageTops(res)
         val t = text ?: return
-
-        // 页面背景不画：纸底/主题背景由 Activity/父容器负责；这里只画页面分隔线与内容
-        for (i in res.pages.indices) {
-            val page = res.pages[i]
-            canvas.save()
-            canvas.translate(paddingLeft.toFloat(), tops[i])
-            canvas.clipRect(0f, 0f, contentWidthPx().toFloat(), page.height + 1f)
-
-            drawSelection(canvas, res, page, i, t)
-            painter.drawPage(canvas, res, page)
-            drawCaret(canvas, res, page, i, t)
-            canvas.restore()
-
-            if (i < res.pages.size - 1) {
-                val y = tops[i] + page.height + pageGapPx / 2f
-                canvas.drawLine(dp(12f), y, width - dp(12f), y, pageLinePaint)
-            }
-        }
+        val idx = currentPageIndex(res)
+        val page = res.pages[idx]
+        canvas.save()
+        canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+        canvas.clipRect(0f, 0f, contentWidthPx().toFloat(), page.height + 1f)
+        drawSelection(canvas, res, page, idx, t)
+        painter.drawPage(canvas, res, page)
+        drawCaret(canvas, res, page, idx, t)
+        canvas.restore()
     }
 
     private fun glyphRectsForSelection(
@@ -274,38 +294,20 @@ class FlowEditorView @JvmOverloads constructor(
 
     private fun offsetAtView(x: Float, y: Float): Int? {
         val res = buildLayout() ?: return null
-        val tops = pageTops(res)
-        var pageIndex = -1
-        for (i in res.pages.indices) {
-            val top = tops[i]
-            val bottom = top + res.pages[i].height
-            if (y >= top - pageGapPx / 2f && y <= bottom + pageGapPx / 2f) {
-                pageIndex = i
-                break
-            }
-        }
-        if (pageIndex < 0) {
-            pageIndex = if (y < (tops.firstOrNull() ?: 0f)) 0 else res.pages.lastIndex
-        }
-        val localY = (y - tops[pageIndex]).coerceIn(0f, res.pages[pageIndex].height)
-        return res.offsetAt(pageIndex, x - paddingLeft, localY)
+        val idx = currentPageIndex(res)
+        val page = res.pages[idx]
+        val localY = (y - paddingTop).coerceIn(0f, page.height)
+        return res.offsetAt(idx, x - paddingLeft, localY)
     }
-
 
     private fun elementAtView(x: Float, y: Float): FlowElementSpan? {
         val res = buildLayout() ?: return null
-        val tops = pageTops(res)
-        var pageIndex = -1
-        for (i in res.pages.indices) {
-            val top = tops[i]
-            val bottom = top + res.pages[i].height
-            if (y >= top && y <= bottom) { pageIndex = i; break }
-        }
-        if (pageIndex < 0) return null
+        val idx = currentPageIndex(res)
+        val page = res.pages[idx]
         val px = x - paddingLeft
-        val py = y - tops[pageIndex]
+        val py = y - paddingTop
+        if (px < -dp(12f) || py < -dp(12f) || px > contentWidthPx() + dp(12f) || py > page.height + dp(12f)) return null
         val pad = dp(6f)
-        val page = res.pages[pageIndex]
         for (pl in page.placements) {
             if (px >= pl.x - pad && px <= pl.x + pl.width + pad &&
                 py >= pl.y - pad && py <= pl.y + pl.height + pad) {
@@ -324,21 +326,14 @@ class FlowEditorView @JvmOverloads constructor(
         return null
     }
 
-
     private fun replacementAtView(x: Float, y: Float): android.text.style.ReplacementSpan? {
         val res = buildLayout() ?: return null
-        val tops = pageTops(res)
-        var pageIndex = -1
-        for (i in res.pages.indices) {
-            val top = tops[i]
-            val bottom = top + res.pages[i].height
-            if (y >= top && y <= bottom) { pageIndex = i; break }
-        }
-        if (pageIndex < 0) return null
+        val idx = currentPageIndex(res)
+        val page = res.pages[idx]
         val px = x - paddingLeft
-        val py = y - tops[pageIndex]
+        val py = y - paddingTop
+        if (px < -dp(8f) || py < -dp(8f) || px > contentWidthPx() + dp(8f) || py > page.height + dp(8f)) return null
         val pad = dp(4f)
-        val page = res.pages[pageIndex]
         for (row in page.rows) {
             for (g in row.glyphs) {
                 val rep = g.replacement ?: continue
@@ -389,9 +384,12 @@ class FlowEditorView @JvmOverloads constructor(
         if (a < 0) return
         val caret = res.caretAt(a) ?: return
         if (caret.pageIndex !in res.pages.indices) return
-        val tops = pageTops(res)
-        val yTop = tops[caret.pageIndex] + caret.top - baseFontPx
-        val yBottom = tops[caret.pageIndex] + caret.bottom + baseFontPx
+        if (caret.pageIndex != visiblePage) {
+            visiblePage = caret.pageIndex
+            requestLayout()
+        }
+        val yTop = paddingTop + caret.top - baseFontPx
+        val yBottom = paddingTop + caret.bottom + baseFontPx
         val left = paddingLeft + caret.x - baseFontPx * 2
         val rect = android.graphics.Rect(
             left.toInt(), yTop.toInt(), (left + baseFontPx * 4).toInt(), yBottom.toInt()
@@ -406,6 +404,16 @@ class FlowEditorView @JvmOverloads constructor(
                 draggingSelection = false
                 longPressSelecting = false
                 selectionAnchor = -1
+                pageSwipeNext = null
+                pageSwipeFired = false
+                val edge = dp(28f)
+                if (event.x >= width - edge) pageSwipeNext = true
+                else if (event.x <= edge) pageSwipeNext = false
+                if (pageSwipeNext != null) {
+                    requestFocus()
+                    cancelFlowLongPress()
+                    return true
+                }
                 requestFocus()
                 cancelFlowLongPress()
                 val pressed = elementAtView(event.x, event.y)
@@ -439,6 +447,30 @@ class FlowEditorView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                val dir = pageSwipeNext
+                if (dir != null) {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    if (!pageSwipeFired) {
+                        val trigger = dp(34f)
+                        if (dir && dx <= -trigger && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.15f) {
+                            pageSwipeFired = true
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            onPageTurn?.invoke(true)
+                            invalidate()
+                        } else if (!dir && dx >= trigger && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.15f) {
+                            pageSwipeFired = true
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            onPageTurn?.invoke(false)
+                            invalidate()
+                        } else if (kotlin.math.abs(dy) > touchSlop * 2 && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.2f) {
+                            // 竖滑优先给 ScrollView 滚动，放弃本次边缘翻页
+                            pageSwipeNext = null
+                            parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                    }
+                    return true
+                }
                 if (longPressSelecting) {
                     val t = text
                     val off = offsetAtView(event.x, event.y)
@@ -457,6 +489,12 @@ class FlowEditorView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 cancelFlowLongPress()
+                if (pageSwipeNext != null || pageSwipeFired) {
+                    pageSwipeNext = null
+                    pageSwipeFired = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
                 val rep = pressedReplacement
                 pressedReplacement = null
                 if (rep != null) {
@@ -495,6 +533,8 @@ class FlowEditorView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_CANCEL -> {
                 cancelFlowLongPress()
+                pageSwipeNext = null
+                pageSwipeFired = false
                 longPressSelecting = false
                 pressedElement = null
                 pressedReplacement = null

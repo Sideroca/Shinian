@@ -141,7 +141,7 @@ class FlowEditActivity : AppCompatActivity() {
         }
         tools.addView(tool("↶") { undo() })
         tools.addView(tool("↷") { redo() })
-        tools.addView(tool("分页") { insertPageBreak() })
+        tools.addView(tool("新页") { insertPageBreak() })
         val bB = tool("B") { withUndo { editor.toggleBold() }; scheduleSave() }
         bB.typeface = android.graphics.Typeface.DEFAULT_BOLD
         tools.addView(bB)
@@ -185,12 +185,13 @@ class FlowEditActivity : AppCompatActivity() {
                 SpannableStringBuilder(RichText.rawText(n.content))
             }
             setText(loaded)
-            setSelection(loaded.length)
+            setSelection(0)
             onElementTap = { showElementDialog(it) }
             onElementLongPress = { showElementDialog(it) }
             onReplacementTap = { handleReplacementTap(it) }
+            onPageTurn = { next -> turnPage(next) }
             bindMediaHosts()
-            post { scheduleMathRenders() }
+            post { scheduleMathRenders(); revealSelection() }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
                     if (!restoring) pendingBeforeSnapshot = takeSnapshot()
@@ -529,6 +530,7 @@ class FlowEditActivity : AppCompatActivity() {
             val b = snap.selEnd.coerceIn(0, t.length)
             editor.setSelection(a, b)
             editor.refreshFlowLayout()
+            editor.post { editor.revealSelection() }
         } finally {
             restoring = false
         }
@@ -547,12 +549,24 @@ class FlowEditActivity : AppCompatActivity() {
         restoreSnapshot(snap)
     }
 
+    private fun turnPage(next: Boolean) {
+        val count = editor.pageCount()
+        val cur = editor.visiblePage.coerceIn(0, count - 1)
+        val target = if (next) (cur + 1).coerceAtMost(count - 1) else (cur - 1).coerceAtLeast(0)
+        if (target == cur) return
+        editor.setVisiblePage(target)
+        editor.post {
+            (editor.parent as? ScrollView)?.scrollTo(0, 0)
+        }
+    }
+
     private fun insertPageBreak() {
         val t = editor.text ?: return
         val pos = editor.selectionStart.coerceIn(0, t.length)
         t.insert(pos, FlowLayout.PAGE_BREAK.toString())
         editor.setSelection((pos + 1).coerceAtMost(t.length))
         editor.refreshFlowLayout()
+        editor.post { editor.revealSelection() }
         scheduleSave()
     }
 
