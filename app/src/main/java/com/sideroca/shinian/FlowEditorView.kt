@@ -86,7 +86,11 @@ class FlowEditorView @JvmOverloads constructor(
     private var downX = 0f
     private var downY = 0f
     private var draggingSelection = false
+    private var longPressSelecting = false
+    private var selectionAnchor = -1
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val longPressHandler = Handler(Looper.getMainLooper())
+    private var longPressRunnable: Runnable? = null
 
     init {
         setWillNotDraw(false)
@@ -252,21 +256,12 @@ class FlowEditorView @JvmOverloads constructor(
         val a = Selection.getSelectionStart(t)
         val b = Selection.getSelectionEnd(t)
         if (a < 0 || a != b || !caretShown) return
-        val xy = res.xyAt(a)
-        val pos: Triple<Int, Float, Float>? = xy
-        if (pos != null && pos.first == pageIndex) {
-            val x = pos.second
-            // 找该行行高
-            val row = page.rows.firstOrNull { pos.third >= it.y - 0.5f && pos.third < it.y + it.height + 0.5f }
-            val top = pos.third + dp(2f)
-            val bottom = pos.third + (row?.height ?: baseFontPx * 1.4f) - dp(2f)
-            canvas.drawLine(x, top, x, bottom, cursorPaint)
-            return
-        }
-        // 空段落末尾：用最后一个 row/glyph 的末尾
-        val row = page.rows.lastOrNull() ?: return
-        val endX = row.glyphs.lastOrNull()?.let { it.x + it.width } ?: 0f
-        canvas.drawLine(endX, row.y + dp(2f), endX, row.y + row.height - dp(2f), cursorPaint)
+        val caret = res.caretAt(a) ?: return
+        if (caret.pageIndex != pageIndex) return
+        val x = caret.x
+        val top = caret.top + dp(2f)
+        val bottom = caret.bottom - dp(2f)
+        canvas.drawLine(x, top, x, max(bottom, top + 1f), cursorPaint)
     }
 
     private fun offsetAtView(x: Float, y: Float): Int? {
@@ -288,40 +283,120 @@ class FlowEditorView @JvmOverloads constructor(
         return res.offsetAt(pageIndex, x - paddingLeft, localY)
     }
 
+    private fun cancelFlowLongPress() {
+        longPressRunnable?.let { longPressHandler.removeCallbacks(it) }
+        longPressRunnable = null
+    }
+
+    private fun wordRangeAt(t: android.text.Editable, offset: Int): Pair<Int, Int> {
+        if (t.isEmpty()) return 0 to 0
+        val o = offset.coerceIn(0, t.length)
+        return try {
+            val bi = android.icu.text.BreakIterator.getWordInstance(java.util.Locale.getDefault())
+            bi.setText(t.toString())
+            var start = if (o >= t.length) bi.preceding(t.length) else if (bi.isBoundary(o)) o else bi.preceding(o)
+            var end = bi.following(start)
+            if (start < 0) start = 0
+            if (end <= start) end = (start + 1).coerceAtMost(t.length)
+            start to end
+        } catch (_: Throwable) {
+            val i = o.coerceAtMost((t.length - 1).coerceAtLeast(0))
+            i to (i + 1).coerceAtMost(t.length)
+        }
+    }
+
+    private fun showKeyboard() {
+        try {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun bringCursorIntoView() {
+        if (!isAttachedToWindow) return
+        val res = buildLayout() ?: return
+        val t = text ?: return
+        val a = Selection.getSelectionStart(t)
+        if (a < 0) return
+        val caret = res.caretAt(a) ?: return
+        if (caret.pageIndex !in res.pages.indices) return
+        val tops = pageTops(res)
+        val yTop = tops[caret.pageIndex] + caret.top - baseFontPx
+        val yBottom = tops[caret.pageIndex] + caret.bottom + baseFontPx
+        val left = paddingLeft + caret.x - baseFontPx * 2
+        val rect = android.graphics.Rect(
+            left.toInt(), yTop.toInt(), (left + baseFontPx * 4).toInt(), yBottom.toInt()
+        )
+        requestRectangleOnScreen(rect, true)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y
                 draggingSelection = false
+                longPressSelecting = false
+                selectionAnchor = -1
                 requestFocus()
+                cancelFlowLongPress()
+                val startOffset = offsetAtView(event.x, event.y)
+                val r = Runnable {
+                    if (longPressSelecting || draggingSelection) return@Runnable
+                    val t = text ?: return@Runnable
+                    val off = startOffset ?: return@Runnable
+                    val (a, b) = wordRangeAt(t, off)
+                    selectionAnchor = a
+                    longPressSelecting = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    Selection.setSelection(t, a, b)
+                    invalidate()
+                }
+                longPressRunnable = r
+                longPressHandler.postDelayed(r, 420L)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (kotlin.math.abs(event.y - downY) > touchSlop || kotlin.math.abs(event.x - downX) > touchSlop) {
-                    draggingSelection = true
-                    val anchor = Selection.getSelectionStart(text)
-                    val off = offsetAtView(event.x, event.y) ?: return true
-                    if (anchor >= 0) Selection.setSelection(text, anchor, off)
-                    invalidate()
+                if (longPressSelecting) {
+                    val t = text
+                    val off = offsetAtView(event.x, event.y)
+                    if (t != null && off != null && selectionAnchor >= 0) {
+                        Selection.setSelection(t, selectionAnchor, off)
+                        invalidate()
+                    }
+                    return true
+                }
+                if (kotlin.math.abs(event.x - downX) > touchSlop ||
+                    kotlin.math.abs(event.y - downY) > touchSlop) {
+                    cancelFlowLongPress()
+                    parent?.requestDisallowInterceptTouchEvent(false)
                 }
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (!draggingSelection) {
-                    val t = text
-                    val off = offsetAtView(event.x, event.y)
-                    if (t != null && off != null) {
-                        Selection.setSelection(t, off.coerceIn(0, t.length))
-                        invalidate()
-                        try {
-                            val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-                            imm.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-                        } catch (_: Throwable) {
-                        }
-                    }
-                } else {
-                    // 若拖动只是滚动意图：交回父容器（这里暂不滚动）
+                cancelFlowLongPress()
+                if (longPressSelecting) {
+                    longPressSelecting = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+                    return true
                 }
+                val t = text
+                val off = offsetAtView(event.x, event.y)
+                if (t != null && off != null &&
+                    kotlin.math.abs(event.x - downX) <= touchSlop &&
+                    kotlin.math.abs(event.y - downY) <= touchSlop) {
+                    Selection.setSelection(t, off.coerceIn(0, t.length))
+                    invalidate()
+                    showKeyboard()
+                    post { bringCursorIntoView() }
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                cancelFlowLongPress()
+                longPressSelecting = false
+                parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
         }
@@ -340,10 +415,69 @@ class FlowEditorView @JvmOverloads constructor(
         super.onSelectionChanged(selStart, selEnd)
         caretShown = true
         invalidate()
+        post { bringCursorIntoView() }
+    }
+
+
+    /** 外部改了 span（粗体/图片尺寸/模式）后，强制重排行表。 */
+    fun refreshFlowLayout() {
+        invalidateLayout()
+        requestLayout()
+        invalidate()
+    }
+
+    fun selectedRange(): Pair<Int, Int> {
+        val t = text ?: return 0 to 0
+        val a = Selection.getSelectionStart(t)
+        val b = Selection.getSelectionEnd(t)
+        if (a < 0 || b < 0) return 0 to 0
+        return min(a, b) to max(a, b)
+    }
+
+    private fun <T : Any> toggleCharacterSpan(cls: Class<T>, factory: () -> T) {
+        val t = text ?: return
+        val (a, b) = selectedRange()
+        if (a >= b) return
+        val existing = t.getSpans(a, b, cls)
+        if (existing.isNotEmpty()) {
+            existing.forEach { t.removeSpan(it) }
+        } else {
+            t.setSpan(factory(), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        refreshFlowLayout()
+    }
+
+    fun toggleBold() = toggleCharacterSpan(BoldSpan::class.java) { BoldSpan(0.45f) }
+    fun toggleItalic() = toggleCharacterSpan(ItalicSpan::class.java) { ItalicSpan(0.16f) }
+    fun toggleUnderline() = toggleCharacterSpan(UnderlineGapSpan::class.java) { UnderlineGapSpan() }
+    fun toggleStrike() = toggleCharacterSpan(StrikeStyleSpan::class.java) { StrikeStyleSpan() }
+
+    fun scaleSelectionSize(factor: Float) {
+        val t = text ?: return
+        val (a, b) = selectedRange()
+        if (a >= b) return
+        // 简化版：如果整段只有一个同范围 RelativeSizeSpan 就乘上，否则新增一层
+        val spans = t.getSpans(a, b, android.text.style.RelativeSizeSpan::class.java)
+        val exact = spans.firstOrNull { t.getSpanStart(it) == a && t.getSpanEnd(it) == b && spans.size == 1 }
+        if (exact != null) {
+            val old = exact.sizeChange
+            t.removeSpan(exact)
+            t.setSpan(
+                android.text.style.RelativeSizeSpan((old * factor).coerceIn(0.4f, 4f)),
+                a, b, Spanned.SPAN_EXCLUSIVE_INCLUSIVE
+            )
+        } else {
+            t.setSpan(
+                android.text.style.RelativeSizeSpan(factor.coerceIn(0.4f, 4f)),
+                a, b, Spanned.SPAN_EXCLUSIVE_INCLUSIVE
+            )
+        }
+        refreshFlowLayout()
     }
 
     override fun onDetachedFromWindow() {
         caretHandler.removeCallbacks(blinkRunnable)
+        cancelFlowLongPress()
         super.onDetachedFromWindow()
     }
 

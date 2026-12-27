@@ -105,7 +105,10 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         val pieces: List<Piece>,
         val glyphs: List<Glyph>,
         /** 本行实际可用的横向区间（供调试/光标/测试）。 */
-        val intervals: List<Interval>
+        val intervals: List<Interval>,
+        /** 本行对应的文字流起止 offset（含换行符/占位符）。 */
+        val startOffset: Int = 0,
+        val endOffset: Int = 0
     )
 
     /** 一行中的一个可用横向区间（[x0,x1]）。 */
@@ -160,6 +163,61 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             return null
         }
 
+        /** 光标位置：字符 offset 在某一页行里的 x / 行上下沿。 */
+        data class Caret(
+            val pageIndex: Int,
+            val x: Float,
+            val top: Float,
+            val bottom: Float,
+            val row: Row
+        )
+
+        /**
+         * 给一个字符 offset 找光标坐标（支持换行后空行、文本末尾、媒体占位符）。
+         */
+        fun caretAt(offset: Int): Caret? {
+            val target = offset.coerceIn(0, text.length)
+            // 1) 普通字/替换元素的范围内
+            for (p in pages) for (row in p.rows) for (g in row.glyphs) {
+                if (target in g.from..g.to) {
+                    val x = when {
+                        target <= g.from -> g.x
+                        target >= g.to -> g.x + g.width
+                        g.to - g.from <= 1 -> if (target == g.from) g.x else g.x + g.width
+                        else -> g.x + g.width * (target - g.from) / (g.to - g.from).toFloat()
+                    }
+                    return Caret(p.index, x, row.y, row.y + row.height, row)
+                }
+            }
+            // 2) 媒体占位符 offset（光标在图片前/后）
+            for (p in pages) for (pl in p.placements) {
+                if (target == pl.offset || target == pl.offset + 1) {
+                    val row = p.rows.minByOrNull { kotlin.math.abs(it.y - pl.y) } ?: continue
+                    val x = if (target == pl.offset) pl.x else pl.x + pl.width
+                    return Caret(p.index, x, row.y, row.y + row.height, row)
+                }
+            }
+            // 3) 空行 / 行间占位符间隙 / 最后一行末尾
+            for (p in pages) for (row in p.rows) {
+                if (row.glyphs.isNotEmpty()) {
+                    val gf = row.glyphs.first().from
+                    val gl = row.glyphs.last().to
+                    if (target in gf..gl) {
+                        val x = if (target <= gf) row.glyphs.first().x
+                        else row.glyphs.last().let { it.x + it.width }
+                        return Caret(p.index, x, row.y, row.y + row.height, row)
+                    }
+                } else if (target in row.startOffset..row.endOffset) {
+                    return Caret(p.index, 0f, row.y, row.y + row.height, row)
+                }
+            }
+            // 4) 任意兜底：最后一行末尾
+            val p = pages.lastOrNull() ?: return null
+            val row = p.rows.lastOrNull() ?: return null
+            val x = row.glyphs.lastOrNull()?.let { it.x + it.width } ?: 0f
+            return Caret(p.index, x, row.y, row.y + row.height, row)
+        }
+
         /** 点击命中最接近的字符 offset。y 为页内坐标。 */
         fun offsetAt(pageIndex: Int, x: Float, y: Float): Int? {
             val page = pages.getOrNull(pageIndex) ?: return null
@@ -167,7 +225,14 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             val row = page.rows.firstOrNull { y >= it.y && y < it.y + it.height }
                 ?: page.rows.last()
             val glyphs = row.glyphs
-            if (glyphs.isEmpty()) return rowIntervalStart(row, page)
+            if (glyphs.isEmpty()) {
+                // 空行/只有图片：优先按图片占位符水平位置判断，否则给该行起点
+                val pl = page.placements.firstOrNull {
+                    kotlin.math.abs(it.y - row.y) < row.height && x >= it.x - 4f && x <= it.x + it.width + 4f
+                }
+                if (pl != null) return if (x < pl.x + pl.width / 2f) pl.offset else pl.offset + 1
+                return row.startOffset
+            }
             var best = glyphs.first()
             var bestD = Float.MAX_VALUE
             for (g in glyphs) {
@@ -180,15 +245,8 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             }
             if (x <= best.x) return best.from
             if (x >= best.x + best.width) return best.to
-            // 在字内：按比例取最近的字符边界（普通中文按半字判断）
             val mid = best.x + best.width / 2f
             return if (x < mid) best.from else best.to
-        }
-
-        private fun rowIntervalStart(row: Row, page: Page): Int {
-            // 空行：取该行之后最近的 glyph / 页尾 offset
-            return page.rows.firstOrNull { it.y > row.y }
-                ?.glyphs?.firstOrNull()?.from ?: page.endOffset
         }
     }
 
@@ -277,13 +335,13 @@ class FlowLayout(private val measurer: FlowMeasurer) {
             val base = measurer.base()
             val h = lineHeight(base, cfg)
             rows.add(Row(0f, h, -base.ascent, emptyList(), emptyList(),
-                listOf(Interval(0f, cfg.contentWidth))))
+                listOf(Interval(0f, cfg.contentWidth)), 0, 0))
             y = h
         } else if (needGhostLine) {
             val base = measurer.base()
             val h = lineHeight(base, cfg)
             val intervals = intervalsFor(y, live, cfg)
-            rows.add(Row(y, h, y - base.ascent, emptyList(), emptyList(), intervals))
+            rows.add(Row(y, h, y - base.ascent, emptyList(), emptyList(), intervals, off, off))
             y += h
         }
 
@@ -435,7 +493,7 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         }
         val h = lineHeight(minAscent, maxDescent, cfg)
         val baseline = rowY - minAscent
-        val row = Row(rowY, h, baseline, pieces, allGlyphs, intervals)
+        val row = Row(rowY, h, baseline, pieces, allGlyphs, intervals, rowStart, off)
         return RowBuildResult(row, off, false, endedByNewline, endedByPageBreak)
     }
 

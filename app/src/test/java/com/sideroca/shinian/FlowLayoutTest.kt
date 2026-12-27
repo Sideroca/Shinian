@@ -217,4 +217,34 @@ class FlowLayoutTest {
         val off = res.offsetAt(0, 25f, 5f)
         assertEquals(3, off)
     }
+
+    @Test
+    fun caretAtHandlesEmptyLineNewlineAndTrailingPosition() {
+        val sb = SpannableStringBuilder("ab\n\ncd")
+        val res = FlowLayout(FakeMeasurer()).layout(sb, config())
+        // "ab" 末尾 / 换行前
+        val c2 = res.caretAt(2)!!
+        assertEquals(20f, c2.x, 0.01f)
+        // 空行（第二个换行处/空行 start==end）
+        val c3 = res.caretAt(3)!!
+        assertEquals(0f, c3.x, 0.01f)
+        // 最后末尾
+        val cEnd = res.caretAt(sb.length)!!
+        assertEquals(0, cEnd.pageIndex)
+        assertTrue(cEnd.x >= 20f)
+    }
+
+    @Test
+    fun caretAtFloatPlaceholderMapsToPlacementEdge() {
+        val sb = SpannableStringBuilder("\uFFFCabc")
+        val img = FakeElement(80f, 80f, Doc.FloatMode.LEFT)
+        sb.setSpan(img, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val res = FlowLayout(FakeMeasurer()).layout(sb, config())
+        val c0 = res.caretAt(0)!!
+        assertEquals(0f, c0.x, 0.01f)
+        val c1 = res.caretAt(1)!!
+        // 图占 0..80 + gap10 => 图后第一个字 x=90
+        assertEquals(90f, c1.x, 0.01f)
+    }
+
 }

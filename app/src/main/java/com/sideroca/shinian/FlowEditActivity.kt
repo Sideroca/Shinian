@@ -11,6 +11,8 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
+import android.net.Uri
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -32,6 +34,10 @@ class FlowEditActivity : AppCompatActivity() {
     private fun dp(v: Float) = (v * d).toInt()
     private val saveHandler = Handler(Looper.getMainLooper())
     private var pendingSave: Runnable? = null
+    private var toolbarButtons = ArrayList<TextView>()
+    private val imagePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) insertImage(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.applyTheme(this)
@@ -90,6 +96,42 @@ class FlowEditActivity : AppCompatActivity() {
         bar.addView(done)
         root.addView(bar)
 
+        // 基础格式栏（B 方案第一版：B/I/U/S / 字号 / 插图）
+        val barScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12f), 0, dp(12f), dp(8f))
+        }
+        fun tool(label: String, action: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 15f
+            setTextColor(ink)
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            setOnClickListener { action() }
+            setBackgroundResource(R.drawable.bg_btn_line)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8f) }
+            layoutParams = lp
+        }
+        val bB = tool("B") { editor.toggleBold(); scheduleSave() }
+        bB.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        tools.addView(bB)
+        val bI = tool("I") { editor.toggleItalic(); scheduleSave() }
+        bI.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.ITALIC)
+        tools.addView(bI)
+        tools.addView(tool("U") { editor.toggleUnderline(); scheduleSave() })
+        tools.addView(tool("S") { editor.toggleStrike(); scheduleSave() })
+        tools.addView(tool("A-") { editor.scaleSelectionSize(0.9f); scheduleSave() })
+        tools.addView(tool("A+") { editor.scaleSelectionSize(1.12f); scheduleSave() })
+        tools.addView(tool("插图") { imagePicker.launch("image/*") })
+        barScroll.addView(tools)
+        root.addView(barScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
@@ -131,6 +173,48 @@ class FlowEditActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         setContentView(root)
+    }
+
+    private fun insertImage(uri: Uri) {
+        try {
+            val bmp = contentResolver.openInputStream(uri)?.use { input ->
+                val tmp = java.io.File(cacheDir, "flow_img_src.jpg")
+                tmp.outputStream().use { out -> input.copyTo(out) }
+                Settings.decodeUpright(tmp.absolutePath, Settings.insertImageMaxDim())
+            }
+            if (bmp == null) {
+                Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val file = java.io.File(filesDir, "image_" + System.currentTimeMillis() + ".png")
+            file.outputStream().use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out) }
+            val t = editor.text ?: return
+            val pos = editor.selectionStart.coerceIn(0, t.length)
+            val atLineStart = pos == 0 || t[pos - 1] == '\n'
+            val inline = pos > 0 && !atLineStart
+            val seg = if (atLineStart) Doc.PH.toString() else "\n" + Doc.PH
+            t.insert(pos, seg)
+            val imgPos = if (atLineStart) pos else pos + 1
+            fun dp(v: Float) = (v * d).toInt()
+            val maxW = (editor.width - editor.compoundPaddingLeft - editor.compoundPaddingRight - dp(8f))
+                .coerceAtLeast(dp(120f))
+            val minW = dp(28f)
+            val inW = if (inline) (maxW * 0.38f).toInt().coerceAtLeast(minW) else maxW
+            val w = inW.coerceAtMost(bmp.width).coerceAtLeast(minW.coerceAtMost(maxW - 1))
+            val hPx = w.toFloat() * bmp.height / bmp.width
+            val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
+            val span = RichImageSpan(
+                this, bmp, file.absolutePath, w,
+                if (inline) Doc.FloatMode.INLINE else Doc.FloatMode.LEFT, lines
+            )
+            t.setSpan(span, imgPos, imgPos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            editor.setSelection(imgPos + 1)
+            editor.refreshFlowLayout()
+            scheduleSave()
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "插图失败")
+            Toast.makeText(this, "图片插入失败", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun hasManualFontSize(t: CharSequence?): Boolean {

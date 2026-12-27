@@ -1,6 +1,7 @@
 package com.sideroca.shinian
 
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.CharacterStyle
@@ -19,6 +20,7 @@ class FlowTextPainter(
 ) {
     private val paint = TextPaint(basePaint)
     private val base = TextPaint(basePaint).apply { textSize = baseFontPx }
+    private val deco = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
     /** 页面本地坐标绘制；调用方负责 translate/裁剪/页面背景。 */
     fun drawPage(
@@ -73,6 +75,8 @@ class FlowTextPainter(
             val runStart = g.from
             var runEnd = g.to
             val runX = g.x
+            var runEndX = g.x + g.width
+            var runSize = baseFontPx
             var j = i + 1
             while (j < glyphs.size) {
                 val n = glyphs[j]
@@ -80,14 +84,52 @@ class FlowTextPainter(
                 if (n.from != runEnd) break
                 if (hasBoundaryBetween(text, runEnd, n.to)) break
                 runEnd = n.to
+                runEndX = n.x + n.width
                 j++
             }
             resetPaint()
             applySpans(text, runStart, runEnd)
             if (runEnd > runStart) {
                 canvas.drawText(text, runStart, runEnd, runX, row.baseline, paint)
+                runSize = paint.textSize
+                drawCustomDecorations(canvas, text, runStart, runEnd, runX, runEndX, row.baseline, runSize, paint.color)
             }
             i = j
+        }
+    }
+
+    /** 处理拾念自定义的下划线（离字距离/虚线）与删除线（粗细/位置/颜色）。 */
+    private fun drawCustomDecorations(
+        canvas: Canvas, text: Spanned, from: Int, to: Int,
+        x0: Float, x1: Float, baseline: Float, size: Float, textColor: Int
+    ) {
+        if (x1 <= x0) return
+        val d = android.content.res.Resources.getSystem().displayMetrics.density
+        if (text.getSpans(from, to, UnderlineGapSpan::class.java).isNotEmpty()) {
+            val w = (runCatching { Settings.underlineWidthDp() }.getOrDefault(1.05f)).coerceAtLeast(0.5f) * d
+            val gap = (runCatching { Settings.underlineGapDp() }.getOrDefault(2f)).coerceAtLeast(0.5f) * d
+            val pref = runCatching { Settings.underlineColor() }.getOrDefault(0)
+            deco.color = if (pref == 0) textColor else pref
+            deco.style = Paint.Style.STROKE
+            deco.strokeWidth = w
+            val y = baseline + size * 0.06f + gap
+            val dashed = runCatching { Settings.underlineStyle() }.getOrDefault(0) == 1
+            deco.pathEffect = if (dashed) android.graphics.DashPathEffect(floatArrayOf(4.2f * d, 3.2f * d), 0f) else null
+            deco.strokeCap = if (dashed) Paint.Cap.BUTT else Paint.Cap.ROUND
+            canvas.drawLine(x0, y, x1, y, deco)
+            deco.pathEffect = null
+        }
+        if (text.getSpans(from, to, StrikeStyleSpan::class.java).isNotEmpty()) {
+            val w = (runCatching { Settings.strikeWidthDp() }.getOrDefault(1.1f)).coerceAtLeast(0.5f) * d
+            val pos = (runCatching { Settings.strikePosPct() }.getOrDefault(0)).coerceIn(-30, 30) / 100f
+            val pref = runCatching { Settings.strikeColor() }.getOrDefault(0)
+            deco.color = if (pref == 0) textColor else pref
+            deco.style = Paint.Style.STROKE
+            deco.strokeWidth = w
+            deco.pathEffect = null
+            deco.strokeCap = Paint.Cap.ROUND
+            val y = baseline - size * (0.30f + pos)
+            canvas.drawLine(x0, y, x1, y, deco)
         }
     }
 
