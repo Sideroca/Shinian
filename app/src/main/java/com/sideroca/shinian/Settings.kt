@@ -678,6 +678,17 @@ object Settings {
     fun burnEffectDurationMs(): Int = sp.getInt("burn_effect_duration_ms", 2000).coerceIn(600, 5000)
     fun setBurnEffectDurationMs(v: Int) { sp.edit().putInt("burn_effect_duration_ms", v.coerceIn(600, 5000)).apply() }
 
+    // ===== 正文视频右下角声音按钮 =====
+    /** 视频声音按钮图标透明度 0..100（默认 85；0=完全隐形但方块仍可点击）。 */
+    fun videoSoundButtonAlpha(): Int = sp.getInt("video_sound_btn_alpha", 85).coerceIn(0, 100)
+    fun setVideoSoundButtonAlpha(v: Int) { sp.edit().putInt("video_sound_btn_alpha", v.coerceIn(0, 100)).apply() }
+
+    /** 自定义声音图标路径（空=内置浅白喇叭/听筒图标）。 */
+    fun videoSoundIconPath(): String = sp.getString("video_sound_icon_path", "") ?: ""
+    fun setVideoSoundIconPath(v: String) { sp.edit().putString("video_sound_icon_path", v).apply() }
+
+    fun videoSoundIconFile(c: Context): File = File(c.filesDir, "video_sound_icon.png")
+
     // ===== 首页笔记卡片翻转惯性 =====
     /** 卡片翻转甩动惯性：默认开启；关闭后恢复旧行为（只按 0.5 阈值吸附，不甩多圈）。 */
     fun cardFlipInertia(): Boolean = sp.getBoolean("card_flip_inertia", true)

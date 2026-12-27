@@ -32,6 +32,23 @@ class CustomStyleActivity : AppCompatActivity() {
     private var bhStyleRefresh: (() -> Unit)? = null
     private var bhCustomState: TextView? = null
     private var burnState: TextView? = null
+    private var videoSoundState: TextView? = null
+
+    private val pickVideoSoundIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val dest = Settings.videoSoundIconFile(this)
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    dest.outputStream().use { out -> ins.copyTo(out) }
+                } ?: throw java.io.IOException("无法读取图片")
+                Settings.setVideoSoundIconPath(dest.absolutePath)
+                updateVideoSoundState()
+                Toast.makeText(this, "已应用自定义视频声音图标", Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {
+                Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     /** 选一张图 → 1:1 圆形取景 → bh_custom.png（PNG 带透明羽化） */
     private val pickBhCircle = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -114,6 +131,7 @@ class CustomStyleActivity : AppCompatActivity() {
 
         buildCardFlipSection(findViewById(R.id.csBody))
         buildBurnSection(findViewById(R.id.csBody))
+        buildVideoSoundSection(findViewById(R.id.csBody))
 
         // 第三节：黑洞配色
         buildBlackHoleSection(findViewById(R.id.csBody))
@@ -935,6 +953,69 @@ class CustomStyleActivity : AppCompatActivity() {
     }
 
     // ───────────────────────── 小工具 ─────────────────────────
+
+    private fun updateVideoSoundState() {
+        val custom = Settings.videoSoundIconPath().isNotEmpty()
+        videoSoundState?.text = "正文视频右下角声音按钮 · 透明度 ${Settings.videoSoundButtonAlpha()}% · ${if (custom) "自定义图标" else "内置浅白听筒图标"}"
+    }
+
+    private fun buildVideoSoundSection(body: LinearLayout) {
+        fun dp(v: Float) = (v * d).toInt()
+        body.addView(sectionLabel("正文视频声音按钮"))
+        val state = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
+            setPadding(0, dp(4f), 0, dp(6f))
+        }
+        videoSoundState = state
+        body.addView(state)
+        val alphaLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            text = "图标透明度 · ${Settings.videoSoundButtonAlpha()}%"
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = Settings.videoSoundButtonAlpha()
+        }
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                Settings.setVideoSoundButtonAlpha(progress)
+                alphaLabel.text = "图标透明度 · ${progress}%"
+                updateVideoSoundState()
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        body.addView(alphaLabel)
+        body.addView(seek)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun btn2(label: String, run: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
+            setOnClickListener { run() }
+        }
+        row.addView(btn2("导入自定义图标…") { pickVideoSoundIcon.launch("image/*") })
+        row.addView(btn2("恢复默认图标") {
+            Settings.setVideoSoundIconPath("")
+            try { Settings.videoSoundIconFile(this).delete() } catch (_: Throwable) {}
+            updateVideoSoundState()
+            Toast.makeText(this, "已恢复内置图标", Toast.LENGTH_SHORT).show()
+        })
+        body.addView(row)
+        val hint = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
+            text = "视频右下角的正方形区域可点击切换声音：静音时显示斜杠，开启时显示声波。透明度调到 0 即完全隐形，但方形区域仍可点击。"
+            setPadding(0, dp(4f), 0, dp(10f))
+        }
+        body.addView(hint)
+        updateVideoSoundState()
+    }
 
     private fun sectionLabel(t: String) = TextView(this).apply {
         text = t

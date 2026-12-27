@@ -357,6 +357,28 @@ class FlowEditorView @JvmOverloads constructor(
         return 0f
     }
 
+    /** 当前光标所在文字行的下沿（右侧实在没空间时，新媒体换到下一行而不是回到行首压字）。 */
+    fun insertionRowBottom(offset: Int): Float {
+        val res = buildLayout() ?: return baseFontPx * 1.4f
+        val pg = res.pages.getOrNull(currentPageIndex(res)) ?: return baseFontPx * 1.4f
+        val o = offset.coerceIn(0, (text?.length ?: 0))
+        pg.rows.firstOrNull { o >= it.startOffset && o <= it.endOffset }?.let { return it.y + it.height }
+        return (pg.rows.lastOrNull()?.let { it.y + it.height } ?: 0f)
+    }
+
+    /** 光标所在横向位置（用于新媒体插在已输入文字右侧，而不是跳到最左把文字挤到右边）。 */
+    fun insertionAnchorX(offset: Int): Float {
+        val res = buildLayout() ?: return 0f
+        val o = offset.coerceIn(0, (text?.length ?: 0))
+        val slots = res.caretSlots(o)
+        val pgIdx = currentPageIndex(res)
+        val best = slots.minByOrNull { s ->
+            val pi = res.pages.indexOfFirst { p -> p.rows.any { it === s.row } }
+            (if (pi == pgIdx) 0 else 1) * 100000f + s.x
+        }
+        return best?.x ?: 0f
+    }
+
     fun setVisiblePage(index: Int) {
         val count = pageCount()
         val v = index.coerceIn(0, count - 1)

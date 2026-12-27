@@ -122,6 +122,8 @@ object RichText {
                     is FlowVideoSpan -> arr.put(videoEntry(st, en, s.widthPx, s.path, s.mode, s.lines, s.rotationOffsetDeg(), s.baseRotationDeg(), s.flowX(), s.flowY(), s.flowHasExplicitPlacement(), s.flowShape(), s.flowShapeRadius()))
                     is FoldSpan -> arr.put(foldEntry(st, en, toJson(s.hidden, density), s.title))
                     is MathSpan -> arr.put(mathEntry(st, en, s.latex, s.display))
+                    is NoteLinkSpan -> arr.put(linkEntry(st, en, s.targetId, s.label))
+                    is FlowAudioSpan -> arr.put(audioEntry(st, en, s.path, s.title, s.durationMs))
                 }
             }
         }
@@ -187,6 +189,18 @@ object RichText {
      * 另外，原文也仍然**挂在 span 上**（FoldSpan.hidden），所以它跟着文字走、不会错位。
      */
     /** 公式条目：[ "MATH", start, end, latex, display(0/1) ] */
+    private fun audioEntry(start: Int, end: Int, path: String, title: String, durationMs: Long): JSONArray {
+        val a = JSONArray()
+        a.put("AUDIO"); a.put(start); a.put(end); a.put(path); a.put(title); a.put(durationMs)
+        return a
+    }
+
+    private fun linkEntry(start: Int, end: Int, targetId: Long, label: String): JSONArray {
+        val a = JSONArray()
+        a.put("LINK"); a.put(start); a.put(end); a.put(targetId); a.put(label)
+        return a
+    }
+
     private fun mathEntry(start: Int, end: Int, latex: String, display: Boolean): JSONArray {
         val a = JSONArray()
         a.put("MATH")
@@ -403,6 +417,27 @@ object RichText {
                                 FlowVideoSpan(path, w, mode, lines, rotOffset, if (baseRot >= 0) baseRot else null,
                                     if (ex >= 0f && ey >= 0f) ex else null,
                                     if (ex >= 0f && ey >= 0f) ey else null, shape, radius),
+                                st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                        }
+                    }
+                    "AUDIO" -> {
+                        val path = e.optString(3, "")
+                        val title = e.optString(4, "语音")
+                        val dur = e.optLong(5, 0L)
+                        if (path.isNotEmpty() && java.io.File(path).exists()) {
+                            sb.setSpan(
+                                FlowAudioSpan(path, title, dur, density),
+                                st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                        }
+                    }
+                    "LINK" -> {
+                        val target = e.optLong(3, -1L)
+                        val label = e.optString(4, "跳转笔记")
+                        if (target > 0) {
+                            sb.setSpan(
+                                NoteLinkSpan(target, label, density),
                                 st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
                         }

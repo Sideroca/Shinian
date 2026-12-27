@@ -58,7 +58,7 @@ object MediaLayout {
     }
 
     /** 新插入的媒体放到 rowY 这一横向区域：新来的缩进已有媒体右侧剩余空间，原有媒体不动。 */
-    fun placeNew(text: Spanned, elem: FlowElementSpan, contentWidth: Float, rowY: Float, gapPx: Float) {
+    fun placeNew(text: Spanned, elem: FlowElementSpan, contentWidth: Float, rowY: Float, gapPx: Float, anchorX: Float = 0f, fallbackY: Float = -1f) {
         val existing = allElementSpans(text).filter {
             it !== elem && it.flowHasExplicitPlacement()
         }
@@ -68,10 +68,25 @@ object MediaLayout {
             val h = it.flowHeightPx().coerceAtLeast(1f)
             rowY >= it.flowY() - 0.5f || rowY < it.flowY() + h
         }.filter { it.flowY() <= rowY + 1f && it.flowY() + it.flowHeightPx() > rowY - 0.5f }
-        var x = 0f
+        // 光标前已有文字时：新媒体放在文字右侧，保留前置文字在左侧，不跳到最左把文字挤到右边。
+        val minFit = min(48f * 2f, contentWidth * 0.18f).coerceAtLeast(1f)
+        var useY = rowY
+        var x = if (anchorX > 0.5f) anchorX + gapPx else 0f
         for (e in row.sortedBy { it.flowX() }) {
             val r = e.flowX() + e.flowWidthPx() + gapPx
             if (r > x) x = r
+        }
+        if (x + minFit > contentWidth + 0.5f) {
+            // 光标右侧已被文字/媒体占满：换到下一行开头，不能回 x=0 把前面的文字挤走
+            useY = if (fallbackY > rowY + 0.5f) fallbackY else rowY + gapPx * 2f
+            x = 0f
+            for (e in existing.filter { e ->
+                val h = e.flowHeightPx().coerceAtLeast(1f)
+                useY >= e.flowY() - 0.5f && useY < e.flowY() + h - 0.5f
+            }.sortedBy { it.flowX() }) {
+                val r = e.flowX() + e.flowWidthPx() + gapPx
+                if (r > x) x = r
+            }
         }
         var w = desiredW
         val available = contentWidth - x
@@ -87,7 +102,7 @@ object MediaLayout {
         val h = elem.flowHeightPx()
         // 新来的若在已有媒体右侧但已无剩余空间：允许与最右重叠（x 保持 x 或回到0避免跑出页面）
         if (x + w > contentWidth + 0.5f) x = (contentWidth - w).coerceAtLeast(0f)
-        elem.flowSetPlacement(x, rowY)
+        elem.flowSetPlacement(x, useY)
         if (abs(h) < 0.01f) { /* no-op */ }
     }
 

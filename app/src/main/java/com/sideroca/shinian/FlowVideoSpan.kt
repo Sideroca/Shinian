@@ -91,10 +91,16 @@ class FlowVideoSpan(
                 normalizedRot != 0 -> normalizeDeg(normalizedRot)
                 else -> normalizeDeg(metaDeg)
             }
-            val f0 = r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            // 静态首帧优先用 MediaCodec 原始帧：和页内 live 视频同一基准（raw + 显式 rotation），
+            // 不再靠 MediaMetadataRetriever 猜它有没有预旋转（180°/方屏/旧文件会猜错）。
+            val rawFrame = try { VideoFrameDecoder.firstFrameRaw(path) } catch (_: Throwable) { null }
+            val f0 = rawFrame ?: r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             if (f0 != null) {
-                // 归一化文件 metadata=0，retriever 不会预旋转；老文件/回退路径才保留尺寸启发式。
-                val retrieverAlreadyRotated = !normalizedUsed && baseRotationDeg == null &&
+                val fromRawCodec = rawFrame != null
+                if (rawW <= 0 || rawH <= 0) { rawW = f0.width; rawH = f0.height }
+                // 仅当 MediaCodec 首帧失败、回退 MediaMetadataRetriever 时才保留旧的尺寸启发式
+                val retrieverAlreadyRotated = !fromRawCodec && !normalizedUsed && baseRotationDeg == null &&
+                    !path.endsWith(".rot0.mp4") &&
                     (baseRotation == 90 || baseRotation == 270) &&
                     rawW > 0 && rawH > 0 && rawW != rawH &&
                     f0.width == rawH && f0.height == rawW

@@ -92,6 +92,8 @@ class FlowEditActivity : AppCompatActivity() {
     private lateinit var scrollView: ScrollView
     private var pageTurning = false
     private lateinit var magic: MagicPaperView
+    private lateinit var soundOverlay: VideoSoundOverlayView
+    private val soundEnabledPaths = HashSet<String>()
     private var pendingTargetPage = -1
     private var selectionMenuPopup: android.widget.PopupWindow? = null
     private var restVideoPaused = false
@@ -128,6 +130,9 @@ class FlowEditActivity : AppCompatActivity() {
     }
     private val imagePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) insertImage(uri)
+    }
+    private val audioPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) insertAudio(uri)
     }
     private val videoPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) insertVideo(uri)
@@ -311,8 +316,10 @@ class FlowEditActivity : AppCompatActivity() {
         tools.addView(tool("吞噬") { eatSelectionWithHole() })
         tools.addView(tool("插图", onLong = { v -> showImageOptionDialog(v) }) { imagePicker.launch("image/*") })
         tools.addView(tool("视频") { videoPicker.launch("video/*") })
+        tools.addView(tool("音频") { audioPicker.launch("audio/*") })
         tools.addView(tool("公式") { showFormulaDialog(null) })
         tools.addView(tool("折叠", onLong = { v -> showFoldOptionDialog(v) }) { foldSelection() })
+        tools.addView(tool("跳转") { showNoteLinkPicker() })
         barScroll.addView(tools)
         root.addView(barScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -373,6 +380,9 @@ class FlowEditActivity : AppCompatActivity() {
             }
             onReplacementTap = { handleReplacementTap(it) }
             onPageTurn = { next -> turnPage(next) }
+            AudioNotePlayer.onStateChanged = {
+                runOnUiThread { try { if (::editor.isInitialized) editor.invalidate() } catch (_: Throwable) {} }
+            }
             onSelectionSettled = { showSelectionMenuForSelection() }
             onSelectionChangedCallback = {
                 val (sa, sb) = editor.selectedRange()
@@ -439,6 +449,18 @@ class FlowEditActivity : AppCompatActivity() {
             }
         }
         pageHost.addView(magic, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        soundOverlay = VideoSoundOverlayView(this).apply {
+            onToggleSound = { path ->
+                val on = !soundEnabledPaths.contains(path)
+                if (on) soundEnabledPaths.add(path) else soundEnabledPaths.remove(path)
+                InlineVideoSound.setEnabled(path, on)
+                Logs.w("VideoSound", "正文视频声音: ${if (on) "开" else "关"} path=$path")
+                updateRestMedia()
+            }
+        }
+        pageHost.addView(soundOverlay, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
         scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
@@ -1571,6 +1593,8 @@ class FlowEditActivity : AppCompatActivity() {
                 )
             },
             showPreview = false,
+            // 笔记内「外观」也提供首页卡片浓度（作用于当前首页页的卡片）
+            cardOpTarget = Settings.pageTarget(Settings.currentPage()),
             scrimGet = { Settings.noteScrim(noteId) },
             scrimSet = { Settings.setNoteScrim(noteId, it) },
             textAlphaGet = { Settings.noteTextAlpha(noteId) },
@@ -1706,6 +1730,8 @@ class FlowEditActivity : AppCompatActivity() {
                     return
                 }
                 val rowY = editor.insertionRowY(pos)
+                val anchorX = editor.insertionAnchorX(pos)
+                val fallbackY = editor.insertionRowBottom(pos)
                 val cw = editor.contentWidthForMedia()
                 val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
                 val temp = FlowGifSpan(file.absolutePath, 1, mode, 0f)
@@ -1715,7 +1741,7 @@ class FlowEditActivity : AppCompatActivity() {
                 val hPx = w * ratio
                 val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
                 val span = FlowGifSpan(file.absolutePath, w, mode, lines, editor)
-                MediaLayout.placeNew(t, span, cw, rowY, gap)
+                MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY)
                 t.insert(pos, Doc.PH.toString())
                 t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 editor.setSelection(pos + 1)
@@ -1726,6 +1752,8 @@ class FlowEditActivity : AppCompatActivity() {
             }
 
             val rowY = editor.insertionRowY(pos)
+            val anchorX = editor.insertionAnchorX(pos)
+            val fallbackY = editor.insertionRowBottom(pos)
             val cw = editor.contentWidthForMedia()
             val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
             val bmp = contentResolver.openInputStream(uri)?.use { input ->
@@ -1747,7 +1775,7 @@ class FlowEditActivity : AppCompatActivity() {
             val hPx = w.toFloat() * bmp.height / bmp.width
             val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
             val span = RichImageSpan(this, bmp, file.absolutePath, w, mode, lines)
-            MediaLayout.placeNew(t, span, cw, rowY, gap)
+            MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY)
             t.insert(pos, Doc.PH.toString())
             t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             editor.setSelection(pos + 1)
@@ -1785,6 +1813,8 @@ class FlowEditActivity : AppCompatActivity() {
             // 正文视频默认左浮：右侧文字从第一行开始排、回车仍在视频右侧列内，光标高度=正常文字行高
             val mode = Doc.FloatMode.LEFT
             val rowY = editor.insertionRowY(pos)
+            val anchorX = editor.insertionAnchorX(pos)
+            val fallbackY = editor.insertionRowBottom(pos)
             val cw = editor.contentWidthForMedia()
             val gap = editor.baseFontPx * FlowLayout.DEFAULT_MEDIA_GAP_EM
             val temp = FlowVideoSpan(file.absolutePath, 1, mode, 0f)
@@ -1799,7 +1829,7 @@ class FlowEditActivity : AppCompatActivity() {
             val hPx = w * ratio
             val lines = if (editor.baseFontPx > 0f) hPx / (editor.baseFontPx * 1.85f) else 0f
             val span = FlowVideoSpan(file.absolutePath, w, mode, lines)
-            MediaLayout.placeNew(t, span, cw, rowY, gap)
+            MediaLayout.placeNew(t, span, cw, rowY, gap, anchorX, fallbackY)
             t.insert(pos, Doc.PH.toString())
             t.setSpan(span, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             editor.setSelection(pos + 1)
@@ -2586,6 +2616,16 @@ class FlowEditActivity : AppCompatActivity() {
             magic.setRestMedia(specs)
             if (restVideoPaused) magic.setRestPaused(true)
             editor.setLiveVideoPaths(specs.filter { it.kind == LIVE_KIND_VIDEO }.map { it.path }.toSet())
+            if (::soundOverlay.isInitialized) {
+                val items = specs.filter { it.kind == LIVE_KIND_VIDEO }.map { sp ->
+                    VideoSoundOverlayView.Item(
+                        sp.path,
+                        android.graphics.RectF(sp.elL, sp.elT, sp.elR, sp.elB),
+                        soundEnabledPaths.contains(sp.path)
+                    )
+                }
+                soundOverlay.setItems(items)
+            }
         } catch (_: Throwable) {}
     }
 
@@ -2850,6 +2890,119 @@ class FlowEditActivity : AppCompatActivity() {
         when (span) {
             is FoldSpan -> showFoldDialog(span)
             is MathSpan -> showFormulaDialog(span)
+            is NoteLinkSpan -> openLinkedNote(span)
+            is FlowAudioSpan -> {
+                AudioNotePlayer.toggle(span.path)
+                editor.invalidate()
+            }
+        }
+    }
+
+    private fun insertAudio(uri: Uri) {
+        try {
+            val mime = contentResolver.getType(uri) ?: "audio/wav"
+            val ext = when {
+                mime.contains("mpeg", true) || mime.contains("mp3", true) -> ".mp3"
+                mime.contains("mp4", true) || mime.contains("m4a", true) -> ".m4a"
+                mime.contains("ogg", true) -> ".ogg"
+                mime.contains("flac", true) -> ".flac"
+                mime.contains("webm", true) -> ".webm"
+                else -> ".wav"
+            }
+            val file = java.io.File(filesDir, "audio_" + System.currentTimeMillis() + ext)
+            contentResolver.openInputStream(uri)?.use { ins ->
+                file.outputStream().use { out -> ins.copyTo(out) }
+            } ?: run {
+                Toast.makeText(this, "音频文件读取失败", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val t = editor.text ?: return
+            val pos = editor.selectionStart.coerceIn(0, t.length)
+            var title = ""
+            try {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) title = c.getString(0) ?: ""
+                }
+            } catch (_: Throwable) {}
+            if (title.isBlank()) title = file.nameWithoutExtension
+            title = title.substringBeforeLast('.').ifBlank { "语音" }.take(40)
+            var dur = 0L
+            try {
+                val r = android.media.MediaMetadataRetriever()
+                try {
+                    r.setDataSource(file.absolutePath)
+                    dur = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                } finally { try { r.release() } catch (_: Throwable) {} }
+            } catch (_: Throwable) {}
+            val snap = takeSnapshot()
+            t.insert(pos, Doc.PH.toString())
+            t.setSpan(FlowAudioSpan(file.absolutePath, title, dur, d), pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            editor.setSelection((pos + 1).coerceAtMost(t.length))
+            if (snap != null) pushUndo(snap)
+            editor.refreshFlowLayout()
+            scheduleSave()
+            Toast.makeText(this, "已插入音频：$title", Toast.LENGTH_SHORT).show()
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "插入音频失败")
+            Toast.makeText(this, "音频插入失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 插入一个跳到其他笔记/卡片的按钮（类似知乎回答内跳转条）。 */
+    private fun showNoteLinkPicker() {
+        try {
+            val notes = Repo.allNotes().filter { it.deletedAt == 0L && it.id != noteId }
+                .sortedByDescending { it.updatedAt }
+            if (notes.isEmpty()) {
+                Toast.makeText(this, "没有可跳转的其他笔记", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val labels = notes.map { n ->
+                val t = n.title.ifBlank { "（无标题笔记）" }
+                "↗ " + t
+            }.toTypedArray()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("跳转到哪篇笔记？")
+                .setItems(labels) { _, which ->
+                    val target = notes.getOrNull(which) ?: return@setItems
+                    val t = editor.text ?: return@setItems
+                    val a0 = minOf(editor.selectionStart, editor.selectionEnd).coerceIn(0, t.length)
+                    val b0 = maxOf(editor.selectionStart, editor.selectionEnd).coerceIn(0, t.length)
+                    val selected = if (b0 > a0) t.subSequence(a0, b0).toString().trim() else ""
+                    val label = selected.ifEmpty { target.title }.ifBlank { "跳转笔记" }.take(28)
+                    val snap = takeSnapshot()
+                    val ph = Doc.PH.toString()
+                    t.replace(a0, b0, ph)
+                    t.setSpan(
+                        NoteLinkSpan(target.id, label, d),
+                        a0, a0 + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    editor.setSelection((a0 + 1).coerceAtMost(t.length))
+                    if (snap != null) pushUndo(snap)
+                    editor.refreshFlowLayout()
+                    scheduleSave()
+                    Toast.makeText(this, "已插入跳转按钮 → ${target.title.ifBlank { "笔记" }}", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "插入跳转按钮失败")
+            Toast.makeText(this, "读取笔记列表失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openLinkedNote(link: NoteLinkSpan) {
+        try {
+            saveNow()
+            val target = Repo.allNotes().firstOrNull { it.id == link.targetId && it.deletedAt == 0L }
+            if (target == null) {
+                Toast.makeText(this, "目标笔记已不存在", Toast.LENGTH_SHORT).show()
+                return
+            }
+            startActivity(android.content.Intent(this, FlowEditActivity::class.java).putExtra("id", target.id))
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "打开跳转笔记失败")
+            Toast.makeText(this, "跳转失败", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -3114,6 +3267,8 @@ class FlowEditActivity : AppCompatActivity() {
         try { fullscreenVideo?.dismiss(); fullscreenVideo = null } catch (_: Throwable) {}
         dismissSelectionMenu()
         try { com.sideroca.shinian.magic.LiveMedia.setAllVideosPausedOnMain(true) } catch (_: Throwable) {}
+        try { InlineVideoSound.setPaused(true) } catch (_: Throwable) {}
+        try { AudioNotePlayer.stop() } catch (_: Throwable) {}
         try { if (::magic.isInitialized) magic.onPause() } catch (_: Throwable) {}
         hideHolePreview()
         if (wallVideoPath != null) {
@@ -3155,6 +3310,8 @@ class FlowEditActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         try { com.sideroca.shinian.magic.LiveMedia.setAllVideosPausedOnMain(false) } catch (_: Throwable) {}
+        try { InlineVideoSound.setPaused(false) } catch (_: Throwable) {}
+        try { if (::soundOverlay.isInitialized) { soundOverlay.invalidate(); if (::pageHost.isInitialized) pageHost.post { if (!pageTurning) updateRestMedia() } } } catch (_: Throwable) {}
         try { if (::magic.isInitialized) magic.onResume() } catch (_: Throwable) {}
         if (::pageHost.isInitialized) pageHost.postDelayed({ updateRestMedia() }, 160L)
         if (wallVideoPath != null && java.io.File(wallVideoPath!!).exists()) {
@@ -3166,7 +3323,9 @@ class FlowEditActivity : AppCompatActivity() {
     override fun onDestroy() {
         saveHandler.removeCallbacksAndMessages(null)
         try { if (::magic.isInitialized) { magic.listener = null; magic.shutdown() } } catch (_: Throwable) {}
+        try { AudioNotePlayer.onStateChanged = null; AudioNotePlayer.stop() } catch (_: Throwable) {}
         try { stopBackgroundVideo() } catch (_: Throwable) {}
+        try { InlineVideoSound.stopAll() } catch (_: Throwable) {}
         try { if (::mathRenderer.isInitialized) mathRenderer.destroy() } catch (_: Throwable) {}
         super.onDestroy()
     }
