@@ -9,32 +9,41 @@ import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
 import android.os.Build
-import android.view.Gravity
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
-import android.view.TextureView
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * 短按视频后的全屏播放器（独立 Dialog，不透出/不压暗底层笔记）。
+ * 短按视频后的全屏播放器（独立 Dialog，纯黑 dim=0，不会压暗底层笔记）。
  *
- * 视频：MediaExtractor + MediaCodec 解出编码原始帧到 TextureView 的 SurfaceTexture，
- *      方向由 TextureView.rotation = FlowVideoSpan.rotation 统一决定（与页内 shader 一致）。
- * 声音：同一文件的音频轨用 MediaExtractor + MediaCodec + AudioTrack 解码播放（静音文件自动忽略）。
- * 全屏纯黑窗口，dimAmount=0，不再出现旧版 Dialog 把周围笔记压暗的问题。
+ * 方向：不再用 TextureView.rotation —— 全屏和页内共用同一套 OES shader 旋转公式
+ * (`FlowVideoSpan.rotation` 在 fragment shader 内对 UV 旋转)，解码器都只输出原始帧，
+ * 保证「页内正着 = 全屏也正着」。
+ *
+ * 视频：MediaExtractor + MediaCodec → SurfaceTexture(OES)；音频：MediaCodec + AudioTrack。
  */
 class VideoFullscreenDialog(
     private val activity: AppCompatActivity,
     private val span: FlowVideoSpan
 ) {
     private var dialog: Dialog? = null
-    private var texture: TextureView? = null
+    private var glView: GLSurfaceView? = null
+    private var renderer: FullscreenVideoRenderer? = null
     private var surface: Surface? = null
     @Volatile private var closed = false
     @Volatile private var videoThread: Thread? = null
@@ -47,51 +56,33 @@ class VideoFullscreenDialog(
             android.widget.Toast.makeText(activity, "视频文件不存在", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        val dm = activity.resources.displayMetrics
-        val maxW = dm.widthPixels.coerceAtLeast(1)
-        val maxH = dm.heightPixels.coerceAtLeast(1)
-        val (dispW, dispH) = span.mediaSize()
-        val aspect = dispW.toFloat().coerceAtLeast(1f) / dispH.toFloat().coerceAtLeast(1f)
-        var fitW = maxW.toFloat()
-        var fitH = fitW / aspect
-        if (fitH > maxH) {
-            fitH = maxH.toFloat()
-            fitW = fitH * aspect
-        }
+        val (mediaW, mediaH) = span.mediaSize()
+        val (bufW, bufH) = span.bufferSize()
         val rot = span.rotation
-        val rotated90 = rot == 90 || rot == 270
-        val viewW = (if (rotated90) fitH else fitW).toInt().coerceAtLeast(1)
-        val viewH = (if (rotated90) fitW else fitH).toInt().coerceAtLeast(1)
-
+        val r = FullscreenVideoRenderer(mediaW.toFloat(), mediaH.toFloat(), bufW, bufH, rot) { s ->
+            if (!closed) {
+                surface = s
+                startDecoders(s)
+            }
+        }
+        renderer = r
+        val gv = GLSurfaceView(activity).apply {
+            setEGLContextClientVersion(2)
+            setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+            setRenderer(r)
+            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            setOnClickListener { dismiss() }
+        }
+        r.attachView(gv)
+        glView = gv
         val container = FrameLayout(activity).apply {
             setBackgroundColor(Color.BLACK)
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        val tv = TextureView(activity).apply {
-            rotation = rot.toFloat()
-            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                    if (closed) return
-                    try {
-                        val s = Surface(st)
-                        surface = s
-                        startDecoders(s)
-                    } catch (t: Throwable) {
-                        Logs.e("VideoFullscreen", t, "创建 Surface 失败")
-                    }
-                }
-                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
-                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                    stopDecoders()
-                    return true
-                }
-                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-            }
-            setOnClickListener { dismiss() }
-        }
-        container.addView(tv, FrameLayout.LayoutParams(viewW, viewH, Gravity.CENTER))
+        container.addView(gv, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
         container.setOnClickListener { dismiss() }
-        texture = tv
 
         val d = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -101,7 +92,9 @@ class VideoFullscreenDialog(
         d.setOnDismissListener {
             closed = true
             stopDecoders()
-            texture = null
+            try { gv.onPause() } catch (_: Throwable) {}
+            glView = null
+            renderer = null
             if (dialog === d) dialog = null
         }
         d.show()
@@ -110,6 +103,7 @@ class VideoFullscreenDialog(
             d.window?.decorView?.setBackgroundColor(Color.BLACK)
         } catch (_: Throwable) {}
         dialog = d
+        try { gv.onResume() } catch (_: Throwable) {}
     }
 
     fun dismiss() {
@@ -118,9 +112,11 @@ class VideoFullscreenDialog(
         dialog = null
         try { d?.dismiss() } catch (_: Throwable) {}
         stopDecoders()
+        try { glView?.onPause() } catch (_: Throwable) {}
     }
 
     private fun startDecoders(surface: Surface) {
+        if (videoThread != null) return
         val vt = Thread({ decodeVideoLoop(surface) }, "FullscreenVideo")
         vt.isDaemon = true
         videoThread = vt
@@ -133,6 +129,7 @@ class VideoFullscreenDialog(
 
     private fun stopDecoders() {
         closed = true
+        renderer?.active = false
         val v = videoThread; videoThread = null
         val a = audioThread; audioThread = null
         try { v?.interrupt() } catch (_: Throwable) {}
@@ -146,6 +143,11 @@ class VideoFullscreenDialog(
         try { song?.release() } catch (_: Throwable) {}
         try { surface?.release() } catch (_: Throwable) {}
         surface = null
+        val gv = glView
+        val r = renderer
+        if (gv != null && r != null) {
+            try { gv.queueEvent { r.releaseGl() } } catch (_: Throwable) {}
+        }
     }
 
     private fun findTrack(ex: MediaExtractor, prefix: String): Int {
@@ -156,6 +158,7 @@ class VideoFullscreenDialog(
         return -1
     }
 
+    /** 与 LiveMedia 的页内解码同一节奏：只输出编码原始帧，按 PTS 实时播放。 */
     private fun decodeVideoLoop(surface: Surface) {
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
@@ -210,15 +213,11 @@ class VideoFullscreenDialog(
                                     baseWall = System.nanoTime()
                                 }
                                 val target = (info.presentationTimeUs - basePts).coerceAtLeast(0L) * 1000L
-                                // 最多提前等待当前帧，保持真实倍速
-                                val remain = (baseWall + target) - System.nanoTime()
-                                if (remain > 0) {
-                                    var left = remain
-                                    while (left > 0 && !closed) {
-                                        val ms = min(8L, max(1L, left / 1_000_000L))
-                                        try { Thread.sleep(ms) } catch (_: InterruptedException) { return }
-                                        left = (baseWall + target) - System.nanoTime()
-                                    }
+                                var left = (baseWall + target) - System.nanoTime()
+                                while (left > 0 && !closed) {
+                                    val ms = min(8L, max(1L, left / 1_000_000L))
+                                    try { Thread.sleep(ms) } catch (_: InterruptedException) { return }
+                                    left = (baseWall + target) - System.nanoTime()
                                 }
                             }
                             try { dec.releaseOutputBuffer(outIdx, render) } catch (_: Throwable) {}
@@ -233,7 +232,6 @@ class VideoFullscreenDialog(
                     }
                 }
                 if (closed) return
-                // 循环播放
             }
         } catch (_: InterruptedException) {
         } catch (t: Throwable) {
@@ -270,7 +268,9 @@ class VideoFullscreenDialog(
                 var trackOut: AudioTrack? = null
                 fun ensureAudioTrack() {
                     if (trackOut != null || closed) return
-                    val minBuf = try { AudioTrack.getMinBufferSize(sampleRate, if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO, encoding) } catch (_: Throwable) { -1 }
+                    val minBuf = try {
+                        AudioTrack.getMinBufferSize(sampleRate, if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO, encoding)
+                    } catch (_: Throwable) { -1 }
                     val bufSize = max(4096, if (minBuf > 0) minBuf * 2 else sampleRate * channels * 2 / 6)
                     val t = AudioTrack.Builder()
                         .setAudioAttributes(AudioAttributes.Builder()
@@ -338,7 +338,6 @@ class VideoFullscreenDialog(
                                 if (Build.VERSION.SDK_INT >= 31 && of.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                                     encoding = of.getInteger(MediaFormat.KEY_PCM_ENCODING)
                                 }
-                                // 输出格式变化后重建 AudioTrack
                                 try { trackOut?.release() } catch (_: Throwable) {}
                                 trackOut = null; audioTrack = null
                             } catch (_: Throwable) {}
@@ -353,7 +352,6 @@ class VideoFullscreenDialog(
                 try { trackOut?.release() } catch (_: Throwable) {}
                 trackOut = null; audioTrack = null
                 if (closed) return
-                // 音频循环重开
             }
         } catch (_: InterruptedException) {
         } catch (t: Throwable) {
@@ -362,6 +360,205 @@ class VideoFullscreenDialog(
             try { codec?.stop() } catch (_: Throwable) {}
             try { codec?.release() } catch (_: Throwable) {}
             try { extractor?.release() } catch (_: Throwable) {}
+        }
+    }
+
+    /**
+     * 全屏 OES 渲染器：与 PageTurnRenderer 的 EXT shader 使用完全相同的 UV 旋转公式
+     * （0/90/180/270），不再通过 TextureView.rotation 做第二次/不同方向的旋转。
+     */
+    private class FullscreenVideoRenderer(
+        private val mediaW: Float,
+        private val mediaH: Float,
+        private val bufferW: Int,
+        private val bufferH: Int,
+        private val rotation: Int,
+        private val onSurfaceReady: (Surface) -> Unit
+    ) : GLSurfaceView.Renderer {
+        @Volatile var active = true
+        private var viewW = 1
+        private var viewH = 1
+        private var texId = 0
+        private var surfaceTexture: SurfaceTexture? = null
+        private var surface: Surface? = null
+        @Volatile private var frameAvailable = false
+        private var hasFrame = false
+        private val texMatrix = FloatArray(16)
+        private var prog = 0
+        private var aPos = 0
+        private var aUv = 0
+        private var uTexMatrix = 0
+        private var uRotation = 0
+        private var uTex = 0
+        private var vertexBuf: FloatBuffer? = null
+        private var glViewRef: GLSurfaceView? = null
+
+        private val vs = """
+            attribute vec3 aPos;
+            attribute vec2 aUv;
+            varying vec2 vUv;
+            void main() {
+                vUv = aUv;
+                gl_Position = vec4(aPos, 1.0);
+            }
+        """.trimIndent()
+
+        private val fs = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vUv;
+            uniform samplerExternalOES uTex;
+            uniform mat4 uTexMatrix;
+            uniform float uRotation;
+            void main() {
+                vec2 ruv = vUv;
+                if (uRotation > 45.0 && uRotation < 135.0) ruv = vec2(vUv.y, 1.0 - vUv.x);
+                else if (uRotation > 135.0 && uRotation < 225.0) ruv = vec2(1.0 - vUv.x, 1.0 - vUv.y);
+                else if (uRotation > 225.0 && uRotation < 315.0) ruv = vec2(1.0 - vUv.y, vUv.x);
+                vec2 suv = (uTexMatrix * vec4(ruv, 0.0, 1.0)).xy;
+                gl_FragColor = vec4(texture2D(uTex, suv).rgb, 1.0);
+            }
+        """.trimIndent()
+
+        override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            texId = ids[0]
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            val st = SurfaceTexture(texId)
+            st.setDefaultBufferSize(bufferW.coerceAtLeast(1), bufferH.coerceAtLeast(1))
+            val main = Handler(Looper.getMainLooper())
+            st.setOnFrameAvailableListener({
+                frameAvailable = true
+                try { glViewRef?.requestRender() } catch (_: Throwable) {}
+            }, main)
+            surfaceTexture = st
+            val s = Surface(st)
+            surface = s
+            prog = buildProgram(vs, fs)
+            aPos = GLES20.glGetAttribLocation(prog, "aPos")
+            aUv = GLES20.glGetAttribLocation(prog, "aUv")
+            uTexMatrix = GLES20.glGetUniformLocation(prog, "uTexMatrix")
+            uRotation = GLES20.glGetUniformLocation(prog, "uRotation")
+            uTex = GLES20.glGetUniformLocation(prog, "uTex")
+            onSurfaceReady(s)
+        }
+
+        fun attachView(v: GLSurfaceView) { glViewRef = v }
+
+        override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+            viewW = width.coerceAtLeast(1)
+            viewH = height.coerceAtLeast(1)
+            GLES20.glViewport(0, 0, viewW, viewH)
+            rebuildQuad()
+        }
+
+        private fun rebuildQuad() {
+            val viewAspect = viewW.toFloat() / viewH.toFloat()
+            val dispAspect = (mediaW / mediaH.coerceAtLeast(1f)).coerceAtLeast(0.01f)
+            val sx: Float
+            val sy: Float
+            if (viewAspect > dispAspect) {
+                sx = dispAspect / viewAspect
+                sy = 1f
+            } else {
+                sx = 1f
+                sy = viewAspect / dispAspect
+            }
+            // UV 的 v=0 在屏幕上方，与 PageTurnRenderer 的 quad 约定一致
+            val data = floatArrayOf(
+                -sx,  sy, 0f,  0f, 0f,
+                 sx,  sy, 0f,  1f, 0f,
+                 sx, -sy, 0f,  1f, 1f,
+                -sx,  sy, 0f,  0f, 0f,
+                 sx, -sy, 0f,  1f, 1f,
+                -sx, -sy, 0f,  0f, 1f
+            )
+            vertexBuf = ByteBuffer.allocateDirect(data.size * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                    put(data); position(0)
+                }
+        }
+
+        override fun onDrawFrame(gl: GL10?) {
+            GLES20.glViewport(0, 0, viewW, viewH)
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            if (!active) return
+            val st = surfaceTexture ?: return
+            if (frameAvailable) {
+                frameAvailable = false
+                try {
+                    st.updateTexImage()
+                    st.getTransformMatrix(texMatrix)
+                    hasFrame = true
+                } catch (_: Throwable) {}
+            }
+            if (!hasFrame) return
+            val vb = vertexBuf ?: return
+            GLES20.glUseProgram(prog)
+            GLES20.glUniformMatrix4fv(uTexMatrix, 1, false, texMatrix, 0)
+            GLES20.glUniform1f(uRotation, ((rotation % 360 + 360) % 360).toFloat())
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+            GLES20.glUniform1i(uTex, 0)
+            vb.position(0)
+            GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 20, vb)
+            GLES20.glEnableVertexAttribArray(aPos)
+            vb.position(3)
+            GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 20, vb)
+            GLES20.glEnableVertexAttribArray(aUv)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+            GLES20.glDisableVertexAttribArray(aPos)
+            GLES20.glDisableVertexAttribArray(aUv)
+        }
+
+        fun releaseGl() {
+            active = false
+            if (texId != 0) {
+                try { GLES20.glDeleteTextures(1, intArrayOf(texId), 0) } catch (_: Throwable) {}
+                texId = 0
+            }
+            try { surface?.release() } catch (_: Throwable) {}
+            surface = null
+            try { surfaceTexture?.release() } catch (_: Throwable) {}
+            surfaceTexture = null
+            if (prog != 0) {
+                try { GLES20.glDeleteProgram(prog) } catch (_: Throwable) {}
+                prog = 0
+            }
+            hasFrame = false
+        }
+
+        private fun buildProgram(vsSrc: String, fsSrc: String): Int {
+            val v = compile(GLES20.GL_VERTEX_SHADER, vsSrc)
+            val f = compile(GLES20.GL_FRAGMENT_SHADER, fsSrc)
+            val p = GLES20.glCreateProgram()
+            GLES20.glAttachShader(p, v)
+            GLES20.glAttachShader(p, f)
+            GLES20.glLinkProgram(p)
+            val status = IntArray(1)
+            GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, status, 0)
+            if (status[0] == 0) {
+                Logs.w("VideoFullscreen", "GL link 失败: " + GLES20.glGetProgramInfoLog(p))
+            }
+            GLES20.glDeleteShader(v)
+            GLES20.glDeleteShader(f)
+            return p
+        }
+
+        private fun compile(type: Int, src: String): Int {
+            val s = GLES20.glCreateShader(type)
+            GLES20.glShaderSource(s, src)
+            GLES20.glCompileShader(s)
+            val ok = IntArray(1)
+            GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0)
+            if (ok[0] == 0) Logs.w("VideoFullscreen", "GL shader 编译失败: " + GLES20.glGetShaderInfoLog(s))
+            return s
         }
     }
 }

@@ -107,6 +107,12 @@ class GifSlot(val key: String, val path: String, val mediaW: Int, val mediaH: In
 object LiveMedia {
     private val main = Handler(Looper.getMainLooper())
     private const val GIF_MAX_SIDE = 720
+    @Volatile private var globalPaused = false
+
+    /** 整个 App 进后台/回前台时暂停/恢复所有页内视频解码，避免回前台追赶时间导致短暂倍速。 */
+    fun setAllVideosPausedOnMain(paused: Boolean) {
+        globalPaused = paused
+    }
 
     // ───────────────────────────── GL 线程 ─────────────────────────────
 
@@ -266,9 +272,14 @@ object LiveMedia {
                 var accPauseNs = 0L
                 var pauseStartNs = -1L
                 while (!slot.released && !outputDone) {
-                    if (slot.paused) {
+                    if (slot.paused || globalPaused) {
+                        if (pauseStartNs < 0) pauseStartNs = System.nanoTime()
                         try { Thread.sleep(8) } catch (_: InterruptedException) { return }
                         continue
+                    }
+                    if (pauseStartNs >= 0) {
+                        if (basePtsUs >= 0) accPauseNs += (System.nanoTime() - pauseStartNs)
+                        pauseStartNs = -1L
                     }
                     var progressed = false
                     if (!inputDone) {
@@ -301,7 +312,7 @@ object LiveMedia {
                                 val targetNs = (info.presentationTimeUs - basePtsUs).coerceAtLeast(0L) * 1000L
                                 // 等到该帧 PTS 再交给 SurfaceTexture；暂停时把暂停时长从播放时钟里扣掉
                                 while (!slot.released) {
-                                    if (slot.paused) {
+                                    if (slot.paused || globalPaused) {
                                         if (pauseStartNs < 0) pauseStartNs = System.nanoTime()
                                         try { Thread.sleep(8) } catch (_: InterruptedException) { return }
                                         continue

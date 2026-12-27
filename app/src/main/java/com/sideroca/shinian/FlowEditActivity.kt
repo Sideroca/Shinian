@@ -3065,6 +3065,7 @@ class FlowEditActivity : AppCompatActivity() {
     override fun onPause() {
         try { fullscreenVideo?.dismiss(); fullscreenVideo = null } catch (_: Throwable) {}
         dismissSelectionMenu()
+        try { com.sideroca.shinian.magic.LiveMedia.setAllVideosPausedOnMain(true) } catch (_: Throwable) {}
         try { if (::magic.isInitialized) magic.onPause() } catch (_: Throwable) {}
         hideHolePreview()
         if (wallVideoPath != null) VideoPlayback.setPlaying(backgroundOwner(), false)
@@ -3085,6 +3086,7 @@ class FlowEditActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        try { com.sideroca.shinian.magic.LiveMedia.setAllVideosPausedOnMain(false) } catch (_: Throwable) {}
         try { if (::magic.isInitialized) magic.onResume() } catch (_: Throwable) {}
         if (::pageHost.isInitialized) pageHost.postDelayed({ updateRestMedia() }, 160L)
         if (wallVideoPath != null && java.io.File(wallVideoPath!!).exists()) {

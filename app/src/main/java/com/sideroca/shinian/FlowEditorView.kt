@@ -882,13 +882,31 @@ class FlowEditorView @JvmOverloads constructor(
             visiblePage = caret.pageIndex
             requestLayout()
         }
-        val yTop = paddingTop + caret.top - baseFontPx
-        val yBottom = paddingTop + caret.bottom + baseFontPx
-        val left = paddingLeft + caret.x - baseFontPx * 2
+        val caretTop = paddingTop + caret.top
+        val caretBottom = paddingTop + caret.bottom
+        // 只处理“光标真的超出当前可视区”的情况，不再用带大边距的矩形
+        // requestRectangleOnScreen：否则点一下唤键盘也会让整页莫名下滑一点。
+        val scroll = parent as? android.widget.ScrollView
+        if (scroll != null) {
+            val visTop = scroll.scrollY.toFloat()
+            val visBottom = visTop + scroll.height.toFloat()
+            if (caretBottom > visBottom) {
+                scroll.scrollTo(0, (caretBottom - scroll.height + 1f).toInt().coerceAtLeast(0))
+            } else if (caretTop < visTop) {
+                scroll.scrollTo(0, caretTop.toInt().coerceAtLeast(0))
+            }
+            return
+        }
         val rect = android.graphics.Rect(
-            left.toInt(), yTop.toInt(), (left + baseFontPx * 4).toInt(), yBottom.toInt()
+            (paddingLeft + caret.x).toInt(), caretTop.toInt(),
+            (paddingLeft + caret.x + 2f).toInt(), caretBottom.toInt()
         )
-        requestRectangleOnScreen(rect, true)
+        requestRectangleOnScreen(rect, false)
+    }
+
+    /** 屏蔽原生 TextView 的 bringPointIntoView：它会把光标/焦点按原生 Layout 请求滚动，导致唤键盘时页面轻微跳动。 */
+    override fun bringPointIntoView(offset: Int): Boolean {
+        return false
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
