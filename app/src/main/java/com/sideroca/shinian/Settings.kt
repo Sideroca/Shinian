@@ -669,6 +669,15 @@ object Settings {
         sp.edit().putString("burn_sound", v).apply()
     }
 
+    // ===== 删除燃烧特效（视频/图片/折叠/文字） =====
+    /** 燃烧特效预设：classic=经典 / cold=冷焰 / crimson=赤焰 / custom=导入贴图。 */
+    fun burnEffectStyle(): String = sp.getString("burn_effect_style", "classic") ?: "classic"
+    fun setBurnEffectStyle(v: String) { sp.edit().putString("burn_effect_style", v).apply() }
+
+    /** 媒体/折叠燃烧时长（毫秒），默认 2000，可调 600..5000。 */
+    fun burnEffectDurationMs(): Int = sp.getInt("burn_effect_duration_ms", 2000).coerceIn(600, 5000)
+    fun setBurnEffectDurationMs(v: Int) { sp.edit().putInt("burn_effect_duration_ms", v.coerceIn(600, 5000)).apply() }
+
     // ===== 首页笔记卡片翻转惯性 =====
     /** 卡片翻转甩动惯性：默认开启；关闭后恢复旧行为（只按 0.5 阈值吸附，不甩多圈）。 */
     fun cardFlipInertia(): Boolean = sp.getBoolean("card_flip_inertia", true)

@@ -86,6 +86,11 @@ class FlowEditorView @JvmOverloads constructor(
     }
     private val burnFx = BurnFx(this)
     private var pendingBurn: Pair<String, List<BurnFx.GlyphPos>>? = null
+    private data class PendingRectBurn(
+        val bmp: android.graphics.Bitmap?,
+        val left: Float, val top: Float, val right: Float, val bottom: Float
+    )
+    private var pendingRectBurns: List<PendingRectBurn> = emptyList()
     private val pageLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x22000000
         strokeWidth = dp(1f)
@@ -161,40 +166,118 @@ class FlowEditorView @JvmOverloads constructor(
         rebuildHelpers()
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                pendingRectBurns = emptyList()
                 if (suppressBurnFx || s == null) return
-                if (count > after && count <= 60 && start >= 0 && start + count <= s.length) {
-                    try {
-                        val res = buildLayout()
-                        if (res != null) {
-                            val items = ArrayList<BurnFx.GlyphPos>()
-                            val end = minOf(start + count, start + 12)
-                            for (off in start until end) {
-                                val c = res.caretAt(off) ?: continue
-                                if (c.pageIndex != visiblePage) continue
-                                var scale = 1f
-                                if (s is Spanned) {
-                                    val spans = s.getSpans(off, (off + 1).coerceAtMost(s.length), android.text.style.RelativeSizeSpan::class.java)
-                                    for (sp in spans) scale *= sp.sizeChange
+                if (count <= after || count > 60 || start < 0 || start + count > s.length) return
+                try {
+                    val res = buildLayout() ?: return
+                    val page = res.pages.getOrNull(visiblePage) ?: res.pages.firstOrNull() ?: return
+                    val deletedEnd = start + count
+                    val handled = BooleanArray(count)
+                    val rectBurns = ArrayList<PendingRectBurn>()
+                    val items = ArrayList<BurnFx.GlyphPos>()
+                    val chars = StringBuilder()
+                    // 1) 流内媒体（图片/GIF/视频）：先烘一张位图，删除后做从下往上燃烧
+                    if (s is Spanned) {
+                        val elems = s.getSpans(start, deletedEnd, FlowElementSpan::class.java)
+                        for (e in elems) {
+                            val ss = s.getSpanStart(e); val ee = s.getSpanEnd(e)
+                            if (ss < 0 || ee <= ss || ee <= start || ss >= deletedEnd) continue
+                            var rect: android.graphics.RectF? = null
+                            for (pl in page.placements) {
+                                if (pl.offset >= ss && pl.offset < ee) {
+                                    rect = android.graphics.RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+                                    break
                                 }
-                                val size = baseFontPx * scale.coerceIn(0.3f, 4f)
-                                val cx = paddingLeft + c.x
-                                val cy = paddingTop + c.top + (c.bottom - c.top) / 2f
-                                items.add(BurnFx.GlyphPos(cx, cy, size))
                             }
-                            if (items.isNotEmpty()) {
-                                pendingBurn = s.subSequence(start, (start + items.size).coerceAtMost(s.length)).toString() to items
+                            if (rect == null) {
+                                outer@ for (row in page.rows) for (g in row.glyphs) {
+                                    if (g.element === e) {
+                                        rect = android.graphics.RectF(g.x, row.baseline + g.ascent, g.x + g.width, row.baseline + g.descent)
+                                        break@outer
+                                    }
+                                }
+                            }
+                            if (rect != null) {
+                                val a = maxOf(start, ss); val b = minOf(deletedEnd, ee)
+                                val cap = try { captureSelection(a, b) } catch (_: Throwable) { null }
+                                val left = paddingLeft + (cap?.left ?: rect.left)
+                                val top = paddingTop + (cap?.top ?: rect.top)
+                                val right = left + (cap?.width ?: rect.width())
+                                val bottom = top + (cap?.height ?: rect.height())
+                                rectBurns.add(PendingRectBurn(cap?.bitmap, left, top, right, bottom))
+                                for (k in ss until ee) {
+                                    if (k >= start && k < deletedEnd) handled[k - start] = true
+                                }
                             }
                         }
-                    } catch (_: Throwable) {
+                        // 2) 折叠/公式等 ReplacementSpan（不含已按媒体处理的）
+                        val reps = s.getSpans(start, deletedEnd, android.text.style.ReplacementSpan::class.java)
+                        for (r in reps) {
+                            if (r is FlowElementSpan) continue
+                            val ss = s.getSpanStart(r); val ee = s.getSpanEnd(r)
+                            if (ss < 0 || ee <= ss || ee <= start || ss >= deletedEnd) continue
+                            var rect: android.graphics.RectF? = null
+                            outer2@ for (row in page.rows) for (g in row.glyphs) {
+                                if (g.replacement === r) {
+                                    rect = android.graphics.RectF(g.x, row.y, g.x + max(g.width, 1f), row.y + row.height)
+                                    break@outer2
+                                }
+                            }
+                            if (rect != null) {
+                                val a = maxOf(start, ss); val b = minOf(deletedEnd, ee)
+                                val cap = try { captureSelection(a, b) } catch (_: Throwable) { null }
+                                val left = paddingLeft + (cap?.left ?: rect.left)
+                                val top = paddingTop + (cap?.top ?: rect.top)
+                                val right = left + (cap?.width ?: rect.width())
+                                val bottom = top + (cap?.height ?: rect.height())
+                                rectBurns.add(PendingRectBurn(cap?.bitmap, left, top, right, bottom))
+                                for (k in ss until ee) {
+                                    if (k >= start && k < deletedEnd) handled[k - start] = true
+                                }
+                            }
+                        }
                     }
+                    // 3) 普通文字：逐字采样（最多 12 个）
+                    for (off in start until deletedEnd) {
+                        if (handled[off - start]) continue
+                        if (s is Spanned) {
+                            val coverElem = s.getSpans(off, (off + 1).coerceAtMost(s.length), FlowElementSpan::class.java)
+                                .any { s.getSpanStart(it) <= off && s.getSpanEnd(it) > off }
+                            val coverRep = s.getSpans(off, (off + 1).coerceAtMost(s.length), android.text.style.ReplacementSpan::class.java)
+                                .any { s.getSpanStart(it) <= off && s.getSpanEnd(it) > off }
+                            if (coverElem || coverRep) continue
+                        }
+                        if (items.size >= 12) break
+                        val c = res.caretAt(off) ?: continue
+                        if (c.pageIndex != visiblePage) continue
+                        var scale = 1f
+                        if (s is Spanned) {
+                            val spans = s.getSpans(off, (off + 1).coerceAtMost(s.length), android.text.style.RelativeSizeSpan::class.java)
+                            for (sp in spans) scale *= sp.sizeChange
+                        }
+                        val size = baseFontPx * scale.coerceIn(0.3f, 4f)
+                        val cx = paddingLeft + c.x
+                        val cy = paddingTop + c.top + (c.bottom - c.top) / 2f
+                        chars.append(s[off])
+                        items.add(BurnFx.GlyphPos(cx, cy, size))
+                    }
+                    if (items.isNotEmpty()) pendingBurn = chars.toString() to items
+                    if (rectBurns.isNotEmpty()) pendingRectBurns = rectBurns
+                } catch (_: Throwable) {
                 }
             }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 invalidateLayout()
                 val pb = pendingBurn
                 pendingBurn = null
-                if (pb != null && !suppressBurnFx) {
-                    burnFx.fireAt(pb.first, pb.second)
+                val pr = pendingRectBurns
+                pendingRectBurns = emptyList()
+                if (!suppressBurnFx) {
+                    if (pb != null) burnFx.fireAt(pb.first, pb.second)
+                    for (r in pr) burnFx.fireRect(r.bmp, r.left, r.top, r.right, r.bottom)
+                } else {
+                    for (r in pr) { try { r.bmp?.recycle() } catch (_: Throwable) {} }
                 }
             }
             override fun afterTextChanged(s: Editable?) {

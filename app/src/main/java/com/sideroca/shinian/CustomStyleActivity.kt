@@ -31,6 +31,7 @@ class CustomStyleActivity : AppCompatActivity() {
     private val bhValue = HashMap<String, TextView>()
     private var bhStyleRefresh: (() -> Unit)? = null
     private var bhCustomState: TextView? = null
+    private var burnState: TextView? = null
 
     /** 选一张图 → 1:1 圆形取景 → bh_custom.png（PNG 带透明羽化） */
     private val pickBhCircle = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -71,6 +72,19 @@ class CustomStyleActivity : AppCompatActivity() {
         }
     }
 
+    private val pickBurnEffect = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            if (BurnEffect.saveImported(this, uri)) {
+                Toast.makeText(this, "已应用自定义燃烧特效（GIF/动态图取首帧）", Toast.LENGTH_SHORT).show()
+                updateBurnState()
+                burnSectionRefresh?.invoke()
+            } else {
+                Toast.makeText(this, "无法解码这张图片；请换 PNG / JPG / WebP / GIF / APNG / BMP 等常见图片", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    private var burnSectionRefresh: (() -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
@@ -99,6 +113,7 @@ class CustomStyleActivity : AppCompatActivity() {
         updateSound()
 
         buildCardFlipSection(findViewById(R.id.csBody))
+        buildBurnSection(findViewById(R.id.csBody))
 
         // 第三节：黑洞配色
         buildBlackHoleSection(findViewById(R.id.csBody))
@@ -180,6 +195,140 @@ class CustomStyleActivity : AppCompatActivity() {
                 "慢拖不受影响：仍由手指控制角度，松手只看是否拖过一半（0.5 阈值）。\n" +
                 "关闭或强度调到 0 = 恢复旧行为，不会甩动多圈。\n" +
                 "默认：开启 · 强度 50（中等）。设置即时生效，不需要重开 App。"
+        ))
+    }
+
+    // ───────────────────────── 删除燃烧特效 ─────────────────────────
+
+    private fun updateBurnState() {
+        val style = Settings.burnEffectStyle()
+        val f = BurnEffect.customFile(this)
+        val s1 = when (style) {
+            "cold" -> "冷焰"
+            "crimson" -> "赤焰"
+            "custom" -> if (f != null) "自定义贴图（${f.length() / 1024} KB）" else "自定义贴图（文件缺失，回退经典）"
+            else -> "经典火焰"
+        }
+        val ms = Settings.burnEffectDurationMs()
+        burnState?.text = "当前：$s1 · 媒体/折叠燃烧 ${String.format(Locale.US, "%.2f", ms / 1000f)} 秒"
+    }
+
+    private fun buildBurnSection(body: LinearLayout) {
+        body.addView(sectionLabel("删除燃烧特效"))
+        val cInk = Themes.color(this, R.attr.cInk)
+        val cAccent = Themes.color(this, R.attr.cAccent)
+
+        val styleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        val styleMap = LinkedHashMap<String, TextView>()
+        fun refreshChips() {
+            val cur = Settings.burnEffectStyle()
+            for ((key, tv) in styleMap) {
+                val on = key == cur
+                tv.background = ContextCompat.getDrawable(this, if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+                tv.setTextColor(if (on) cAccent else cInk)
+            }
+        }
+        val styles = listOf(
+            "classic" to "经典",
+            "cold" to "冷焰",
+            "crimson" to "赤焰",
+            "custom" to "自定义贴图"
+        )
+        for ((key, label) in styles) {
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+                isClickable = true
+                setOnClickListener {
+                    if (key == "custom" && BurnEffect.customFile(this@CustomStyleActivity) == null) {
+                        pickBurnEffect.launch("image/*")
+                    } else {
+                        Settings.setBurnEffectStyle(key)
+                        refreshChips()
+                        updateBurnState()
+                    }
+                }
+            }
+            Touch.press(chip)
+            styleMap[key] = chip
+            styleRow.addView(chip, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6f) })
+        }
+        body.addView(styleRow)
+        refreshChips()
+
+        val durLabel = TextView(this).apply {
+            val ms = Settings.burnEffectDurationMs()
+            text = "媒体/折叠燃烧时长 · ${String.format(Locale.US, "%.2f", ms / 1000f)} 秒"
+            textSize = 14f
+            setTextColor(cInk)
+            setPadding(0, dp(10f), 0, dp(2f))
+        }
+        body.addView(durLabel)
+        val durSeek = android.widget.SeekBar(this).apply {
+            max = 44 // 600..5000 step 100
+            progress = ((Settings.burnEffectDurationMs() - 600) / 100).coerceIn(0, 44)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        Ratchet.attach(durSeek, 1, {
+            val ms = 600 + durSeek.progress * 100
+            Settings.setBurnEffectDurationMs(ms)
+            durLabel.text = "媒体/折叠燃烧时长 · ${String.format(Locale.US, "%.2f", ms / 1000f)} 秒"
+            updateBurnState()
+        })
+        body.addView(durSeek, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6f), 0, 0)
+        }
+        fun btn(label: String, run: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 13f
+            setTextColor(cInk)
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
+            setOnClickListener { run() }
+        }
+        row.addView(btn("导入自定义特效…") { pickBurnEffect.launch("image/*") })
+        row.addView(btn("恢复默认") {
+            Settings.setBurnEffectStyle("classic")
+            Settings.setBurnEffectDurationMs(2000)
+            durSeek.progress = 14
+            durLabel.text = "媒体/折叠燃烧时长 · 2.00 秒"
+            refreshChips()
+            updateBurnState()
+            Toast.makeText(this, "已恢复经典燃烧 · 2 秒", Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = dp(8f) })
+
+        body.addView(row)
+        burnState = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
+            setPadding(0, dp(8f), 0, 0)
+        }
+        body.addView(burnState)
+        burnSectionRefresh = { refreshChips(); updateBurnState() }
+        updateBurnState()
+
+        body.addView(hint(
+            "适用范围：删除图片 / 视频 / 动态图 / 折叠气泡 / 公式时，保留原画面并让火焰从下往上烧掉；删除文字仍用字身燃烧。\n" +
+                "默认媒体/折叠燃烧 2.00 秒，可调 0.60–5.00 秒。\n\n" +
+                "自定义燃烧特效 · 导入标准（尽量宽泛）：\n" +
+                "• 支持 PNG / JPG / WebP / GIF / APNG / BMP / HEIF 等系统能解码的常见图片，文件 ≤ 32MB；解码失败才拒绝。\n" +
+                "• 建议透明背景、正方形（256×256 / 512×512 最省心），主体居中、四周留透明边；不强制尺寸/颜色/帧数。\n" +
+                "• GIF / 动态 WebP / APNG 当前取第一帧作为火焰/火星粒子贴图；以后会支持动态图与 MP4/WebM 视频特效（黑洞现在支持导入图片，以后也可以做视频/动态图黑洞）。\n" +
+                "• 自定义贴图用于燃烧线、火焰舌和火星；文字字身颜色仍按当前特效色系走。"
         ))
     }
 

@@ -609,6 +609,16 @@ class FlowEditActivity : AppCompatActivity() {
         val path = wallVideoPath ?: return
         if (!java.io.File(path).exists()) return
         val owner = backgroundOwner()
+        val srcKey = DynamicWall.sourceKey(java.io.File(path))
+        // 从首页卡片进来且卡片视频与笔记背景视频是同一个文件：直接交接 MediaPlayer 会话，
+        // 不重建播放器、不从头播放，进度/音频连续（卡片 owner = card:<id>）。
+        if (wallVideoToken < 0) {
+            try {
+                if (VideoPlayback.handoff("card:$noteId", owner, path, srcKey)) {
+                    Logs.w("FlowEditActivity", "首页卡片视频交接为笔记背景视频 owner=$owner")
+                }
+            } catch (_: Throwable) {}
+        }
         val token = VideoPlayback.bind(owner, path, android.view.Surface(st), object : VideoPlayback.Listener {
             override fun onVideoReady(w: Int, h: Int) {
                 wallVideoW = w
@@ -621,7 +631,7 @@ class FlowEditActivity : AppCompatActivity() {
                 wallVideoH = 0
                 wallVideoToken = -1L
             }
-        }, DynamicWall.sourceKey(java.io.File(path)))
+        }, srcKey)
         wallVideoToken = token
         VideoPlayback.setActiveAudio(owner)
         VideoPlayback.setPlaying(owner, true)
@@ -2092,7 +2102,7 @@ class FlowEditActivity : AppCompatActivity() {
             dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 restore()
                 try { (element as? FlowGifSpan)?.stop() } catch (_: Throwable) {}
-                t.removeSpan(element)
+                // 直接删文字范围（span 随之移除）：让 FlowEditorView watcher 能先截图并放燃烧动画
                 t.delete(start.coerceIn(0, t.length), end.coerceIn(0, t.length))
                 editor.clearElementSelection()
                 editor.refreshFlowLayout()
@@ -3072,7 +3082,27 @@ class FlowEditActivity : AppCompatActivity() {
         try { com.sideroca.shinian.magic.LiveMedia.setAllVideosPausedOnMain(true) } catch (_: Throwable) {}
         try { if (::magic.isInitialized) magic.onPause() } catch (_: Throwable) {}
         hideHolePreview()
-        if (wallVideoPath != null) VideoPlayback.setPlaying(backgroundOwner(), false)
+        if (wallVideoPath != null) {
+            var handedBack = false
+            if (isFinishing) {
+                // 退出笔记回首页：如果首页卡片用的也是这段视频，把会话交还给 card:<id>，
+                // 回去后同一播放器继续播放、进度不断。
+                try {
+                    val p = wallVideoPath!!
+                    val cardSrc = DynamicWall.cardSource(filesDir, noteId, noteWall, Settings.noteCoverWall(noteId))
+                    if (cardSrc != null && cardSrc.first.absolutePath == p) {
+                        handedBack = VideoPlayback.handoff(
+                            backgroundOwner(), "card:$noteId", p, DynamicWall.sourceKey(cardSrc.first)
+                        )
+                    }
+                } catch (_: Throwable) {}
+            }
+            if (handedBack) {
+                wallVideoToken = -1L
+            } else {
+                VideoPlayback.setPlaying(backgroundOwner(), false)
+            }
+        }
         // 内容变了 → 留下“打开时的样子”，下次进来能撤回上次修改
         try {
             if (!isChangingConfigurations && openedId > 0 && openedContent != null && ::editor.isInitialized) {
