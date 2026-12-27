@@ -611,6 +611,23 @@ class FlowEditorView @JvmOverloads constructor(
     fun toggleUnderline() = toggleCharacterSpan(UnderlineGapSpan::class.java) { UnderlineGapSpan() }
     fun toggleStrike() = toggleCharacterSpan(StrikeStyleSpan::class.java) { StrikeStyleSpan() }
 
+
+    /** 给选区设字色；color=0 清除字色（恢复默认）。 */
+    fun applySelectionColor(color: Int) {
+        val t = text ?: return
+        val (a, b) = selectedRange()
+        if (a >= b) return
+        val old = t.getSpans(a, b, TextColorSpan::class.java)
+        old.forEach { t.removeSpan(it) }
+        if (color != 0) {
+            t.setSpan(
+                TextColorSpan(color), a, b,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0x20 shl 16)
+            )
+        }
+        refreshFlowLayout()
+    }
+
     fun scaleSelectionSize(factor: Float) {
         val t = text ?: return
         val (a, b) = selectedRange()

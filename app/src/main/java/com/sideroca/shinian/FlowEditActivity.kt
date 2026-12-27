@@ -152,6 +152,7 @@ class FlowEditActivity : AppCompatActivity() {
         tools.addView(tool("S") { withUndo { editor.toggleStrike() }; scheduleSave() })
         tools.addView(tool("A-") { withUndo { editor.scaleSelectionSize(0.9f) }; scheduleSave() })
         tools.addView(tool("A+") { withUndo { editor.scaleSelectionSize(1.12f) }; scheduleSave() })
+        tools.addView(tool("字色") { showColorDialog() })
         tools.addView(tool("插图") { imagePicker.launch("image/*") })
         tools.addView(tool("视频") { videoPicker.launch("video/*") })
         tools.addView(tool("公式") { showFormulaDialog(null) })
@@ -568,6 +569,65 @@ class FlowEditActivity : AppCompatActivity() {
         editor.refreshFlowLayout()
         editor.post { editor.revealSelection() }
         scheduleSave()
+    }
+
+    private fun showColorDialog() {
+        val (a, b) = editor.selectedRange()
+        if (a >= b) {
+            Toast.makeText(this, "先选中要改字色的文字", Toast.LENGTH_SHORT).show()
+            return
+        }
+        fun dp(v: Float) = (v * d).toInt()
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 5
+            setPadding(dp(16f), dp(12f), dp(16f), dp(8f))
+        }
+        val cLine = try { Themes.color(this, R.attr.cLine) } catch (_: Throwable) { 0xFFCCCCCC.toInt() }
+        var dialogRef: android.app.AlertDialog? = null
+        fun swatch(name: String, color: Int) {
+            val v = TextView(this).apply {
+                text = ""
+                contentDescription = name
+                val gd = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(color)
+                    setStroke(dp(1f), cLine)
+                }
+                background = gd
+                setOnClickListener {
+                    withUndo { editor.applySelectionColor(color) }
+                    scheduleSave()
+                    Toast.makeText(this@FlowEditActivity, "字色：$name", Toast.LENGTH_SHORT).show()
+                    dialogRef?.dismiss()
+                }
+            }
+            val lp = android.widget.GridLayout.LayoutParams().apply {
+                width = dp(40f); height = dp(40f)
+                marginEnd = dp(10f); bottomMargin = dp(10f)
+            }
+            grid.addView(v, lp)
+        }
+        TextPalette.DISTINCT.forEach { name ->
+            val c = TextPalette.colorOf(name) ?: return@forEach
+            swatch(name, c)
+        }
+        TextPalette.COLORS.forEach { (name, c) -> swatch(name, c) }
+        val scroll = android.widget.ScrollView(this).apply { addView(grid) }
+        val builder = android.app.AlertDialog.Builder(this)
+            .setTitle("选择字色")
+            .setView(scroll)
+            .setNegativeButton("取消", null)
+            .setNeutralButton("恢复默认", null)
+        val dlg = builder.create()
+        dialogRef = dlg
+        dlg.setOnShowListener {
+            dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                withUndo { editor.applySelectionColor(0) }
+                scheduleSave()
+                dlg.dismiss()
+            }
+        }
+        dlg.show()
     }
 
     private fun scheduleMathRenders() {
