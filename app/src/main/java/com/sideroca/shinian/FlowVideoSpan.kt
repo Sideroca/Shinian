@@ -27,6 +27,11 @@ class FlowVideoSpan(
     private var frame: Bitmap? = null
     private var intrinsicW: Int = 16
     private var intrinsicH: Int = 9
+    /** 显示需要的顺时针旋转角度（0/90/180/270） */
+    var rotation: Int = 0
+        private set
+    private var rawW: Int = 16
+    private var rawH: Int = 9
     private val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val playBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() }
@@ -42,16 +47,39 @@ class FlowVideoSpan(
             r.setDataSource(path)
             val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            if (w > 0 && h > 0) { intrinsicW = w; intrinsicH = h }
-            val f = r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            if (f != null) {
+            if (w > 0 && h > 0) { rawW = w; rawH = h }
+            val deg = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            rotation = ((deg % 360) + 360) % 360
+            val f0 = r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            if (f0 != null) {
+                val f = if (rotation != 0) rotateBitmap(f0, rotation) else f0
                 frame = f
-                if (w <= 0 || h <= 0) { intrinsicW = f.width; intrinsicH = f.height }
+                intrinsicW = f.width
+                intrinsicH = f.height
+                if (rotation == 0 && (w <= 0 || h <= 0)) { rawW = f.width; rawH = f.height }
+            } else if (w > 0 && h > 0) {
+                if (rotation == 90 || rotation == 270) {
+                    intrinsicW = h; intrinsicH = w
+                } else {
+                    intrinsicW = w; intrinsicH = h
+                }
             }
+            if (rawW <= 0 || rawH <= 0) { rawW = intrinsicW; rawH = intrinsicH }
         } catch (_: Throwable) {
         } finally {
             try { r?.release() } catch (_: Throwable) {}
         }
+    }
+
+
+    private fun rotateBitmap(src: Bitmap, degrees: Int): Bitmap {
+        if (degrees % 360 == 0) return src
+        val m = android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }
+        val out = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+        if (out !== src) {
+            try { src.recycle() } catch (_: Throwable) {}
+        }
+        return out
     }
 
     fun aspectRatio(): Float = intrinsicH.toFloat() / intrinsicW.coerceAtLeast(1)

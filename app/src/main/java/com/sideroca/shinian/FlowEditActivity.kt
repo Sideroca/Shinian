@@ -752,29 +752,77 @@ class FlowEditActivity : AppCompatActivity() {
     private fun playVideo(span: FlowVideoSpan) {
         try {
             fun dp(v: Float) = (v * d).toInt()
-            val vv = android.widget.VideoView(this)
-            vv.setMediaController(android.widget.MediaController(this).apply { setAnchorView(vv) })
-            vv.setVideoPath(span.path)
-            vv.setOnPreparedListener { mp ->
-                try { mp.isLooping = true } catch (_: Throwable) {}
-                vv.start()
+            val file = java.io.File(span.path)
+            if (!file.exists() || file.length() <= 0L) {
+                Toast.makeText(this, "视频文件不存在", Toast.LENGTH_SHORT).show()
+                return
             }
-            val w = (resources.displayMetrics.widthPixels - dp(32f)).coerceAtLeast(dp(120f))
-            val h = (w * span.aspectRatio()).toInt().coerceIn(dp(120f), (resources.displayMetrics.heightPixels * 0.72f).toInt())
-            val container = android.widget.FrameLayout(this).apply {
-                setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            val (dispW, dispH) = span.mediaSize()
+            val maxW = resources.displayMetrics.widthPixels - dp(24f)
+            val maxH = (resources.displayMetrics.heightPixels * 0.72f).toInt()
+            var dw = maxW.toFloat()
+            var dh = dw * dispH / dispW.coerceAtLeast(1)
+            if (dh > maxH) {
+                dh = maxH.toFloat()
+                dw = dh * dispW / dispH.coerceAtLeast(1)
             }
-            container.addView(vv, android.widget.FrameLayout.LayoutParams(w, h))
-            val dlg = android.app.AlertDialog.Builder(this)
-                .setTitle("正文视频")
-                .setView(container)
-                .setPositiveButton("关闭", null)
-                .create()
-            dlg.setOnDismissListener { try { vv.stopPlayback() } catch (_: Throwable) {} }
-            dlg.show()
+            val rot = span.rotation
+            val rotated90 = rot == 90 || rot == 270
+            val viewW = (if (rotated90) dh else dw).toInt().coerceAtLeast(1)
+            val viewH = (if (rotated90) dw else dh).toInt().coerceAtLeast(1)
+            val tv = android.view.TextureView(this)
+            tv.rotation = rot.toFloat()
+            val container = FrameLayout(this).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+            }
+            container.addView(tv, FrameLayout.LayoutParams(viewW, viewH, Gravity.CENTER))
+            val dialog = android.app.Dialog(this)
+            dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+            dialog.setContentView(container, android.view.ViewGroup.LayoutParams(dw.toInt(), dh.toInt()))
+            var player: android.media.MediaPlayer? = null
+            fun releasePlayer() {
+                try { player?.reset() } catch (_: Throwable) {}
+                try { player?.release() } catch (_: Throwable) {}
+                player = null
+            }
+            tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                    try {
+                        val mp = android.media.MediaPlayer()
+                        player = mp
+                        mp.setDataSource(file.absolutePath)
+                        mp.setSurface(android.view.Surface(st))
+                        mp.isLooping = true
+                        mp.setVolume(1f, 1f)
+                        mp.setOnPreparedListener { p -> try { p.start() } catch (_: Throwable) {} }
+                        mp.setOnErrorListener { _, what, extra ->
+                            Logs.w("FlowEditActivity", "视频播放错误 what=$what extra=$extra path=${span.path}")
+                            Toast.makeText(this@FlowEditActivity, "视频播放失败（$what/$extra）", Toast.LENGTH_SHORT).show()
+                            true
+                        }
+                        mp.prepareAsync()
+                    } catch (e: Throwable) {
+                        Logs.e("FlowEditActivity", e, "视频播放启动失败")
+                        Toast.makeText(this@FlowEditActivity, "视频播放失败：${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, width: Int, height: Int) {}
+                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                    releasePlayer()
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+            }
+            dialog.setOnDismissListener {
+                releasePlayer()
+                try { (tv.parent as? android.view.ViewGroup)?.removeView(tv) } catch (_: Throwable) {}
+            }
+            dialog.show()
+            // 点击视频区域关闭
+            tv.setOnClickListener { dialog.dismiss() }
         } catch (e: Throwable) {
             Logs.e("FlowEditActivity", e, "播放视频失败")
-            Toast.makeText(this, "视频播放失败", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "视频播放失败：${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_SHORT).show()
         }
     }
 
