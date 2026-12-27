@@ -76,6 +76,9 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
                 vPage = aPage;
                 vShade = aShade;
                 gl_Position = uMvp * vec4(aPos, 1.0);
+                // buildMvp 为了让页面 y 轴向下，使用了 up=(0,-1,0) 的相机，
+                // lookAt 会同时把 x 轴镜像；这里只把 NDC x 翻回来，保证整页/视频/卷页位置不镜像。
+                gl_Position.x = -gl_Position.x;
             }
         """
 
@@ -627,7 +630,9 @@ class PageTurnRenderer(private val cb: Callback) : GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(prog.uTexMatrix, 1, false, slot.texMatrix, 0)
         val c = m.crop()
         GLES20.glUniform4f(prog.uCrop, c[0], c[1], c[2], c[3])
-        GLES20.glUniform1f(prog.uRotation, m.rotation.toFloat())
+        // Android MediaPlayer + SurfaceTexture 输出的帧已按视频 metadata 摆正，
+        // 这里再按 rotation 反旋转会二次翻转（L25 里静止首帧正常、GL live 层倒置）。
+        GLES20.glUniform1f(prog.uRotation, 0f)
         GLES20.glUniform1f(prog.uGrainScale, 1f / 220f)
         GLES20.glUniform4f(prog.uShadow, foldX, shadowW, shadowStrength, shadowMode)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

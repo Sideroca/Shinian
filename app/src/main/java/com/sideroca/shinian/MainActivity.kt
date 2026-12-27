@@ -1836,17 +1836,8 @@ class MainActivity : AppCompatActivity() {
         lp2.bottomMargin = dp(10f)
         block.addView(date, lp2)
         block.setOnClickListener {
-            // 封面与笔记内部是同一个视频时：把正在播放的 MediaPlayer 会话直接交接给笔记，
-            // 只换 Surface/取景，不重建播放器、不重置进度、音频不断。
-            val hv = cardVideos[n.id]
-            if (hv != null && hv.kind == "video") {
-                val path = hv.file.absolutePath
-                if (VideoPlayback.handoff("card:${n.id}", "note:${n.id}", path,
-                        DynamicWall.sourceKey(hv.file))) {
-                    hv.videoToken = -1L   // 旧卡片回调失效，不能释放已交接会话
-                }
-            }
-            startActivity(Intent(this, EditActivity::class.java).putExtra("id", n.id))
+            // B 方案正式入口：笔记卡片直接进 Flow 新编辑器；背景视频由 FlowEditActivity 自己建 flowbg 会话
+            startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", n.id))
         }
         block.background?.let {
             it.mutate()
@@ -3210,7 +3201,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(14f), dp(11f), dp(14f), dp(11f))
                 isClickable = true
                 setOnClickListener {
-                    startActivity(Intent(this@MainActivity, EditActivity::class.java).putExtra("id", n.id))
+                    startActivity(Intent(this@MainActivity, FlowEditActivity::class.java).putExtra("id", n.id))
                 }
             }
             val title = TextView(this).apply {
@@ -3395,7 +3386,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 dlg.dismiss()
                 fillRows()
-                startActivity(Intent(this, EditActivity::class.java).putExtra("id", id))
+                startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", id))
             }
         }
     }

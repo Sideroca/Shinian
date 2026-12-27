@@ -588,8 +588,18 @@ class FlowEditorView @JvmOverloads constructor(
         val caret = res.caretAt(a) ?: return
         if (caret.pageIndex != pageIndex) return
         val x = caret.x
-        val top = caret.top + dp(2f)
-        val bottom = caret.bottom - dp(2f)
+        var top = caret.top + dp(2f)
+        var bottom = caret.bottom - dp(2f)
+        // 兜底：光标高度永远不超过基准文字行高（即使行内媒体撑高了行/行表返回异常）
+        val fm = basePaint.fontMetrics
+        val maxCaretH = ((fm.descent - fm.ascent) * flowLineSpacing.coerceAtLeast(1f) + dp(2f))
+            .coerceAtLeast(baseFontPx * 1.1f)
+        if (bottom - top > maxCaretH || bottom <= top) {
+            val baseline = caret.row.baseline
+            top = (baseline + fm.ascent + dp(1f))
+            bottom = (baseline + fm.descent - dp(1f))
+            if (bottom <= top) bottom = top + baseFontPx
+        }
         val cd = caretDrawable
         if (cd != null && cd.intrinsicHeight > 0) {
             val h = (bottom - top).coerceAtLeast(dp(12f))

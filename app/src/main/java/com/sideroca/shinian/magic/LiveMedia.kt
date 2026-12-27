@@ -115,10 +115,12 @@ object LiveMedia {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
         val st = SurfaceTexture(ids[0])
         st.setDefaultBufferSize(slot.bufferW.coerceAtLeast(1), slot.bufferH.coerceAtLeast(1))
-        st.setOnFrameAvailableListener {
+        // 必须指定主线程 Looper 的 Handler：GLSurfaceView 的 GLThread 没有 Looper，
+        // 不传 handler 会在 GL 线程 new Handler() 抛异常/收不到帧回调，导致 REST 自动播放一直等不到首帧。
+        st.setOnFrameAvailableListener({
             slot.frameAvailable = true
             requestRender()
-        }
+        }, main)
         slot.surfaceTexture = st
         slot.surface = Surface(st)
     }
