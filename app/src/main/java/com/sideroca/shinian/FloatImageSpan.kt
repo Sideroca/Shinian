@@ -5,8 +5,10 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.text.Layout
+import android.text.TextPaint
 import android.text.style.LeadingMarginSpan
 import android.text.style.LineHeightSpan
+import android.text.style.MetricAffectingSpan
 
 /**
  * 图旁排文：图片画在段落左边距里，文字在其右侧成列。
@@ -25,13 +27,33 @@ class FloatImageSpan(
     val bmp: Bitmap,
     val path: String,
     var widthPx: Int,
-    val gapPx: Int
-) : LeadingMarginSpan {
+    val gapPx: Int,
+    /** 左浮 Doc.FloatMode.LEFT / 右浮 Doc.FloatMode.RIGHT */
+    var side: String = Doc.FloatMode.LEFT,
+    /**
+     * 右浮专用：Android 没有 TrailingMarginSpan，用 MetricAffectingSpan 在「测量阶段」
+     * 把文字横向放大 rightScale 倍，让行宽从右侧缩进去；绘制阶段不动 textScaleX，
+     * 所以字仍是正常宽度，只是右边留出图片的宽度。
+     */
+    var rightScale: Float = 1f
+) : MetricAffectingSpan(), LeadingMarginSpan {
 
     fun targetHeight(): Int =
         (widthPx.toFloat() * bmp.height / bmp.width).toInt().coerceAtLeast(1)
 
-    override fun getLeadingMargin(first: Boolean): Int = widthPx + gapPx
+    override fun getLeadingMargin(first: Boolean): Int =
+        if (side == Doc.FloatMode.RIGHT) 0 else widthPx + gapPx
+
+    // 只在测量时放大字符宽度，让 StaticLayout 提前换行；绘制时保持原字宽
+    override fun updateMeasureState(p: TextPaint) {
+        if (side == Doc.FloatMode.RIGHT && rightScale > 1.0001f) {
+            p.textScaleX = p.textScaleX * rightScale
+        }
+    }
+
+    override fun updateDrawState(p: TextPaint) {
+        // 故意不缩放：绘制和光标/选区都按正常字宽走
+    }
 
     private val dst = Rect()
 
@@ -42,27 +64,23 @@ class FloatImageSpan(
         val t = text ?: return
         if (t.isEmpty()) return
 
-        // 图片的顶端 = **第一行正文**的顶端。
-        // 图片自己所在的那一行可能是空的（插入时前面有一个换行），所以不能直接用 anchor 行。
-        // ⚠️ drawLeadingMargin 的 start/end 是「当前行」的起止，不是 span 范围；不能用它们去找第一行，
-        //    否则每一行都会算成第一行，图片会被画在每一行开头（重复图片）。
-        val lineDraw = firstTextLine(t, layout)
+        // 图片顶端锚在图片占位符自己所在的那一行（段落首行）。
+        // 用户可以在图片后面按空行，再开始打字，这样文字就从图片中部/任意高度开始，
+        // 而图片仍从锚点行顶部开始画。drawLeadingMargin 的 start/end 是当前行起止，
+        // 不能拿来判断是不是锚点行。
+        val anchorOff = anchor.coerceIn(0, t.length - 1)
+        val lineDraw = layout.getLineForOffset(anchorOff)
         val lineCur = layout.getLineForVertical(top + 1)
         if (lineCur != lineDraw) return
 
         val imgTop = layout.getLineTop(lineDraw)
-        dst.set(x, imgTop, x + widthPx, imgTop + targetHeight())
+        val left = if (side == Doc.FloatMode.RIGHT) {
+            (layout.width - widthPx).coerceAtLeast(0)
+        } else {
+            x
+        }
+        dst.set(left, imgTop, left + widthPx, imgTop + targetHeight())
         c.drawBitmap(bmp, null, dst, p)
-    }
-
-    private fun firstTextLine(t: CharSequence, layout: Layout): Int {
-        val n = t.length
-        if (n <= 0) return 0
-        var i = anchor + 1
-        // 跳过图片后面的换行（以及别的图片占位符），找到第一行真正的文字
-        while (i < n && (t[i] == '\n' || t[i] == '\r' || t[i] == Doc.PH)) i++
-        val off = if (i in 0 until n) i else anchor.coerceIn(0, n - 1)
-        return layout.getLineForOffset(off)
     }
 }
 

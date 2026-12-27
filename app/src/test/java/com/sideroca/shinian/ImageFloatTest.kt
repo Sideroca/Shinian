@@ -100,4 +100,87 @@ class ImageFloatTest {
         }
         assertEquals("图片应该只在第一行画一次，而不是每行都画", 1, draws)
     }
+
+    @Test
+    fun rightFloatDrawsAtRightEdgeAndNarrowsTextByRightScale() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val et = NoteEditText(ctx)
+        val sb = SpannableStringBuilder("\uFFFC" + "abcdefghijklmnopqrstuvwxyz".repeat(4))
+        val bmp = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        val float = FloatImageSpan(0, bmp, "", 100, 20, Doc.FloatMode.RIGHT, 2f)
+        sb.setSpan(float, 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        et.setTextProgrammatic(sb)
+        et.measure(
+            View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST)
+        )
+        et.layout(0, 0, 400, 2000)
+        val lay = et.layout
+        // 右浮没有左边距（LeadingMarginSpan 只控制左边）
+        assertEquals(0, float.getLeadingMargin(true))
+        // 测量时放大 textScaleX，绘制时不放大（让行宽从右侧缩进去但字不变形）
+        val tp = android.text.TextPaint().apply { textScaleX = 1f }
+        float.updateMeasureState(tp)
+        assertEquals(2f, tp.textScaleX, 0.001f)
+        val tpDraw = android.text.TextPaint().apply { textScaleX = 1f }
+        float.updateDrawState(tpDraw)
+        assertEquals(1f, tpDraw.textScaleX, 0.001f)
+
+        var draws = 0
+        var lastRect: Rect? = null
+        val canvas = object : Canvas(Bitmap.createBitmap(400, 2000, Bitmap.Config.ARGB_8888)) {
+            override fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: Rect, paint: Paint?) {
+                draws++
+                lastRect = Rect(dst)
+            }
+        }
+        val paint = Paint()
+        for (line in 0 until lay.lineCount) {
+            float.drawLeadingMargin(
+                canvas, paint, 0, 1,
+                lay.getLineTop(line), lay.getLineBaseline(line), lay.getLineBottom(line),
+                sb, lay.getLineStart(line), lay.getLineEnd(line), line == 0, lay
+            )
+        }
+        assertEquals(1, draws)
+        assertEquals("右浮图片应贴着内容区右边缘", lay.width - 100, lastRect!!.left)
+        assertEquals("右浮图片顶部应对齐锚点行顶部", lay.getLineTop(0), lastRect!!.top)
+    }
+
+    @Test
+    fun blankLinesAfterImageMoveTextDownButImageStaysAtAnchorLine() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val et = NoteEditText(ctx)
+        val sb = SpannableStringBuilder("\uFFFC\n\n第一行\n第二行")
+        val bmp = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888)
+        val float = FloatImageSpan(0, bmp, "", 100, 20)
+        sb.setSpan(float, 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        et.setTextProgrammatic(sb)
+        et.measure(
+            View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST)
+        )
+        et.layout(0, 0, 400, 2000)
+        val lay = et.layout
+        assertTrue("图片后的空行应把正文推到更下面的行", lay.getLineForOffset(3) > lay.getLineForOffset(0))
+
+        var draws = 0
+        var lastRect: Rect? = null
+        val canvas = object : Canvas(Bitmap.createBitmap(400, 2000, Bitmap.Config.ARGB_8888)) {
+            override fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: Rect, paint: Paint?) {
+                draws++
+                lastRect = Rect(dst)
+            }
+        }
+        val paint = Paint()
+        for (line in 0 until lay.lineCount) {
+            float.drawLeadingMargin(
+                canvas, paint, 0, 1,
+                lay.getLineTop(line), lay.getLineBaseline(line), lay.getLineBottom(line),
+                sb, lay.getLineStart(line), lay.getLineEnd(line), line == 0, lay
+            )
+        }
+        assertEquals(1, draws)
+        assertEquals("即使正文从空行后开始，图片仍应画在锚点行顶部", lay.getLineTop(0), lastRect!!.top)
+    }
 }

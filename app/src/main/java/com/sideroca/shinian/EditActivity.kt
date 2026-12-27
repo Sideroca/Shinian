@@ -3834,15 +3834,15 @@ class EditActivity : AppCompatActivity() {
             //  · INLINE 但位于段首（用户长按插成了“行内”，或旧数据 \n图\n）——
             //    它在段首时不可能真的是“句子中间的超大字符”，浮动才是对的。
             // 句中的 INLINE 仍保持行内，不会被拆成两列。
-            val canFloat = s.mode == Doc.FloatMode.LEFT || s.mode == Doc.FloatMode.INLINE
+            val canFloat = s.mode == Doc.FloatMode.LEFT || s.mode == Doc.FloatMode.RIGHT ||
+                s.mode == Doc.FloatMode.INLINE
             // 图片哪怕比一行字略矮，也应该参与旁排：它至少能和第一行文字并排，
             // 后续文字再从图片下沿回到整行。旧实现要求 ≥0.75 行，把「缩到最小」
             // 的竖图直接踢回行内模式 —— 那正是文字第一行落在图片中间的根因。
             val tallEnough =
                 s.widthPx.toFloat() * s.bmp.height / s.bmp.width >= etContent.lineHeight * 0.30f
-            // 编辑器只会「左浮」：显式要求右浮/居中的交给版式层，这里不插手
-            val editorCanFloat =
-                s.mode != Doc.FloatMode.RIGHT && s.mode != Doc.FloatMode.CENTER
+            // 编辑器支持左浮/右浮；居中仍交给版式层
+            val editorCanFloat = s.mode != Doc.FloatMode.CENTER
             if (!startsParagraph || !canFloat || !tallEnough || !editorCanFloat) {
                 want[s] = -1
                 continue
@@ -3885,13 +3885,20 @@ class EditActivity : AppCompatActivity() {
                 if (old != null) t.removeSpan(old)
             } else {
                 s.collapsed = true
+                val side = if (s.mode == Doc.FloatMode.RIGHT) Doc.FloatMode.RIGHT else Doc.FloatMode.LEFT
+                val gap = dp(10f)
+                val rightScale = if (side == Doc.FloatMode.RIGHT) floatRightScale(s.widthPx, gap) else 1f
                 if (old == null) {
-                    val f = FloatImageSpan(p, s.bmp, s.path, s.widthPx, dp(10f))
+                    val f = FloatImageSpan(p, s.bmp, s.path, s.widthPx, gap, side, rightScale)
                     t.setSpan(f, p, q, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 } else {
+                    val changed = old.anchor != p || old.widthPx != s.widthPx ||
+                        old.side != side || kotlin.math.abs(old.rightScale - rightScale) > 0.002f
                     old.anchor = p
                     old.widthPx = s.widthPx
-                    if (t.getSpanStart(old) != p || t.getSpanEnd(old) != q) {
+                    old.side = side
+                    old.rightScale = rightScale
+                    if (changed || t.getSpanStart(old) != p || t.getSpanEnd(old) != q) {
                         t.setSpan(old, p, q, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                 }
@@ -3899,9 +3906,24 @@ class EditActivity : AppCompatActivity() {
         }
     }
 
-    /** 图片所在段落的末尾：空行（\n\n）或全文末尾 */
+    /**
+     * 右浮用：正文可用宽度 W、图片宽+留给文字的列宽。
+     * 通过把文字测量宽度放大 W/col 倍，让行在右侧提前换行；绘制仍按原字宽。
+     */
+    private fun floatRightScale(widthPx: Int, gapPx: Int): Float {
+        val contentW = (etContent.layout?.width
+            ?: (etContent.width - etContent.compoundPaddingLeft - etContent.compoundPaddingRight))
+            .toFloat()
+        if (contentW <= 1f) return 1f
+        val col = (contentW - widthPx - gapPx).coerceAtLeast(dp(12f).toFloat())
+        return (contentW / col).coerceIn(1f, 40f)
+    }
+
+    /** 图片所在段落的末尾：空行（\n\n）或全文末尾；图片后可先留空行再开始正文 */
     private fun paragraphEnd(t: CharSequence, p: Int): Int {
-        val idx = t.indexOf("\n\n", p + 1)
+        var from = p + 1
+        while (from < t.length && (t[from] == '\n' || t[from] == '\r')) from++
+        val idx = t.indexOf("\n\n", from)
         return if (idx >= 0) idx else t.length
     }
 
@@ -3952,14 +3974,23 @@ class EditActivity : AppCompatActivity() {
             if (textStart >= q) continue
 
             val firstLine = lay.getLineForOffset(textStart)
-            val imgTop = lay.getLineTop(firstLine)
+            // 图片顶端锚在图片占位符自己所在的那一行（段落首行），不再强行对齐第一行正文：
+            // 图片后先按空行再写字 → 文字就能从图片中部/任意高度开始。
+            val anchorLine = lay.getLineForOffset(p.coerceIn(0, (t.length - 1).coerceAtLeast(0)))
+            val imgTop = lay.getLineTop(anchorLine)
             val imgH = f.targetHeight()
             val imgBottom = imgTop + imgH
+            if (lay.getLineTop(firstLine) >= imgBottom - 1) {
+                // 文字已经从图片下沿之外开始：不要再把文字缩成窄列，图片按普通独立图即可
+                val img = t.getSpans(p, p + 1, RichImageSpan::class.java).firstOrNull()
+                img?.collapsed = false
+                t.removeSpan(f)
+                continue
+            }
 
             // 第一行比图片高（字被放大）：仍然保持旁排！
-            // 图片顶端与第一行顶端对齐，第一行文字只是比图片略低一点伸出去；
-            // 下一行会从图片下沿回到整行宽度。绝不能因为“这一行比图高”就退回
-            // 行内模式 —— 那会让文字第一行垂直居中到图片中间（用户报的 bug）。
+            // 此时图片顶端锚在锚点行顶部，第一行文字可能从图片中部或更下方开始；
+            // 下一行到图片下沿之外才回到整行宽度。
             val qLine = lay.getLineForOffset((q - 1).coerceIn(0, (t.length - 1).coerceAtLeast(0)))
             val lastFit = FloatFit.lastFitLine(
                 firstLine, qLine + 1, imgTop.toFloat(), imgH.toFloat()
@@ -4178,14 +4209,25 @@ class EditActivity : AppCompatActivity() {
         // 排布方式的点击（放在 dlg 创建之后，避免前向引用）
         chips.forEachIndexed { i, tv ->
             tv.setOnClickListener {
-                span.mode = modes[i].first
+                val mode = modes[i].first
+                val tt = etContent.text
+                if ((mode == Doc.FloatMode.LEFT || mode == Doc.FloatMode.RIGHT) && tt != null) {
+                    // 独立图/AI 旧数据可能不在段首：选左浮/右浮时保证图片从行首开始，否则无法旁排
+                    val pp = tt.getSpanStart(span)
+                    if (pp > 0 && tt[pp - 1] != '\n') {
+                        commit()
+                        etContent.runWithoutFx { tt.insert(pp, "\n") }
+                    }
+                }
+                span.mode = mode
                 commit()
                 autoSave()          // ★ 必须落库：改 span 不会触发 TextWatcher
                 scheduleFloatRefresh(true)
                 etContent.invalidate()
+                val hint = if (mode == Doc.FloatMode.CENTER) "（居中由版式预览消费）" else "（编辑器已生效）"
                 Toast.makeText(
                     this,
-                    "排布：" + modes[i].second + "（版式层里生效）",
+                    "排布：" + modes[i].second + hint,
                     Toast.LENGTH_SHORT
                 ).show()
                 dlg.dismiss()
