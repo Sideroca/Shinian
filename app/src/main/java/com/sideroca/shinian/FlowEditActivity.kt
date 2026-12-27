@@ -10,7 +10,10 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.net.Uri
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -18,6 +21,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import kotlin.math.roundToInt
 
 /**
  * B 方案新编辑页第一版：加载真实笔记 + FlowEditorView 编辑 + 自动保存。
@@ -45,6 +49,16 @@ class FlowEditActivity : AppCompatActivity() {
     private val redoStack = ArrayDeque<Snapshot>()
     private var restoring = false
     private var pendingBeforeSnapshot: Snapshot? = null
+    private var noteWall = ""
+    private var baseSizeSp = 15f
+    private lateinit var bgImage: ImageView
+    private lateinit var bgScrim: View
+    private lateinit var rootOuter: FrameLayout
+    private lateinit var holePreview: HolePreviewView
+    private var holeSummoned = false
+    private val wallPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) setWallpaperFromUri(uri)
+    }
     private val imagePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) insertImage(uri)
     }
@@ -66,16 +80,31 @@ class FlowEditActivity : AppCompatActivity() {
             return
         }
         note = n
+        noteWall = n.wall
         extraJson = RichText.extractExtra(n.content)
 
         val ink = Themes.color(this, R.attr.cInk)
         val sub = Themes.color(this, R.attr.cSub)
         val bg = try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFFBF8F0.toInt() }
 
+        rootOuter = FrameLayout(this).apply { setBackgroundColor(bg) }
+        bgImage = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        rootOuter.addView(bgImage, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        bgScrim = View(this)
+        rootOuter.addView(bgScrim, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
+        rootOuter.addView(root, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
 
         // 顶栏
         val bar = LinearLayout(this).apply {
@@ -109,6 +138,14 @@ class FlowEditActivity : AppCompatActivity() {
             })
         }
         bar.addView(titleView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val appear = TextView(this).apply {
+            text = "外观"
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(dp(10f), dp(4f), dp(8f), dp(4f))
+            setOnClickListener { showAppearanceDialog() }
+        }
+        bar.addView(appear)
         val done = TextView(this).apply {
             text = "完成"
             textSize = 15f
@@ -157,6 +194,7 @@ class FlowEditActivity : AppCompatActivity() {
         tools.addView(tool("透明") { showAlphaDialog() })
         tools.addView(tool("—") { insertDivider() })
         tools.addView(tool("段距") { showParaGapDialog() })
+        tools.addView(tool("黑洞") { toggleHolePreview() })
         tools.addView(tool("插图") { imagePicker.launch("image/*") })
         tools.addView(tool("视频") { videoPicker.launch("video/*") })
         tools.addView(tool("公式") { showFormulaDialog(null) })
@@ -173,8 +211,9 @@ class FlowEditActivity : AppCompatActivity() {
         }
         editor = FlowEditorView(this).apply {
             setPadding(dp(18f), dp(14f), dp(18f), dp(80f))
+            baseSizeSp = resolveBaseSize(n.content)
             baseFontPx = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_SP, resolveBaseSize(n.content), resources.displayMetrics
+                TypedValue.COMPLEX_UNIT_SP, baseSizeSp, resources.displayMetrics
             )
             setTextColor(ink)
             // 旧正文解析；解析失败回退原文，绝不打开成空
@@ -219,7 +258,168 @@ class FlowEditActivity : AppCompatActivity() {
         root.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        setContentView(root)
+        holePreview = HolePreviewView(this).apply {
+            visibility = View.GONE
+            onCloseRequest = { hideHolePreview() }
+        }
+        rootOuter.addView(holePreview, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        setContentView(rootOuter)
+        applyBackground()
+    }
+
+    private fun toggleHolePreview() {
+        if (holePreview.visibility == View.VISIBLE) {
+            hideHolePreview()
+            return
+        }
+        val pt = editor.caretScreenPoint()
+        val sx: Float
+        val sy: Float
+        if (pt != null) {
+            sx = pt[0]; sy = pt[1]
+        } else {
+            val loc = IntArray(2)
+            rootOuter.getLocationOnScreen(loc)
+            sx = loc[0] + rootOuter.width / 2f
+            sy = loc[1] + rootOuter.height / 2f
+        }
+        val host = if (rootOuter.height > 0) rootOuter.height else resources.displayMetrics.heightPixels
+        val small = maxOf(host * 0.050f, dp(18f).toFloat())
+        holePreview.showAt(sx, sy, small, editor)
+        holeSummoned = true
+    }
+
+    private fun hideHolePreview() {
+        if (::holePreview.isInitialized) {
+            holePreview.hideHole()
+        }
+        holeSummoned = false
+    }
+
+    private fun applyBackground() {
+        val bg = try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFFBF8F0.toInt() }
+        rootOuter.setBackgroundColor(bg)
+        val kind = DynamicWall.kind(noteWall)
+        if (kind.isNotEmpty()) {
+            val f = DynamicWall.noteFile(filesDir, noteWall, noteId)
+            if (f.exists() && f.length() > 0L) {
+                if (kind == "gif") {
+                    val d = DynamicWall.decodeDrawable(f)
+                    bgImage.setImageDrawable(d)
+                    if (d is android.graphics.drawable.AnimatedImageDrawable) {
+                        try { d.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE; d.start() } catch (_: Throwable) {}
+                    }
+                } else {
+                    bgImage.setImageBitmap(DynamicWall.firstFrame(f, kind))
+                }
+            } else bgImage.setImageDrawable(null)
+        } else {
+            val custom = java.io.File(filesDir, "wallnote_$noteId.jpg")
+            bgImage.setImageDrawable(Settings.drawableFor(this, noteWall, custom, "note"))
+        }
+        val scrimPct = try { Settings.noteScrim(noteId) } catch (_: Throwable) { 0 }
+        bgScrim.setBackgroundColor(PaperBackdropPainter.withAlpha(bg, (scrimPct.coerceIn(0, 100) * 255 / 100)))
+    }
+
+    private fun setWallpaperFromUri(uri: Uri) {
+        try {
+            val bmp = contentResolver.openInputStream(uri)?.use { input ->
+                val tmp = java.io.File(cacheDir, "flow_wall_src.jpg")
+                tmp.outputStream().use { out -> input.copyTo(out) }
+                Settings.decodeUpright(tmp.absolutePath, 2560)
+            }
+            if (bmp == null) {
+                Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val file = java.io.File(filesDir, "wallnote_$noteId.jpg")
+            file.outputStream().use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out) }
+            noteWall = "custom"
+            applyBackground()
+            saveNow()
+        } catch (e: Throwable) {
+            Logs.e("FlowEditActivity", e, "设置笔记壁纸失败")
+            Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showAppearanceDialog() {
+        if (!this::rootOuter.isInitialized) return
+        fun dp(v: Float) = (v * d).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(10f), dp(20f), dp(4f))
+        }
+        fun action(label: String, run: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
+            setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
+            setBackgroundResource(R.drawable.bg_btn_line)
+            setOnClickListener { run() }
+        }
+        val dlgHolder = arrayOfNulls<android.app.AlertDialog>(1)
+        box.addView(action("选择壁纸图片") {
+            wallPicker.launch("image/*")
+            dlgHolder[0]?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) })
+        box.addView(action("清除壁纸") {
+            noteWall = ""
+            applyBackground()
+            saveNow()
+            dlgHolder[0]?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) })
+        box.addView(action("字体：${Fonts.label(try { Settings.editorFont() } catch (_: Throwable) { "serif" })}") {
+            val keys = arrayOf("serif", "sans", "mono", "wenkai", "xingshu", "xiaowei", "smiley")
+            val labels = keys.map { Fonts.label(it) }.toTypedArray()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("正文字体")
+                .setItems(labels) { _, which ->
+                    Settings.setEditorFont(keys[which])
+                    editor.setEditorTypeface(Fonts.typeface(this, keys[which]))
+                    scheduleSave()
+                }
+                .show()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) })
+        val sizeLabel = TextView(this).apply {
+            text = "基准字号：${baseSizeSp.toInt()} sp"
+            setTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
+        }
+        val sizeSeek = android.widget.SeekBar(this).apply {
+            max = 12 // 12..24
+            progress = (baseSizeSp.roundToInt() - 12).coerceIn(0, 12)
+        }
+        var chosenSp = baseSizeSp
+        sizeSeek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                chosenSp = (progress + 12).toFloat()
+                sizeLabel.text = "基准字号：${chosenSp.toInt()} sp"
+                editor.baseFontPx = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, chosenSp, resources.displayMetrics
+                )
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        box.addView(sizeLabel)
+        box.addView(sizeSeek)
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle("笔记外观")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("确定") { _, _ ->
+                baseSizeSp = chosenSp
+                Settings.setNoteFontBase(noteId, chosenSp)
+                editor.baseFontPx = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, chosenSp, resources.displayMetrics
+                )
+                scheduleSave()
+            }
+            .setNegativeButton("取消", null)
+            .create()
+        dlgHolder[0] = dlg
+        dlg.show()
     }
 
     private fun isAnimatedUri(uri: Uri): Boolean {
@@ -946,12 +1146,13 @@ class FlowEditActivity : AppCompatActivity() {
     }
 
     private fun resolveBaseSize(contentJson: String): Float {
+        val stored = Settings.noteFontBase(noteId)
+        if (stored > 0f) return stored
         val parsed = RichText.fromJsonOrNull(this, contentJson, d)
         return if (!hasManualFontSize(parsed)) {
             Settings.noteFontSize()
         } else {
-            val stored = Settings.noteFontBase(noteId)
-            if (stored > 0f) stored else 15f
+            15f
         }
     }
 
@@ -970,13 +1171,14 @@ class FlowEditActivity : AppCompatActivity() {
             val cur = Repo.byId(noteId) ?: return
             val content = RichText.toJsonKeeping(editor.text ?: "", d, extraJson)
             val newTitle = if (::titleView.isInitialized) titleView.text.toString() else cur.title
-            Repo.update(cur.copy(title = newTitle, content = content, updatedAt = System.currentTimeMillis()))
+            Repo.update(cur.copy(title = newTitle, content = content, wall = noteWall, updatedAt = System.currentTimeMillis()))
         } catch (t: Throwable) {
             Logs.e("FlowEditActivity", t, "自动保存失败")
         }
     }
 
     override fun onPause() {
+        hideHolePreview()
         saveNow()
         super.onPause()
     }

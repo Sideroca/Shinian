@@ -753,6 +753,22 @@ class FlowEditorView @JvmOverloads constructor(
     }
 
 
+
+    /** 当前光标在屏幕上的坐标（黑洞预览召唤点用）。 */
+    fun caretScreenPoint(): FloatArray? {
+        val res = buildLayout() ?: return null
+        val t = text ?: return null
+        val a = Selection.getSelectionStart(t)
+        if (a < 0) return null
+        val caret = res.caretAt(a) ?: return null
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        return floatArrayOf(
+            loc[0] + paddingLeft + caret.x,
+            loc[1] + paddingTop + caret.top + caret.row.height / 2f
+        )
+    }
+
     /** 外部改了 span（粗体/图片尺寸/模式）后，强制重排行表。 */
 
     /** 扫描正文里的 GIF/动态图并绑定宿主回调（让 AnimatedImageDrawable 能驱动 invalidate）。 */
@@ -764,6 +780,15 @@ class FlowEditorView @JvmOverloads constructor(
             }
         } catch (_: Throwable) {
         }
+    }
+
+
+    /** 修改正文字体（从外观设置选字体时同步）。 */
+    fun setEditorTypeface(tf: android.graphics.Typeface?) {
+        basePaint.typeface = tf
+        rebuildHelpers()
+        requestLayout()
+        invalidate()
     }
 
     fun refreshFlowLayout() {
