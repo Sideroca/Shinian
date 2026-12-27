@@ -34,6 +34,12 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 无限画布 MVP（Flow 块实验） -->
+        <activity
+            android:name=".InfiniteCanvasActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <activity
             android:name=".VideoCropActivity"
             android:exported="false" />

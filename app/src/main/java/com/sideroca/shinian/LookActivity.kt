@@ -263,6 +263,9 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("🧪 试验田 · 物理实验", R.attr.cAccent) {
             startActivity(Intent(this, ExperimentActivity::class.java))
         })
+        body.addView(entry("🧪 无限画布 · Flow 块实验", R.attr.cAccent) {
+            startActivity(Intent(this, InfiniteCanvasActivity::class.java))
+        })
 
         root.addView(
             ScrollView(this).apply { addView(body) },
