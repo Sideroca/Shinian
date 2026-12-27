@@ -1913,23 +1913,50 @@ class FlowEditActivity : AppCompatActivity() {
             box.addView(play, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8f) })
-            val rotate = TextView(this).apply {
-                text = "↻ 旋转 90°（当前 ${element.rotation}°）"
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
-                setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
-                setBackgroundResource(R.drawable.bg_btn_line)
-                setOnClickListener {
-                    element.rotateBy90()
-                    editor.refreshFlowLayout()
-                    scheduleSave()
-                    pageHost.post { if (!pageTurning) updateRestMedia() }
-                    Toast.makeText(this@FlowEditActivity, "已旋转为 ${element.rotation}°", Toast.LENGTH_SHORT).show()
-                    dlgRefForElement?.dismiss()
-                }
+            val oriLabel = TextView(this).apply {
+                text = "方向 ${element.rotation}°（文件 ${element.baseRotationDeg()}° + 手动 ${element.rotationOffsetDeg()}°）"
+                textSize = 12f
+                setTextColor(Themes.color(this@FlowEditActivity, R.attr.cSub))
+                setPadding(dp(2f), 0, dp(2f), dp(4f))
             }
-            box.addView(rotate, LinearLayout.LayoutParams(
+            box.addView(oriLabel, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            fun doRotate(delta: Int, reset: Boolean = false) {
+                if (reset) element.resetRotationOffset() else element.rotateBy(delta)
+                editor.refreshFlowLayout()
+                scheduleSave()
+                pageHost.post { if (!pageTurning) updateRestMedia() }
+                Toast.makeText(
+                    this@FlowEditActivity,
+                    if (reset) "方向已复位到文件默认 ${element.rotation}°" else "已旋转为 ${element.rotation}°",
+                    Toast.LENGTH_SHORT
+                ).show()
+                dlgRefForElement?.dismiss()
+            }
+            val oriRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val oriDefs = arrayOf("↺ 左转 90°", "↻ 右转 90°", "复位")
+            for (i in oriDefs.indices) {
+                val ob = TextView(this).apply {
+                    text = oriDefs[i]
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4f), dp(9f), dp(4f), dp(9f))
+                    setTextColor(Themes.color(this@FlowEditActivity, R.attr.cInk))
+                    setBackgroundResource(R.drawable.bg_btn_line)
+                    setOnClickListener {
+                        when (i) {
+                            0 -> doRotate(-90)
+                            1 -> doRotate(90)
+                            else -> doRotate(0, true)
+                        }
+                    }
+                }
+                oriRow.addView(ob, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = if (i < oriDefs.size - 1) dp(4f) else 0
+                })
+            }
+            box.addView(oriRow, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8f) })
         }

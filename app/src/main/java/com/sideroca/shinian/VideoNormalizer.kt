@@ -27,14 +27,19 @@ object VideoNormalizer {
         val normalized: Boolean
     )
 
-    /** 只在导入/首次加载时读一次 metadata；正常优先 MediaMetadataRetriever，失败看 MediaExtractor。 */
+    /**
+     * 只在导入/首次加载时读一次 metadata：MediaMetadataRetriever 与 MediaExtractor 交叉校验。
+     * 某些系统/文件 MMR 会给 0 而 extractor 的 track format 仍有 KEY_ROTATION，
+     * 不能“MMR 非空就提前返回”，否则会把带旋转文件误判成 0。
+     */
     fun probeRotation(path: String): Int {
+        var mmr: Int? = null
+        var ext: Int? = null
         var r: MediaMetadataRetriever? = null
         try {
             r = MediaMetadataRetriever()
             r.setDataSource(path)
-            val d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()
-            if (d != null) return normalizeDeg(d)
+            mmr = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()
         } catch (_: Throwable) {
         } finally {
             try { r?.release() } catch (_: Throwable) {}
@@ -47,14 +52,25 @@ object VideoNormalizer {
                 val f = ex.getTrackFormat(i)
                 val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
                 if (!mime.startsWith("video/")) continue
-                if (f.containsKey(MediaFormat.KEY_ROTATION)) return normalizeDeg(f.getInteger(MediaFormat.KEY_ROTATION))
+                if (f.containsKey(MediaFormat.KEY_ROTATION)) ext = f.getInteger(MediaFormat.KEY_ROTATION)
                 break
             }
         } catch (_: Throwable) {
         } finally {
             try { ex?.release() } catch (_: Throwable) {}
         }
-        return 0
+        val a = mmr?.let { normalizeDeg(it) }
+        val b = ext?.let { normalizeDeg(it) }
+        val chosen = when {
+            a != null && a != 0 && b != null && b != 0 && a != b -> {
+                Logs.w("VideoNormalizer", "rotation 源不一致: mmr=$a extractor=$b path=${File(path).name}，采用 extractor=$b")
+                b
+            }
+            a != null && a != 0 -> a
+            b != null && b != 0 -> b
+            else -> 0
+        }
+        return chosen
     }
 
     private fun normalizeDeg(d: Int): Int = ((d % 360) + 360) % 360

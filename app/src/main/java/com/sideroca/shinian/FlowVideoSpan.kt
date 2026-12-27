@@ -75,8 +75,11 @@ class FlowVideoSpan(
             if (w > 0 && h > 0) { rawW = w; rawH = h }
             val metaDeg = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             baseRotation = when {
+                // B18 曾把误判的 base=0 写进旧笔记；若这次归一化实际探到非 0 旋转，纠正迁移
+                normalizedUsed && normalizedRot != 0 && (baseRotationDeg == null || normalizeDeg(baseRotationDeg) == 0) ->
+                    normalizeDeg(normalizedRot)
                 baseRotationDeg != null -> normalizeDeg(baseRotationDeg)
-                normalizedUsed -> normalizeDeg(normalizedRot)
+                normalizedRot != 0 -> normalizeDeg(normalizedRot)
                 else -> normalizeDeg(metaDeg)
             }
             val f0 = r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
@@ -104,9 +107,10 @@ class FlowVideoSpan(
             }
             if (rawW <= 0 || rawH <= 0) { rawW = 16; rawH = 9 }
             rebuildDisplayFrame()
-            if (baseRotation != 0 || rotationOffset != 0) {
-                Logs.w("FlowVideoSpan", "方向: path=${File(path).name} norm=${normalizedUsed} raw=${rawW}x${rawH} base=$baseRotation off=$rotationOffset -> rot=$rotation")
-            }
+            Logs.w(
+                "FlowVideoSpan",
+                "方向: path=${File(path).name} norm=${normalizedUsed} raw=${rawW}x${rawH} mmr=$metaDeg probe=$normalizedRot base=$baseRotation off=$rotationOffset -> rot=$rotation"
+            )
         } catch (_: Throwable) {
             rebuildDisplayFrame()
         } finally {
@@ -147,10 +151,19 @@ class FlowVideoSpan(
         }
     }
 
-    /** 手动旋转当前视频 90°；静态与 live 共用 rotation。 */
-    fun rotateBy90() {
-        rotationOffset = normalizeDeg(rotationOffset + 90)
+    /** 手动旋转当前视频 90°（顺时针）；静态与 live 共用 rotation。 */
+    fun rotateBy90() { rotateBy(90) }
+
+    fun rotateBy(deltaDeg: Int) {
+        rotationOffset = normalizeDeg(rotationOffset + deltaDeg)
         rebuildDisplayFrame()
+        Logs.w("FlowVideoSpan", "手动旋转: offset=$rotationOffset -> rot=$rotation path=${File(path).name}")
+    }
+
+    fun resetRotationOffset() {
+        rotationOffset = 0
+        rebuildDisplayFrame()
+        Logs.w("FlowVideoSpan", "重置手动旋转: base=$baseRotation path=${File(path).name}")
     }
 
     fun rotationOffsetDeg(): Int = rotationOffset
