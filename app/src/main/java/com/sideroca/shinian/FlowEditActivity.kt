@@ -190,6 +190,7 @@ class FlowEditActivity : AppCompatActivity() {
             setSelection(0)
             onElementTap = { showElementDialog(it) }
             onElementLongPress = { showElementDialog(it) }
+            onElementResized = { scheduleSave() }
             onReplacementTap = { handleReplacementTap(it) }
             onPageTurn = { next -> turnPage(next) }
             bindMediaHosts()
@@ -486,6 +487,7 @@ class FlowEditActivity : AppCompatActivity() {
                 try { (element as? FlowVideoSpan)?.release() } catch (_: Throwable) {}
                 t.removeSpan(element)
                 t.delete(start.coerceIn(0, t.length), end.coerceIn(0, t.length))
+                editor.clearElementSelection()
                 editor.refreshFlowLayout()
                 scheduleSave()
                 dlg.dismiss()

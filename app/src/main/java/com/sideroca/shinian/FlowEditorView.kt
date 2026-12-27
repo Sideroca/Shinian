@@ -33,6 +33,7 @@ class FlowEditorView @JvmOverloads constructor(
     /** 点中图片/GIF 等媒体元素（传回给 Activity 弹大小/排布/删除面板）。 */
     var onElementTap: ((FlowElementSpan) -> Unit)? = null
     var onElementLongPress: ((FlowElementSpan) -> Unit)? = null
+    var onElementResized: ((FlowElementSpan) -> Unit)? = null
     var onReplacementTap: ((android.text.style.ReplacementSpan) -> Unit)? = null
     /** 边缘翻页回调：true=下一页（右边缘向内滑），false=上一页（左边缘向内滑）。 */
     var onPageTurn: ((Boolean) -> Unit)? = null
@@ -104,6 +105,17 @@ class FlowEditorView @JvmOverloads constructor(
     private var elementPressOffset = -1
     private var pageSwipeNext: Boolean? = null
     private var pageSwipeFired = false
+    private var selectedElement: FlowElementSpan? = null
+    private var pinching = false
+    private var pinchElement: FlowElementSpan? = null
+    private var pinchBaseWidth = 0f
+    private var pinchStartDist = 0f
+    private var consumeUpAfterPinch = false
+    private val elementBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF2B6FD6.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1.6f)
+    }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressHandler = Handler(Looper.getMainLooper())
     private var longPressRunnable: Runnable? = null
@@ -246,11 +258,56 @@ class FlowEditorView @JvmOverloads constructor(
         drawPaperBackdrops(canvas, page, t)
         drawSelection(canvas, res, page, idx, t)
         painter.drawPage(canvas, res, page)
+        drawElementSelection(canvas, res, page)
         drawCaret(canvas, res, page, idx, t)
         canvas.restore()
     }
 
 
+
+    fun selectElement(e: FlowElementSpan?) {
+        selectedElement = e
+        invalidate()
+    }
+
+    fun clearElementSelection() {
+        selectedElement = null
+        invalidate()
+    }
+
+    private fun elementRect(res: FlowLayout.Result, page: FlowLayout.Page, e: FlowElementSpan): android.graphics.RectF? {
+        for (pl in page.placements) {
+            if (pl.element === e) {
+                return android.graphics.RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+            }
+        }
+        for (row in page.rows) {
+            for (g in row.glyphs) {
+                if (g.element === e) {
+                    return android.graphics.RectF(
+                        g.x, row.baseline + g.ascent,
+                        g.x + g.width, row.baseline + g.descent
+                    )
+                }
+            }
+        }
+        return null
+    }
+
+    private fun drawElementSelection(canvas: Canvas, res: FlowLayout.Result, page: FlowLayout.Page) {
+        val e = selectedElement ?: return
+        val r = elementRect(res, page, e) ?: return
+        r.inset(-dp(4f), -dp(4f))
+        val rad = dp(6f)
+        canvas.drawRoundRect(r, rad, rad, elementBorderPaint)
+    }
+
+    private fun pointerDistance(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        val dx = event.getX(0) - event.getX(1)
+        val dy = event.getY(0) - event.getY(1)
+        return kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+    }
     private fun drawPaperBackdrops(canvas: Canvas, page: FlowLayout.Page, t: Spanned) {
         val d = density
         val from = page.startOffset.coerceIn(0, t.length)
@@ -485,6 +542,9 @@ class FlowEditorView @JvmOverloads constructor(
                 selectionAnchor = -1
                 pageSwipeNext = null
                 pageSwipeFired = false
+                pinching = false
+                pinchElement = null
+                consumeUpAfterPinch = false
                 val edge = dp(28f)
                 if (event.x >= width - edge) pageSwipeNext = true
                 else if (event.x <= edge) pageSwipeNext = false
@@ -498,9 +558,15 @@ class FlowEditorView @JvmOverloads constructor(
                 val pressed = elementAtView(event.x, event.y)
                 pressedElement = pressed
                 if (pressed != null) {
+                    selectedElement = pressed
+                    invalidate()
                     // 点媒体：由 Activity 打开大小/排布/删除面板；长按也打开
                     val r = Runnable {
-                        if (pressedElement === pressed) onElementLongPress?.invoke(pressed)
+                        if (pressedElement === pressed) {
+                            selectedElement = pressed
+                            invalidate()
+                            onElementLongPress?.invoke(pressed)
+                        }
                     }
                     longPressRunnable = r
                     longPressHandler.postDelayed(r, 420L)
@@ -509,6 +575,7 @@ class FlowEditorView @JvmOverloads constructor(
                 val rep = replacementAtView(event.x, event.y)
                 pressedReplacement = rep
                 if (rep != null) return true
+                selectedElement = null
                 val startOffset = offsetAtView(event.x, event.y)
                 val r = Runnable {
                     if (longPressSelecting || draggingSelection) return@Runnable
@@ -525,7 +592,29 @@ class FlowEditorView @JvmOverloads constructor(
                 longPressHandler.postDelayed(r, 420L)
                 return true
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val pe = pressedElement
+                if (pe != null && event.pointerCount >= 2) {
+                    pinching = true
+                    pinchElement = pe
+                    pinchBaseWidth = pe.flowWidthPx()
+                    pinchStartDist = pointerDistance(event)
+                    cancelFlowLongPress()
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                return true
+            }
             MotionEvent.ACTION_MOVE -> {
+                if (pinching) {
+                    if (event.pointerCount >= 2 && pinchStartDist > 0.5f) {
+                        val w = pinchBaseWidth * (pointerDistance(event) / pinchStartDist)
+                        val maxW = contentWidthPx().toFloat().coerceAtLeast(dp(40f))
+                        val pw = pinchElement
+                        pw?.flowSetWidthPx(w.coerceIn(dp(20f), maxW))
+                        refreshFlowLayout()
+                    }
+                    return true
+                }
                 val dir = pageSwipeNext
                 if (dir != null) {
                     val dx = event.x - downX
@@ -566,8 +655,25 @@ class FlowEditorView @JvmOverloads constructor(
                 }
                 return true
             }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (pinching) {
+                    pinching = false
+                    consumeUpAfterPinch = true
+                    pinchElement?.let { onElementResized?.invoke(it) }
+                    pinchElement = null
+                    pressedElement = null
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+                return true
+            }
             MotionEvent.ACTION_UP -> {
                 cancelFlowLongPress()
+                if (consumeUpAfterPinch) {
+                    consumeUpAfterPinch = false
+                    pinching = false
+                    return true
+                }
                 if (pageSwipeNext != null || pageSwipeFired) {
                     pageSwipeNext = null
                     pageSwipeFired = false
@@ -588,6 +694,8 @@ class FlowEditorView @JvmOverloads constructor(
                 if (elem != null) {
                     if (kotlin.math.abs(event.x - downX) <= touchSlop &&
                         kotlin.math.abs(event.y - downY) <= touchSlop) {
+                        selectedElement = elem
+                        invalidate()
                         onElementTap?.invoke(elem)
                     }
                     return true
