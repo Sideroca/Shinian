@@ -1,0 +1,68 @@
+package com.sideroca.shinian
+
+import com.sideroca.shinian.editor.audio.AmbientAudioStore
+
+/** 设置项搜索索引：标题 + 关键词 + 本页滚动目标或子页面。 */
+data class SettingsSearchEntry(
+    val title: String,
+    val category: String,
+    val keywords: String,
+    val scrollText: String? = null,
+    val activityClass: Class<*>? = null
+)
+
+object SettingsSearchIndex {
+    fun entries(): List<SettingsSearchEntry> = listOf(
+        SettingsSearchEntry("壁纸 / 背景", "外观", "壁纸 背景 图片 相册 动态图 GIF 视频 自定义壁纸 取景 wall wallpaper", scrollText = "相册"),
+        SettingsSearchEntry("遮罩", "外观", "遮罩 蒙层 暗度 scrim", scrollText = "遮罩"),
+        SettingsSearchEntry("卡片浓度", "外观", "卡片浓度 卡片透明度 卡片不透明度 卡片 浓度 透明 opacity", scrollText = "卡片浓度"),
+        SettingsSearchEntry("壁纸边缘平移 / 滑条停留时间", "外观", "壁纸平移 平移速度 滑条停留 自动隐藏 声音按钮停留 边缘触发 长按时间", scrollText = "壁纸边缘平移"),
+        SettingsSearchEntry("首页氛围音乐", "外观", "氛围音乐 首页音乐 背景音乐 音乐 声音 音量 ambient", scrollText = "首页氛围音乐"),
+        SettingsSearchEntry("配色主题 · 64 套", "主题", "配色 主题 64套 颜色 皮肤 palette theme", activityClass = ThemeActivity::class.java),
+        SettingsSearchEntry("主题混搭 · 色槽 / 按钮图片", "主题", "主题混搭 色槽 按钮图片 控件 覆盖 颜色 皮肤", activityClass = ThemeMixActivity::class.java),
+        SettingsSearchEntry("色槽覆盖", "主题", "色槽 颜色 覆盖 主题色 6 11 个语义色", activityClass = ThemeMixActivity::class.java),
+        SettingsSearchEntry("工具按钮图片", "主题", "按钮图片 控件图片 底部工具 自定义按钮", activityClass = ThemeMixActivity::class.java),
+        SettingsSearchEntry("文件夹按钮 · 形状 / 大小 / 颜色", "外观", "文件夹按钮 文件夹 形状 大小 颜色 folder shape", activityClass = ButtonStyleActivity::class.java),
+        SettingsSearchEntry("自定义外观", "外观", "自定义外观 光标 音效 黑洞 卡片翻转 翻面 惯性 视频 声音 热区 行距 媒体上下距离", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("正文字体", "字体", "正文字体 字体 字体选择 文楷 行书 小薇 宋体 serif sans", scrollText = "正文字体"),
+        SettingsSearchEntry("笔记默认字号", "字体", "默认字号 字号 字体大小 font size", scrollText = "笔记默认字号"),
+        SettingsSearchEntry("正文笔画粗细", "字体", "笔画 粗细 描边 正文描边 stroke", scrollText = "正文笔画粗细"),
+        SettingsSearchEntry("备份与恢复", "数据", "备份 恢复 导入 导出 快照 backup", scrollText = "备份与恢复"),
+        SettingsSearchEntry("回收站", "数据", "回收站 恢复删除 已删除 清空回收站 trash", activityClass = TrashActivity::class.java),
+        SettingsSearchEntry("运行日志 · 复制给 AI", "数据", "运行日志 日志 崩溃 log", activityClass = LogActivity::class.java),
+        SettingsSearchEntry("自定义模式 · 自由 UI 编辑", "界面", "自定义模式 狙击镜 自由UI 编辑 悬浮球", scrollText = "自定义模式"),
+        SettingsSearchEntry("布局方案", "界面", "布局方案 布局 profile", scrollText = "布局方案"),
+        SettingsSearchEntry("界面自定义数据 · 复制 / 导入 JSON", "界面", "界面自定义数据 JSON 导入 导出 ui edit", scrollText = "界面自定义数据"),
+        SettingsSearchEntry("清空全部界面自定义", "界面", "清空 重置 界面自定义", scrollText = "清空全部界面自定义"),
+        SettingsSearchEntry("版式预览 · 曲面实验", "实验", "版式预览 曲面 实验 layout preview", activityClass = LayoutPreviewActivity::class.java),
+        SettingsSearchEntry("发光实验室", "实验", "发光 实验室 正文效果 glow", activityClass = GlowLabActivity::class.java),
+        SettingsSearchEntry("可读性实验室", "实验", "可读性 壁纸文字 自适应 readability", activityClass = ReadabilityLabActivity::class.java),
+        SettingsSearchEntry("试验田 · 物理实验", "实验", "试验田 物理 实验", activityClass = ExperimentActivity::class.java),
+        SettingsSearchEntry("无限画布 · Flow 块实验", "实验", "无限画布 画布 Flow 块实验", activityClass = InfiniteCanvasActivity::class.java),
+
+        // 自定义外观子页内的重点设置（打开页面后自动滚动高亮匹配项）
+        SettingsSearchEntry("卡片翻转 / 翻面", "自定义外观", "卡片翻转 翻面 3D 翻转 惯性", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("光标", "自定义外观", "光标 闪烁 动画 光标高度", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("音效", "自定义外观", "音效 点击音 声音效果", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("黑洞", "自定义外观", "黑洞 颜色 大小 位置 隐身 吞噬 吸积盘", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("视频声音热区", "自定义外观", "视频 声音 热区 隐形 角落 透明度 图标 自定义图标", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("视频同时播放上限", "自定义外观", "同时播放 视频 上限 数量 4", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("视频同时有声上限", "自定义外观", "同时有声 声音上限 静音 抢占", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("首页声音图标", "自定义外观", "首页 声音 图标 A4 m2 m3 自定义 动图", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("底部操作栏位置", "自定义外观", "操作栏 底栏 底部 边距 位置", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("正文排版 · 行距 / 媒体上下距离", "自定义外观", "行距 媒体上下距离 正文排版 文字间距", activityClass = CustomStyleActivity::class.java)
+    )
+
+    fun search(query: String): List<SettingsSearchEntry> {
+        val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return emptyList()
+        return entries().mapNotNull { e ->
+            val hay = (e.title + " " + e.category + " " + e.keywords).lowercase()
+            if (tokens.all { hay.contains(it) }) {
+                // 标题命中优先
+                val score = if (e.title.lowercase().contains(tokens.first())) 0 else 1
+                score to e
+            } else null
+        }.sortedWith(compareBy({ it.first }, { it.second.title })).map { it.second }
+    }
+}

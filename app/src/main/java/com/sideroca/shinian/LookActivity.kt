@@ -191,6 +191,25 @@ class LookActivity : AppCompatActivity() {
         root.addView(bar)
         root.addView(divider())
 
+        // ── 设置项搜索 ──
+        val searchInput = EditText(this).apply {
+            hint = "搜索设置项，如：卡片浓度 / 字体 / 主题"
+            textSize = 14f
+            isSingleLine = true
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+            background = ContextCompat.getDrawable(this@LookActivity, R.drawable.bg_search_pill)
+            setPadding(dp(16f), 0, dp(16f), 0)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22f), dp(4f), dp(22f), dp(8f))
+            addView(searchInput, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44f)
+            ))
+        })
+
         // ── 内容（可滚）──
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -284,10 +303,92 @@ class LookActivity : AppCompatActivity() {
             startActivity(Intent(this, InfiniteCanvasActivity::class.java))
         })
 
-        root.addView(
-            ScrollView(this).apply { addView(body) },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
+        val resultsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22f), dp(8f), dp(22f), dp(32f))
+        }
+        val resultsScroll = ScrollView(this).apply {
+            visibility = View.GONE
+            addView(resultsBox)
+        }
+        val bodyScroll = ScrollView(this).apply { addView(body) }
+        root.addView(resultsScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(bodyScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        fun runSettingsSearch(raw: String) {
+            val q = raw.trim()
+            resultsBox.removeAllViews()
+            if (q.isEmpty()) {
+                resultsScroll.visibility = View.GONE
+                bodyScroll.visibility = View.VISIBLE
+                return
+            }
+            bodyScroll.visibility = View.GONE
+            resultsScroll.visibility = View.VISIBLE
+            val hits = SettingsSearchIndex.search(q)
+            if (hits.isEmpty()) {
+                resultsBox.addView(TextView(this@LookActivity).apply {
+                    text = "没有找到匹配的设置项"
+                    textSize = 13.5f
+                    setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+                    setPadding(dp(4f), dp(18f), dp(4f), dp(18f))
+                })
+                return
+            }
+            val ink = Themes.color(this@LookActivity, R.attr.cInk)
+            val accent = Themes.color(this@LookActivity, R.attr.cAccent)
+            for (entry in hits) {
+                val row = LinearLayout(this@LookActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    isClickable = true
+                    setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+                    background = ContextCompat.getDrawable(this@LookActivity, R.drawable.bg_btn_line)
+                    setOnClickListener {
+                        val queryNow = searchInput.text?.toString()?.trim().orEmpty()
+                        try {
+                            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                                as android.view.inputmethod.InputMethodManager
+                            imm.hideSoftInputFromWindow(searchInput.windowToken, 0)
+                        } catch (_: Throwable) {}
+                        val cls = entry.activityClass
+                        if (cls != null) {
+                            startActivity(Intent(this@LookActivity, cls)
+                                .putExtra("settings_search_query", queryNow))
+                        } else {
+                            val targetText = entry.scrollText
+                            searchInput.setText("")
+                            if (!targetText.isNullOrBlank()) {
+                                bodyScroll.postDelayed({
+                                    SettingsSearchUi.scrollToText(this@LookActivity, bodyScroll, body, targetText)
+                                }, 120L)
+                            }
+                        }
+                    }
+                }
+                row.addView(TextView(this@LookActivity).apply {
+                    text = entry.title
+                    textSize = 14f
+                    setTextColor(ink)
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                })
+                row.addView(TextView(this@LookActivity).apply {
+                    text = entry.category
+                    textSize = 11.5f
+                    setTextColor(accent)
+                    setPadding(0, dp(3f), 0, 0)
+                })
+                resultsBox.addView(row, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8f) })
+            }
+        }
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                runSettingsSearch(s?.toString().orEmpty())
+            }
+        })
         setContentView(root)
         Settings.applyStatusBar(this, pageTarget)
         findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }

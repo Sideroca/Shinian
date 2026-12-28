@@ -24,7 +24,9 @@ class App : Application() {
             override fun onActivityStarted(activity: Activity) { AmbientAudioController.onActivityStarted() }
             override fun onActivityStopped(activity: Activity) { AmbientAudioController.onActivityStopped() }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityResumed(activity: Activity) {
+                try { SettingsSearchUi.highlightFromIntent(activity) } catch (_: Throwable) {}
+            }
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
