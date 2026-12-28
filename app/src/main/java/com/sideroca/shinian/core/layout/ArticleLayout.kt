@@ -148,9 +148,17 @@ object ArticleLayout {
         }
 
         // 把行所属页补成真实页号（引擎不关心页号）。
-        val ordered = streamsForPage.mapNotNull { results[it.id] }.map { s ->
+        val orderedReal = streamsForPage.mapNotNull { results[it.id] }.map { s ->
             s.copy(lines = s.lines.map { it.copy(pageIndex = pageIndex) })
         }
+        // 没有任何文字流认领的空区域：给每个空区域一个合成空流，让点击空白能落虚拟光标；
+        // 用户第一次输入时 EditorSession 才会按该区域锚点真正创建 TextStream。
+        val claimed = regionByStream.values.toSet()
+        val synthetic = regions.filter { it !in claimed }.map { r ->
+            val sid = StreamId("__empty_${pageIndex}_${r.x0.toInt()}_${r.y0.toInt()}_${r.x1.toInt()}")
+            StreamLayoutResult(sid, r, emptyList())
+        }
+        val ordered = orderedReal + synthetic
         return PageLayoutResult(
             pageIndex = pageIndex,
             config = config,

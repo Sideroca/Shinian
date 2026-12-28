@@ -275,7 +275,24 @@ class EditorSession(
         }
         val pos = caret!!
         if (pos.pageIndex != pageIndex) return false
-        val stream = article.streams.firstOrNull { it.id == pos.streamId } ?: return false
+        var stream = article.streams.firstOrNull { it.id == pos.streamId }
+        var alreadyPushed = false
+        if (stream == null) {
+            // 该光标来自空区域合成流：先按该区域锚点建真正文字流，再物化内容块。
+            if (pos.blockId != null) return false
+            val region = page?.stream(pos.streamId)?.region ?: return false
+            if (push) {
+                pushUndo()
+                alreadyPushed = true
+            }
+            stream = TextStream(
+                id = pos.streamId,
+                pageIndex = pageIndex,
+                anchor = com.sideroca.shinian.core.model.StreamAnchor(region.x0 + 1f, region.y0 + 1f),
+                blockIds = emptyList()
+            )
+            article = article.copy(streams = article.streams + stream)
+        }
 
         if (pos.blockId == null) {
             // 空区域写作位置：按虚拟行生成前导空段落，再写字。
@@ -286,7 +303,7 @@ class EditorSession(
             val leadingText = "\n".repeat(leading)
             val blockText = leadingText + text
             val block = TextBlock(newId, blockText)
-            if (push) pushUndo()
+            if (push && !alreadyPushed) pushUndo()
             val newBlocks = LinkedHashMap(article.blocks)
             newBlocks[newId] = block
             val newStreams = article.streams.map {
