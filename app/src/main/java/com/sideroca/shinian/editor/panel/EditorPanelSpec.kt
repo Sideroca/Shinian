@@ -35,6 +35,7 @@ object EditorPanelSpecs {
         PanelToolSpec("clear_format", "清格式", EditorActionIds.CLEAR_FORMAT, secondary = true),
         PanelToolSpec("image", "图片", secondary = true),
         PanelToolSpec("video", "视频", secondary = true),
+        PanelToolSpec("audio", "音频", secondary = true),
         PanelToolSpec("formula", "公式", secondary = true),
         PanelToolSpec("fold", "折叠", secondary = true),
         PanelToolSpec("link", "跳转", secondary = true),

@@ -55,6 +55,8 @@ object AudioNotePlayer {
         p.start()
     }
 
+    fun currentPathOrNull(): String? = currentPath
+
     fun stop() {
         val had = currentPath != null
         release()

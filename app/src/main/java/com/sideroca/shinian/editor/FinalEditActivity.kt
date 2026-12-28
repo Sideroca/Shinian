@@ -32,6 +32,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.sideroca.shinian.AudioNotePlayer
 import com.sideroca.shinian.Note
 import com.sideroca.shinian.R
 import com.sideroca.shinian.Repo
@@ -82,6 +83,9 @@ class FinalEditActivity : AppCompatActivity() {
     }
     private val videoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) insertPickedVideo(uri)
+    }
+    private val audioPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) insertPickedAudio(uri)
     }
 
     private fun dp(v: Float): Int = (v * d).toInt()
@@ -202,6 +206,7 @@ class FinalEditActivity : AppCompatActivity() {
             setPadding(dp(20f), dp(10f), dp(20f), dp(160f))
             setOnFocusChangeListener { _, _ -> }
             onArticleChanged = {
+                ensureAudioStillReferenced()
                 scheduleSave()
                 updateUndoButtons()
                 panelController?.refresh()
@@ -342,7 +347,12 @@ class FinalEditActivity : AppCompatActivity() {
                 }
             }
             "audio" -> {
-                android.widget.Toast.makeText(this, "音频播放层迁入中", android.widget.Toast.LENGTH_SHORT).show()
+                val path = obj.payload["path"].orEmpty()
+                if (path.isEmpty()) {
+                    android.widget.Toast.makeText(this, "音频文件不存在", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    AudioNotePlayer.toggle(path)
+                }
             }
         }
     }
@@ -391,6 +401,7 @@ class FinalEditActivity : AppCompatActivity() {
         when (id) {
             "image" -> imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             "video" -> videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            "audio" -> audioPicker.launch("audio/*")
             "formula" -> showFormulaDialog()
             "fold" -> showFoldDialog()
             "link" -> showLinkDialog()
@@ -562,6 +573,54 @@ class FinalEditActivity : AppCompatActivity() {
         } catch (t: Throwable) {
             android.widget.Toast.makeText(this, "视频插入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun insertPickedAudio(uri: Uri) {
+        try {
+            val dir = File(filesDir, "media").apply { mkdirs() }
+            val file = File(dir, "aud_${System.nanoTime()}.audio")
+            val input = contentResolver.openInputStream(uri) ?: return
+            input.use { inp -> FileOutputStream(file).use { out -> inp.copyTo(out) } }
+            var duration = 0L
+            var mmr: MediaMetadataRetriever? = null
+            try {
+                mmr = MediaMetadataRetriever()
+                mmr.setDataSource(file.absolutePath)
+                duration = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } catch (_: Throwable) {
+            } finally {
+                try { mmr?.release() } catch (_: Throwable) {}
+            }
+            val b = editor.baseFontPx
+            val title = "语音"
+            val ok = editor.insertInlineObjectAtCaret(
+                kind = "audio",
+                payload = mapOf(
+                    "path" to file.absolutePath,
+                    "title" to title,
+                    "durationMs" to duration.toString()
+                ),
+                width = 170f * d,
+                ascent = -b * 1.4f,
+                descent = b * 0.4f,
+                placeholder = '\uE004'
+            )
+            if (ok) {
+                AudioNotePlayer.onStateChanged = { editor.postInvalidateOnAnimation() }
+                android.widget.Toast.makeText(this, "已插入音频", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        } catch (t: Throwable) {
+            android.widget.Toast.makeText(this, "音频插入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun ensureAudioStillReferenced() {
+        val path = AudioNotePlayer.currentPathOrNull() ?: return
+        val article = editor.currentArticle() ?: return
+        val still = article.blocks.values.any { b ->
+            b is com.sideroca.shinian.core.model.TextBlock && b.objects.any { it.kind == "audio" && it.payload["path"] == path }
+        }
+        if (!still) AudioNotePlayer.stop()
     }
 
     private fun showMediaCard(blockId: BlockId) {
@@ -740,6 +799,7 @@ class FinalEditActivity : AppCompatActivity() {
 
     override fun onPause() {
         flushSave()
+        AudioNotePlayer.stop()
         super.onPause()
     }
 
