@@ -198,8 +198,13 @@ internal object StreamLayoutEngine {
                     ascent = base.ascent
                     descent = base.descent
                 }
-                val h = ((descent - ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
-                    .coerceAtLeast(1f)
+                // 段距挂在每段最后一条视觉行的行尾（样式来自本行末尾字符），负值不能压过字形本身高度。
+                val paraGap = if (off >= frag.end && off > lineStart) {
+                    styleAt(block, (off - 1).coerceAtLeast(lineStart)).paragraphGapPx
+                } else 0f
+                val natural = (descent - ascent).coerceAtLeast(1f)
+                val h = ((descent - ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra + paraGap)
+                    .coerceAtLeast(natural)
                 val baseline = y - ascent
                 val bottom = y + h
                 val soft = region.y1 < MAX_INFINITY_HALF && bottom > region.y1 + 0.01f
