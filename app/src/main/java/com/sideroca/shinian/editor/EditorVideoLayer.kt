@@ -27,6 +27,7 @@ class EditorVideoLayer(
     private inner class Holder(
         val blockId: BlockId,
         val path: String,
+        val container: FrameLayout,
         val view: TextureView
     ) {
         var surface: Surface? = null
@@ -40,21 +41,21 @@ class EditorVideoLayer(
 
         fun apply(spec: MediaOverlaySpec) {
             val pl = spec.placement
-            val lp = view.layoutParams as? FrameLayout.LayoutParams
+            val lp = container.layoutParams as? FrameLayout.LayoutParams
                 ?: FrameLayout.LayoutParams(1, 1)
             val w = spec.rect.width().toInt().coerceAtLeast(1)
             val h = spec.rect.height().toInt().coerceAtLeast(1)
             val lm = spec.rect.left.toInt()
             val tm = spec.rect.top.toInt()
-            if (lp.width != w || lp.height != h || lp.leftMargin != lm || lp.topMargin != tm || view.layoutParams == null) {
+            if (lp.width != w || lp.height != h || lp.leftMargin != lm || lp.topMargin != tm || container.layoutParams == null) {
                 lp.width = w
                 lp.height = h
                 lp.leftMargin = lm
                 lp.topMargin = tm
                 lp.gravity = Gravity.TOP or Gravity.START
-                view.layoutParams = lp
+                container.layoutParams = lp
             }
-            if (view.rotation != pl.rotationDeg) view.rotation = pl.rotationDeg
+            if (container.rotation != pl.rotationDeg) container.rotation = pl.rotationDeg
             if (appliedShape != pl.shape || appliedRadius != pl.cornerRadius) {
                 appliedShape = pl.shape
                 appliedRadius = pl.cornerRadius
@@ -73,8 +74,9 @@ class EditorVideoLayer(
                 MediaShape.RECT -> gd.shape = GradientDrawable.RECTANGLE
             }
             gd.setColor(0xFF000000.toInt())
-            view.background = gd
-            view.clipToOutline = true
+            // TextureView 不支持 setBackgroundDrawable；背景/圆角裁切放在外层普通 FrameLayout 上。
+            container.background = gd
+            container.clipToOutline = true
         }
 
         fun attachSurface(st: SurfaceTexture) {
@@ -106,12 +108,12 @@ class EditorVideoLayer(
                     }
                 }
                 mp.setOnErrorListener { _, _, _ ->
-                    view.alpha = 0f
+                    container.alpha = 0f
                     true
                 }
                 mp.prepareAsync()
             } catch (_: Throwable) {
-                view.alpha = 0f
+                container.alpha = 0f
                 releasePlayer()
             }
         }
@@ -148,7 +150,7 @@ class EditorVideoLayer(
             releasePlayer()
             try { surface?.release() } catch (_: Throwable) {}
             surface = null
-            try { host.removeView(view) } catch (_: Throwable) {}
+            try { host.removeView(container) } catch (_: Throwable) {}
         }
     }
 
@@ -182,13 +184,20 @@ class EditorVideoLayer(
                 existing.apply(spec)
                 continue
             }
+            val container = FrameLayout(host.context).apply {
+                isClickable = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isLongClickable = false
+            }
             val tv = TextureView(host.context).apply {
                 isClickable = false
                 isFocusable = false
                 isFocusableInTouchMode = false
                 isLongClickable = false
             }
-            val holder = Holder(spec.blockId, spec.block.source, tv)
+            container.addView(tv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            val holder = Holder(spec.blockId, spec.block.source, container, tv)
             tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                     holder.attachSurface(surface)
@@ -204,7 +213,7 @@ class EditorVideoLayer(
             holder.muteFlag = spec.blockId in mutedIds
             holders[spec.blockId] = holder
             val lp = FrameLayout.LayoutParams(1, 1).apply { gravity = Gravity.TOP or Gravity.START }
-            host.addView(tv, lp)
+            host.addView(container, lp)
             holder.apply(spec)
         }
     }
