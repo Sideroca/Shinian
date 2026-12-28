@@ -62,6 +62,8 @@ class ShinianEditorView @JvmOverloads constructor(
     var caretColor: Int = 0xFFD65A31.toInt()
     var accentColor: Int = 0xFF9C7A54.toInt()
     var mediaPlaceholderColor: Int = 0xFFE7E1D7.toInt()
+    /** 有整页壁纸时由页面层关闭，避免不透明纸色盖住壁纸。 */
+    var drawPaperBackground: Boolean = true
     var baseTypeface: Typeface? = Typeface.DEFAULT
 
     var onArticleChanged: ((Article) -> Unit)? = null
@@ -249,7 +251,7 @@ class ShinianEditorView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(paperColor)
+        if (drawPaperBackground) canvas.drawColor(paperColor)
         val p = buildPageIfNeeded() ?: return
         val s = editorSession ?: return
         canvas.save()

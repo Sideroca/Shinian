@@ -36,7 +36,9 @@ import androidx.core.view.WindowInsetsCompat
 import com.sideroca.shinian.AudioNotePlayer
 import com.sideroca.shinian.Note
 import com.sideroca.shinian.R
+import com.sideroca.shinian.DynamicWall
 import com.sideroca.shinian.Repo
+import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.data.ArticleCodec
 import com.sideroca.shinian.core.data.LegacyRichTextMigration
@@ -121,7 +123,7 @@ class FinalEditActivity : AppCompatActivity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(themeBg)
+            setBackgroundColor(Color.TRANSPARENT)
             fitsSystemWindows = false
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -270,8 +272,47 @@ class FinalEditActivity : AppCompatActivity() {
         )
 
         selectionBar?.visibility = View.GONE
-        setContentView(root)
+
+        val outer = FrameLayout(this).apply { setBackgroundColor(themeBg) }
+        val bgImage = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = View.GONE
+        }
+        outer.addView(bgImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val scrim = View(this).apply { visibility = View.GONE }
+        outer.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        outer.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        applyNoteWallpaper(bgImage, scrim)
+        setContentView(outer)
         ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun applyNoteWallpaper(bgImage: ImageView, scrim: View) {
+        val n = note ?: return
+        val wall = n.wall
+        var drawable: android.graphics.drawable.Drawable? = null
+        try {
+            if (DynamicWall.kind(wall).isEmpty()) {
+                val custom = File(filesDir, "wallnote_${noteId}.jpg")
+                drawable = Settings.drawableFor(this, wall, custom, "note")
+            }
+        } catch (_: Throwable) {
+            drawable = null
+        }
+        if (drawable == null) {
+            bgImage.visibility = View.GONE
+            scrim.visibility = View.GONE
+            editor.drawPaperBackground = true
+            editor.paperColor = themeBg
+            return
+        }
+        bgImage.setImageDrawable(drawable)
+        bgImage.visibility = View.VISIBLE
+        val pct = try { Settings.noteScrim(noteId).coerceIn(0, 100) } catch (_: Throwable) { 0 }
+        val a = (pct * 255 / 100).coerceIn(0, 255)
+        scrim.setBackgroundColor(Color.argb(a, Color.red(themeBg), Color.green(themeBg), Color.blue(themeBg)))
+        scrim.visibility = if (a > 0) View.VISIBLE else View.GONE
+        editor.drawPaperBackground = false
     }
 
     private fun insertPickedImage(uri: Uri) {
