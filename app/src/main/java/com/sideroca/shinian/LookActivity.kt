@@ -37,6 +37,17 @@ class LookActivity : AppCompatActivity() {
     private var pageTarget = "page"
     private var homeAmbientState: TextView? = null
     private var homeAmbientDialogRefresh: (() -> Unit)? = null
+    private var audioLinkSummary: TextView? = null
+    private var audioLinkDialogRefresh: (() -> Unit)? = null
+    private val pickAudioLinkImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            if (Settings.importHomeAudioLinkImage(this, uri)) {
+                toast("声音连线图片已设置")
+                updateAudioLinkSummary()
+                audioLinkDialogRefresh?.invoke()
+            } else toast("图片读取失败")
+        }
+    }
     private val pickHomeAmbient = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null && pageId > 0) {
             val key = AmbientAudioStore.homeKey(pageId)
@@ -245,6 +256,7 @@ class LookActivity : AppCompatActivity() {
         lookBar.attach(inner)
         body.addView(wallPanSpeedEntry())
         body.addView(homeAmbientEntry())
+        body.addView(audioLinkEntry())
 
         // 配色主题入口放在卡片浓度滑杆下方
         body.addView(entry("配色主题 · 64 套", R.attr.cAccent) {
@@ -417,6 +429,7 @@ class LookActivity : AppCompatActivity() {
         updateFontLabel()          // 从字体对话框回来时刷新标签
         updateSizeLabel()
         updatePanSpeedLabel()
+        updateAudioLinkSummary()
         findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }
     }
 
@@ -708,6 +721,174 @@ class LookActivity : AppCompatActivity() {
     }
 
     private fun testDummyHomeAmbientEntryUnused() {}
+
+    private fun updateAudioLinkSummary() {
+        val p = HomeAudioLinkParams.fromJson(Settings.homeAudioLinkParamsJson())
+        val hasImg = Settings.hasHomeAudioLinkImage(this)
+        audioLinkSummary?.text = String.format(
+            java.util.Locale.US, "线宽 %.1fdp · 光晕 %d%% · %s",
+            p.widthDp, p.glowPct, if (hasImg) "自定义连线图片" else "默认银白细线"
+        )
+    }
+
+    private fun audioLinkEntry(): LinearLayout {
+        val tv = entry("首页声音按钮连线 · 粗细 / 图片 / 参数…", R.attr.cInk) { showAudioLinkDialog() }
+        audioLinkSummary = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+            setPadding(0, 0, 0, dp(2f))
+        }
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(tv)
+        wrap.addView(audioLinkSummary)
+        updateAudioLinkSummary()
+        return wrap
+    }
+
+    private fun showAudioLinkDialog() {
+        var params = HomeAudioLinkParams.fromJson(Settings.homeAudioLinkParamsJson())
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
+        }
+        val hint = TextView(this).apply {
+            text = "默认是笔直的银白细线（不是曲线/粗光柱）。可调线宽/透明度/光晕，也可导入图片作为连线纹理，或直接编辑 JSON 参数。"
+            textSize = 12f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+        }
+        box.addView(hint)
+        val widthLabel = TextView(this).apply {
+            textSize = 13f; setTextColor(Themes.color(this@LookActivity, R.attr.cInk)); setPadding(0, dp(10f), 0, 0)
+        }
+        val widthBar = android.widget.SeekBar(this).apply { max = 600 }
+        val alphaLabel = TextView(this).apply {
+            textSize = 13f; setTextColor(Themes.color(this@LookActivity, R.attr.cInk)); setPadding(0, dp(8f), 0, 0)
+        }
+        val alphaBar = android.widget.SeekBar(this).apply { max = 100 }
+        val glowLabel = TextView(this).apply {
+            textSize = 13f; setTextColor(Themes.color(this@LookActivity, R.attr.cInk)); setPadding(0, dp(8f), 0, 0)
+        }
+        val glowBar = android.widget.SeekBar(this).apply { max = 100 }
+        val imageStatus = TextView(this).apply {
+            textSize = 12f; setTextColor(Themes.color(this@LookActivity, R.attr.cSub)); setPadding(0, dp(8f), 0, 0)
+        }
+        val jsonInput = EditText(this).apply {
+            textSize = 11f
+            typeface = android.graphics.Typeface.MONOSPACE
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 3
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+            this.hint = "自定义参数 JSON（可改 widthDp/alphaPct/glowPct/颜色/imageMode）"
+            background = ContextCompat.getDrawable(this@LookActivity, R.drawable.bg_btn_line)
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        var syncing = false
+        fun saveParams() {
+            Settings.setHomeAudioLinkParamsJson(params.toJson())
+            updateAudioLinkSummary()
+        }
+        fun refreshLabels() {
+            widthLabel.text = String.format(java.util.Locale.US, "线宽 · %.1fdp", params.widthDp)
+            alphaLabel.text = "不透明度 · ${params.alphaPct}%"
+            glowLabel.text = "光晕 · ${params.glowPct}%"
+            imageStatus.text = if (Settings.hasHomeAudioLinkImage(this@LookActivity)) {
+                "当前：自定义连线图片 · 模式 ${params.imageMode} · 缩放 ${params.imageScalePct}%"
+            } else "当前：默认银白细线（未导入图片）"
+        }
+        fun syncUi() {
+            syncing = true
+            widthBar.progress = (params.widthDp * 100f).toInt().coerceIn(60, 600)
+            alphaBar.progress = params.alphaPct.coerceIn(10, 100)
+            glowBar.progress = params.glowPct.coerceIn(0, 100)
+            jsonInput.setText(params.toJson())
+            refreshLabels()
+            syncing = false
+        }
+        widthBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (syncing || !fromUser) return
+                params = params.copy(widthDp = progress / 100f).clamped()
+                saveParams(); refreshLabels(); jsonInput.setText(params.toJson())
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        alphaBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (syncing || !fromUser) return
+                params = params.copy(alphaPct = progress.coerceIn(10, 100)).clamped()
+                saveParams(); refreshLabels(); jsonInput.setText(params.toJson())
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        glowBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (syncing || !fromUser) return
+                params = params.copy(glowPct = progress.coerceIn(0, 100)).clamped()
+                saveParams(); refreshLabels(); jsonInput.setText(params.toJson())
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        box.addView(widthLabel); box.addView(widthBar)
+        box.addView(alphaLabel); box.addView(alphaBar)
+        box.addView(glowLabel); box.addView(glowBar)
+        box.addView(imageStatus)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun b(label: String, run: () -> Unit): TextView = TextView(this).apply {
+            text = label; textSize = 12f; gravity = Gravity.CENTER
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+            background = ContextCompat.getDrawable(this@LookActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener { run() }
+        }
+        row.addView(b("选择连线图片…") { pickAudioLinkImage.launch("image/*") })
+        row.addView(b("清除图片") {
+            Settings.clearHomeAudioLinkImage(this@LookActivity)
+            updateAudioLinkSummary(); refreshLabels(); toast("已清除自定义连线图片")
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
+        box.addView(TextView(this).apply {
+            text = "参数 JSON（可复制修改后点「应用 JSON」）"
+            textSize = 12f; setTextColor(Themes.color(this@LookActivity, R.attr.cSub)); setPadding(0, dp(10f), 0, dp(4f))
+        })
+        box.addView(jsonInput)
+        val applyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        applyRow.addView(b("应用 JSON 参数") {
+            val parsed = HomeAudioLinkParams.parseOrNull(jsonInput.text?.toString())
+            if (parsed == null) {
+                toast("JSON 格式不正确")
+            } else {
+                params = parsed
+                saveParams()
+                syncUi()
+                toast("已应用连线参数")
+            }
+        })
+        applyRow.addView(b("恢复默认参数") {
+            params = HomeAudioLinkParams()
+            saveParams()
+            syncUi()
+            toast("已恢复默认银白细线参数")
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        box.addView(applyRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
+        syncUi()
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("首页声音按钮连线")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("完成") { _, _ -> updateAudioLinkSummary() }
+            .create()
+        dlg.setOnDismissListener {
+            audioLinkDialogRefresh = null
+            updateAudioLinkSummary()
+        }
+        audioLinkDialogRefresh = { syncUi(); updateAudioLinkSummary() }
+        dlg.show()
+    }
     // ───────────────────────── 壁纸边缘慢速平移 ─────────────────────────
 
     private fun wallPanSpeedEntry(): TextView {

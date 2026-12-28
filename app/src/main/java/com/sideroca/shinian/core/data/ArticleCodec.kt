@@ -14,6 +14,7 @@ import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextSpan
 import com.sideroca.shinian.core.model.TextStream
+import com.sideroca.shinian.core.model.StreamHome
 import com.sideroca.shinian.core.model.TextStyle
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,6 +55,12 @@ object ArticleCodec {
             o.put("page", st.pageIndex)
             o.put("anchorX", st.anchor.x.toDouble())
             o.put("anchorY", st.anchor.y.toDouble())
+            st.home?.let { h ->
+                o.put("homeX0", h.x0.toDouble())
+                o.put("homeX1", h.x1.toDouble())
+                o.put("homeY0", h.y0.toDouble())
+                o.put("homeY1", h.y1.toDouble())
+            }
             val ids = JSONArray()
             for (id in st.blockIds) ids.put(id.value)
             o.put("blocks", ids)
@@ -112,7 +119,15 @@ object ArticleCodec {
                             o.optDouble("anchorX", 0.0).toFloat(),
                             o.optDouble("anchorY", 0.0).toFloat()
                         ),
-                        blockIds = ids
+                        blockIds = ids,
+                        home = if (o.has("homeX0") && o.has("homeX1")) {
+                            StreamHome(
+                                o.optDouble("homeX0", 0.0).toFloat(),
+                                o.optDouble("homeX1", 0.0).toFloat(),
+                                o.optDouble("homeY0", 0.0).toFloat(),
+                                o.optDouble("homeY1", 0.0).toFloat()
+                            )
+                        } else null
                     )
                 )
             }

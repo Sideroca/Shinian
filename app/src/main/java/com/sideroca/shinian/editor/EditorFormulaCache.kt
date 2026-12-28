@@ -19,6 +19,15 @@ class EditorFormulaCache(private val activity: Activity) {
     private val pending = HashSet<String>()
     private val failedAt = HashMap<String, Long>()
 
+    fun peek(obj: InlineObject, color: Int, fontSizePx: Float): Bitmap? {
+        if (obj.kind != "math") return null
+        val latex = obj.payload["latex"] ?: return null
+        if (latex.isBlank()) return null
+        val display = obj.payload["display"] == "1"
+        val fs = (fontSizePx * 1.25f).coerceAtLeast(10f)
+        return cache.get("$latex|$display|${color}|${fs.roundToInt()}")
+    }
+
     fun bitmapFor(
         obj: InlineObject,
         color: Int,

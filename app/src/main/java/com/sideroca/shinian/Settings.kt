@@ -358,6 +358,54 @@ object Settings {
     }
     fun setNoteCardVideoCrop(id: Long, x: Float, y: Float, z: Float) = putCrop("note_cardvideo_$id", x, y, z)
     fun hasNoteCardVideoCrop(id: Long): Boolean = hasCrop("note_cardvideo_$id")
+
+    /** 笔记背景动态图（GIF/动态 WebP）取景 */
+    fun noteGifCropX(id: Long): Float = cropX("note_gif_$id")
+    fun noteGifCropY(id: Long): Float = cropY("note_gif_$id")
+    fun noteGifCropZ(id: Long): Float = cropZ("note_gif_$id")
+    fun setNoteGifCrop(id: Long, x: Float, y: Float, z: Float) = putCrop("note_gif_$id", x, y, z)
+    /** 首页卡片封面（跟随笔记内部动态图时）的独立取景；未单独设置时沿用背景动态图取景。 */
+    fun noteCardGifCropX(id: Long): Float {
+        val k = "note_cardgif_$id"
+        return if (hasCrop(k)) cropX(k) else noteGifCropX(id)
+    }
+    fun noteCardGifCropY(id: Long): Float {
+        val k = "note_cardgif_$id"
+        return if (hasCrop(k)) cropY(k) else noteGifCropY(id)
+    }
+    fun noteCardGifCropZ(id: Long): Float {
+        val k = "note_cardgif_$id"
+        return if (hasCrop(k)) cropZ(k) else noteGifCropZ(id)
+    }
+    fun setNoteCardGifCrop(id: Long, x: Float, y: Float, z: Float) = putCrop("note_cardgif_$id", x, y, z)
+    fun hasNoteCardGifCrop(id: Long): Boolean = hasCrop("note_cardgif_$id")
+
+    /** 首页声音按钮拖拽连线的自定义参数/图片（空 JSON = 默认银白细线） */
+    fun homeAudioLinkParamsJson(): String = sp.getString("home_audio_link_params", "") ?: ""
+    fun setHomeAudioLinkParamsJson(v: String) {
+        sp.edit().putString("home_audio_link_params", v).apply()
+    }
+    fun homeAudioLinkImageFile(c: Context): File = File(c.filesDir, "home_audio_link.img")
+    fun hasHomeAudioLinkImage(c: Context): Boolean {
+        val f = homeAudioLinkImageFile(c)
+        return f.exists() && f.length() > 0
+    }
+    fun importHomeAudioLinkImage(c: Context, uri: android.net.Uri): Boolean {
+        return try {
+            val dest = homeAudioLinkImageFile(c)
+            val tmp = File(c.filesDir, "home_audio_link.tmp")
+            val inp = c.contentResolver.openInputStream(uri) ?: return false
+            inp.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+            if (tmp.length() <= 0L) { tmp.delete(); return false }
+            if (dest.exists()) dest.delete()
+            tmp.renameTo(dest)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+    fun clearHomeAudioLinkImage(c: Context) {
+        try { homeAudioLinkImageFile(c).delete() } catch (_: Throwable) {}
+    }
     fun noteCoverCropX(id: Long): Float = cropX("note_cover_$id")
     fun noteCoverCropY(id: Long): Float = cropY("note_cover_$id")
     fun noteCoverCropZ(id: Long): Float = cropZ("note_cover_$id")
@@ -576,6 +624,16 @@ object Settings {
         sp.edit().putFloat("bold_weight", v.coerceIn(0f, 1.6f)).apply()
     }
 
+    /** 面板各按钮的持久化默认参数（如 bold=0.67、italic=0.22、quote=20 等）。 */
+    fun toolDefaultArg(toolId: String): String? =
+        sp.getString("tool_default_" + toolId, null)?.takeIf { it.isNotBlank() }
+    fun setToolDefaultArg(toolId: String, arg: String) {
+        sp.edit().putString("tool_default_" + toolId, arg).apply()
+    }
+    fun clearToolDefaultArg(toolId: String) {
+        sp.edit().remove("tool_default_" + toolId).apply()
+    }
+
     // ===== 格式按钮详情卡片（每个按钮独立参数，长按弹出）=====
     // I 斜体
     // 默认轻微倾斜，不再默认 0.28（约 16°）那么斜
@@ -727,6 +785,10 @@ object Settings {
     fun videoSoundCorner(): String = sp.getString("video_sound_corner", "br") ?: "br"
     fun setVideoSoundCorner(v: String) = sp.edit().putString("video_sound_corner", v).apply()
 
+    /** 正文视频声音图标自动隐藏前停留时间（毫秒；默认 1200=1.2 秒；0=常驻不隐藏）。 */
+    fun videoSoundIconShowMs(): Int = sp.getInt("video_sound_icon_show_ms", 1200).coerceIn(0, 30000)
+    fun setVideoSoundIconShowMs(v: Int) = sp.edit().putInt("video_sound_icon_show_ms", v.coerceIn(0, 30000)).apply()
+
     /** 首页单击后出现的声音按钮图标：a4 / m2 / m3 / custom（用户上传，支持 GIF/动态图）。 */
     fun homeAudioIconStyle(): String = sp.getString("home_audio_icon_style", "a4") ?: "a4"
     fun setHomeAudioIconStyle(v: String) = sp.edit().putString("home_audio_icon_style", v).apply()
@@ -744,11 +806,11 @@ object Settings {
     fun setAmbientAutoPlayOnOpen(v: Boolean) = sp.edit().putBoolean("ambient_auto_play_on_open", v).apply()
 
     /** 单篇笔记同时播放的视频路数上限（1–8，默认 4）。 */
-    fun videoPlayLimit(): Int = sp.getInt("video_play_limit", 4).coerceIn(1, 8)
+    fun videoPlayLimit(): Int = sp.getInt("video_play_limit", 8).coerceIn(1, 8)
     fun setVideoPlayLimit(v: Int) = sp.edit().putInt("video_play_limit", v.coerceIn(1, 8)).apply()
 
-    /** 单篇笔记同时有声播放的视频路数上限（0–8，默认 1；0 = 全部静音）。 */
-    fun videoSoundLimit(): Int = sp.getInt("video_sound_limit", 1).coerceIn(0, 8)
+    /** 单篇笔记同时有声播放的视频路数上限（0–8，默认 8=允许多路同时有声；0 = 全部静音）。 */
+    fun videoSoundLimit(): Int = sp.getInt("video_sound_limit", 8).coerceIn(0, 8)
     fun setVideoSoundLimit(v: Int) = sp.edit().putInt("video_sound_limit", v.coerceIn(0, 8)).apply()
 
     // ===== 首页笔记卡片翻转惯性 =====

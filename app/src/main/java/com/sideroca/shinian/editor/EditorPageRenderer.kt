@@ -205,6 +205,10 @@ class EditorPageRenderer {
                         continue
                     }
                 }
+                if (obj != null && obj.kind == "audio") {
+                    drawAudioBar(canvas, obj, r, theme)
+                    continue
+                }
                 if (obj != null && obj.kind == "fold") {
                     objectPaint.color = withAlpha(theme.accentColor, 34)
                     canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, objectPaint)
@@ -268,6 +272,83 @@ class EditorPageRenderer {
                     val y = line.baseline - textPaint.textSize * 0.30f
                     canvas.drawLine(g.x, y, right, y, decorationPaint)
                 }
+            }
+        }
+    }
+
+    private fun drawAudioBar(canvas: Canvas, obj: InlineObject, r: RectF, theme: EditorRenderTheme) {
+        val d = theme.density
+        val path = obj.payload["path"].orEmpty()
+        val playing = path.isNotEmpty() && com.sideroca.shinian.AudioNotePlayer.isPlaying(path)
+        val active = path.isNotEmpty() && com.sideroca.shinian.AudioNotePlayer.isActive(path)
+        val accent = theme.accentColor
+        // 胶囊底
+        objectPaint.color = withAlpha(accent, if (playing) 34 else 20)
+        canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, objectPaint)
+        mediaEdgePaint.color = withAlpha(accent, if (playing) 150 else 75)
+        mediaEdgePaint.strokeWidth = d
+        canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, mediaEdgePaint)
+        // 左侧播放/暂停圆钮
+        val cy = r.centerY()
+        val btnR = minOf(r.height() * 0.30f, 12f * d).coerceAtLeast(7f * d)
+        val bx = r.left + btnR + 8f * d
+        objectPaint.color = withAlpha(accent, 220)
+        canvas.drawCircle(bx, cy, btnR, objectPaint)
+        textPaint.clearShadowLayer()
+        textPaint.style = Paint.Style.FILL
+        textPaint.color = 0xFFFFFFFF.toInt()
+        if (playing) {
+            val bw = btnR * 0.26f
+            val bh = btnR * 0.62f
+            canvas.drawRect(bx - bw * 1.4f, cy - bh, bx - bw * 0.3f, cy + bh, textPaint)
+            canvas.drawRect(bx + bw * 0.3f, cy - bh, bx + bw * 1.4f, cy + bh, textPaint)
+        } else {
+            val p = android.graphics.Path()
+            p.moveTo(bx - btnR * 0.22f, cy - btnR * 0.45f)
+            p.lineTo(bx + btnR * 0.48f, cy)
+            p.lineTo(bx - btnR * 0.22f, cy + btnR * 0.45f)
+            p.close()
+            canvas.drawPath(p, textPaint)
+        }
+        // 标题 + 时间
+        val title = obj.payload["title"]?.takeIf { it.isNotBlank() } ?: "语音"
+        val durPayload = obj.payload["durationMs"]?.toIntOrNull() ?: 0
+        val durMs = maxOf(durPayload, if (active) com.sideroca.shinian.AudioNotePlayer.durationMs(path) else 0)
+        val posMs = if (active) com.sideroca.shinian.AudioNotePlayer.positionMs(path) else 0
+        fun fmt(ms: Int): String {
+            val s = (ms.coerceAtLeast(0) / 1000)
+            return String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60)
+        }
+        val durText = if (durMs > 0) fmt(durMs) else ""
+        textPaint.typeface = theme.baseTypeface
+        textPaint.textSize = minOf(theme.baseFontPx * 0.82f, r.height() * 0.34f).coerceAtLeast(9f)
+        textPaint.textSkewX = 0f
+        textPaint.strokeWidth = 0f
+        textPaint.color = theme.textColor
+        val textLeft = bx + btnR + 8f * d
+        val fm = textPaint.fontMetrics
+        val titleBase = if (r.height() > 30f * d) r.top + r.height() * 0.42f else cy - (fm.ascent + fm.descent) / 2f
+        canvas.save()
+        canvas.clipRect(textLeft, r.top, r.right - 8f * d, r.bottom)
+        canvas.drawText(title, textLeft, titleBase, textPaint)
+        if (durText.isNotEmpty()) {
+            textPaint.textSize = textPaint.textSize * 0.82f
+            textPaint.color = withAlpha(theme.textColor, 150)
+            canvas.drawText(durText, textLeft, r.bottom - 6f * d, textPaint)
+        }
+        canvas.restore()
+        // 进度条（底部细线）
+        val trackL = textLeft
+        val trackR = r.right - 10f * d
+        val trackY = r.bottom - 4.5f * d
+        if (trackR > trackL + 8f * d) {
+            objectPaint.color = withAlpha(accent, 45)
+            canvas.drawRoundRect(RectF(trackL, trackY - 1.2f * d, trackR, trackY + 1.2f * d), d, d, objectPaint)
+            val total = if (durMs > 0) durMs.toFloat() else 1f
+            val frac = (posMs / total).coerceIn(0f, 1f)
+            if (frac > 0f) {
+                objectPaint.color = withAlpha(accent, 210)
+                canvas.drawRoundRect(RectF(trackL, trackY - 1.2f * d, trackL + (trackR - trackL) * frac, trackY + 1.2f * d), d, d, objectPaint)
             }
         }
     }

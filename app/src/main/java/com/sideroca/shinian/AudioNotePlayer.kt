@@ -57,6 +57,23 @@ object AudioNotePlayer {
 
     fun currentPathOrNull(): String? = currentPath
 
+    /** 当前播放位置（毫秒）；非当前路径返回 0。 */
+    fun positionMs(path: String): Int {
+        if (currentPath != path) return 0
+        return try { mp?.currentPosition?.coerceAtLeast(0) ?: 0 } catch (_: Throwable) { 0 }
+    }
+
+    /** 当前音频总时长（毫秒）；未知时返回 0。 */
+    fun durationMs(path: String): Int {
+        if (currentPath != path || !prepared) return 0
+        return try {
+            val d = mp?.duration ?: 0
+            if (d > 0) d else 0
+        } catch (_: Throwable) { 0 }
+    }
+
+    fun isActive(path: String): Boolean = currentPath == path
+
     fun stop() {
         val had = currentPath != null
         release()

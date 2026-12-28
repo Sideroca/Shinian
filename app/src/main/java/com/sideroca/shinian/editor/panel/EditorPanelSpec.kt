@@ -31,8 +31,6 @@ object EditorPanelSpecs {
         PanelToolSpec("quote", "引用", EditorActionIds.QUOTE, defaultArg = "16", paramHint = "引用缩进像素 4–200"),
         PanelToolSpec("para_gap", "段距", EditorActionIds.PARA_GAP, defaultArg = "6", argRequiredOnTap = true, paramHint = "段距额外像素（可为负）"),
         PanelToolSpec("paper", "纸底", EditorActionIds.PAPER, defaultArg = "0xFFFFE8A3,35", argRequiredOnTap = true, paramHint = "颜色ARGB,高度百分比，如 0xFFFFE8A3,35"),
-        PanelToolSpec("clear_paper", "去纸底", EditorActionIds.CLEAR_PAPER, secondary = true),
-        PanelToolSpec("clear_format", "清格式", EditorActionIds.CLEAR_FORMAT, secondary = true),
         PanelToolSpec("image", "图片", secondary = true),
         PanelToolSpec("video", "视频", secondary = true),
         PanelToolSpec("audio", "音频", secondary = true),

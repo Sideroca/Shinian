@@ -15,6 +15,7 @@ import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.ContentBlock
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.StreamAnchor
 import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextSpan
@@ -63,6 +64,7 @@ class EditorSession(
     private var mediaGestureSnapshot: Snapshot? = null
     private var mediaGestureBlock: BlockId? = null
     private var lastLayoutConfig: StreamLayoutConfig? = null
+    private var lastPage: PageLayoutResult? = null
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
@@ -130,7 +132,23 @@ class EditorSession(
         fallback: Map<StreamId, StreamId> = emptyMap()
     ): PageLayoutResult {
         lastLayoutConfig = config
-        return ArticleLayout.layout(article, pageIndex, config, measurer, fallback)
+        val page = ArticleLayout.layout(article, pageIndex, config, measurer, fallback)
+        // 首次排版时记下每条文字流的原区域 home（只补 null，不改已有 home，保证弹性恢复的目标不变）。
+        var homeChanged = false
+        val newStreams = article.streams.map { st ->
+            if (st.pageIndex == pageIndex && st.home == null && !st.id.value.startsWith("__empty")) {
+                val res = page.stream(st.id)
+                val r = res?.region
+                if (r != null && r.x1 > r.x0 + 0.5f) {
+                    homeChanged = true
+                    val y1 = if (r.y1 > 1e7f) 1e7f else r.y1
+                    st.copy(home = com.sideroca.shinian.core.model.StreamHome(r.x0, r.x1, r.y0.coerceAtLeast(0f), y1))
+                } else st
+            } else st
+        }
+        if (homeChanged) article = article.copy(streams = newStreams)
+        lastPage = page
+        return page
     }
 
     private fun pushUndo() {
@@ -432,10 +450,79 @@ class EditorSession(
         return true
     }
 
+    /**
+     * 空白区域/虚拟光标上的退格：
+     * - 这个区域前面还有文字 -> 把光标移到该流最后一段文字的末尾再退格（删文字）；
+     * - 前面没有文字 -> 删掉紧邻这个空白区域的视频/图片（左侧媒体或上方媒体）。
+     * 解决“视频右边任意一行的空白处停光标，退格删不掉视频”的问题。
+     */
+    private fun deleteAtVirtualCaret(pos: CaretPosition, count: Int): Boolean {
+        val stream = article.streams.firstOrNull { it.id == pos.streamId }
+        if (stream != null) {
+            val lastText = stream.blockIds.asReversed()
+                .mapNotNull { article.blocks[it] as? TextBlock }
+                .firstOrNull { it.text.isNotEmpty() }
+            if (lastText != null) {
+                // 流里前面有文字：先把光标落到最后文字末尾，再走正常退格删文字
+                caret = CaretPosition(
+                    pageIndex = pageIndex,
+                    streamId = stream.id,
+                    blockId = lastText.id,
+                    offsetInBlock = lastText.text.length,
+                    affinity = CaretAffinity.DOWNSTREAM,
+                    rowHint = -1
+                )
+                return deleteBackward(count)
+            }
+            val firstId = stream.blockIds.firstOrNull()
+            if (firstId != null) {
+                val idx = article.logicalOrder.indexOf(firstId)
+                if (idx > 0) {
+                    val prev = article.blocks[article.logicalOrder[idx - 1]]
+                    if (prev is com.sideroca.shinian.core.model.MediaBlock) {
+                        return deleteMediaBlock(prev.id)
+                    }
+                }
+            }
+        }
+        val mg = findAdjacentMediaForBlankCaret(pos)
+        if (mg != null) return deleteMediaBlock(mg)
+        return false
+    }
+
+    private fun findAdjacentMediaForBlankCaret(pos: CaretPosition): BlockId? {
+        val page = lastPage ?: return null
+        val region = page.stream(pos.streamId)?.region ?: return null
+        val cfg = lastLayoutConfig
+        val gap = cfg?.textMediaGapPx ?: 0f
+        val vPad = cfg?.mediaVerticalPad ?: 0f
+        var best: BlockId? = null
+        var bestScore = Float.MAX_VALUE
+        for ((id, pl) in article.mediaPlacements) {
+            if (pl.pageIndex != pageIndex) continue
+            // 1) 紧邻空白区域左侧的媒体（右侧文字区/右侧多行空白）
+            val leftGap = region.x0 - (pl.x + pl.width + gap)
+            val vOverlap = pl.y < region.y1 + 0.5f && pl.y + pl.height > region.y0 - 0.5f
+            if (vOverlap && leftGap >= -1f && leftGap <= 24f) {
+                val score = kotlin.math.abs(leftGap)
+                if (score < bestScore) { bestScore = score; best = id }
+            }
+            // 2) 紧邻空白区域上方的媒体（媒体下方整行空白）
+            val aboveGap = region.y0 - (pl.y + pl.height + vPad)
+            val hOverlap = pl.x < region.x1 - 0.5f && pl.x + pl.width > region.x0 + 0.5f
+            if (hOverlap && aboveGap >= -1f && aboveGap <= 24f) {
+                val score = kotlin.math.abs(aboveGap) + 0.5f
+                if (score < bestScore) { bestScore = score; best = id }
+            }
+        }
+        return best
+    }
+
     /** 退格：删除光标前字符；在文字块开头则与同一文字流的上一个文字块合并。保留光标删媒体的规则，媒体删除由后续命令层处理。 */
     fun deleteBackward(count: Int = 1): Boolean {
         if (hasSelection()) return deleteSelection()
         val pos = caret ?: return false
+        if (pos.blockId == null) return deleteAtVirtualCaret(pos, count)
         val bid = pos.blockId ?: return false
         val block = article.blocks[bid] as? TextBlock ?: return false
         val at = pos.offsetInBlock.coerceIn(0, block.text.length)
@@ -828,11 +915,35 @@ class EditorSession(
         if (ranges.size != 1) return false
         val r = ranges.single()
         val block = article.blocks[r.blockId] as? TextBlock ?: return false
-        val hidden = block.text.substring(r.start.coerceIn(0, block.text.length), r.end.coerceIn(0, block.text.length))
-        val payload = mapOf(
-            "title" to title,
-            "hidden" to hidden
+        val s0 = r.start.coerceIn(0, block.text.length)
+        val e0 = r.end.coerceIn(s0, block.text.length)
+        if (e0 <= s0) return false
+        if (block.objects.any { it.kind == "fold" && it.start >= s0 && it.end <= e0 }) return false
+        val hidden = block.text.substring(s0, e0)
+        val hiddenSpans = block.spans.mapNotNull { sp ->
+            val st = maxOf(sp.start, s0)
+            val en = minOf(sp.end, e0)
+            if (en > st) sp.copy(start = st - s0, end = en - s0) else null
+        }
+        val hiddenObjects = block.objects.mapNotNull { o ->
+            val st = maxOf(o.start, s0)
+            val en = minOf(o.end, e0)
+            if (en > st) o.copy(start = st - s0, end = en - s0) else null
+        }
+        val miniBlock = TextBlock(BlockId("fold_content"), hidden, hiddenSpans, hiddenObjects)
+        val miniArticle = Article(
+            id = "fold_" + block.id.value + "_" + s0,
+            title = "",
+            blocks = mapOf(miniBlock.id to miniBlock),
+            logicalOrder = listOf(miniBlock.id),
+            streams = listOf(TextStream(StreamId("main"), pageIndex, StreamAnchor(1f, 1f), listOf(miniBlock.id))),
+            mediaPlacements = emptyMap()
         )
+        val hiddenArticleJson = try { com.sideroca.shinian.core.data.ArticleCodec.encode(miniArticle) } catch (_: Throwable) { "" }
+        val payload = HashMap<String, String>()
+        payload["title"] = title
+        payload["hidden"] = hidden
+        if (hiddenArticleJson.isNotEmpty()) payload["hiddenArticle"] = hiddenArticleJson
         return insertInlineObject("fold", payload, width, ascent, descent, '\uE000', page)
     }
 
@@ -969,42 +1080,125 @@ class EditorSession(
         return true
     }
 
-    /** 展开折叠对象：把隐藏文字放回占位符位置并移除折叠对象；撤销可折叠回去。 */
+    /** 公式真实位图尺寸回写：只校正对象尺寸/基线，不额外入撤销栈（随插入一起撤销）。 */
+    fun resizeInlineObject(
+        blockId: BlockId,
+        objectId: BlockId,
+        width: Float,
+        ascent: Float,
+        descent: Float
+    ): Boolean {
+        val block = article.blocks[blockId] as? TextBlock ?: return false
+        val idx = block.objects.indexOfFirst { it.id == objectId }
+        if (idx < 0) return false
+        val old = block.objects[idx]
+        if (old.width <= 0f || width <= 0f) return false
+        val next = old.copy(
+            width = width.coerceAtLeast(1f),
+            ascent = ascent,
+            descent = descent.coerceAtLeast(1f)
+        )
+        if (kotlin.math.abs(next.width - old.width) < 0.5f &&
+            kotlin.math.abs(next.ascent - old.ascent) < 0.5f &&
+            kotlin.math.abs(next.descent - old.descent) < 0.5f) return false
+        val objects = block.objects.toMutableList()
+        objects[idx] = next
+        replaceBlock(block.copy(objects = objects))
+        return true
+    }
+
+    /** 展开折叠对象：恢复富文本样式/行内对象；支持新折叠快照、旧 RichText JSON、纯文本。 */
     fun expandFold(blockId: BlockId, objectId: BlockId): Boolean {
         val block = article.blocks[blockId] as? TextBlock ?: return false
         val obj = block.objects.firstOrNull { it.id == objectId && it.kind == "fold" } ?: return false
-        var hidden = obj.payload["hidden"].orEmpty()
-        if (hidden.trimStart().startsWith("{")) {
-            hidden = try {
-                org.json.JSONObject(hidden).optString("t", hidden)
-            } catch (_: Throwable) {
-                hidden
-            }
-        }
         val s = obj.start.coerceIn(0, block.text.length)
         val e = obj.end.coerceIn(s, block.text.length)
         if (e <= s) return false
-        val delta = hidden.length - (e - s)
-        val newText = block.text.substring(0, s) + hidden + block.text.substring(e)
-        val newSpans = block.spans.mapNotNull { sp ->
-            val ns: Int
-            val ne: Int
-            when {
-                sp.end <= s -> { ns = sp.start; ne = sp.end }
-                sp.start >= e -> { ns = sp.start + delta; ne = sp.end + delta }
-                else -> {
-                    ns = if (sp.start >= s) sp.start else sp.start
-                    ne = if (sp.end >= e) sp.end + delta else s
+
+        var hidden = obj.payload["hidden"].orEmpty()
+        var hiddenSpans: List<TextSpan> = emptyList()
+        var hiddenObjects: List<InlineObject> = emptyList()
+        val snapshot = obj.payload["hiddenArticle"]
+        if (!snapshot.isNullOrBlank()) {
+            try {
+                val mini = com.sideroca.shinian.core.data.ArticleCodec.decode(snapshot)
+                val tb = mini?.blocks?.values?.firstOrNull { it is TextBlock } as? TextBlock
+                if (tb != null) {
+                    hidden = tb.text
+                    hiddenSpans = tb.spans
+                    hiddenObjects = tb.objects
+                }
+            } catch (_: Throwable) {}
+        }
+        if (hiddenSpans.isEmpty() && hiddenObjects.isEmpty() && hidden.trimStart().startsWith("{")) {
+            try {
+                val tmp = com.sideroca.shinian.core.data.LegacyRichTextMigration.migrate(
+                    "fold_" + obj.id.value, "", hidden,
+                    com.sideroca.shinian.core.data.LegacyRichTextMigration.Options(
+                        contentWidth = lastLayoutConfig?.contentWidth ?: 360f,
+                        baseFontPx = lastLayoutConfig?.baseFontPx ?: 15f,
+                        density = 1f,
+                        quoteGapPx = 16f
+                    )
+                )
+                val sb = StringBuilder()
+                val spOut = ArrayList<TextSpan>()
+                val obOut = ArrayList<InlineObject>()
+                for (id in tmp.logicalOrder) {
+                    when (val b = tmp.blocks[id]) {
+                        is TextBlock -> {
+                            val off = sb.length
+                            sb.append(b.text)
+                            b.spans.forEach { spOut.add(it.copy(start = it.start + off, end = it.end + off)) }
+                            b.objects.forEach { obOut.add(it.copy(start = it.start + off, end = it.end + off)) }
+                        }
+                        is com.sideroca.shinian.core.model.MediaBlock -> {
+                            val off = sb.length
+                            sb.append("▣")
+                            obOut.add(
+                                com.sideroca.shinian.core.model.InlineObject(
+                                    id = BlockId("fo_" + obj.id.value + "_" + off),
+                                    start = off, end = off + 1,
+                                    width = 24f, ascent = -18f, descent = 6f,
+                                    kind = "media_fold",
+                                    payload = mapOf("path" to b.source, "kind" to b.kind.name)
+                                )
+                            )
+                        }
+                        else -> {}
+                    }
+                }
+                hidden = sb.toString()
+                hiddenSpans = spOut
+                hiddenObjects = obOut
+            } catch (_: Throwable) {
+                hidden = try {
+                    org.json.JSONObject(hidden).optString("t", hidden)
+                } catch (_: Throwable) {
+                    hidden
                 }
             }
-            if (ne > ns) sp.copy(start = ns.coerceAtLeast(0), end = ne.coerceAtLeast(0)) else null
         }
-        val newObjects = block.objects.mapNotNull { o ->
-            if (o.id == obj.id) null
-            else if (o.start >= e) o.copy(start = o.start + delta, end = o.end + delta)
-            else if (o.end <= s) o
-            else o
+        val delta = hidden.length - (e - s)
+        val newText = block.text.substring(0, s) + hidden + block.text.substring(e)
+        val newSpans = ArrayList<TextSpan>()
+        val newObjects = ArrayList<InlineObject>()
+        for (sp in block.spans) {
+            if (sp.start >= e) newSpans.add(sp.copy(start = sp.start + delta, end = sp.end + delta))
+            else if (sp.end <= s) newSpans.add(sp)
+            else {
+                val ns = sp.start.coerceAtMost(s)
+                val ne = (if (sp.end >= e) sp.end + delta else s).coerceAtLeast(ns)
+                if (ne > ns) newSpans.add(sp.copy(start = ns, end = ne))
+            }
         }
+        for (o in block.objects) {
+            if (o.id == obj.id) continue
+            if (o.start >= e) newObjects.add(o.copy(start = o.start + delta, end = o.end + delta))
+            else newObjects.add(o)
+        }
+        hiddenSpans.forEach { newSpans.add(it.copy(start = it.start + s, end = it.end + s)) }
+        hiddenObjects.forEach { newObjects.add(it.copy(start = it.start + s, end = it.end + s)) }
         pushUndo()
         replaceBlock(block.copy(text = newText, spans = newSpans, objects = newObjects.sortedBy { it.start }))
         caret = CaretPosition(

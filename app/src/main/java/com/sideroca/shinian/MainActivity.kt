@@ -122,6 +122,8 @@ class MainActivity : AppCompatActivity() {
         var cropZ = 1f
         var matrixApplied = false
         var videoToken = -1L
+        /** 这张卡片自己的封面视频声音开关；多张卡片可以同时为 true（允许同时多路音频） */
+        var soundOn = false
     }
 
     private val cardVideos = HashMap<Long, CardVideoHolder>()
@@ -129,7 +131,6 @@ class MainActivity : AppCompatActivity() {
     private var homeAmbientConfig: AmbientConfig = AmbientConfig()
     private var homeAmbientKey: String = ""
     private var homeAmbientSig: String = ""
-    private var activeCardAudioId = -1L
     /** 最近一次出声的卡片：点空白静音后记住它，按音量上键可以恢复出声 */
     private var lastAudibleCardId = -1L
     private var cardAudioMutedByBlank = false
@@ -205,6 +206,14 @@ class MainActivity : AppCompatActivity() {
                 "card" -> {
                     Settings.setNoteCardVideoCrop(id, fx, fy, z)
                     Toast.makeText(this, "已更新封面取景", Toast.LENGTH_SHORT).show()
+                }
+                "gifcard" -> {
+                    Settings.setNoteCardGifCrop(id, fx, fy, z)
+                    Toast.makeText(this, "已更新动态图封面取景", Toast.LENGTH_SHORT).show()
+                }
+                "gifbg" -> {
+                    Settings.setNoteGifCrop(id, fx, fy, z)
+                    Toast.makeText(this, "已更新动态图背景取景", Toast.LENGTH_SHORT).show()
                 }
                 else -> {
                     Settings.setNoteDynCrop(id, fx, fy, z)
@@ -324,6 +333,18 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         applyEdgeInsets()
         setupFolderScopeUi()
+        // 长按首页标题「拾念」：开启自定义模式并召唤悬浮球（之后可拖到任意页面）
+        val homeTitle = findViewById<TextView>(R.id.tvTitle)
+        if (folderScope == null) {
+            homeTitle.isLongClickable = true
+            homeTitle.setOnLongClickListener {
+                Settings.setUiEditEntryBall(true)
+                UiEditHost.syncBall(this)
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                Toast.makeText(this, "已开启自定义模式：点击悬浮球打开卡片，可拖动/编辑/删除", Toast.LENGTH_SHORT).show()
+                true
+            }
+        }
         canvasView = findViewById(R.id.rowsBox)
         canvasView.onTransformChanged = {
             applyCanvas()
@@ -706,12 +727,15 @@ class MainActivity : AppCompatActivity() {
         updateWallAudioButton()
     }
 
+    private fun anyCardAudioPlaying(): Boolean = cardVideos.values.any { it.kind == "video" && it.soundOn }
+
     private fun muteCardAudioByBlankTap() {
-        if (activeCardAudioId > 0) {
-            lastAudibleCardId = activeCardAudioId
+        val playing = cardVideos.values.filter { it.kind == "video" && it.soundOn }
+        if (playing.isNotEmpty()) {
+            lastAudibleCardId = playing.last().noteId
             cardAudioMutedByBlank = true
         }
-        activeCardAudioId = -1L
+        playing.forEach { it.soundOn = false }
         syncCardVideoVolumes()
     }
 
@@ -723,8 +747,8 @@ class MainActivity : AppCompatActivity() {
             return false
         }
         val h = cardVideos[id] ?: return false
-        if (h.kind != "video" || !h.visible) return false
-        activeCardAudioId = id
+        if (h.kind != "video" || !(h.visible || h.block.visibility == View.VISIBLE)) return false
+        h.soundOn = true
         cardAudioMutedByBlank = false
         syncCardVideoVolumes()
         return true
@@ -992,7 +1016,7 @@ class MainActivity : AppCompatActivity() {
         val ambientAudible = hasHomeAmbient() && homeAmbientConfig.enabled &&
             AmbientAudioController.currentPath() == homeAmbientConfig.path &&
             AmbientAudioController.isWanted()
-        val cardAudible = activeCardAudioId > 0 && !cardAudioMutedByBlank
+        val cardAudible = anyCardAudioPlaying()
         val audible = ambientAudible || cardAudible
         wallAudioBadge?.visibility = if (audible) View.GONE else View.VISIBLE
         icon.alpha = if (audible) 1f else 0.55f
@@ -1041,18 +1065,15 @@ class MainActivity : AppCompatActivity() {
                 val on = cfg.copy(enabled = true)
                 homeAmbientConfig = on
                 AmbientAudioStore.saveKey(this, homeAmbientKey, on)
+                // 只控制氛围音乐；不改变卡片视频各自的音频状态（允许多路同时播放）
                 AmbientAudioController.play(on.path, on.volumePct)
-                // 氛围音乐出声时，首页卡片视频全部静音，避免两路音乐叠在一起
-                activeCardAudioId = -1L
-                cardAudioMutedByBlank = true
-                syncCardVideoVolumes()
             }
             updateWallAudioButton()
             cancelWallSliderHide()
             scheduleWallSliderHide()
             return
         }
-        val anyAudible = activeCardAudioId > 0 && !cardAudioMutedByBlank
+        val anyAudible = anyCardAudioPlaying()
         if (anyAudible) {
             muteCardAudioByBlankTap()
         } else {
@@ -1062,7 +1083,8 @@ class MainActivity : AppCompatActivity() {
                         it.value.kind == "video" && it.value.block.visibility == View.VISIBLE
                     }
                 if (visibleVid != null) {
-                    activeCardAudioId = visibleVid.key
+                    visibleVid.value.soundOn = true
+                    lastAudibleCardId = visibleVid.key
                     cardAudioMutedByBlank = false
                     syncCardVideoVolumes()
                 }
@@ -1177,27 +1199,20 @@ class MainActivity : AppCompatActivity() {
             h.visible = true
             startCardVideo(h)
         }
-        val audible = activeCardAudioId == id && !cardAudioMutedByBlank
+        // 只切换这张卡片自己的封面声音；不改其他卡片，也完全不碰氛围音乐
+        val audible = h.soundOn
+        h.soundOn = !audible
         if (audible) {
             lastAudibleCardId = id
-            activeCardAudioId = -1L
-            cardAudioMutedByBlank = true
-            syncCardVideoVolumes()
-            if (hasHomeAmbient() && homeAmbientConfig.enabled) {
-                AmbientAudioController.play(homeAmbientConfig.path, homeAmbientConfig.volumePct)
-            }
+            cardAudioMutedByBlank = !anyCardAudioPlaying()
             Toast.makeText(this, "已静音该卡片的封面声音", Toast.LENGTH_SHORT).show()
         } else {
-            if (hasHomeAmbient() && AmbientAudioController.currentPath() == homeAmbientConfig.path) {
-                AmbientAudioController.pause()
-            }
             lastAudibleCardId = id
-            activeCardAudioId = id
             cardAudioMutedByBlank = false
-            syncCardVideoVolumes()
             val title = Repo.byId(id)?.title?.trim().orEmpty().ifEmpty { "卡片" }
             Toast.makeText(this, "「" + title + "」封面声音已开启", Toast.LENGTH_SHORT).show()
         }
+        syncCardVideoVolumes()
         updateWallAudioButton()
     }
 
@@ -1332,8 +1347,11 @@ class MainActivity : AppCompatActivity() {
             if (alp != null) {
                 val offX = Settings.homeAudioIconOffsetXDp()
                 val offY = Settings.homeAudioIconOffsetYDp()
-                val wantRight = dp(14f - offX)
-                val wantBottom = nb + dp(8f - offY)
+                // 听筒默认位置在默认偏移基础上再上调 30px、左移 20px（只作用于默认值，自定义偏移仍按用户输入）
+                val defaultLeftPx = if (offX == -15) 20f else 0f
+                val defaultUpPx = if (offY == -15) 30f else 0f
+                val wantRight = (dp(14f - offX) + defaultLeftPx).toInt()
+                val wantBottom = (nb + dp(8f - offY) + defaultUpPx).toInt()
                 if (alp.rightMargin != wantRight || alp.bottomMargin != wantBottom) {
                     alp.rightMargin = wantRight
                     alp.bottomMargin = wantBottom
@@ -2204,9 +2222,15 @@ class MainActivity : AppCompatActivity() {
             val coverW = Settings.noteCoverWall(n.id)
             val useCover = DynamicWall.kind(coverW).isNotEmpty() &&
                 DynamicWall.coverFile(filesDir, coverW, n.id).let { it.exists() && it.length() > 0 }
-            holder.cropX = if (useCover) Settings.noteCoverCropX(n.id) else Settings.noteCardVideoCropX(n.id)
-            holder.cropY = if (useCover) Settings.noteCoverCropY(n.id) else Settings.noteCardVideoCropY(n.id)
-            holder.cropZ = if (useCover) Settings.noteCoverCropZ(n.id) else Settings.noteCardVideoCropZ(n.id)
+            if (mk == "gif") {
+                holder.cropX = if (useCover) Settings.noteCoverCropX(n.id) else Settings.noteCardGifCropX(n.id)
+                holder.cropY = if (useCover) Settings.noteCoverCropY(n.id) else Settings.noteCardGifCropY(n.id)
+                holder.cropZ = if (useCover) Settings.noteCoverCropZ(n.id) else Settings.noteCardGifCropZ(n.id)
+            } else {
+                holder.cropX = if (useCover) Settings.noteCoverCropX(n.id) else Settings.noteCardVideoCropX(n.id)
+                holder.cropY = if (useCover) Settings.noteCoverCropY(n.id) else Settings.noteCardVideoCropY(n.id)
+                holder.cropZ = if (useCover) Settings.noteCoverCropZ(n.id) else Settings.noteCardVideoCropZ(n.id)
+            }
             cardVideos[n.id] = holder
             if (mk == "video") {
                 val tv = android.view.TextureView(this)
@@ -2243,8 +2267,12 @@ class MainActivity : AppCompatActivity() {
                 ))
             } else {
                 val iv = ImageView(this)
-                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                iv.scaleType = ImageView.ScaleType.MATRIX
                 holder.image = iv
+                iv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    holder.matrixApplied = false
+                    applyCardVideoMatrix(holder)
+                }
                 block.front.addView(iv, FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                 ))
@@ -2373,6 +2401,7 @@ class MainActivity : AppCompatActivity() {
         }
         refreshHomeAfterCardEdit()
         Toast.makeText(this, "已设置卡片动态图背景", Toast.LENGTH_SHORT).show()
+        launchHomeVideoCrop(noteId, "gifcard")
     }
 
     private fun applyHomeNoteVideo(uri: Uri, noteId: Long) {
@@ -2405,35 +2434,50 @@ class MainActivity : AppCompatActivity() {
     private fun launchHomeVideoCrop(noteId: Long, kind: String) {
         val cover = kind == "cover"
         val card = kind == "card"
+        val gifCard = kind == "gifcard"
+        val gifBg = kind == "gifbg"
         val wall = Repo.byId(noteId)?.wall ?: ""
         val file = if (cover) DynamicWall.coverFile(filesDir, DynamicWall.PAGE_VIDEO, noteId)
                    else DynamicWall.noteFile(filesDir, wall, noteId)
         if (!file.exists() || file.length() <= 0) {
-            Toast.makeText(this, "当前没有视频可调整", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "当前没有可调整的封面媒体", Toast.LENGTH_SHORT).show()
             return
         }
-        if (!cover && DynamicWall.kind(wall) != "video") {
-            Toast.makeText(this, "当前没有笔记视频背景可调整", Toast.LENGTH_SHORT).show()
-            return
+        if (!cover) {
+            val wk = DynamicWall.kind(wall)
+            if ((gifCard || gifBg) && wk != "gif") {
+                Toast.makeText(this, "当前没有笔记动态图背景可调整", Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (!(gifCard || gifBg) && wk != "video") {
+                Toast.makeText(this, "当前没有笔记视频背景可调整", Toast.LENGTH_SHORT).show()
+                return
+            }
         }
         pendingVideoCropNoteId = noteId
         pendingVideoCropKind = kind
         val focusX = when {
             cover -> Settings.noteCoverCropX(noteId)
             card -> Settings.noteCardVideoCropX(noteId)
+            gifCard -> Settings.noteCardGifCropX(noteId)
+            gifBg -> Settings.noteGifCropX(noteId)
             else -> Settings.noteDynCropX(noteId)
         }
         val focusY = when {
             cover -> Settings.noteCoverCropY(noteId)
             card -> Settings.noteCardVideoCropY(noteId)
+            gifCard -> Settings.noteCardGifCropY(noteId)
+            gifBg -> Settings.noteGifCropY(noteId)
             else -> Settings.noteDynCropY(noteId)
         }
         val zoom = when {
             cover -> Settings.noteCoverCropZ(noteId)
             card -> Settings.noteCardVideoCropZ(noteId)
+            gifCard -> Settings.noteCardGifCropZ(noteId)
+            gifBg -> Settings.noteGifCropZ(noteId)
             else -> Settings.noteDynCropZ(noteId)
         }
-        val cardShape = cover || card
+        val cardShape = cover || card || gifCard
         homeVideoCropResult.launch(
             Intent(this, VideoCropActivity::class.java)
                 .putExtra("video", file.absolutePath)
@@ -2450,8 +2494,8 @@ class MainActivity : AppCompatActivity() {
         val c = Settings.noteCoverWall(note.id)
         val f = DynamicWall.coverFile(filesDir, c, note.id)
         return when {
-            DynamicWall.kind(c).isNotEmpty() && f.exists() && f.length() > 0 -> "独立封面视频 · 点击更改"
-            DynamicWall.kind(note.wall).isNotEmpty() -> "跟随笔记内部视频 · 点击可另选"
+            DynamicWall.kind(c).isNotEmpty() && f.exists() && f.length() > 0 -> "已用独立封面 · 点击更改"
+            DynamicWall.kind(note.wall).isNotEmpty() -> "跟随笔记内部视频 · 点击更改"
             else -> "未设置 · 点击选择封面视频"
         }
     }
@@ -2459,15 +2503,21 @@ class MainActivity : AppCompatActivity() {
     private fun homeCoverCropSummary(note: Note): String {
         val c = Settings.noteCoverWall(note.id)
         val cf = DynamicWall.coverFile(filesDir, c, note.id)
-        if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) return "当前调整：独立封面视频（卡片形状）"
+        if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) return "独立封面 · 卡片形状"
         val nf = DynamicWall.noteFile(filesDir, note.wall, note.id)
-        if (DynamicWall.kind(note.wall) == "video" && nf.exists() && nf.length() > 0) return "当前调整：笔记内部视频封面（卡片形状）"
-        return "当前没有封面视频"
+        if (DynamicWall.kind(note.wall) == "video" && nf.exists() && nf.length() > 0) return "笔记内部视频 · 卡片形状"
+        if (DynamicWall.kind(note.wall) == "gif" && nf.exists() && nf.length() > 0) return "笔记内部动态图 · 卡片形状"
+        return "暂无可调整的封面媒体"
     }
 
     private fun homeNoteBgCropSummary(note: Note): String {
         val nf = DynamicWall.noteFile(filesDir, note.wall, note.id)
-        return if (DynamicWall.kind(note.wall) == "video" && nf.exists() && nf.length() > 0) "当前调整：笔记背景视频（全屏）" else "当前没有笔记视频背景"
+        return if (DynamicWall.kind(note.wall) == "video" && nf.exists() && nf.length() > 0) "笔记背景视频 · 全屏" else "暂无背景视频"
+    }
+
+    private fun homeNoteBgGifCropSummary(note: Note): String {
+        val nf = DynamicWall.noteFile(filesDir, note.wall, note.id)
+        return if (DynamicWall.kind(note.wall) == "gif" && nf.exists() && nf.length() > 0) "笔记背景动态图 · 全屏" else "暂无动态图背景"
     }
 
     private fun showHomeCoverDialog(note: Note, anchor: View) {
@@ -2511,8 +2561,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun showHomeCardMenu(note: Note, anchor: View) {
         val box = com.sideroca.shinian.editor.ui.EditorUiKit.box(this)
-        box.addView(com.sideroca.shinian.editor.ui.EditorUiKit.title(this, note.title.ifBlank { "未命名卡片" }))
-        box.addView(com.sideroca.shinian.editor.ui.EditorUiKit.hint(this, "不用进入笔记，直接改卡片背景、封面视频和视频取景。"))
         val ink = com.sideroca.shinian.editor.ui.EditorUiKit.ink(this)
         val sub = com.sideroca.shinian.editor.ui.EditorUiKit.sub(this)
         val accent = com.sideroca.shinian.editor.ui.EditorUiKit.accent(this)
@@ -2523,101 +2571,106 @@ class MainActivity : AppCompatActivity() {
         fun dp(v: Float) = (v * d).toInt()
         var popup: android.widget.PopupWindow? = null
 
-        fun section(text: String): TextView = TextView(this).apply {
-            this.text = text
+        // 头部：标题 + 一行副标题，不再堆一长句说明
+        box.addView(TextView(this).apply {
+            text = note.title.ifBlank { "未命名卡片" }
+            textSize = 18f
+            typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
+            setTextColor(ink)
+            includeFontPadding = false
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        box.addView(TextView(this).apply {
+            text = "卡片快捷设置 · 不用进入笔记"
             textSize = 11.5f
-            letterSpacing = 0.08f
-            setTextColor(withPct(sub, 78))
-            setPadding(dp(2f), dp(8f), 0, dp(5f))
-        }
-        fun iconCircle(glyph: String, active: Boolean): TextView = TextView(this).apply {
-            text = glyph
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(if (active) accent else sub)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(withPct(if (active) accent else ink, if (active) 28 else 14))
-            }
-        }
-        fun tile(glyph: String, title: String, desc: String, selected: Boolean, onClick: () -> Unit): LinearLayout =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = ContextCompat.getDrawable(this@MainActivity, if (selected) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
-                isClickable = true
-                setPadding(dp(11f), dp(9f), dp(10f), dp(9f))
-                setOnClickListener { popup?.dismiss(); onClick() }
-                Touch.press(this, 0.96f)
-                val topRow = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                topRow.addView(iconCircle(glyph, selected), LinearLayout.LayoutParams(dp(30f), dp(30f)))
-                topRow.addView(TextView(this@MainActivity).apply {
-                    text = title
-                    textSize = 13.5f
-                    setTextColor(if (selected) accent else ink)
-                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                    includeFontPadding = false
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
-                addView(topRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-                addView(TextView(this@MainActivity).apply {
-                    text = desc
-                    textSize = 10.5f
-                    setTextColor(withPct(sub, 85))
-                    includeFontPadding = false
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    setPadding(0, dp(5f), 0, 0)
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            }
-        fun row(vararg children: View): LinearLayout = LinearLayout(this).apply {
+            letterSpacing = 0.04f
+            setTextColor(withPct(sub, 85))
+            includeFontPadding = false
+            setPadding(0, dp(5f), 0, dp(2f))
+        })
+
+        fun sectionHeader(label: String): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            for ((i, v) in children.withIndex()) {
-                addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (i > 0) marginStart = dp(6f)
-                })
-            }
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), dp(14f), 0, dp(7f))
+            addView(View(this@MainActivity).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(2f).toFloat()
+                    setColor(accent)
+                }
+            }, LinearLayout.LayoutParams(dp(3f), dp(12f)))
+            addView(TextView(this@MainActivity).apply {
+                text = label
+                textSize = 12f
+                letterSpacing = 0.12f
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                setTextColor(accent)
+                includeFontPadding = false
+                setPadding(dp(7f), 0, 0, 0)
+            })
         }
-        fun navRow(glyph: String, title: String, desc: String, active: Boolean, onClick: () -> Unit): LinearLayout =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = ContextCompat.getDrawable(this@MainActivity, if (active) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
-                isClickable = true
-                setPadding(dp(11f), dp(9f), dp(11f), dp(9f))
-                setOnClickListener { popup?.dismiss(); onClick() }
-                Touch.press(this, 0.96f)
-                addView(iconCircle(glyph, active), LinearLayout.LayoutParams(dp(30f), dp(30f)))
-                val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-                texts.addView(TextView(this@MainActivity).apply {
-                    text = title
-                    textSize = 13.5f
-                    setTextColor(if (active) accent else ink)
-                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                    includeFontPadding = false
-                })
-                texts.addView(TextView(this@MainActivity).apply {
-                    text = desc
-                    textSize = 10.5f
-                    setTextColor(withPct(sub, 85))
-                    includeFontPadding = false
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    setPadding(0, dp(5f), 0, 0)
-                })
-                addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
-                addView(TextView(this@MainActivity).apply {
-                    text = "›"
-                    textSize = 22f
-                    setTextColor(withPct(sub, 70))
-                    gravity = Gravity.CENTER
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(4f)
-                })
+
+        fun optionRow(
+            glyph: String, title: String, desc: String,
+            selected: Boolean, onClick: () -> Unit
+        ): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = ContextCompat.getDrawable(this@MainActivity, if (selected) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+            isClickable = true
+            setPadding(dp(12f), dp(11f), dp(10f), dp(11f))
+            setOnClickListener { popup?.dismiss(); onClick() }
+            Touch.press(this, 0.97f)
+            addView(TextView(this@MainActivity).apply {
+                text = glyph
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTextColor(if (selected) accent else withPct(sub, 95))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(withPct(if (selected) accent else ink, if (selected) 26 else 10))
+                }
+            }, LinearLayout.LayoutParams(dp(34f), dp(34f)))
+            val texts = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
             }
+            texts.addView(TextView(this@MainActivity).apply {
+                text = title
+                textSize = 14f
+                setTextColor(if (selected) accent else ink)
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            texts.addView(TextView(this@MainActivity).apply {
+                text = desc
+                textSize = 11f
+                setTextColor(withPct(sub, 90))
+                includeFontPadding = false
+                maxLines = 2
+                setLineSpacing(dp(1.5f).toFloat(), 1f)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, dp(4f), 0, 0)
+            })
+            addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(10f)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = if (selected) "✓" else "›"
+                textSize = if (selected) 16f else 21f
+                setTextColor(if (selected) accent else withPct(sub, 70))
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+            }, LinearLayout.LayoutParams(dp(22f), LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+
+        fun addOption(row: LinearLayout) {
+            box.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6f) })
+        }
 
         val wallKind = DynamicWall.kind(note.wall)
         val current = when {
@@ -2626,52 +2679,53 @@ class MainActivity : AppCompatActivity() {
             note.wall.isNotBlank() && note.wall != "none" -> "image"
             else -> "default"
         }
-        box.addView(section("卡片背景"))
-        box.addView(row(
-            tile("▧", "图片背景", "相册选择 · 手动取景", current == "image") {
-                pendingPickNoteId = note.id
-                homeNoteImagePick.launch("image/*")
-            },
-            tile("◈", "动态图背景", "GIF / 动态 WebP", current == "gif") {
-                pendingPickNoteId = note.id
-                homeNoteGifPick.launch("image/gif")
-            }
-        ))
-        box.addView(row(
-            tile("▶", "视频背景", "静音循环 · 铺满屏幕", current == "video") {
-                pendingPickNoteId = note.id
-                homeNoteVideoPick.launch("video/*")
-            },
-            tile("↺", "恢复默认", "回到笔记纸色背景", current == "default") {
-                Repo.byId(note.id)?.let { n ->
-                    n.wall = ""
-                    Repo.update(n)
-                }
-                refreshHomeAfterCardEdit()
-            }
-        ), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(6f)
+        box.addView(sectionHeader("卡片背景"))
+        addOption(optionRow("▧", "图片背景", "相册选择 · 手动取景", current == "image") {
+            pendingPickNoteId = note.id
+            homeNoteImagePick.launch("image/*")
         })
-        box.addView(section("首页封面"))
+        addOption(optionRow("◈", "动态图背景", "GIF / 动态 WebP", current == "gif") {
+            pendingPickNoteId = note.id
+            homeNoteGifPick.launch("image/gif")
+        })
+        addOption(optionRow("▶", "视频背景", "静音循环 · 铺满卡片", current == "video") {
+            pendingPickNoteId = note.id
+            homeNoteVideoPick.launch("video/*")
+        })
+        addOption(optionRow("↺", "恢复默认", "回到笔记纸色背景", current == "default") {
+            Repo.byId(note.id)?.let { n ->
+                n.wall = ""
+                Repo.update(n)
+            }
+            refreshHomeAfterCardEdit()
+        })
+
+        box.addView(sectionHeader("首页封面"))
         val coverW = Settings.noteCoverWall(note.id)
         val coverF = DynamicWall.coverFile(filesDir, coverW, note.id)
         val hasCover = DynamicWall.kind(coverW).isNotEmpty() && coverF.exists() && coverF.length() > 0
-        box.addView(navRow("▤", "封面视频", homeCoverSummary(note), hasCover) { showHomeCoverDialog(note, anchor) })
-        box.addView(navRow("⌖", "封面取景位置", homeCoverCropSummary(note), false) {
+        addOption(optionRow("▤", "封面视频", homeCoverSummary(note), hasCover) {
+            showHomeCoverDialog(note, anchor)
+        })
+        addOption(optionRow("⌖", "封面取景", homeCoverCropSummary(note), false) {
             val c = Settings.noteCoverWall(note.id)
             val cf = DynamicWall.coverFile(filesDir, c, note.id)
             if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) launchHomeVideoCrop(note.id, "cover")
             else if (DynamicWall.kind(note.wall) == "video" &&
-                DynamicWall.noteFile(filesDir, note.wall, note.id).let { it.exists() && it.length() > 0 }) launchHomeVideoCrop(note.id, "card")
-            else Toast.makeText(this, "当前没有封面视频可调整", Toast.LENGTH_SHORT).show()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(6f)
+                DynamicWall.noteFile(filesDir, note.wall, note.id).let { it.exists() && it.length() > 0 }
+            ) launchHomeVideoCrop(note.id, "card")
+            else if (DynamicWall.kind(note.wall) == "gif" &&
+                DynamicWall.noteFile(filesDir, note.wall, note.id).let { it.exists() && it.length() > 0 }
+            ) launchHomeVideoCrop(note.id, "gifcard")
+            else Toast.makeText(this, "当前没有封面媒体可调整", Toast.LENGTH_SHORT).show()
         })
         if (DynamicWall.kind(note.wall) == "video") {
-            box.addView(navRow("▣", "背景视频取景", homeNoteBgCropSummary(note), false) {
+            addOption(optionRow("▣", "背景视频取景", homeNoteBgCropSummary(note), false) {
                 launchHomeVideoCrop(note.id, "note")
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6f)
+            })
+        } else if (DynamicWall.kind(note.wall) == "gif") {
+            addOption(optionRow("▣", "背景动态图取景", homeNoteBgGifCropSummary(note), false) {
+                launchHomeVideoCrop(note.id, "gifbg")
             })
         }
         popup = com.sideroca.shinian.editor.ui.EditorUiKit.showCard(this, anchor, box)
@@ -2727,11 +2781,11 @@ class MainActivity : AppCompatActivity() {
                     recycleTracker()
                     velocityTracker = android.view.VelocityTracker.obtain()
                     velocityTracker?.addMovement(e)
-                    // 触碰/拖动哪张卡片，声音就切到哪张卡片（同时只有一个出声）
+                    // 触碰某张卡片只打开这张卡片的声音，不静音其他正在出声的卡片（允许多路同时播放）
                     lastAudibleCardId = note.id
                     cardAudioMutedByBlank = false
-                    if (activeCardAudioId != note.id) {
-                        activeCardAudioId = note.id
+                    cardVideos[note.id]?.takeIf { it.kind == "video" && !it.soundOn }?.let {
+                        it.soundOn = true
                         syncCardVideoVolumes()
                     }
                     // 双指已经进入缩放时，不要再给这张卡加“按下缩小”反馈：
@@ -4501,8 +4555,11 @@ class MainActivity : AppCompatActivity() {
     // ───────────────────────── 首页卡片视频封面（多路 60fps 摘要播放） ─────────────────────────
 
     private fun syncCardVideoVolumes() {
-        // AudioPolicy：首页同一时刻只允许被触碰/拖动的卡片出声
-        VideoPlayback.setActiveAudio(if (activeCardAudioId > 0) "card:$activeCardAudioId" else null)
+        // 多路音频：所有 soundOn=true 的卡片都可同时出声（不再互斥）
+        val owners = cardVideos.values
+            .filter { it.kind == "video" && it.soundOn }
+            .map { "card:${it.noteId}" }
+        VideoPlayback.setAudibleOwners(owners)
     }
 
     /** 把卡片的 TextureView Surface 绑到 VideoPlayback 里 "card:<id>" 的会话上 */
@@ -4533,13 +4590,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyCardVideoMatrix(h: CardVideoHolder) {
-        val tv = h.texture ?: return
-        val vw = tv.width
-        val vh = tv.height
+        val tv = h.texture
+        val iv = h.image
+        val view: View = tv ?: iv ?: return
+        val vw = view.width
+        val vh = view.height
         if (vw <= 0 || vh <= 0 || h.videoW <= 0 || h.videoH <= 0) return
-        tv.setTransform(
-            DynamicWall.videoMatrix(vw, vh, h.videoW, h.videoH, h.cropZ, h.cropX, h.cropY)
-        )
+        val m = DynamicWall.videoMatrix(vw, vh, h.videoW, h.videoH, h.cropZ, h.cropX, h.cropY)
+        if (tv != null) {
+            tv.setTransform(m)
+        } else if (iv != null) {
+            iv.scaleType = ImageView.ScaleType.MATRIX
+            iv.imageMatrix = m
+        }
         h.matrixApplied = true
     }
 
@@ -4557,6 +4620,13 @@ class MainActivity : AppCompatActivity() {
                 h.anim?.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
                 h.image?.setImageDrawable(d)
             }
+            val dr = h.image?.drawable
+            if (dr != null && dr.intrinsicWidth > 0 && dr.intrinsicHeight > 0) {
+                h.videoW = dr.intrinsicWidth
+                h.videoH = dr.intrinsicHeight
+            }
+            h.matrixApplied = false
+            applyCardVideoMatrix(h)
             DynamicWall.startAnimated(h.anim)
         }
     }

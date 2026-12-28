@@ -121,8 +121,12 @@ class ShinianEditorView @JvmOverloads constructor(
     private var longPressRunnable: Runnable? = null
     private var layoutChangedScheduled = false
     private var previewLayoutScheduled = false
+    private var appearStartMs = 0L
     private var previewMediaId: BlockId? = null
     private val previewMediaPlacements = HashMap<BlockId, MediaPlacement>()
+    private var previewPage: PageLayoutResult? = null
+    private var previewLayoutAtMs = 0L
+    private var previewReflowRunnable: Runnable? = null
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -207,6 +211,12 @@ class ShinianEditorView @JvmOverloads constructor(
         requestLayout()
     }
 
+    /** 进入笔记时文字/内容轻微浮现（300ms），不影响布局与输入。 */
+    fun startTextAppearAnimation() {
+        appearStartMs = android.os.SystemClock.uptimeMillis()
+        invalidate()
+    }
+
     private fun invalidatePageCache() {
         page = null
         layoutWidth = -1
@@ -237,19 +247,20 @@ class ShinianEditorView @JvmOverloads constructor(
         if (cur != null && layoutWidth == w.toInt()) {
             if (layoutArticle === s.article) return cur
             if (previewMediaId != null) {
-                // 拖动/缩放媒体时先只移动媒体矩形和实时层，文字排版等松手后再重排，避免每帧全篇重排卡顿与拖影。
-                // 支持多个媒体同时变化（例如放大左边图片时，右边视频被自动挤小）。
+                // 拖动/缩放媒体时按 ~30fps 实时重排文字（见 updateMediaGesturePreview），
+                // 同时每帧用 previewMediaPlacements 替换媒体矩形，保证实时视频/图片层不落后。
+                val base = previewPage ?: cur
                 return com.sideroca.shinian.core.layout.PageLayoutResult(
-                    pageIndex = cur.pageIndex,
-                    config = cur.config,
-                    regions = cur.regions,
-                    streams = cur.streams,
-                    media = cur.media.map { pm ->
+                    pageIndex = base.pageIndex,
+                    config = base.config,
+                    regions = base.regions,
+                    streams = base.streams,
+                    media = base.media.map { pm ->
                         val pv = previewMediaPlacements[pm.blockId]
                         if (pv != null) pm.copy(placement = pv) else pm
                     },
-                    issues = cur.issues,
-                    baseMetrics = cur.baseMetrics
+                    issues = base.issues,
+                    baseMetrics = base.baseMetrics
                 )
             }
         }
@@ -303,6 +314,49 @@ class ShinianEditorView @JvmOverloads constructor(
         if (drawPaperBackground) canvas.drawColor(paperColor)
         val p = buildPageIfNeeded() ?: return
         val s = editorSession ?: return
+        var appearLayer = false
+        if (appearStartMs > 0L) {
+            val elapsed = android.os.SystemClock.uptimeMillis() - appearStartMs
+            if (elapsed < 360L) {
+                val t = (elapsed / 360f).coerceIn(0f, 1f)
+                val eased = 1f - (1f - t) * (1f - t)
+                val a = (eased * 255f).toInt().coerceIn(0, 255)
+                if (a < 255) {
+                    val save = canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), a)
+                    appearLayer = true
+                    postInvalidateOnAnimation()
+                    canvas.save()
+                    canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat() + (1f - eased) * 6f * density)
+                    // ... draw below uses common tail; use flag to restore layer
+                    pageRenderer.draw(
+                        canvas = canvas,
+                        article = s.article,
+                        page = p,
+                        session = s,
+                        theme = theme(),
+                        composingText = composingText,
+                        caretVisible = caretVisible,
+                        isFocused = isFocused,
+                        mediaBitmapProvider = mediaBitmapProvider,
+                        inlineObjectBitmapProvider = inlineObjectBitmapProvider,
+                        skipMediaIds = run {
+                            val id = previewMediaId
+                            if (id != null) {
+                                val blk = s.article.blocks[id]
+                                if (blk is MediaBlock && (blk.kind == MediaKind.VIDEO || blk.kind == MediaKind.GIF)) setOf(id) else emptySet()
+                            } else emptySet()
+                        }
+                    )
+                    canvas.restore()
+                    canvas.restoreToCount(save)
+                    return
+                } else {
+                    appearStartMs = 0L
+                }
+            } else {
+                appearStartMs = 0L
+            }
+        }
         canvas.save()
         canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
         pageRenderer.draw(
@@ -526,7 +580,11 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 媒体拖动/缩放事务的轻量预览：只更新媒体几何，不每帧重排全篇文字。 */
     fun beginMediaGesturePreview(blockId: BlockId) {
         val s = editorSession ?: return
+        previewReflowRunnable?.let { removeCallbacks(it) }
+        previewReflowRunnable = null
         previewMediaId = blockId
+        previewPage = null
+        previewLayoutAtMs = 0L
         capturePreviewMediaPlacements()
     }
 
@@ -543,13 +601,40 @@ class ShinianEditorView @JvmOverloads constructor(
         val s = editorSession ?: return
         if (previewMediaId != blockId) return
         capturePreviewMediaPlacements()
-        // 触摸事件中直接同步覆盖层，实时视频与静态帧在同一位置，不出现拖影。
+        // 文字实时响应（节流 ~33ms/次）：不再等松手才重排；媒体覆盖层仍每帧同步。
+        val now = android.os.SystemClock.uptimeMillis()
+        val interval = 33L
+        val since = now - previewLayoutAtMs
+        if (since >= interval) {
+            reflowPreviewNow()
+        } else {
+            previewReflowRunnable?.let { removeCallbacks(it) }
+            val r = Runnable { if (previewMediaId != null) reflowPreviewNow() }
+            previewReflowRunnable = r
+            postDelayed(r, (interval - since).coerceAtLeast(8L))
+        }
         onLayoutChanged?.invoke()
         invalidate()
     }
 
+    private fun reflowPreviewNow() {
+        previewReflowRunnable?.let { removeCallbacks(it) }
+        previewReflowRunnable = null
+        val s = editorSession ?: return
+        if (previewMediaId == null) return
+        val w = contentWidthPx()
+        if (w <= 1f) return
+        previewPage = s.layout(configFor(w), measurer)
+        previewLayoutAtMs = android.os.SystemClock.uptimeMillis()
+        requestLayout()
+        invalidate()
+    }
+
     fun endMediaGesturePreview() {
+        previewReflowRunnable?.let { removeCallbacks(it) }
+        previewReflowRunnable = null
         previewMediaId = null
+        previewPage = null
         previewMediaPlacements.clear()
         invalidatePageCache()
         requestLayout()
@@ -737,6 +822,27 @@ class ShinianEditorView @JvmOverloads constructor(
                         return true
                     }
                 }
+                // 已选中的媒体：不需要再次长按，直接按住拖动就能继续移动
+                val pressedMedia = pressedMediaId
+                if (draggingMedia == null && pressedMedia != null && editorSession != null) {
+                    val sSel = editorSession!!
+                    val dxSel = event.x - downX
+                    val dySel = event.y - downY
+                    if (dxSel * dxSel + dySel * dySel > touchSlop * touchSlop && sSel.selectedMedia == pressedMedia) {
+                        val plSel = sSel.article.mediaPlacements[pressedMedia]
+                        if (plSel != null && sSel.beginMediaEdit(pressedMedia)) {
+                            cancelSelectionLongPress()
+                            pressedMediaId = null
+                            draggingMedia = pressedMedia
+                            movingMediaBlock = pressedMedia
+                            beginMediaGesturePreview(pressedMedia)
+                            mediaDragStartX = plSel.x
+                            mediaDragStartY = plSel.y
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            return true
+                        }
+                    }
+                }
                 val longPressSlop = 16f * density
                 if (kotlin.math.abs(event.x - downX) > longPressSlop || kotlin.math.abs(event.y - downY) > longPressSlop) {
                     cancelSelectionLongPress()
@@ -765,7 +871,8 @@ class ShinianEditorView @JvmOverloads constructor(
                 val dmUp = draggingMedia
                 if (dmUp != null) {
                     draggingMedia = null
-                    movingMediaBlock = null
+                    // 松手后保持“移动模式”：媒体仍选中，下一次直接按住拖动即可继续移动；点空白才结束
+                    movingMediaBlock = dmUp
                     endMediaGesturePreview()
                     val s = editorSession
                     val changed = s?.endMediaEdit() == true

@@ -59,7 +59,7 @@ class MediaStreamRebalanceTest {
     }
 
     @Test
-    fun movingMediaAwayAndBackRestoresTextToOriginalColumns() {
+    fun movingMediaAwayRestoresTextToOriginalColumnsEvenIfNotBackToSameSpot() {
         val l = BlockId("l"); val r = BlockId("r"); val m = BlockId("m")
         val article = Article(
             id = "a",
@@ -80,15 +80,16 @@ class MediaStreamRebalanceTest {
         val original = s.layout(cfg, M())
         assertTrue(original.stream(StreamId("right"))!!.region.x0 >= 205f - 0.01f)
 
-        // 媒体移走：两列暂时进入同一整行区域，但两支流与锚点仍在，只是按顺序向下排
-        assertTrue(s.updateMediaPlacement(m) { it.copy(y = 300f) })
-        val stacked = s.layout(cfg, M())
-        assertEquals(stacked.stream(StreamId("left"))!!.region, stacked.stream(StreamId("right"))!!.region)
-        assertTrue(stacked.stream(StreamId("right"))!!.lines.first().y >=
-            stacked.stream(StreamId("left"))!!.lines.last().bottom - 0.01f)
+        // 先让媒体临时遮住右栏：两支流临时挤进同一区域，按顺序栈式排不重叠
+        assertTrue(s.updateMediaPlacement(m) { it.copy(width = 280f) })
+        val squeezed = s.layout(cfg, M())
+        assertEquals(squeezed.stream(StreamId("left"))!!.region, squeezed.stream(StreamId("right"))!!.region)
+        assertTrue(squeezed.stream(StreamId("right"))!!.lines.first().y >=
+            squeezed.stream(StreamId("left"))!!.lines.last().bottom - 0.01f)
 
-        // 媒体回到原本中间位置：右侧那支流必须自动回到原来的右栏，而不是永远留在左边/下面
-        assertTrue(s.updateMediaPlacement(m) { it.copy(y = 0f) })
+        // 媒体移到下方（不是回到原坐标，但已不遮挡左右栏 home）：
+        // 两支流应弹性回到最初所在的左/右栏，而不是留在临时堆叠位置
+        assertTrue(s.updateMediaPlacement(m) { it.copy(x = 100f, y = 300f, width = 100f) })
         val restored = s.layout(cfg, M())
         val left = restored.stream(StreamId("left"))!!
         val right = restored.stream(StreamId("right"))!!

@@ -98,6 +98,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var panelController: EditorPanelController? = null
     private var selectionBar: View? = null
     private var panelView: EditorToolPanel? = null
+    private var lastImeBottomInset = 0
+    private var lastBarsBottomInset = 0
     private var videoLayer: EditorVideoLayer? = null
     private var themeBg: Int = 0xFFFBF8F0.toInt()
     private var themeInk: Int = 0xFF26231F.toInt()
@@ -125,6 +127,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var legacyBackedUp = false
     private var mediaCache: EditorMediaCache? = null
     private var formulaCache: EditorFormulaCache? = null
+    private val audioTickHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var audioTickRunnable: Runnable? = null
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) insertPickedImage(uri)
     }
@@ -208,6 +212,32 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
     }
 
+    private val noteGifCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val i = res.data
+            Settings.setNoteGifCrop(
+                noteId,
+                i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("zoom", 1f) ?: 1f
+            )
+            applyNoteWallpaper()
+            android.widget.Toast.makeText(this, "已更新动态图背景取景", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    private val cardGifCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val i = res.data
+            Settings.setNoteCardGifCrop(
+                noteId,
+                i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("zoom", 1f) ?: 1f
+            )
+            android.widget.Toast.makeText(this, "已更新动态图封面取景", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun dp(v: Float): Int = (v * d).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -259,6 +289,18 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         themeCard = c(R.attr.cCard, 0xFFF7F4EC.toInt())
     }
 
+    /** 键盘弹出时底部操作栏 bottomMargin=0 紧贴键盘；键盘收起时才使用设置里的离底边距离。 */
+    private fun applyPanelBottomMargin() {
+        val panel = panelView ?: return
+        val lp = panel.layoutParams as? LinearLayout.LayoutParams ?: return
+        val imeOpen = lastImeBottomInset > lastBarsBottomInset + 1
+        val bm = if (imeOpen) 0 else try { dp(Settings.flowPanelBottomMarginDp().toFloat()) } catch (_: Throwable) { dp(50f) }
+        if (lp.bottomMargin != bm) {
+            lp.bottomMargin = bm
+            panel.layoutParams = lp
+        }
+    }
+
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -268,7 +310,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            lastBarsBottomInset = bars.bottom
+            lastImeBottomInset = ime.bottom
             v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            // 键盘弹出时操作栏必须紧贴键盘上沿，不能保留底栏离底边的空隙
+            applyPanelBottomMargin()
             insets
         }
 
@@ -384,7 +430,37 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             mediaPlaceholderColor = themeCard
             mediaBitmapProvider = { block, pl -> mediaCache?.bitmapFor(block, pl) }
             inlineObjectBitmapProvider = { obj, color, size ->
-                formulaCache?.bitmapFor(obj, color, size) { editor.postInvalidateOnAnimation() }
+                formulaCache?.bitmapFor(obj, color, size) {
+                    // 公式真实位图渲染完成后，把实际宽高/基线回写到 InlineObject（不再用字宽估算）
+                    try {
+                        if (obj.kind == "math") {
+                            val bmp = formulaCache?.peek(obj, color, size)
+                            val session = editor.currentSession()
+                            if (bmp != null && session != null) {
+                                val rawW = bmp.width / com.sideroca.shinian.MathSpan.RENDER_SCALE
+                                val rawH = bmp.height / com.sideroca.shinian.MathSpan.RENDER_SCALE
+                                if (rawW > 0f && rawH > 0f) {
+                                    val display = obj.payload["display"] == "1"
+                                    val maxW = editor.contentWidthForMedia() * if (display) 1f else 0.92f
+                                    val sc = if (rawW > maxW && maxW > 0f) maxW / rawW else 1f
+                                    val w = rawW * sc
+                                    val h = rawH * sc
+                                    val asc = -h * 0.78f
+                                    val desc = h * 0.22f
+                                    var target: BlockId? = null
+                                    for ((bid, b) in session.article.blocks) {
+                                        if (b is com.sideroca.shinian.core.model.TextBlock &&
+                                            b.objects.any { it.id == obj.id }) { target = bid; break }
+                                    }
+                                    if (target != null && session.resizeInlineObject(target, obj.id, w, asc, desc)) {
+                                        editor.notifyDocumentMutated()
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                    editor.postInvalidateOnAnimation()
+                }
             }
             setPadding(dp(20f), dp(10f), dp(20f), dp(160f))
             setOnFocusChangeListener { _, _ -> }
@@ -471,7 +547,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val cardPct = try { Settings.cardOpacity("note").coerceIn(0, 100) } catch (_: Throwable) { 100 }
         panel.applyTheme(withAlphaPct(themeCard, cardPct), themeInk, themeAccent)
         val panelLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = try { dp(Settings.flowPanelBottomMarginDp().toFloat()) } catch (_: Throwable) { dp(50f) }
+            bottomMargin = if (lastImeBottomInset > lastBarsBottomInset + 1) 0
+            else try { dp(Settings.flowPanelBottomMarginDp().toFloat()) } catch (_: Throwable) { dp(50f) }
         }
         root.addView(panel, panelLp)
         panelController = EditorPanelController(
@@ -509,6 +586,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             visibility = View.GONE
         }
         bgImageView = bgImage
+        bgImage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (DynamicWall.kind(note?.wall ?: "") == "gif") applyNoteGifMatrix()
+        }
         outer.addView(bgImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val scrim = View(this).apply { visibility = View.GONE }
         bgScrimView = scrim
@@ -525,6 +605,23 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         ViewCompat.requestApplyInsets(root)
     }
 
+    private fun applyNoteGifMatrix() {
+        val bg = bgImageView ?: return
+        val n = note ?: return
+        if (DynamicWall.kind(n.wall) != "gif") return
+        val dr = bg.drawable ?: return
+        val w = dr.intrinsicWidth
+        val h = dr.intrinsicHeight
+        if (bg.width <= 0 || bg.height <= 0 || w <= 0 || h <= 0) return
+        bg.scaleType = ImageView.ScaleType.MATRIX
+        bg.imageMatrix = DynamicWall.videoMatrix(
+            bg.width, bg.height, w, h,
+            Settings.noteGifCropZ(noteId),
+            Settings.noteGifCropX(noteId),
+            Settings.noteGifCropY(noteId)
+        )
+    }
+
     private fun applyNoteWallpaper() {
         val bgImage = bgImageView ?: return
         val scrim = bgScrimView ?: return
@@ -538,6 +635,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         bgVideoView?.visibility = View.GONE
         bgImage.visibility = View.GONE
         bgImage.setImageDrawable(null)
+        bgImage.scaleType = ImageView.ScaleType.CENTER_CROP
+        bgImage.imageMatrix = null
 
         fun showScrim() {
             val pct = try { Settings.noteScrim(noteId).coerceIn(0, 100) } catch (_: Throwable) { 0 }
@@ -568,6 +667,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val f = DynamicWall.noteFile(filesDir, wall, noteId)
             val dr = if (f.exists() && f.length() > 0) DynamicWall.decodeDrawable(f) else null
             if (dr != null) {
+                bgImage.scaleType = ImageView.ScaleType.MATRIX
                 bgImage.setImageDrawable(dr)
                 bgImage.visibility = View.VISIBLE
                 if (dr is AnimatedImageDrawable) {
@@ -577,6 +677,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                         dr.start()
                     } catch (_: Throwable) {}
                 }
+                bgImage.post { applyNoteGifMatrix() }
                 showScrim()
                 editor.drawPaperBackground = false
                 return
@@ -815,6 +916,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         if (wallKind == "video") {
             box.addView(navRow("▣", "背景视频取景", noteBgCropSummaryText(), false) { launchNoteBgVideoCrop() },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        } else if (wallKind == "gif") {
+            box.addView(navRow("▣", "背景动态图取景", noteBgGifCropSummaryText(), false) { launchNoteBgGifCrop() },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         }
 
         box.addView(smallSection("首页封面"))
@@ -874,7 +978,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val wall = note?.wall ?: ""
         val nf = DynamicWall.noteFile(filesDir, wall, noteId)
         if (DynamicWall.kind(wall) == "video" && nf.exists() && nf.length() > 0) return "当前调整：笔记内部视频封面（卡片形状）"
-        return "当前没有封面视频"
+        if (DynamicWall.kind(wall) == "gif" && nf.exists() && nf.length() > 0) return "当前调整：笔记内部动态图封面（卡片形状）"
+        return "当前没有封面媒体"
     }
 
     private fun noteBgCropSummaryText(): String {
@@ -882,6 +987,32 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val nf = DynamicWall.noteFile(filesDir, wall, noteId)
         return if (DynamicWall.kind(wall) == "video" && nf.exists() && nf.length() > 0)
             "当前调整：笔记背景视频（全屏）" else "当前没有笔记视频背景"
+    }
+
+    private fun noteBgGifCropSummaryText(): String {
+        val wall = note?.wall ?: ""
+        val nf = DynamicWall.noteFile(filesDir, wall, noteId)
+        return if (DynamicWall.kind(wall) == "gif" && nf.exists() && nf.length() > 0)
+            "当前调整：笔记背景动态图（全屏）" else "当前没有笔记动态图背景"
+    }
+
+    private fun launchNoteBgGifCrop() {
+        val wall = note?.wall ?: ""
+        val nf = DynamicWall.noteFile(filesDir, wall, noteId)
+        if (DynamicWall.kind(wall) == "gif" && nf.exists() && nf.length() > 0) {
+            noteGifCropResult.launch(
+                Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
+                    .putExtra("video", nf.absolutePath)
+                    .putExtra("aspect", DynamicWall.windowAspect(this))
+                    .putExtra("shape", "rect")
+                    .putExtra("radiusDp", 0f)
+                    .putExtra("focusX", Settings.noteGifCropX(noteId))
+                    .putExtra("focusY", Settings.noteGifCropY(noteId))
+                    .putExtra("zoom", Settings.noteGifCropZ(noteId))
+            )
+            return
+        }
+        android.widget.Toast.makeText(this, "当前没有笔记动态图背景可调整", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun launchCoverVideoCrop() {
@@ -915,7 +1046,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             )
             return
         }
-        android.widget.Toast.makeText(this, "当前没有封面视频可调整", android.widget.Toast.LENGTH_SHORT).show()
+        if (DynamicWall.kind(wall) == "gif" && nf.exists() && nf.length() > 0) {
+            cardGifCropResult.launch(
+                Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
+                    .putExtra("video", nf.absolutePath)
+                    .putExtra("aspect", com.sideroca.shinian.HomeCardSpec.ASPECT)
+                    .putExtra("shape", com.sideroca.shinian.HomeCardSpec.SHAPE)
+                    .putExtra("radiusDp", com.sideroca.shinian.HomeCardSpec.RADIUS_DP)
+                    .putExtra("focusX", Settings.noteCardGifCropX(noteId))
+                    .putExtra("focusY", Settings.noteCardGifCropY(noteId))
+                    .putExtra("zoom", Settings.noteCardGifCropZ(noteId))
+            )
+            return
+        }
+        android.widget.Toast.makeText(this, "当前没有封面媒体可调整", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun launchNoteBgVideoCrop() {
@@ -958,10 +1102,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val wall = note?.wall ?: ""
         val hasInternalVideo = DynamicWall.kind(wall) == "video" &&
             DynamicWall.noteFile(filesDir, wall, noteId).let { it.exists() && it.length() > 0 }
+        val hasInternalGif = DynamicWall.kind(wall) == "gif" &&
+            DynamicWall.noteFile(filesDir, wall, noteId).let { it.exists() && it.length() > 0 }
         if (hasIndependentVideo) {
             act("调整封面取景（卡片形状）…") { launchCoverVideoCrop() }
         } else if (hasInternalVideo) {
             act("调整封面取景（笔记内部视频·卡片形状）…") { launchCoverVideoCrop() }
+        } else if (hasInternalGif) {
+            act("调整封面取景（笔记内部动态图·卡片形状）…") { launchCoverVideoCrop() }
         }
         if (DynamicWall.kind(c).isNotEmpty() && cf.exists() && cf.length() > 0) {
             act("清除独立封面，恢复跟随") {
@@ -991,6 +1139,17 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                         .putExtra("focusX", Settings.noteDynCropX(noteId))
                         .putExtra("focusY", Settings.noteDynCropY(noteId))
                         .putExtra("zoom", Settings.noteDynCropZ(noteId))
+                )
+            } else {
+                noteGifCropResult.launch(
+                    Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
+                        .putExtra("video", dest.absolutePath)
+                        .putExtra("aspect", DynamicWall.windowAspect(this))
+                        .putExtra("shape", "rect")
+                        .putExtra("radiusDp", 0f)
+                        .putExtra("focusX", Settings.noteGifCropX(noteId))
+                        .putExtra("focusY", Settings.noteGifCropY(noteId))
+                        .putExtra("zoom", Settings.noteGifCropZ(noteId))
                 )
             }
         } else {
@@ -1226,7 +1385,25 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val modes = arrayOf(TextCleanupMode.TIDY_SPACES, TextCleanupMode.REMOVE_ZERO_WIDTH, TextCleanupMode.REMOVE_HALF_SPACES)
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "清理"))
+        box.addView(EditorUiKit.hint(this, "清格式 = 清除选中文字的富文本样式（加粗 / 斜体 / 字色 / 纸底等），文字内容保留。下面的文本清理只处理空格、零宽字符等文本杂项，不改样式。"))
         var popup: android.widget.PopupWindow? = null
+        // 选中文字后长按/点按「清理」：卡片内提供富文本「清除格式」，不再单独占一个面板按钮
+        box.addView(EditorUiKit.actionButton(this, "清除格式（富文本样式：粗体 / 斜体 / 字色 / 纸底等，保留文字）") {
+            val s = editor.currentSession()
+            val ok = if (s == null) false else {
+                val before = s.article
+                val done = com.sideroca.shinian.core.action.BuiltInActions.registry
+                    .execute(com.sideroca.shinian.core.action.EditorActionIds.CLEAR_FORMAT, s, null)
+                if (done && s.article != before) editor.notifyDocumentMutated()
+                done
+            }
+            if (ok) {
+                android.widget.Toast.makeText(this, "已清除富文本格式（文字保留）", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                android.widget.Toast.makeText(this, "请先选中要清格式的文字", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         for (i in labels.indices) {
             box.addView(EditorUiKit.actionButton(this, labels[i]) {
                 val s = editor.currentSession()
@@ -1406,6 +1583,30 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         AmbientAudioController.play(cfg.path, cfg.volumePct)
     }
 
+    private fun updateAudioTicker() {
+        val running = AudioNotePlayer.currentPathOrNull()?.let { AudioNotePlayer.isPlaying(it) } == true
+        if (!running) {
+            audioTickRunnable?.let { audioTickHandler.removeCallbacks(it) }
+            audioTickRunnable = null
+            return
+        }
+        if (audioTickRunnable != null) return
+        val r = object : Runnable {
+            override fun run() {
+                if (!::editor.isInitialized) return
+                editor.postInvalidateOnAnimation()
+                val p = AudioNotePlayer.currentPathOrNull()
+                if (p != null && AudioNotePlayer.isPlaying(p)) {
+                    audioTickHandler.postDelayed(this, 120L)
+                } else {
+                    audioTickRunnable = null
+                }
+            }
+        }
+        audioTickRunnable = r
+        audioTickHandler.postDelayed(r, 120L)
+    }
+
     private fun showAmbientAudioMenu(anchor: View) {
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "氛围音乐"))
@@ -1478,7 +1679,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             placeholder = '\uE004'
         )
         if (ok) {
-            AudioNotePlayer.onStateChanged = { editor.postInvalidateOnAnimation() }
+            AudioNotePlayer.onStateChanged = { editor.postInvalidateOnAnimation(); updateAudioTicker() }
             android.widget.Toast.makeText(this, "录音已保存并插入（${res.durationMs / 1000}秒）", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -1514,7 +1715,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 placeholder = '\uE004'
             )
             if (ok) {
-                AudioNotePlayer.onStateChanged = { editor.postInvalidateOnAnimation() }
+                AudioNotePlayer.onStateChanged = { editor.postInvalidateOnAnimation(); updateAudioTicker() }
                 android.widget.Toast.makeText(this, "已插入音频", android.widget.Toast.LENGTH_SHORT).show()
             }
         } catch (t: Throwable) {
@@ -1708,6 +1909,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             density = d
         )
         editor.setArticle(article)
+        editor.startTextAppearAnimation()
         var ambCfg = AmbientAudioStore.load(this, noteId)
         if (ambCfg.path.isNotBlank() && File(ambCfg.path).exists() &&
             Settings.ambientAutoPlayOnOpen() && !ambCfg.enabled) {
@@ -2118,6 +2320,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         try { gifLayer?.onPause() } catch (_: Throwable) {}
         flushSave()
         AudioNotePlayer.stop()
+        audioTickRunnable?.let { audioTickHandler.removeCallbacks(it) }
+        audioTickRunnable = null
         videoLayer?.onPause()
         super.onPause()
     }

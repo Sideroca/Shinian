@@ -74,11 +74,31 @@ class EditorPanelController(
         val spec = tools.firstOrNull { it.id == id } ?: return false
         val actionId = spec.actionId ?: return false
         val s = getSession() ?: return false
-        val useArg = arg ?: if (spec.argRequiredOnTap) normalizeArg(actionId, spec.defaultArg.orEmpty()) else null
+        val useArg = arg ?: if (spec.argRequiredOnTap) normalizeArg(actionId, defaultArgFor(spec)) else null
         val ok = registry.execute(actionId, s, useArg)
         if (ok) onChanged()
         refresh()
         return ok
+    }
+
+    /** 按钮持久化默认参数：已保存优先；B/I 兼容旧 Settings.boldWeight/italicSkew。 */
+    private fun defaultArgFor(spec: PanelToolSpec): String {
+        val saved = try { Settings.toolDefaultArg(spec.id) } catch (_: Throwable) { null }
+        if (!saved.isNullOrBlank()) return saved
+        return when (spec.actionId) {
+            EditorActionIds.BOLD -> Settings.boldWeight().toString()
+            EditorActionIds.ITALIC -> Settings.italicSkew().toString()
+            else -> spec.defaultArg ?: ""
+        }
+    }
+
+    private fun saveDefaultArg(spec: PanelToolSpec, arg: String) {
+        try { Settings.setToolDefaultArg(spec.id, arg) } catch (_: Throwable) {}
+        when (spec.actionId) {
+            EditorActionIds.BOLD -> arg.toFloatOrNull()?.let { try { Settings.setBoldWeight(it) } catch (_: Throwable) {} }
+            EditorActionIds.ITALIC -> arg.toFloatOrNull()?.let { try { Settings.setItalicSkew(it) } catch (_: Throwable) {} }
+            else -> {}
+        }
     }
 
     private fun handleTap(spec: PanelToolSpec) {
@@ -88,7 +108,14 @@ class EditorPanelController(
             return
         }
         if (spec.argRequiredOnTap) {
-            showParamDialog(spec, spec.defaultArg ?: "")
+            showParamDialog(spec, defaultArgFor(spec))
+            return
+        }
+        // B / I：选中文字已加粗/斜体 -> 点按关闭；未加粗 -> 点按使用持久化默认值
+        if (actionId == EditorActionIds.BOLD || actionId == EditorActionIds.ITALIC) {
+            val st = getSession()?.styleAtSelectionStart() ?: return
+            val already = if (actionId == EditorActionIds.BOLD) st.bold > 0f else st.italicSkew > 0f
+            if (already) execute(spec, null) else execute(spec, defaultArgFor(spec))
             return
         }
         execute(spec, null)
@@ -102,7 +129,7 @@ class EditorPanelController(
         }
         val action = registry.get(actionId) ?: return
         if (action.longPressDescription != null) {
-            showParamDialog(spec, spec.defaultArg ?: "")
+            showParamDialog(spec, defaultArgFor(spec))
         }
     }
 
@@ -126,53 +153,64 @@ class EditorPanelController(
                     return
                 }
                 EditorActionIds.BOLD -> {
+                    val def = (defaultArgFor(spec).toFloatOrNull() ?: Settings.boldWeight()).coerceIn(0.1f, 1.6f)
                     val cur = s.styleAtSelectionStart().bold
-                    val init = ((if (cur > 0f) cur else Settings.boldWeight().coerceAtLeast(0.1f)) * 100f).toInt().coerceIn(10, 160)
-                    showSliderCard(act, "加粗力度", 10, 160, init, { String.format("%.2f", it / 100f) }) { v ->
-                        execute(spec, (v / 100f).toString())
-                    }
+                    val init = ((if (cur > 0f) cur else def) * 100f).toInt().coerceIn(10, 160)
+                    val defInit = (def * 100f).toInt().coerceIn(10, 160)
+                    showSliderCard(act, "加粗力度", 10, 160, init, { String.format("%.2f", it / 100f) },
+                        { v -> execute(spec, (v / 100f).toString()) },
+                        defInit, { v -> saveDefaultArg(spec, (v / 100f).toString()) })
                     return
                 }
                 EditorActionIds.ITALIC -> {
+                    val def = (defaultArgFor(spec).toFloatOrNull() ?: Settings.italicSkew()).coerceIn(0.05f, 0.8f)
                     val cur = s.styleAtSelectionStart().italicSkew
-                    val init = ((if (cur > 0f) cur else 0.28f) * 100f).toInt().coerceIn(5, 80)
-                    showSliderCard(act, "斜体倾斜", 5, 80, init, { String.format("%.2f", it / 100f) }) { v ->
-                        execute(spec, (v / 100f).toString())
-                    }
+                    val init = ((if (cur > 0f) cur else def) * 100f).toInt().coerceIn(5, 80)
+                    val defInit = (def * 100f).toInt().coerceIn(5, 80)
+                    showSliderCard(act, "斜体倾斜", 5, 80, init, { String.format("%.2f", it / 100f) },
+                        { v -> execute(spec, (v / 100f).toString()) },
+                        defInit, { v -> saveDefaultArg(spec, (v / 100f).toString()) })
                     return
                 }
                 EditorActionIds.ALPHA -> {
-                    val init = s.styleAtSelectionStart().alpha.coerceIn(0, 255)
-                    showSliderCard(act, "文字透明度", 0, 255, init, { "$it / 255" }) { v ->
-                        execute(spec, v.toString())
-                    }
+                    val def = (defaultArgFor(spec).toIntOrNull() ?: 180).coerceIn(0, 255)
+                    val cur = s.styleAtSelectionStart().alpha.coerceIn(0, 255)
+                    val init = if (cur != 255) cur else def
+                    showSliderCard(act, "文字透明度", 0, 255, init, { "$it / 255" },
+                        { v -> execute(spec, v.toString()) },
+                        def, { v -> saveDefaultArg(spec, v.toString()) })
                     return
                 }
                 EditorActionIds.QUOTE -> {
+                    val def = (defaultArgFor(spec).toIntOrNull() ?: 16).coerceIn(4, 200)
                     val cur = s.styleAtSelectionStart().quoteIndent
-                    val init = (if (cur > 0f) cur else 16f).toInt().coerceIn(4, 200)
-                    showSliderCard(act, "引用缩进", 4, 200, init, { "$it px" }) { v ->
-                        execute(spec, v.toString())
-                    }
+                    val init = (if (cur > 0f) cur else def.toFloat()).toInt().coerceIn(4, 200)
+                    showSliderCard(act, "引用缩进", 4, 200, init, { "$it px" },
+                        { v -> execute(spec, v.toString()) },
+                        def, { v -> saveDefaultArg(spec, v.toString()) })
                     return
                 }
                 EditorActionIds.PARA_GAP -> {
+                    val def = (defaultArgFor(spec).toIntOrNull() ?: 6).coerceIn(-60, 120)
                     val cur = s.styleAtSelectionStart().paragraphGapPx.toInt().coerceIn(-60, 120)
-                    showSliderCard(act, "段距额外像素", -60, 120, cur, { "$it px" }) { v ->
-                        execute(spec, v.toString())
-                    }
+                    val init = if (cur != 0) cur else def
+                    showSliderCard(act, "段距额外像素", -60, 120, init, { "$it px" },
+                        { v -> execute(spec, v.toString()) },
+                        def, { v -> saveDefaultArg(spec, v.toString()) })
                     return
                 }
                 EditorActionIds.SIZE_DOWN -> {
-                    showSliderCard(act, "缩小比例", 50, 99, 90, { String.format("×%.2f", it / 100f) }) { v ->
-                        execute(spec, (v / 100f).toString())
-                    }
+                    val def = ((defaultArgFor(spec).toFloatOrNull() ?: 0.9f) * 100f).toInt().coerceIn(50, 99)
+                    showSliderCard(act, "缩小比例", 50, 99, def, { String.format("×%.2f", it / 100f) },
+                        { v -> execute(spec, (v / 100f).toString()) },
+                        def, { v -> saveDefaultArg(spec, (v / 100f).toString()) })
                     return
                 }
                 EditorActionIds.SIZE_UP -> {
-                    showSliderCard(act, "放大比例", 101, 200, 112, { String.format("×%.2f", it / 100f) }) { v ->
-                        execute(spec, (v / 100f).toString())
-                    }
+                    val def = ((defaultArgFor(spec).toFloatOrNull() ?: 1.12f) * 100f).toInt().coerceIn(101, 200)
+                    showSliderCard(act, "放大比例", 101, 200, def, { String.format("×%.2f", it / 100f) },
+                        { v -> execute(spec, (v / 100f).toString()) },
+                        def, { v -> saveDefaultArg(spec, (v / 100f).toString()) })
                     return
                 }
             }
@@ -181,7 +219,7 @@ class EditorPanelController(
             val box = EditorUiKit.box(act)
             box.addView(EditorUiKit.title(act, spec.label))
             if (!spec.paramHint.isNullOrBlank()) box.addView(EditorUiKit.hint(act, spec.paramHint ?: ""))
-            val input = EditorUiKit.field(act, initial, spec.paramHint ?: "参数")
+            val input = EditorUiKit.field(act, initial.ifBlank { defaultArgFor(spec) }, spec.paramHint ?: "参数")
             box.addView(input, android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
                 android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
@@ -241,12 +279,22 @@ class EditorPanelController(
         max: Int,
         initial: Int,
         fmt: (Int) -> String,
-        onApply: (Int) -> Unit
+        onApply: (Int) -> Unit,
+        defaultInitial: Int? = null,
+        onDefaultChange: ((Int) -> Unit)? = null
     ) {
         var chosen = initial
+        var defaultVal = defaultInitial ?: initial
         val box = EditorUiKit.box(act)
         box.addView(EditorUiKit.title(act, title))
-        box.addView(EditorUiKit.sliderRow(act, title, min, max, initial, fmt) { chosen = it })
+        box.addView(EditorUiKit.sliderRow(act, "当前值", min, max, initial, fmt) { chosen = it })
+        if (defaultInitial != null) {
+            box.addView(EditorUiKit.sliderRow(act, "默认值", min, max, defaultInitial, fmt) { def ->
+                defaultVal = def
+                onDefaultChange?.invoke(def)
+            })
+            box.addView(EditorUiKit.hint(act, "「当前值」只应用到这次选中的文字；「默认值」会被记住，下次点按按钮或打开卡片时使用。"))
+        }
         var popup: android.widget.PopupWindow? = null
         val row = android.widget.LinearLayout(act).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
@@ -268,12 +316,21 @@ class EditorPanelController(
     private fun showPaperCard(act: android.app.Activity, initialColor: Int, initialHeight: Int) {
         val s = getSession() ?: return
         val st = s.styleAtSelectionStart()
-        var chosenColor = st.paperColor ?: initialColor
-        var chosenHeight = st.paperHeightPct.coerceIn(10, 100)
         val spec = tools.firstOrNull { it.actionId == EditorActionIds.PAPER } ?: return
+        val saved = defaultArgFor(spec).split(',').map { it.trim() }
+        val defColor = saved.getOrNull(0)?.toLongOrNull()?.toInt() ?: initialColor
+        val defHeight = (saved.getOrNull(1)?.toIntOrNull() ?: initialHeight).coerceIn(10, 100)
+        var defaultColor = defColor
+        var defaultHeight = defHeight
+        var chosenColor = st.paperColor ?: defColor
+        var chosenHeight = if (st.paperColor != null) st.paperHeightPct.coerceIn(10, 100) else defHeight
         val box = EditorUiKit.box(act)
         box.addView(EditorUiKit.title(act, "纸底"))
-        box.addView(EditorUiKit.sliderRow(act, "纸底高度", 10, 100, chosenHeight, { "$it%" }) { chosenHeight = it })
+        box.addView(EditorUiKit.sliderRow(act, "当前高度", 10, 100, chosenHeight, { "$it%" }) { chosenHeight = it })
+        box.addView(EditorUiKit.sliderRow(act, "默认高度", 10, 100, defHeight, { "$it%" }) { v ->
+            defaultHeight = v
+            saveDefaultArg(spec, "$defaultColor,$defaultHeight")
+        })
         val colorLabel = EditorUiKit.chip(act, "纸底颜色：点击选择") {
             EditorUiKit.showColorPalette(act, "纸底颜色") { c ->
                 chosenColor = if (c == 0) Settings.paperColor("note") else c
@@ -283,13 +340,20 @@ class EditorPanelController(
             android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
             android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = EditorUiKit.dp(act, 6f) })
+        box.addView(EditorUiKit.chip(act, "把当前颜色设为默认") {
+            defaultColor = chosenColor
+            saveDefaultArg(spec, "$defaultColor,$defaultHeight")
+        }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = EditorUiKit.dp(act, 6f) })
         var popup: android.widget.PopupWindow? = null
         val row = android.widget.LinearLayout(act).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.END
             setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
         }
-        row.addView(EditorUiKit.chip(act, "清除") {
+        row.addView(EditorUiKit.chip(act, "去纸底") {
             applyActionById(EditorActionIds.CLEAR_PAPER, null)
             popup?.dismiss()
         })

@@ -50,8 +50,27 @@ object ArticleLayout {
         val docIndex = streamsForPage.withIndex().associate { it.value.id to it.index }
 
         val regionByStream = HashMap<StreamId, TextRegion>()
+        // 弹性恢复：流首次排版所在的区域矩形（home）；媒体不再遮挡该矩形时优先回到这里，
+        // 只有 home 被媒体覆盖时才按锚点落到当前可用区域（临时挤压/换栏）。
+        val gapPad = config.textMediaGapPx.coerceAtLeast(0f)
+        val vPad = config.mediaVerticalPad.coerceAtLeast(0f)
+        fun homeBlocked(h: com.sideroca.shinian.core.model.StreamHome): Boolean {
+            val hx1 = h.x1.coerceAtMost(config.contentWidth)
+            val hx0 = h.x0.coerceIn(0f, config.contentWidth)
+            if (hx1 <= hx0 + 0.5f) return true
+            return mediaRects.any { m ->
+                (m.x1 + gapPad) > hx0 + 0.01f && (m.x0 - gapPad) < hx1 - 0.01f &&
+                    (m.y1 + vPad) > h.y0 + 0.01f && (m.y0 - vPad) < h.y1 - 0.01f
+            }
+        }
         for (stream in streamsForPage) {
-            val region = TextRegions.pickRegion(regions, stream.anchor)
+            val h = stream.home
+            val homeRegion = if (h != null && !homeBlocked(h)) {
+                val x0 = h.x0.coerceIn(0f, config.contentWidth)
+                val x1 = h.x1.coerceIn(0f, config.contentWidth)
+                if (x1 > x0 + 0.5f) TextRegion(x0, x1, h.y0.coerceAtLeast(0f), h.y1) else null
+            } else null
+            val region = homeRegion ?: TextRegions.pickRegion(regions, stream.anchor)
             if (region == null) {
                 issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
             } else {
@@ -173,7 +192,10 @@ object ArticleLayout {
         // 没有任何文字流认领的空区域：给每个空区域一个合成空流，让点击空白能落虚拟光标；
         // 用户第一次输入时 EditorSession 才会按该区域锚点真正创建 TextStream。
         val claimed = regionByStream.values.toSet()
-        val synthetic = regions.filter { it !in claimed }.map { r ->
+        fun overlapsClaimed(r: TextRegion): Boolean = claimed.any { c ->
+            c.x1 > r.x0 + 0.5f && c.x0 < r.x1 - 0.5f && c.y1 > r.y0 + 0.5f && c.y0 < r.y1 - 0.5f
+        }
+        val synthetic = regions.filter { !overlapsClaimed(it) }.map { r ->
             val sid = StreamId("__empty_${pageIndex}_${r.x0.toInt()}_${r.y0.toInt()}_${r.x1.toInt()}")
             StreamLayoutResult(sid, r, emptyList())
         }

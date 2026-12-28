@@ -218,10 +218,10 @@ object EditorUiKit {
             try {
                 val wi = ViewCompat.getRootWindowInsets(a)
                 if (wi != null) {
+                    // 卡片始终以整个屏幕（扣除系统栏，不扣键盘）为中心，避免键盘弹出时把卡片顶到屏幕顶端
                     val sys = wi.getInsets(WindowInsetsCompat.Type.systemBars())
-                    val ime = wi.getInsets(WindowInsetsCompat.Type.ime())
                     topIn = sys.top; leftIn = sys.left; rightIn = sys.right
-                    bottomIn = maxOf(sys.bottom, ime.bottom)
+                    bottomIn = sys.bottom
                 }
             } catch (_: Throwable) {}
             val visTop = topIn

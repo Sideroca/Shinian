@@ -26,18 +26,6 @@
             android:name=".FolderActivity"
             android:exported="false" />
 
-        <activity
-            android:name=".EditActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-
-
-        <!-- B 方案新编辑器（FlowLayout） -->
-        <activity
-            android:name=".FlowEditActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-
         <!-- 终局编辑器（新架构：多文字流/完整光标/自定义输入法桥） -->
         <activity
             android:name=".editor.FinalEditActivity"

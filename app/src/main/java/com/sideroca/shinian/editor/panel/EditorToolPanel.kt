@@ -110,7 +110,8 @@ class EditorToolPanel @JvmOverloads constructor(
             }
         }
         if (::grip.isInitialized) {
-            (grip.getChildAt(0)?.background as? GradientDrawable)?.setColor(withAlpha(inkColor, 90))
+            // 把手颜色跟随 64 主题的 accent 槽（也受主题混搭 accent 覆盖控制），不再固定灰
+            (grip.getChildAt(0)?.background as? GradientDrawable)?.setColor(withAlpha(accentColor, 155))
         }
     }
 
@@ -135,18 +136,16 @@ class EditorToolPanel @JvmOverloads constructor(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(24f))
             isClickable = true
             isFocusable = false
-            setPadding(0, dp(2f), 0, 0)
         }
         val handle = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(2f).toFloat()
-                setColor(withAlpha(inkColor, 90))
+                setColor(withAlpha(accentColor, 155))
             }
         }
-        grip.addView(handle, FrameLayout.LayoutParams(dp(36f), dp(4f), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(2f)
-        })
+        // 居中放在 24dp 把手区域（之前用 TOP+margin 导致偏上不居中）
+        grip.addView(handle, FrameLayout.LayoutParams(dp(36f), dp(4f), Gravity.CENTER))
         grip.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -211,10 +210,14 @@ class EditorToolPanel @JvmOverloads constructor(
             isHorizontalScrollBarEnabled = false
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         }
         pageHost = LinearLayout(context).apply {
             orientation = HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
@@ -424,6 +427,8 @@ class EditorToolPanel @JvmOverloads constructor(
             orientation = VERTICAL
             layoutParams = LinearLayout.LayoutParams(pageWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
             setPadding(0, dp(2f), 0, dp(2f))
+            clipChildren = false
+            clipToPadding = false
         }
         val cellH = gridCellHeight()
         for (chunk in list.chunked(columns)) {
@@ -432,6 +437,8 @@ class EditorToolPanel @JvmOverloads constructor(
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
                 isFocusable = false
+                clipChildren = false
+                clipToPadding = false
                 onPullDown = { setDrawerOpen(false) }
             }
             for ((i, spec) in chunk.withIndex()) {
@@ -543,17 +550,20 @@ class EditorToolPanel @JvmOverloads constructor(
             private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
             private fun clearTarget() {
-                targetView?.let { tv -> tv.alpha = 1f }
+                targetView?.let { tv ->
+                    tv.animate().cancel()
+                    tv.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(110).start()
+                }
                 targetView = null
             }
 
             private fun findTarget(rawX: Float, rawY: Float): Pair<String, TextView>? {
-                val loc = IntArray(2)
+                val rect = android.graphics.Rect()
                 for (tv in allButtons) {
                     val s = tv.tag as? String ?: continue
-                    if (s == spec.id || tv.visibility != View.VISIBLE || !tv.isShown) continue
-                    tv.getLocationOnScreen(loc)
-                    if (rawX >= loc[0] && rawX <= loc[0] + tv.width && rawY >= loc[1] && rawY <= loc[1] + tv.height) {
+                    if (s == spec.id || tv.visibility != View.VISIBLE || !tv.isShown || tv === v) continue
+                    if (!tv.getGlobalVisibleRect(rect)) continue
+                    if (rawX >= rect.left && rawX <= rect.right && rawY >= rect.top && rawY <= rect.bottom) {
                         return s to tv
                     }
                 }
@@ -569,7 +579,10 @@ class EditorToolPanel @JvmOverloads constructor(
                         val r = Runnable {
                             if (!moved && !dragging) {
                                 dragging = true
+                                // 拖拽排序开始：禁止父级 FormatRow 上拉/下拉抽屉与 HorizontalScrollView 横滑拦截触摸
+                                view.parent?.requestDisallowInterceptTouchEvent(true)
                                 view.alpha = 0.72f
+                                view.translationZ = dp(10f).toFloat()
                                 try { view.animate().scaleX(1.08f).scaleY(1.08f).setDuration(80).start() } catch (_: Throwable) {}
                                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                             }
@@ -596,7 +609,10 @@ class EditorToolPanel @JvmOverloads constructor(
                                 targetId = hit?.first
                                 if (hit != null) {
                                     targetView = hit.second
-                                    hit.second.alpha = 0.45f
+                                    // 挤压动画：目标按钮被拖拽按钮压到时轻微缩小+变淡，离开回弹
+                                    hit.second.animate().cancel()
+                                    hit.second.animate().scaleX(0.90f).scaleY(0.90f).alpha(0.50f)
+                                        .setDuration(90).start()
                                 }
                             }
                         }
@@ -611,6 +627,8 @@ class EditorToolPanel @JvmOverloads constructor(
                         view.alpha = 1f
                         view.translationX = 0f
                         view.translationY = 0f
+                        view.translationZ = 0f
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
                         view.animate().scaleX(1f).scaleY(1f).setDuration(60).start()
                         clearTarget()
                         if (e.actionMasked == MotionEvent.ACTION_UP) {

@@ -1114,7 +1114,7 @@ class CustomStyleActivity : AppCompatActivity() {
         body.addView(label)
         body.addView(seek)
         val hint = TextView(this).apply {
-            text = "控制笔记编辑页底部整排按钮与抽屉离屏幕底边的距离：默认 50dp，可自由上调或下调（0–160dp）。修改后返回笔记即生效。"
+            text = "控制笔记编辑页底部整排按钮与抽屉离底边的距离：默认 50dp，可自由上调或下调（0–160dp）。键盘弹出时操作栏会自动紧贴键盘上沿、不保留这段空隙；此项只在键盘收起时生效。"
             textSize = 12f
             setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
             setPadding(0, dp(2f), 0, dp(12f))
@@ -1274,7 +1274,7 @@ class CustomStyleActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(14f) })
         offsetWrap.addView(offsetEdit("上下偏移 ", Settings.homeAudioIconOffsetYDp()) { Settings.setHomeAudioIconOffsetYDp(it) })
         body.addView(offsetWrap)
-        body.addView(hint("位置偏移单位 dp：负数向左/向上，正数向右/向下。默认左右 -15、上下 -15（比原来左、上各 15）。无硬性小范围限制。"))
+        body.addView(hint("位置偏移单位 dp：负数向左/向上，正数向右/向下。默认左右 -15、上下 -15（首页默认位置另外左移 20px、上移 30px）。无硬性小范围限制。"))
         body.addView(hint("首页单击屏幕后右侧出现的声音按钮使用这个图标；A4/m2/m3 为内置可选，自定义支持 PNG/JPG/GIF/动态 WebP/APNG。已抠掉原图圆圈底，保留音波。"))
         refreshHomeAudioChips()
         updateHomeAudioState()
@@ -1321,6 +1321,31 @@ class CustomStyleActivity : AppCompatActivity() {
         })
         body.addView(alphaLabel)
         body.addView(seek)
+        // 图标停留时间：默认 1.2 秒后自动隐藏；0 = 常驻
+        val showMs0 = Settings.videoSoundIconShowMs()
+        val showLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            setPadding(0, dp(8f), 0, 0)
+            text = "图标显示停留时间 · " + (if (showMs0 <= 0) "常驻" else String.format(java.util.Locale.US, "%.1f 秒", showMs0 / 1000f))
+        }
+        val showSeek = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = (showMs0 / 100).coerceIn(0, 100)
+        }
+        showSeek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val ms = progress * 100
+                Settings.setVideoSoundIconShowMs(ms)
+                showLabel.text = "图标显示停留时间 · " + (if (ms <= 0) "常驻" else String.format(java.util.Locale.US, "%.1f 秒", ms / 1000f))
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        body.addView(showLabel)
+        body.addView(showSeek)
+        body.addView(hint("默认 1.2 秒后自动隐藏声音图标（隐藏后右下角/所选角落的 44dp 隐形热区仍可点）；调到 0 = 常驻显示。"))
         // 隐形热区/图标位置：四角可选
         val cornerLabel = TextView(this).apply {
             text = "声音热区/图标位置"
@@ -1426,7 +1451,7 @@ class CustomStyleActivity : AppCompatActivity() {
         })
         body.addView(soundLimitLabel)
         body.addView(soundLimitBar)
-        body.addView(hint("同一篇笔记里视频超过播放上限时，排在后面的视频显示静态帧不播放；超过有声上限的视频照常播放但自动静音。默认同时播放 4 个、同时有声 1 个。"))
+        body.addView(hint("同一篇笔记里视频超过播放上限时，排在后面的视频显示静态帧不播放；超过有声上限的视频照常播放但自动静音。默认同时播放 8 个、同时有声 8 个（均允许自动多路同时播放声音）。"))
         updateVideoSoundState()
     }
 

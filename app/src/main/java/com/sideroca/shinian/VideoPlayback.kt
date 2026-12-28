@@ -11,7 +11,7 @@ import java.util.HashMap
  * 职责边界：
  *  - Session 持有 MediaPlayer、进度、播放状态、视频宽高；不依赖 Activity 生命周期。
  *  - Surface 通过 bind(owner, surface) 换绑：换页时只换 Surface，不重建播放器、不断音频。
- *  - AudioPolicy：同一时间只有 activeAudioOwner 这一个 session 出声，其余静音。
+ *  - AudioPolicy：支持多个 session 同时出声（audibleOwners）；旧页面的 setActiveAudio 仍保持独占语义。
  *  - 页面的取景矩阵仍由页面用 VideoMatrixMath + Session 的 videoW/videoH 计算。
  *
  * owner 约定：
@@ -40,23 +40,41 @@ object VideoPlayback {
     }
 
     private val sessions = HashMap<String, Session>()
-    private var activeAudioOwner: String? = null
+    /** 当前允许出声的 owner 集合：支持多个视频/卡片同时播放声音。 */
+    private val audibleOwners = HashSet<String>()
     private var appPaused = false
     private var seq = 0L
 
-    fun isActiveAudio(owner: String): Boolean = activeAudioOwner == owner
+    fun isActiveAudio(owner: String): Boolean = owner in audibleOwners
 
-    /** 设置唯一出声的会话；null = 全部静音 */
+    /** 兼容旧编辑器的独占语义：只让一个 owner 出声；null = 全部静音 */
     fun setActiveAudio(owner: String?) {
-        if (activeAudioOwner == owner) return
-        activeAudioOwner = owner
+        audibleOwners.clear()
+        if (owner != null) audibleOwners.add(owner)
         applyVolumes()
     }
+
+    /** 多路同时出声：单独设置某个 owner 是否出声，不影响其他 owner。 */
+    fun setOwnerAudible(owner: String, audible: Boolean) {
+        val changed = if (audible) audibleOwners.add(owner) else audibleOwners.remove(owner)
+        if (changed) applyVolumes()
+    }
+
+    /** 多路同时出声：直接给定全部可出声 owner 集合。 */
+    fun setAudibleOwners(owners: Collection<String>) {
+        val next = owners.toHashSet()
+        if (next == audibleOwners) return
+        audibleOwners.clear()
+        audibleOwners.addAll(next)
+        applyVolumes()
+    }
+
+    fun audibleOwnerSnapshot(): Set<String> = audibleOwners.toHashSet()
 
     private fun applyVolumes() {
         for (s in sessions.values) {
             try {
-                val v = if (s.owner == activeAudioOwner) 1f else 0f
+                val v = if (s.owner in audibleOwners) 1f else 0f
                 s.player.setVolume(v, v)
             } catch (_: Throwable) {
             }
@@ -150,7 +168,7 @@ object VideoPlayback {
         val key = sessions.entries.firstOrNull { it.value === s }?.key
         if (key != null) {
             sessions.remove(key)
-            if (activeAudioOwner == key) activeAudioOwner = null
+            audibleOwners.remove(key)
         }
         destroySession(s)
     }
@@ -321,7 +339,8 @@ object VideoPlayback {
         s.owner = toOwner
         s.token = -1L
         sessions[toOwner] = s
-        if (activeAudioOwner == fromOwner) activeAudioOwner = toOwner
+        if (audibleOwners.remove(fromOwner)) audibleOwners.add(toOwner)
+        applyVolumes()
         return true
     }
 
@@ -330,7 +349,7 @@ object VideoPlayback {
         val s = sessions[owner] ?: return
         if (token != null && s.token != token) return
         sessions.remove(owner)
-        if (activeAudioOwner == owner) activeAudioOwner = null
+        audibleOwners.remove(owner)
         destroySession(s)
     }
 
@@ -347,6 +366,6 @@ object VideoPlayback {
     fun releaseAll() {
         val keys = sessions.keys.toList()
         for (k in keys) release(k, null)
-        activeAudioOwner = null
+        audibleOwners.clear()
     }
 }

@@ -46,7 +46,7 @@ class AiProviderAdapterTest {
         assertTrue(ProviderPresets.custom.levels.isEmpty())
 
         val fromPreset = AiProviderConfig.fromPreset(ProviderPresets.deepseek, apiKey = "k")
-        assertEquals("deepseek-v4.1-flash-expires-on-0910", fromPreset.model)
+        assertEquals("deepseek-flash", fromPreset.model)
         assertEquals("off", fromPreset.thinkingLevel)
         assertEquals("deepseek", fromPreset.providerId)
     }

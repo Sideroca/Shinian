@@ -122,6 +122,9 @@ data class MediaPlacement(
 /** 锚点是页内坐标中的一个取样点，用来在媒体切出的区域里认出这条文字流。 */
 data class StreamAnchor(val x: Float, val y: Float)
 
+/** 文字流的弹性原位置（首次排版时它所在的区域矩形）；媒体不再遮挡该区域时回到这里。 */
+data class StreamHome(val x0: Float, val x1: Float, val y0: Float, val y1: Float)
+
 /**
  * 一条文字流 = 某块文字区域自己的写作序列。
  * [blockIds] 只是引用；文字内容仍在 Article.blocks 里，不复制一份。
@@ -130,7 +133,9 @@ data class TextStream(
     val id: StreamId,
     val pageIndex: Int,
     val anchor: StreamAnchor,
-    val blockIds: List<BlockId> = emptyList()
+    val blockIds: List<BlockId> = emptyList(),
+    /** 弹性原区域：媒体临时挤压时保留；媒体最终不遮挡此区域时优先回到这里。 */
+    val home: StreamHome? = null
 )
 
 /**

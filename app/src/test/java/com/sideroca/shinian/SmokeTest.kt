@@ -47,7 +47,7 @@ class SmokeTest {
         val app = RuntimeEnvironment.getApplication()
         Repo.init(app)
         val id = Repo.create("剧情")
-        val intent = Intent(app, EditActivity::class.java).putExtra("id", id)
-        Robolectric.buildActivity(EditActivity::class.java, intent).setup()
+        val intent = Intent(app, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", id)
+        Robolectric.buildActivity(com.sideroca.shinian.editor.FinalEditActivity::class.java, intent).setup()
     }
 }

@@ -175,7 +175,7 @@ class VideoCropActivity : AppCompatActivity() {
     }
 
     private fun decodeFirstFrame(path: String) {
-        val b: Bitmap? = try {
+        var b: Bitmap? = try {
             val mmr = android.media.MediaMetadataRetriever()
             try {
                 mmr.setDataSource(path)
@@ -189,8 +189,31 @@ class VideoCropActivity : AppCompatActivity() {
         } catch (_: Throwable) {
             null
         }
+        // GIF / 动态 WebP / APNG：没有视频轨道，取第一帧做取景预览（保存时只存 focus/zoom，原动画保留）
         if (b == null) {
-            Toast.makeText(this, "无法读取视频画面", Toast.LENGTH_SHORT).show()
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    val src = android.graphics.ImageDecoder.createSource(java.io.File(path))
+                    b = android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                        val longSide = maxOf(info.size.width, info.size.height).coerceAtLeast(1)
+                        if (longSide > 2048) {
+                            val sc = 2048f / longSide
+                            decoder.setTargetSize(
+                                (info.size.width * sc).toInt().coerceAtLeast(1),
+                                (info.size.height * sc).toInt().coerceAtLeast(1)
+                            )
+                        }
+                    }
+                } else {
+                    b = android.graphics.BitmapFactory.decodeFile(path)
+                }
+            } catch (_: Throwable) {
+                b = null
+            }
+        }
+        if (b == null) {
+            Toast.makeText(this, "无法读取画面", Toast.LENGTH_SHORT).show()
             finish()
             return
         }

@@ -50,6 +50,8 @@ class EditorVideoLayer(
         private var appliedShape: MediaShape? = null
         private var appliedRadius = -1f
         private var soundIconKey: String? = null
+        private var soundIconVisible = false
+        private var hideIconRunnable: Runnable? = null
         private var videoW = 0
         private var videoH = 0
 
@@ -189,6 +191,29 @@ class EditorVideoLayer(
             updateSoundIcon()
         }
 
+        /** 短暂显示声音图标；默认 1.2 秒后自动隐藏（设置 0=常驻）。 */
+        fun flashSoundIcon() {
+            if (released) return
+            val ms = try { Settings.videoSoundIconShowMs() } catch (_: Throwable) { 1200 }.coerceAtLeast(0)
+            hideIconRunnable?.let { host.removeCallbacks(it) }
+            hideIconRunnable = null
+            if (ms <= 0) {
+                soundIconVisible = true
+                updateSoundIcon()
+                return
+            }
+            soundIconVisible = true
+            updateSoundIcon()
+            val r = Runnable {
+                if (!released) {
+                    soundIconVisible = false
+                    updateSoundIcon()
+                }
+            }
+            hideIconRunnable = r
+            host.postDelayed(r, ms.toLong().coerceAtLeast(100L))
+        }
+
         fun updateSoundIcon() {
             val alpha = try { Settings.videoSoundButtonAlpha() } catch (_: Throwable) { 85 }.coerceIn(0, 100)
             val muted = muteFlag || !audibleFlag
@@ -199,11 +224,11 @@ class EditorVideoLayer(
             val fileKey = if (customOk) "${customFile!!.absolutePath}:${customFile.length()}:${customFile.lastModified()}" else ""
             // 每次 sync（包括每帧移动视频）都会调用这里；状态没变绝不能 setImageResource，
             // 否则 ImageView.requestLayout 会触发 onLayout→sync→setImageResource 的无限布局循环（全 App 卡死）。
-            val key = "$alpha|$muted|$corner|$fileKey"
+            val key = "$alpha|$muted|$corner|$fileKey|$soundIconVisible"
             if (key == soundIconKey) return
             soundIconKey = key
             val iv = soundIcon
-            iv.visibility = if (alpha <= 0) View.INVISIBLE else View.VISIBLE
+            iv.visibility = if (alpha <= 0 || !soundIconVisible) View.INVISIBLE else View.VISIBLE
             iv.alpha = alpha / 100f
             var applied = false
             if (customOk) {
@@ -252,6 +277,8 @@ class EditorVideoLayer(
         fun release() {
             if (released) return
             released = true
+            hideIconRunnable?.let { host.removeCallbacks(it) }
+            hideIconRunnable = null
             releasePlayer()
             try { surface?.release() } catch (_: Throwable) {}
             surface = null
@@ -278,6 +305,7 @@ class EditorVideoLayer(
         }
         holders[id]?.applyMuted(muted)
         enforceLimits()
+        holders[id]?.flashSoundIcon()
     }
 
     fun isAudible(id: BlockId): Boolean = holders[id]?.audibleFlag == true
@@ -287,11 +315,11 @@ class EditorVideoLayer(
         return h.wantPlaying && !h.muteFlag && !h.audibleFlag
     }
 
-    /** 按设置限制同时播放/同时有声的视频数；默认播放上限 4、有声上限 1。 */
+    /** 按设置限制同时播放/同时有声的视频数；默认播放上限 8、有声上限 8（允许多路同时有声）。 */
     private fun enforceLimits() {
         if (holders.isEmpty()) return
-        val maxPlay = try { Settings.videoPlayLimit() } catch (_: Throwable) { 4 }.coerceAtLeast(1)
-        val maxSound = try { Settings.videoSoundLimit() } catch (_: Throwable) { 1 }.coerceAtLeast(0)
+        val maxPlay = try { Settings.videoPlayLimit() } catch (_: Throwable) { 8 }.coerceAtLeast(1)
+        val maxSound = try { Settings.videoSoundLimit() } catch (_: Throwable) { 8 }.coerceAtLeast(0)
         val base = if (order.isNotEmpty()) order.filter { holders.containsKey(it) } + holders.keys.filter { it !in order }
         else holders.keys.toList()
         val pref = preferredSoundId
@@ -374,6 +402,7 @@ class EditorVideoLayer(
             val lp = FrameLayout.LayoutParams(1, 1).apply { gravity = Gravity.TOP or Gravity.START }
             host.addView(container, lp)
             holder.apply(spec)
+            holder.flashSoundIcon()
         }
         enforceLimits()
     }
@@ -387,6 +416,7 @@ class EditorVideoLayer(
         resumed = true
         sync()
         enforceLimits()
+        holders.values.forEach { it.flashSoundIcon() }
     }
 
     fun release() {

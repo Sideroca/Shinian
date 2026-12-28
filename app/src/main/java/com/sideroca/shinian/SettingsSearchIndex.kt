@@ -1,6 +1,5 @@
 package com.sideroca.shinian
 
-import com.sideroca.shinian.editor.audio.AmbientAudioStore
 
 /** 设置项搜索索引：标题 + 关键词 + 本页滚动目标或子页面。 */
 data class SettingsSearchEntry(
@@ -18,6 +17,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry("卡片浓度", "外观", "卡片浓度 卡片透明度 卡片不透明度 卡片 浓度 透明 opacity", scrollText = "卡片浓度"),
         SettingsSearchEntry("壁纸边缘平移 / 滑条停留时间", "外观", "壁纸平移 平移速度 滑条停留 自动隐藏 声音按钮停留 边缘触发 长按时间", scrollText = "壁纸边缘平移"),
         SettingsSearchEntry("首页氛围音乐", "外观", "氛围音乐 首页音乐 背景音乐 音乐 声音 音量 ambient", scrollText = "首页氛围音乐"),
+        SettingsSearchEntry("首页声音按钮连线", "外观", "声音连线 拖拽连线 银线 连线 图片 自定义图片 线宽 粗细 光晕 参数 JSON 快捷连线", scrollText = "首页声音按钮连线"),
         SettingsSearchEntry("配色主题 · 64 套", "主题", "配色 主题 64套 颜色 皮肤 palette theme", activityClass = ThemeActivity::class.java),
         SettingsSearchEntry("主题混搭 · 色槽 / 按钮图片", "主题", "主题混搭 色槽 按钮图片 控件 覆盖 颜色 皮肤", activityClass = ThemeMixActivity::class.java),
         SettingsSearchEntry("色槽覆盖", "主题", "色槽 颜色 覆盖 主题色 6 11 个语义色", activityClass = ThemeMixActivity::class.java),
@@ -45,7 +45,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry("光标", "自定义外观", "光标 闪烁 动画 光标高度", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("音效", "自定义外观", "音效 点击音 声音效果", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("黑洞", "自定义外观", "黑洞 颜色 大小 位置 隐身 吞噬 吸积盘", activityClass = CustomStyleActivity::class.java),
-        SettingsSearchEntry("视频声音热区", "自定义外观", "视频 声音 热区 隐形 角落 透明度 图标 自定义图标", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("视频声音热区", "自定义外观", "视频 声音 热区 隐形 角落 透明度 图标 自定义图标 停留时间 自动隐藏 常驻 1.2秒", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("视频同时播放上限", "自定义外观", "同时播放 视频 上限 数量 4", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("视频同时有声上限", "自定义外观", "同时有声 声音上限 静音 抢占", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("首页声音图标", "自定义外观", "首页 声音 图标 A4 m2 m3 自定义 动图", activityClass = CustomStyleActivity::class.java),
@@ -53,14 +53,49 @@ object SettingsSearchIndex {
         SettingsSearchEntry("正文排版 · 行距 / 媒体上下距离", "自定义外观", "行距 媒体上下距离 正文排版 文字间距", activityClass = CustomStyleActivity::class.java)
     )
 
+    private data class PinyinHay(val compact: String, val initials: String, val syllables: String)
+
+    private val pinyinCache = HashMap<String, PinyinHay>()
+
+    @Suppress("NewApi")
+    private fun pinyinOf(text: String): PinyinHay {
+        synchronized(pinyinCache) { pinyinCache[text]?.let { return it } }
+        var out = PinyinHay("", "", "")
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val tr = android.icu.text.Transliterator.getInstance("Han-Latin")
+                val raw = tr.transliterate(text)
+                val normalized = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+                    .replace(Regex("\\p{M}+"), "")
+                    .lowercase()
+                val syll = normalized.replace(Regex("[^a-z0-9]+"), " ").trim()
+                val compact = syll.replace(" ", "")
+                val initials = syll.split(" ").filter { it.isNotEmpty() }.joinToString("") { it.first().toString() }
+                out = PinyinHay(compact, initials, syll)
+            }
+        } catch (_: Throwable) {}
+        synchronized(pinyinCache) { pinyinCache[text] = out }
+        return out
+    }
+
     fun search(query: String): List<SettingsSearchEntry> {
         val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return emptyList()
         return entries().mapNotNull { e ->
             val hay = (e.title + " " + e.category + " " + e.keywords).lowercase()
-            if (tokens.all { hay.contains(it) }) {
-                // 标题命中优先
-                val score = if (e.title.lowercase().contains(tokens.first())) 0 else 1
+            val py = if (tokens.any { it.any { c -> c in 'a'..'z' } }) pinyinOf(hay) else PinyinHay("", "", "")
+            val matched = tokens.all { t ->
+                hay.contains(t) || py.compact.contains(t) ||
+                    py.initials.contains(t) || py.syllables.contains(t)
+            }
+            if (matched) {
+                // 标题命中 / 拼音标题命中优先
+                val titleLower = e.title.lowercase()
+                val titlePy = if (tokens.any { it.any { c -> c in 'a'..'z' } }) pinyinOf(titleLower) else PinyinHay("", "", "")
+                val score = if (titleLower.contains(tokens.first()) ||
+                    titlePy.compact.contains(tokens.first()) ||
+                    titlePy.initials.contains(tokens.first())
+                ) 0 else 1
                 score to e
             } else null
         }.sortedWith(compareBy({ it.first }, { it.second.title })).map { it.second }
