@@ -225,11 +225,11 @@ object Settings {
         sp.edit().putInt("wall_pan_hold_ms", v.coerceIn(500, 4000)).apply()
     }
 
-    /** 单击屏幕后壁纸滑条/声音按钮停留多久（毫秒，默认 1000；可调 500–6000，步进 100） */
-    fun wallPanSliderMs(): Int = sp.getInt("wall_pan_slider_ms", 1000).coerceIn(500, 6000)
+    /** 单击屏幕后壁纸滑条/声音按钮停留多久（毫秒，默认 1000）。不设小范围限制：支持 0.1 秒甚至 100 秒以上。 */
+    fun wallPanSliderMs(): Int = sp.getInt("wall_pan_slider_ms", 1000).coerceAtLeast(0)
 
     fun setWallPanSliderMs(v: Int) {
-        sp.edit().putInt("wall_pan_slider_ms", v.coerceIn(500, 6000)).apply()
+        sp.edit().putInt("wall_pan_slider_ms", v.coerceAtLeast(0)).apply()
     }
 
     /** 壁纸取景横向位置：0=最左，0.5=居中，1=最右（按页面 target 独立） */

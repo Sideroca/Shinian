@@ -224,6 +224,9 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("配色主题 · 64 套", R.attr.cAccent) {
             startActivity(Intent(this, ThemeActivity::class.java))
         })
+        body.addView(entry("主题混搭 · 色槽覆盖 / 按钮图片", R.attr.cAccent) {
+            startActivity(Intent(this, ThemeMixActivity::class.java))
+        })
         body.addView(entry("文件夹按钮 · 形状 / 大小 / 颜色", R.attr.cInk) {
             startActivity(Intent(this, ButtonStyleActivity::class.java))
         })
@@ -656,19 +659,44 @@ class LookActivity : AppCompatActivity() {
             holdLabel.text = "长按触发时间：${fmtSec(ms)} 秒"
         }) { updatePanSpeedLabel() }
 
-        // 滑条停留时间
-        val slider0 = Settings.wallPanSliderMs()
-        val sliderLabel = makeLabel("临时滑条停留时间：${fmtSec(slider0)} 秒")
-        val sliderSeek = makeSeek((6000 - 500) / 100, (slider0 - 500) / 100)
+        // 滑条/声音按钮停留时间：不限制在 0.5–6 秒，允许 0.1 秒、100 秒以上，直接输入秒数
+        fun secText(ms: Int): String {
+            val v = ms / 1000.0
+            return if (kotlin.math.abs(v - v.toLong()) < 0.0001) v.toLong().toString() else String.format(java.util.Locale.CHINA, "%.2f", v)
+        }
+        val sliderLabel = makeLabel("滑条/声音按钮停留时间：${secText(Settings.wallPanSliderMs())} 秒")
         wrap.addView(sliderLabel, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8f) })
-        wrap.addView(sliderSeek)
-        Ratchet.attach(sliderSeek, 1, {
-            val ms = 500 + sliderSeek.progress.coerceIn(0, 55) * 100
-            Settings.setWallPanSliderMs(ms)
-            sliderLabel.text = "临时滑条停留时间：${fmtSec(ms)} 秒"
-        }) { updatePanSpeedLabel() }
+        val sliderInput = EditText(this).apply {
+            setText(secText(Settings.wallPanSliderMs()))
+            hint = "秒数，如 0.1 / 0.8 / 1 / 100"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            textSize = 14f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+            setHintTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+        }
+        sliderInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val sec = s?.toString()?.trim()?.toDoubleOrNull() ?: return
+                if (sec < 0.0) return
+                val ms = (sec * 1000.0).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()
+                Settings.setWallPanSliderMs(ms)
+                sliderLabel.text = "滑条/声音按钮停留时间：${secText(ms)} 秒"
+                updatePanSpeedLabel()
+            }
+        })
+        wrap.addView(sliderInput, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4f) })
+        wrap.addView(TextView(this).apply {
+            text = "没有 6 秒上限：可输入 0.1 秒，也可输入 100 秒以上；填 0 表示立即消失。"
+            textSize = 11.5f
+            setTextColor(sub)
+            setPadding(0, dp(4f), 0, 0)
+        })
 
         wrap.addView(TextView(this).apply {
             text = "首页空白处单击屏幕：如果当前壁纸确实有横向可移动内容，底部会出现一条临时滑条，左右拖动可调整壁纸位置；有可见卡片视频时右侧同时出现声音按钮，点一下静音/恢复。滑条和声音按钮停留设定时间后自动消失。原边缘长按平移仍保留：按住屏幕左/右边缘达到触发时间后，壁纸会慢慢露出横图两侧。0 = 关闭边缘自动平移。"

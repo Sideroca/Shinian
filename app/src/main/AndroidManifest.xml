@@ -49,6 +49,11 @@
             android:name=".editor.scene.FinalSceneActivity"
             android:exported="false" />
 
+        <!-- 主题混搭（64 配色 11 色槽 + 控件级图片覆盖） -->
+        <activity
+            android:name=".ThemeMixActivity"
+            android:exported="false" />
+
         <!-- 无限画布 MVP（Flow 块实验） -->
         <activity
             android:name=".InfiniteCanvasActivity"

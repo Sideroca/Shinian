@@ -3,6 +3,9 @@ package com.sideroca.shinian.editor.panel
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.AttributeSet
@@ -19,6 +22,7 @@ import com.sideroca.shinian.CenteredGlyphLabel
 import com.sideroca.shinian.R
 import com.sideroca.shinian.StrikeLabel
 import com.sideroca.shinian.core.action.EditorActionState
+import com.sideroca.shinian.editor.ui.SkinStore
 
 /**
  * 终局编辑器底部操作面板（独立模块）。
@@ -202,6 +206,27 @@ class EditorToolPanel @JvmOverloads constructor(
         refreshStates(emptyMap())
     }
 
+    private fun buttonBg(specId: String, selected: Boolean, fallbackRes: Int): Drawable? {
+        val skin = SkinStore.component(context, "editor.tool.$specId")
+        if (skin != null) {
+            val path = if (selected && skin.selectedImage.isNotEmpty()) skin.selectedImage else skin.normalImage
+            if (path.isNotEmpty()) {
+                try {
+                    val f = java.io.File(path)
+                    if (f.exists()) BitmapFactory.decodeFile(path)?.let { return BitmapDrawable(resources, it) }
+                } catch (_: Throwable) {}
+            }
+            if (selected && skin.normalImage.isNotEmpty()) {
+                // 只有普通态图片时，选中态仍用图片，只改文字色
+                try {
+                    val f = java.io.File(skin.normalImage)
+                    if (f.exists()) BitmapFactory.decodeFile(skin.normalImage)?.let { return BitmapDrawable(resources, it) }
+                } catch (_: Throwable) {}
+            }
+        }
+        return ContextCompat.getDrawable(context, fallbackRes)
+    }
+
     private fun makeButton(spec: PanelToolSpec): TextView {
         val single = spec.label.length == 1
         val v: TextView = when {
@@ -219,7 +244,7 @@ class EditorToolPanel @JvmOverloads constructor(
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             if (single) setPadding(0, 0, 0, dp(2f))
             else setPadding(dp(14f), 0, dp(14f), 0)
-            background = ContextCompat.getDrawable(context, R.drawable.bg_btn_line)
+            background = buttonBg(spec.id, false, R.drawable.bg_btn_line)
             isClickable = true
             isFocusable = false
             isFocusableInTouchMode = false
@@ -367,10 +392,7 @@ class EditorToolPanel @JvmOverloads constructor(
                     v.isEnabled = enabled
                     v.alpha = if (enabled) 1f else 0.32f
                     v.setTextColor(if (selected) accentColor else inkColor)
-                    v.background = ContextCompat.getDrawable(
-                        context,
-                        if (selected) R.drawable.bg_chip_on else R.drawable.bg_btn_line
-                    )
+                    v.background = buttonBg(spec.id, selected, if (selected) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
                 }
             }
         }
