@@ -1,99 +1,62 @@
 # 拾念 · AI 交接（当前状态 / 2026-12-29 B41）
 
-> 仓库 `/workspace/Shinian`；B41 / 2.6.4，versionCode 205。已获用户授权 push 到公开仓库 `git@github.com:Sideroca/Shinian.git`（main）。
-> 最新 APK：`/workspace/拾念-B41.apk`；本地下载服务 `http://127.0.0.1:8787/拾念-B41.apk`（serve_dl_once 进程常驻，不主动退）。
-> 构建：本地 Gradle `/workspace/.tools/gradle-8.9/bin/gradle`，JDK21，SDK `/workspace/.tools/android`；用 `tools/check.sh` 落日志；不要带 `--no-daemon`；不要并发 Gradle；`SmokeTest` 全量环境 aarch64 SQLite 报错非业务失败。
-> 云端：GitHub Actions `.github/workflows/android.yml` 自动打 debug APK（artifact `shinian-debug-apk`；4 核 Xeon 6975P-C/15GiB，缓存后 Build 步 ~14s）。Codespaces `.devcontainer/`（4 核 16GB，Debian bookworm + JDK17 + Android SDK35 + build-tools 34/35 + Gradle8.9 + sshd feature）：冷依赖构建 ~2m14s，无 build cache 的 clean 构建 53s，有缓存 clean 4s；用 `gh codespace ssh` 进入 `/workspaces/Shinian` 跑 `gradle :app:assembleDebug --console=plain`。注意 AGP 默认需要 build-tools 34.0.0，别只装 35。
-> **子代理规则（用户最新要求）**：AI 助手只可 `stop` 子代理，**不许 `rm`/delete 子代理会话**，删除只能由用户操作。`/workspace/工作区信息/05-子代理与消息总线.md` 与 `/workspace/rikkahub-子代理/README.md` 已按此修改（这两个文件不在 git）。
+> 仓库 `/workspace/Shinian`；B41 / 2.6.4，versionCode 205；当前 HEAD `dd24ecc`，已 push 到 `git@github.com:Sideroca/Shinian.git`（main），工作区干净。
+> 最新 APK：`/workspace/拾念-B41.apk`（21,849,976 bytes，MD5 `19a09ce825cbbb818ca5686dca0cf4b4`）；下载 `http://127.0.0.1:8787/拾念-B41.apk`（serve_dl_once 常驻）。
+> 云端：GitHub Actions `.github/workflows/android.yml` 自动构建 debug APK（artifact `shinian-debug-apk`；4 核 Xeon 6975P-C/15GiB，缓存命中 Build ~14s）。Codespace `shinian-build-pvrvr99gpw5hrrqw`（4 核/15GiB，Debian bookworm + JDK17 + SDK35 + build-tools 34/35 + Gradle8.9 + sshd feature；`.devcontainer/` 在仓库）。用 `gh codespace ssh -c <name> -- 'cd /workspaces/Shinian && gradle :app:assembleDebug --console=plain'`；本机 `gradle` 慢（2–4 分钟），优先云端。AGP 默认要 build-tools 34.0.0，不能只装 35。
+> **子代理/会话纪律**：AI 助手只可 `stop` 子代理，**禁止 rm/delete 子代理会话**，删除只能由用户操作；子代理 ≤2 同时，优先复用旧会话，不要通读全代码。消息总线规则见 `/workspace/工作区信息/05-子代理与消息总线.md`、`/workspace/rikkahub-子代理/README.md`。
+> **用户偏好**：中文；称 AI「小鲸鱼」；禁用「铁律」；用户是唯一使用者，自用本地离线、无账号/云同步、不因 APK 体积削弱功能、三键导航；交互以点击位置最高优先；不要频繁打包（但需要发 APK 时用户会明确要）；老笔记原文绝不能丢；不维护新旧两套长期编辑器；不要在必然删除的旧分支堆功能；UI/按钮/图标/位置/音乐/主题尽量设置里自由改；不降分辨率/不降效果；不调用其他模型 API、不用本地小模型（可做纯静态工具）。
 
-## 先读哪些文档
-1. `docs/架构讨论纪要-终局.md`：终局架构、文字流/区域/媒体/逻辑稿/坐标链最终结论。不要按传统“整篇一条文字流”设计。
-2. `docs/交互规则/拾念-交互规则总表.md`：现行交互规则；第 3 节回车/区域流转已按用户澄清更新为“自动换行/回车都留在当前激活文字流；右边区域靠点击进入，不自动跳”。
-3. `docs/待办需求清单-2026-12-28.md`：用户 43 条补充需求（完成状态基准为 B30，部分已被 B31/B32 继续推进，需以代码为准）。
-4. `docs/终局与镜头系统.md`：镜头脚本草案。
-5. `docs/AI助手接口约定.md`：本机 8791 AI 控制台（部分已实现，部分仍是计划）。
+## 先读哪些文档 / 上下文压缩后先读什么
+1. `docs/架构讨论纪要-终局.md`（含 §16 3D 场景/镜头/控件皮肤记录）：终局方向是“文章内容唯一 + 多文字流区域排版 + 固定空间媒体 + 统一坐标链 + 独立 3D 场景/投影/渲染层 + 独立镜头时间线”；旧 Flow 编辑器只是迁移过渡。
+2. `docs/交互规则/拾念-交互规则总表.md`：现行交互规则（§14.7 氛围音乐生命周期、§14.8 文字弹性恢复、§14.9 1 楼/2 楼设想；还有搜索/封面取景/首页快捷面板等后续更新）。
+3. `docs/待办需求清单-2026-12-28.md`：用户 43 条补充需求（基准 B30）+ 文末 2026-12-29 进展/新增清单。
+4. `docs/主题与皮肤混搭设计.md`（§6 每控件图片/颜色覆盖目标）、`docs/终局与镜头系统.md`、`docs/AI助手接口约定.md`。
+5. `/workspace/工作区信息/02-工具与构建.md`：本地/云构建实测、Codespaces/devcontainer 坑、下载/命令。
 
-## 当前主入口与编辑器
-- **主入口已切换**：MainActivity / FolderActivity / LayoutPreviewActivity / InfiniteCanvasActivity / AI `open_note` 均跳 `.editor.FinalEditActivity`（提交 `3681e42`）。
-- 旧 `FlowEditActivity / FlowEditorView / FlowLayout / FlowRegionLayout / FlowFormatPanel / AndroidFlowMeasurer / FlowTextPainter` **仍在仓库但已不在主路径**；暂留作核对旧功能，待功能对照后统一删除。旧 Manifest 条目仍在。
-- 本机 AI `/v1/state`、`/v1/snapshot`、`/v1/action` 通过 `AiEditorHost` 接口既可操作旧编辑器也可操作 `FinalEditActivity`；新编辑器实现 `aiState/aiSnapshotPng/aiAction`。
-- B32 修了启动闪退：`EditorVideoLayer` 不再给 `TextureView` 设 background，改用外层 `FrameLayout` 做背景/圆角/圆形裁切；位置、旋转也在外层容器。
+### 核心代码先看（防“两眼一抹黑”）
+- `core/model/Article.kt`：Article / BlockId / ContentBlock(TextBlock/MediaBlock/PageBreakBlock) / MediaShape / MediaPlacement(x,y,w,h,shape,cornerRadius,rotationDeg) / TextStream(anchor, blockIds 只引用) / TextStyle / InlineObject / MediaBlock(rotationOffsetDeg, baseRotationDeg 等)。
+- `core/layout/TextRegions.kt`：媒体矩形切左/中/右/下方整行区。
+- `core/layout/ArticleLayout.kt` + `StreamLayoutEngine.kt` + `LayoutModels.kt`：单流独立排版、软越界/回退、多流临时落到同区域按顺序栈式排列（弹性恢复）、`PageLayoutResult.hitTest/resolveCaret/caretSlots`；满宽媒体强制 x=0。
+- `core/edit/EditorSession.kt`：唯一可变会话；undo/redo、输入/删除/跨流跨媒体选区、插入媒体切流、MediaFit、内联对象/折叠、媒体拖动事务、`rebalanceStreamsForMedia`（现在不再合并/改写锚点，保留原始流以便媒体回来恢复原位）、`normalizeAfterMediaRemoved`、pendingStyle。
+- `core/edit/TextStyleOps.kt`、`SelectionMath.kt`；`core/action/EditorAction.kt`；`core/data/ArticleCodec.kt`（v2）、`LegacyRichTextMigration.kt`、`ArticlePlainText.kt`；`core/space/SpaceMath.kt`（2D 仿射+逆变换）、`CameraTracks.kt`（多通道/贝塞尔/弧线）、`CameraTimeline.kt`；`core/scene/Scene.kt`（2D SceneArticleBlock / ZoomEditPolicy）、`PinchGestureMath.kt`（双指旋转 12° 门限）。
+- Android 入口：`editor/FinalEditActivity.kt`（100KB+ 协调器，仍需拆）、`editor/ShinianEditorView.kt`、`EditorPageRenderer.kt`、`EditorVideoLayer.kt`、`EditorGifLayer.kt`、`EditorMediaCache.kt`、`VideoMediaNormalizer.kt`、`MediaFullscreenDialog.kt`、`editor/panel/EditorToolPanel.kt`（旧 FlowFormatPanel 样式的 4×5 分页抽屉，重写后已回退到该样式）、`editor/panel/EditorPanelController.kt`、`editor/panel/EditorPanelSpec.kt`、`editor/ui/{EditorUiKit,SkinStore}.kt`、`editor/audio/AmbientAudio.kt`、`editor/scene/{FinalSceneActivity,SceneCanvasView,SceneStore}.kt`。
+- 根层：`MainActivity.kt`（4500+ 行首页自由画布/卡片/视频/壁纸/黑洞/搜索/卡片长按快捷面板）、`Settings.kt`、`Themes.kt`、`Backup.kt`、`BackNoteStore.kt`、`ThemeMixActivity.kt`、`LookActivity.kt`、`LookBar.kt`、`VideoCropActivity.kt`、`ShapePreviewLayout.kt`/`ShapePaths.kt`、`HomeCardSpec.kt`、`SettingsSearchIndex.kt`/`SettingsSearchUi.kt`、`CropActivity.kt`。
 
-## 当前代码模块（终局架构）
-### core（纯 Kotlin，可单测，不依赖 Android UI）
-- `core/model/Article.kt`：文章、稳定编号 BlockId、逻辑顺序、文字块/媒体块/分页块、TextStream、MediaPlacement、TextStyle（粗/斜/下划线/删除线/阴影/色/透明/字号/引用/段距/纸底/段字号提示）、InlineObject（payload 存折叠/公式/跳转/音频）。
-- `core/layout/TextRegions.kt`：媒体切左/中/右/下方区域。
-- `core/layout/LayoutModels.kt` / `StreamLayoutEngine.kt` / `ArticleLayout.kt`：多流独立排版、软越界、自动回退下方流、完整 CaretPosition 与点击命中、跨回退流行解析光标；空区域生成合成空流（无预存右流时点空白也能落光标，首次输入才建真实 TextStream）。
-- `core/edit/EditorSession.kt`：编辑会话；输入/换行/退格/向前删/跨流跨媒体选区/复制文本/样式动作/撤销重做（快照含 pageIndex）/空区物化/插入媒体切流/媒体拖动事务/媒体几何变化后锚点重排与碰撞流合并/删除最后媒体后合流/新页 `newPage()/goToPage()` / inline object 插入/折叠展开/编辑；页数、撤销深度。
-- `core/edit/SelectionMath.kt`、`TextStyleOps.kt`、`TextCleanup.kt`、`WordSelection.kt`、`SelectionHandles.kt`。
-- `core/action/EditorAction.kt`：动作层/注册表（面板、AI、快捷键共用；bold/italic/underline/strike/shadow/color/alpha/size/quote/para_gap/paper/clear_format/undo/redo 等）。
-- `core/data/ArticleCodec.kt`：v2 保存格式（内容/布局分开、版本号）。
-- `core/data/LegacyRichTextMigration.kt`：旧 RichText JSON→Article；未知/坏数据保底原文；旧内容备份在 `FinalEditActivity` 首次保存前写到 `filesDir/legacy_note_backup/note_<id>.json`。
-- `core/data/ArticlePlainText.kt`：v2 摘要/搜索/分享纯文本，`RichText.plain/rawText` 已兼容 v2。
-- `core/core` 其他：`core/space/SpaceMath.kt`（文章本地→块→世界→相机→屏幕仿射及逆变换）、`core/space/CameraTimeline.kt`（关键帧/缓动/镜头插值）、`core/scene/Scene.kt`（场景块、相机、命中、有效缩放、ZoomEditPolicy：太低禁止光标与输入）。
-- `core/ai/`（子代理产出，22 个测试通过）：`ProviderPresets.kt`、`AiProviderConfig.kt`、`AiRequestBuilder.kt`、`AiStreamParser.kt`、`AiHttpClient.kt`；厂商规则按闪译 Providers.kt/TranslateEngine.kt 对齐（qwen/deepseek/doubao/glm/kimi/openai/custom，思考参数映射、max_tokens/max_completion_tokens、stream_options 支持与400退让、SSE/NDJSON/整包解析）。
+## 当前已完成（B37–B41，以及之前的 B33–B36）
+- **B33–B36**：64 套主题 11 色槽/SkinStore/ThemeMix；背面笔记独立 Article（BackNoteStore）；氛围音乐（笔记/首页）；GIF 正文/壁纸/全屏；首页单击壁纸滑条+声音按钮（A4/m2/m3/自定义动图/灰叉静音/停留时间任意）；视频同时播放/有声上限；相机多通道核心；崩溃日志消费式弹窗/备份 v6；视频 44dp 声音热区/全屏视频预居中/媒体卡去掉全屏；插入媒体 MediaFit 避让+等比缩小；媒体拖动/缩放轻量预览；首页声音图标自由偏移；B36 修视频移动后 `EditorVideoLayer.updateSoundIcon` 无限 requestLayout 卡死的循环，长按媒体松手兜底开卡，放大媒体自动挤右/等比缩小右侧同排媒体（MediaFit.squeezeRightNeighbors、多媒体轻量预览）。
+- **B37（2.6.0）**：氛围音乐全局 `AmbientAudioController` 跨页面持续、切后台保留进度回来续播；文字弹性恢复（`EditorSession.rebalanceStreamsForMedia` 不再合并/改锚点，ArticleLayout 同区多流栈式排列，媒体回来恢复原区域）；图片缓存保活（至少 4 张，不再每次重绘解码大图）+ 圆角/圆形图片 BitmapShader；搜索 `SearchEditText` 键盘弹起返回键直接退出搜索 + `maxOf(ime,nav)` inset 修复；画布双指旋转 12° 门限、缩放 0.001–1024×、空白新建空草稿返回自动清理（cleanupEmptyDraftIfNeeded）；`VideoMediaNormalizer` 接旧 `VideoNormalizer`（rot0 归一化、baseRotationDeg 显式方向，静态首帧/实时层/全屏/画布首帧/旧媒体尺寸统一）；封面视频和视频取景恢复；外观卡片重新设计（2×2 背景格、封面视频、封面取景、背景视频取景、氛围音乐）；首页卡片长按原地松手弹出快捷卡片编辑（长按拖动仍是移动）；面板顶部夹角阴影去掉；CardFlip 过期测试修复。
+- **B38（2.6.1）**：修复首页卡片长按/拖动后视频封面停播、切后台回来封面消失——根因 `beginDragNote` 调 `makeNoteBlock` 生成幽灵时替换全局 `cardVideos[noteId]` 并释放原视频会话；幽灵改为 `registerVideo=false` 仅静态首帧缓存，不碰播放器；拖动结束/取消 `refreshCardVideos()`。
+- **B39（2.6.2）**：修复封面视频取景框是竖屏长条/矩形的问题：新增 `HomeCardSpec`（150×138 / 圆角 12dp / roundrect），`VideoCropActivity` 支持 `shape`/`radiusDp`，`ShapePreviewLayout` 按卡片真实形状裁切框；独立封面/内部视频封面取景用卡片比例形状，笔记背景视频取景用屏幕矩形；新增 `Settings.noteCardVideoCropX/Y/Z`（内部视频作卡片封面的独立取景，默认回退 noteDynCrop）；首页快捷面板/外观卡片都可调封面取景；`HomeCardSpec` 是当前卡片形状唯一规格（未来自定义卡片形状改这里/调用方传入）。
+- **B40（2.6.3）**：修首页设置图片背景后卡死 5–6 秒：`CropActivity.confirm` 的缩放/PNG 压缩移到后台线程（显示“保存中…”+禁用完成按钮，完成后主线程 setResult/finish），`LookBar` 预览解码限制 1200px，`Settings.decode` 加 2 项 LRU 位图缓存（按 path/maxDim/length/mtime key），避免 UI 线程长时间阻塞。
+- **B41（2.6.4）**：`LookActivity`（首页“外观”/设置页）标题栏下新增设置搜索栏；`SettingsSearchIndex` 索引主页面全部条目+子页面重点项（卡片浓度、卡片翻转、光标、音效、黑洞、视频声音热区、同时播放/有声上限、首页声音图标、底栏位置、行距/媒体距离、主题/色槽/按钮图片、文件夹形状、备份/回收站/日志、实验室等），支持子串包含匹配、空格分词（多词 AND）、英文不区分大小写；本页结果点击收起搜索滚动+高亮（如“卡片浓度”定位到 LookBar 滑杆），子页结果打开对应 Activity 并通过 `settings_search_query` 在 `App` 生命周期回调里自动滚动高亮；尚未支持拼音/错字纠错。
+- **代码体检工具**：`tools/metrics.py`（行数/最大文件/包依赖/fan-in-out/循环依赖/公共 API/提交改动面）、`tools/code_map.py`（文件卡片/反向依赖/--impact 传递影响/--json）；当前约 61,500 主 Kotlin 行、6,232 测试行、3,490 XML；旧编辑器相关文件仍有约 1.6 万行。
+- **全量单测**：251 tests，除 4 个 `SmokeTest` Robolectric SQLite 环境失败（Illegal connection pointer，非业务）外通过；`CardFlipViewTest` 过期断言已修复。
 
-### editor（终局 Android 编辑页模块）
-- `FinalEditActivity.kt`：真实笔记加载/迁移/保存 v2、自动保存、标题、撤销重做、页码/翻页、壁纸条目、选区和底部面板、AI 宿主实现、大量工具对话框。仍偏大，后续可继续拆分。
-- `ShinianEditorView.kt`：状态/触摸/焦点/输入法桥/布局缓存/页面边缘横滑；长按选词、选区手柄拖动、媒体移动模式、内联对象点击；不直接做复杂绘制（委托 renderer）。
-- `EditorPageRenderer.kt`：绘制选区、媒体（真实位图/视频帧/形状裁切/旋转）、文字富样式、引用条、纸底、折叠胶囊、公式位图、光标与选区手柄；媒体 bitmap / formula bitmap 通过 provider 注入。
-- `EditorInputConnection.kt`、`EditorRenderTheme.kt`、`AndroidTextMeasurer.kt`、`EditorMediaCache.kt`（图片/GIF/视频首帧缓存，视频帧按 rotation metadata 旋转）、`EditorFormulaCache.kt`（离线 KaTeX 缓存）、`EditorVideoLayer.kt`（TextureView+MediaPlayer 实时视频覆盖层，与文字同滚动容器/同本地坐标；静音/粘贴；B32 外层容器裁切修复）、`EditorVideoCache`。
-- `NoteArticleLoader.kt`、`AndroidLegacyMediaSize.kt`。
-- `editor/panel/`：`EditorPanelSpec.kt`（工具定义）、`EditorToolPanel.kt`（单行栏+更多抽屉；长按 340ms 拖到另一个按钮交换，顺序写 `Settings.flowToolOrder()`）、`EditorPanelController.kt`（接动作层/参数对话框/自定义工具 AI 等）。
-- `editor/ai/`：`AiSettingsStore.kt`（本地 SharedPreferences 存配置）、`AiProviderSettingsDialog.kt`（多厂商选择/参数/测试连接）、`AiChatDialog.kt`（笔记上下文、历史、流式回复、停止、插入光标）。
-- `editor/audio/AudioRecorder.kt`：MediaRecorder 录音（m4a/AAC）；长按音频按钮开始，再长按停止并插入；Manifest 已加 RECORD_AUDIO。
-- `editor/MediaFullscreenDialog.kt`：全屏图片/视频单击关闭、双击 2.5×/复位、双指缩放 1–8×、平移。
-- `editor/scene/`：`SceneCanvasView.kt`（多文章按相机/块变换绘制；单指平移、双指缩放旋转、长按文章块拖动、命中、阈值才进编辑）、`FinalSceneActivity.kt`（读取真实笔记，编辑页顶部“画布”可进）、`SceneStore.kt`（保存文章块变换+相机状态到 filesDir/final_scene.json；拖动保存、相机防抖保存、onPause 保存）。
+## 当前已知风险 / 未完成
+1. **旧编辑器未删**：`FlowEditActivity / FlowEditorView / FlowLayout / FlowRegionLayout / FlowFormatPanel / EditActivity` 等仍留仓；主入口都已到 `FinalEditActivity`，但在功能对照/真机回归前别删；不要再往旧分支加功能。
+2. **首页与无限画布仍是两套临时画布**：`MainActivity` 是 View 画布（4500+ 行，自由拖卡/分页/翻转/黑洞/视频/壁纸/搜索），`FinalSceneActivity/SceneCanvasView` 是 2D 初版无限画布（`SceneStore` 写死 `final_scene.json`，只服务它）；`core/scene` 的 `SceneArticleBlock` 只有 2D 变换，无 3D/四元数/pitch-yaw 投影；镜头只有 `CameraTimeline/CameraTracks` 数学核心，无播放器/时间线 UI/脚本 JSON/API/目标绑定。计划向统一 3D 场景/相机层收敛。
+3. **∞ 盒子阵列（莱茵生命复刻）**：B站检索会话已交 `/workspace/∞盒子阵列/infinity_slots.json`（142 槽 pos/quat/normal/tangent/phase/size/scale/spin，x −420..412 y −185..158 z ±107，自转 −36°/s）、复算脚本、预览图/Three.js 预览；**未接入主仓**，等统一场景/相机接口与用户确认；模型/建模不由当前 AI 负责（至少近期）。RhineLabUI 参考与调研在 `/workspace/_莱茵生命复刻调研/`。
+4. **3D/灯光/材质/反射/粒子/墨滴**：全部未开始（0%）。架构 §16 记录方向：独立 GLES/Vulkan 或 WebView Three.js 渲染层、文章纹理化、坐标链、灯光材质/阴影/反射/粒子后续分期；`/workspace/EffectPipe`（只看了文件名）有 EGL/GL 引擎/EffectManifest/EffectRegistry/EffectAsset 与 ring_light/bar_light/softbox/gobo_light/beam_light/window_light/neon_lines/aura_glow/holo_foil/card_led_edge/character_lights/halo_wave/texture/material_relief 等模板可参考。
+5. **1 楼 / 2 楼上下间距**：未做，仅记录在交互规则 §14.9；等 3D 场景层增加 layer/elevation/z + 阴影/视差/命中优先。
+6. **形状系统**：仍只有 `MediaShape` RECT/ROUND/CIRCLE（媒体卡循环切换）；用户要求 7–10 常见形状（矩形/圆角矩形/圆/椭圆/三角/梯形/菱形/五边形/六边形等）+统一弧角调节，未做。
+7. **标点/字符间距**：标点前后左右间距、上下偏移、行首禁则/句号视觉回上一行、单个标点实例调位置、字母/文字字距/上下左右偏移/行内偏移、光标命中映射均未做（见待办清单）。
+8. **控件/皮肤**：`SkinStore/ThemeMixActivity` 仅覆盖 11 语义色槽 + `editor.tool.*` 28 个底部工具按钮图片；没有 `UiControlRegistry`/全 App 控件清单/统计；设置页目前是旧式长列表/瀑布流，需未来重构并让每个按钮/位置可按控件单独设图片/颜色/状态；不紧急。
+9. **其他功能缺口**：折叠展开目前只恢复纯文本不能正常折回；公式尺寸/块级居中不完善；AI 工具调用闭环/多 profile/截图观察未做；分页 `\f` 迁移/翻页动画/魔法报纸视频层未做；音频条 UI/录音旧行为/动态壁纸取景不全；燃烧/黑洞特效只旧编辑器；多流多媒边界更多真机验证；2000 字删除/大笔记/多视频性能未测；备份恢复全链路未回归；旧编辑器清理待做。
+10. **刚改动的风险点**：`VideoMediaNormalizer` 已接入新编辑器但带旋转 metadata 的手机视频仍需真机验证（MediaPlayer 输出方向/视频层矩阵/全屏 `vv.rotation`）；封面取景 `HomeCardSpec` 目前是固定 150×138 圆角 12dp，若以后卡片支持自定义形状需同步更新调用方；设置搜索索引是静态列表，新增设置项要补进 `SettingsSearchIndex`（子页高亮依赖文字包含匹配，改文案可能失效）；`CropActivity` 后台保存线程期间用户旋转/退出需验证；长按卡片原地松手=快捷面板、拖动=移动（用户已接受此设计）。
+11. **测试环境**：全量 `SmokeTest` 在当前 Robolectric/SQLite 环境有 4 个 `Illegal connection pointer` 环境失败，非业务断言；本地构建慢，Codespace/ Actions 优先。
 
-## 上下文压缩后先读（核心代码，防“两眼一抹黑”）
-- `core/model/Article.kt`：Article / BlockId / ContentBlock(TextBlock/MediaBlock/PageBreakBlock) / MediaShape / MediaPlacement(x,y,width,height,shape,cornerRadius,rotationDeg) / TextStream(anchor, blockIds 只引用) / TextStyle / InlineObject。
-- `core/layout/TextRegions.kt`：媒体矩形切左/中/右/下方整行区（上下带合并、最小文字宽度、pad/verticalPad）。
-- `core/layout/ArticleLayout.kt`：按页组装 media/regions/streams；满宽媒体强制 x=0；流锚点→区域；自动回退关系与拓扑序；无主区域生成 `__empty_*` 合成空流；`PageLayoutResult`。
-- `core/layout/StreamLayoutEngine.kt` / `LayoutModels.kt`：单流独立排版、换行/软越界/pending 交接、行内对象测量、段落 gap；`PageLayoutResult.hitTest/resolveCaret/caretSlots`（空区虚拟行、x 归左边界）。
-- `core/edit/EditorSession.kt`：唯一可变会话；undo/redo 快照(pageIndex)、插入文字物化空流/虚拟前导空行、跨流/跨媒体选区删除、光标删媒体（逻辑相邻媒体）、插入媒体切后缀流、`MediaFit` 在调用方、内联对象/折叠、媒体拖动事务(gesture→end一次入栈)、`rebalanceStreamsForMedia`（媒体改几何后重锚/合并流）、`normalizeAfterMediaRemoved`（无媒体合流）、pendingStyle。
-- `core/edit/TextStyleOps.kt` / `SelectionMath.kt`：区间样式规范化/裁剪/拼接；按逻辑顺序解析跨流选区/媒体。
-- `core/action/EditorAction.kt`：动作注册表（面板/AI/快捷键共用，arg 传参数）。
-- `core/data/ArticleCodec.kt`：v2 JSON（formatVersion=2；blocks/streams/media 分开）。
-- `core/space/SpaceMath.kt` + `CameraTracks.kt` + `core/scene/Scene.kt`：文章本地→块→世界→相机→屏幕统一仿射与逆变换；相机多通道/贝塞尔/弧线；ZoomEditPolicy 低缩放禁编辑。
-- Android 入口：`editor/FinalEditActivity.kt`（协调/面板/设置/保存/导入导出，很大）、`editor/ShinianEditorView.kt`（触摸/IME/选区/媒体手势/轻量预览）、`EditorPageRenderer.kt`、`EditorVideoLayer.kt`（TextureView 覆盖层+声音热区）、`EditorGifLayer.kt`、`EditorMediaCache.kt`、`editor/panel/*`、`editor/scene/*`、`editor/ui/{EditorUiKit,SkinStore}.kt`、`editor/audio/AmbientAudio.kt`；根层 `Settings.kt / Themes.kt / Backup.kt / BackNoteStore.kt / ThemeMixActivity.kt / MainActivity.kt`。
+## 下一步建议顺序
+1. **用户正在真机测试 B41**：先收集/修 B37–B41 的回归（特别是视频方向/视频背景、卡片封面取景、首页壁纸、搜索栏、氛围音乐、画布缩放/空草稿、设置搜索）。
+2. **结构收口（不扩功能）**：抽取首页 `MainActivity.showHomeCardMenu` 与 `FinalEditActivity.showWallpaperMenu` 重复的外观/封面/取景 UI 为共享控制器/面板；避免继续膨胀 `FinalEditActivity`；清理临时重复设置入口。
+3. **统一场景/镜头接口**：把 `core/space` 升级到 3D 变换/投影（保留现有 2D 接口），首页/无限画布共享 Scene/Camera/Transform 抽象；接 `CameraTimeline/CameraTracks` 播放器/脚本 API/AI `/v1/camera/*`；之后再把 ∞ 盒子数据接入统一场景层。
+4. **控件清单**：实现 `UiControlRegistry`（稳定 ID/页面/样式来源/状态）+ 设置页重构（等用户优先级）；同时按用户需要补拼音搜索/模糊纠错搜索。
+5. **形状系统 → 标点/字符间距**：按 docs 需求实现（注意原文不改、渲染/命中统一走 `TextStyle`/布局）。
+6. **旧编辑器删除**：功能对照+真机回归后删除旧 Flow/EditActivity/Manifest/旧测试，保留迁移工具与旧 RichText 读取；`tools/metrics.py`/`code_map.py` 用于验收代码规模/影响面。
+7. **3D 渲染预研**：参考 EffectPipe 文件名/结构（先读 `MODULES.md/API.md` 再决定是否复用）与 RhineLabUI 思路；先做隔离原型（GLSurfaceView 或 WebView Three.js），不碰正文编辑器；灯光/材质/反射/GPU 粒子分阶段做。
 
-## 当前已可用功能（B35）
-- 主入口终局编辑页：打开旧笔记/新 v2；旧笔记首次保存备份；正文纯文本/富样式；自动保存 v2；标题；撤销/重做；页码/新页/边缘翻页；返回先取消选区/退出。
-- 编辑交互：原生 IME 自组输入桥；点击空白落区域最左并保留点击行；点已有文字精确；长按选词；可拖手柄；跨文字流/跨媒体选区；复制/剪切/粘贴/删除/分享/全选；返回取消选区。
-- 格式与工具：B/I/U/删除线/阴影/字色/透明/字号±/引用/段距/纸底/清格式/撤销重做；缩进；清理（整理空格/零宽/半角空格）；分割线；公式（离线 KaTeX 真实渲染、点按编辑）；折叠选择文字（折叠胶囊、点按展开纯文本/改标题）；跳转对象（点按打开目标笔记）；图片/视频/音频插入；媒体卡片（全屏、静音、移动、旋转90°、形状切换、面积、删除）；音频选文件/长按录音/点按播放/删除/离开停；视频实时层、全屏手势；壁纸静态（取景裁剪）/GIF动态/视频静音循环；主题色、字号/行距/标题色/正文透明/底栏边距/卡片浓度；笔记 AI 配置+对话+插入回复；应用内 AI HTTP 客户端核心。
-- 无限画布初版：编辑页“画布”入口→FinalSceneActivity 加载真实笔记；相机平移缩放旋转；文章块长按拖动；屏幕点击逆变换命中；相机/块变换持久化；低于有效缩放阈值（默认 0.55）不进入编辑；点击可编辑文章进入 FinalEditActivity。
-- 测试：`core.language.*`、`core.edit.*`、`core.action.*`、`core.data.*`、`core.space.*`、`core.scene.*`、`core.ai.*`、`editor.*` 单测（不含环境失败的 SmokeTest）；B31/B32 assembleDebug 成功。
-
-### B33–B35 新增（2026-12-28～29）
-- **B33（2.4.0）**：64 套主题补齐 11 语义色槽/shape/effects；`SkinStore`+设置页「主题混搭」色槽覆盖与工具按钮图片覆盖；背面笔记独立 Article 存储/编辑（`BackNoteStore`）；笔记与首页独立氛围音乐（`AmbientAudio`，不占正文块）；GIF 正文实时层/壁纸/全屏；首页单击壁纸滑条+声音按钮（A4/m2/m3 三图标+自定义动图+中央淡灰╳静音，停留时间 0.1s～任意）；视频同时播放/同时有声上限设置（默认 4/1，手动取消静音可抢占，自动静音在媒体卡标识）；相机多通道轨道/贝塞尔/弧线（`CameraTracks.kt`）。
-- **B34（2.5.0）**：崩溃弹窗消费式一次性（启动取出即清，含 `lastLog`，清崩溃也清两者，崩溃头带版本）；编辑页光标/键盘/媒体层同步/视频透明首帧/长按/全屏居中/待用样式；画布只按当前文章+成员持久化、空白处按世界坐标新建文章；操作按钮恒实心不透明；文案统一「外观」；`Backup` v6 支持 `files/` 子目录并纳入 media/backnotes/ambient/skin_components/dyn_*/dynnote_*/video_*/audio_* 等；长按媒体卡去掉全屏项。
-- **B41（2.6.4）**：外观/设置页新增设置项搜索栏：可搜索卡片浓度/字体/主题/深色子页入口等全部索引项；本页项滚到并高亮，子页项自动打开并滚动高亮关键词；新增 SettingsSearchIndex/SettingsSearchUi。\n- **B40（2.6.3）**：修首页壁纸设置图片后冻住 5-6 秒：CropActivity 保存/缩放/PNG 压缩移到后台线程并显示保存中，避免 UI 线程长时间阻塞；LookBar 预览解码限制 1200px；Settings.decode 加 LRU 位图缓存，页面切换复用。\n- **B39（2.6.2）**：修复封面视频取景：独立封面/卡片封面取景改用卡片真实比例(150/138)+圆角形状(HomeCardSpec/ShapePreviewLayout/ShapePaths)，新增笔记内部视频作为卡片封面的独立取景设置 noteCardVideoCrop（默认继承背景视频取景）；区分封面取景与笔记背景视频取景（全屏矩形）；首页快捷面板/外观卡片均可调整封面取景。\n- **B38（2.6.1）**：修长按卡片生成拖拽幽灵时调用 makeNoteBlock 替换全局 cardVideos 导致原卡片视频封面停止/消失；幽灵改为静态首帧且不动播放器；拖动结束/取消刷新卡片视频。\n- **B37（2.6.0）**：氛围音乐全局跨页面持续/切后台保留进度回来续播；文字弹性恢复（媒体移开/回原位不永久合并流，同区多流栈式排布）；图片缓存保活 + 圆角/圆形图片 BitmapShader；搜索框返回键退出搜索 + 导航栏 inset 修复；画布双指旋转 12° 门限、缩放 0.001–1024×、空白新建空草稿自动回收；VideoNormalizer 接入新编辑器（rot0 归一化、显式方向、静态/实时/全屏/画布首帧统一）；VideoCrop 恢复（笔记背景/独立封面/取景）；外观卡片重新设计（2×2 背景格/封面视频/视频取景/氛围音乐）；首页卡片长按松手快捷编辑（不必进笔记）；面板顶部夹角阴影去掉；CardFlip 过期测试修复。\n- **B36（2.5.2）**：修视频移动结束全 App 极端卡顿（`EditorVideoLayer.updateSoundIcon` 每次 sync 都 setImageResource → requestLayout→onLayout→sync 无限布局循环；改为状态 key 变化才更新）；长按媒体松手兜底：按够 300ms 即使计时器被卡顿延迟也打开媒体卡，不误触发全屏；放大媒体时自动右推/等比缩小右侧同排媒体（`MediaFit.squeezeRightNeighbors`，手势预览支持多媒体同时变化，和缩放同一次撤销；缩小不反向放大别人）。
-- **B35（2.5.1）**：笔记内视频 44dp 隐形声音热区（默认右下，四角可选；图标可自定义/透明度 0；点热区只切声音不触发全屏）；全屏视频准备前先按真实比例算好居中尺寸防跳变；氛围音乐状态持久化+「每次打开自动播放」选项；插入媒体用 `MediaFit.fit` 避让已有媒体并等比缩小，否则下移；媒体拖动/缩放改成轻量预览（拖动中不重排全文，仅改 placement + overlay，结束时重排一次；拖视频隐藏静态帧防双影；`ShinianEditorView.begin/update/endMediaGesturePreview`）；首页声音图标位置可自由偏移（默认左上 15dp）；CI/Codespaces 构建链见 `docs/` 与 `/workspace/工作区信息/02-工具与构建.md`。
-
-## 已知风险 / 还没做完
-1. **B32 真机闪退是否完全解决待用户确认**：B31 的 `EditorVideoLayer.applyShape` TextureView background 崩溃已修（B32）；若 B32 仍崩需 logcat。
-2. **旧编辑器尚未删**：主入口已切走，但旧 FlowEditActivity/View/Layout/FormatPanel 仍在仓库；删除前需做功能对照并真机回归。旧 `FlowEditActivity` 仍实现 `AiEditorHost`，保留无碍但最终删除。
-3. **折叠富内容**：展开目前只恢复纯文本（旧折叠内富样式/媒体未完整恢复），不能正常折回（只能撤销）；旧 `FoldSpan` 富内容在迁移 payload 中保留，需实现展开/折叠完整。
-4. **公式尺寸**：插入时宽度估算，KaTeX 真实位图回写宽度/基线未做；独立公式块级居中/换行不完善。
-5. **AI 工具调用闭环**：目前应用内 AI 是聊天+插入回复；尚未把动作层做成模型工具调用（模型返回动作→执行/撤销），未传截图/选区/布局观察；`AiProviderConfig` 目前单配置，不是多 profile 列表；旧 AI `measure_text/newspaper_row` 等新宿主未全支持。本地 `/v1` 新编辑器已接，但完整渲染图/试排接口未做。
-6. **无限画布**：媒体覆盖层尚未套文章块+相机总变换（目前视频层只在编辑页滚动容器内）；画布内直接编辑文章/变换后光标/触摸尚未实现（目前点击可编辑块跳编辑页）；LOD、首行定宽、镜头脚本播放/API 未接；`CameraTimeline` 只有纯计算核心。
-7. **分页/翻页**：新页与小页号/边缘翻页已有，但旧笔记中的 `\f` 分页符迁移、段落/媒体自动跨页、翻页动画/魔法报纸视频层未做。
-8. **媒体/音频**：视频方向 overlay 与 metadata 可能仍需真机调；全屏媒体手势已做但旋转/缩放边界/双击测试真机待验；音频条 UI 只是通用对象盒，无进度/波形；录音未移植旧所有行为；动态壁纸视频未做取景缩放（只有默认铺满）。
-9. **特效与外观**：黑洞预览/吞噬、燃烧删除、文字浮现、翻页魔法报纸、面板壁纸、挤压动画、64主题卡片全覆盖、背面笔记、卡片翻转等未迁入；旧 `HoleFx/BurnFx` 仍只服务旧编辑器。
-10. **多流边界**：自动回退下方流已做、空区合成流已做、媒体改尺寸/删除有重排，但多张媒体同排的挤压/重叠规则、媒体移动后文字流精确路由、段落跨流等仍需更多场景测试。
-11. **数据安全验证**：v2 在备份/恢复/回收站/AI `/v1/notes` 摘要的兼容需跑全链路；旧迁移非显式媒体位置/嵌套折叠富内容有损；全量 `SmokeTest` 环境失败未隔离。
-12. **性能**：2000字删除、大笔记、多视频、无限画布 LOD 未测未优化。
-13. **旧代码清理**：待补功能后删除旧编辑器文件、旧 Manifest 条目、旧测试；保留 `RichText` 旧格式读取工具/span 数据类用于迁移和旧数据兼容。
-
-## 下一步顺序
-1. 真机验收 B32：打开旧笔记/测试报告笔记、视频/图片/公式/折叠/音频/录音/AI/动态壁纸/画布；继续修崩溃/交互。
-2. 补折叠完整展开/收起、公式尺寸回写、多流多媒体边界；再跑核心测试。
-3. 旧编辑器功能对照并清理：删除旧 `FlowEditActivity/FlowEditorView/FlowLayout/FlowRegionLayout/FlowFormatPanel/AndroidFlowMeasurer/FlowTextPainter` 及旧测试/Manifest 入口；保留迁移兼容工具。
-4. 无限画布真终局：文章块/相机持久化已做，继续媒体覆盖层总变换、画布内编辑、LOD/首行定宽、镜头时间线播放/脚本 API。
-5. 特效与旧外观缺口、AI 工具调用闭环、备份恢复/性能回归、最终 APK。
-
-## 用户偏好与纪律
-- 中文；称 AI「小鲸鱼」；用户提效果/需求，技术路线 AI 判断；禁用「铁律」。
-- 不要擅自 push；不频繁构建 APK，批次收口；文档只放仓库 `docs/`（历史规则文档已清理过：旧 `AI对话日志.md / 拾念-需求与规则总表.md / Flow内核重构设计.md` 已删）。
-- **子代理只能停止，不能删除**（删除只能用户操作）；子代理 ≤2 同时，优先复用旧会话，别通读全代码，只读关键资料/文件。工作区子代理说明在 `/workspace/工作区信息/05-子代理与消息总线.md`。
-- 用户强调：老笔记原文绝不能丢；不维护新旧两套长期运行编辑器；不要过渡工程上堆功能；大修大改可以，纯自用无运营压力。
+## 工具/环境速查
+- 构建：`cd /workspace/Shinian && LOG=/tmp/x.log TIMEOUT=580 bash tools/check.sh /workspace/.tools/gradle-8.9/bin/gradle :app:assembleDebug --console=plain`（本地慢；优先 Codespace/Actions）。
+- Codespace：`export GH_TOKEN=$(cat /workspace/.keys/github_token); GH=/workspace/.tools/ghcli/bin/gh; $GH codespace ssh -c shinian-build-pvrvr99gpw5hrrqw -- 'cd /workspaces/Shinian && git pull -q && gradle :app:assembleDebug --console=plain'`；APK 用 base64 pipe 转回；下载服务 `python3 serve_dl_once.py 8787 ...`（进程常驻），链接 `http://127.0.0.1:8787/拾念-Bxx.apk`。推送用 `/workspace/.keys/shinian_deploy` deploy key；token 在 `/workspace/.keys/github_token`（勿写入文档/回复）。
+- 代码体检：`python3 tools/metrics.py`、`python3 tools/code_map.py [--file ...|--impact ...|--json]`。
+- 消息总线：`/workspace/rikkahub-子代理/rikka_bus.py send <conversation-id> "..."`；不要删除会话；B站检索会话 id `8dbac89a-78da-4a05-b048-b0c77c7effff`。
+- 代码规模（2026-12-29）：主 Kotlin 165 文件 61,500 行；测试 54 文件 6,232 行；res XML 3,490 行；旧编辑器相关仍约 16,000+ 行。
