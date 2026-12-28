@@ -115,7 +115,7 @@ object Backup {
             root.put("notes", notesArr)
             root.put("folders", foldersArr)
             root.put("pages", pagesArr)
-            root.put("version", 5)
+            root.put("version", 6)
             zos.putNextEntry(java.util.zip.ZipEntry("shinian.json"))
             zos.write(root.toString().toByteArray(Charsets.UTF_8))
             zos.closeEntry()
@@ -142,13 +142,32 @@ object Backup {
                     zos.closeEntry()
                 }
             }
+            val dirs = listOf("media", "backnotes", "ambient", "skin_components", "legacy_note_backup")
+            for (dn in dirs) {
+                val dir = File(ctx.filesDir, dn)
+                if (!dir.exists()) continue
+                dir.walkTopDown().forEach { f ->
+                    if (f.isFile) {
+                        val rel = f.relativeTo(ctx.filesDir).path.replace('\\', '/')
+                        if (rel.isNotEmpty() && !rel.contains("..")) {
+                            zos.putNextEntry(java.util.zip.ZipEntry("files/" + rel))
+                            f.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                        }
+                    }
+                }
+            }
         }
     }
 
     private fun isUserFile(name: String): Boolean =
-        name.startsWith("image_") || name.startsWith("wallnote_") || name.startsWith("wall_") ||
+        name.startsWith("image_") || name.startsWith("video_") || name.startsWith("audio_") ||
+            name.startsWith("wallnote_") || name.startsWith("wall_") ||
+            name.startsWith("dyn_") || name.startsWith("dynnote_") || name.startsWith("covernote_") ||
+            name.startsWith("burn_custom.") || name.startsWith("burn_effect_custom.") ||
             name == "cursor_custom.png" || name == "bh_custom.png" || name == "bh_custom_orig.png" ||
-            name == "folder_icon.png"
+            name == "folder_icon.png" || name == "video_sound_icon.png" || name == "home_audio_icon.img" ||
+            name == "final_scene.json"
 
     /** 导入备份；返回导入的笔记条数。同 ID 覆盖、新 ID 追加。 */
     fun importAll(ctx: Context, uri: Uri): Int {
@@ -178,12 +197,13 @@ object Backup {
                         json = zis.readBytes().toString(Charsets.UTF_8)
                     } else if (nm.startsWith("files/")) {
                         val fname = nm.removePrefix("files/")
-                        val safe = fname.isNotEmpty() && fname != "." && fname != ".." &&
-                            !fname.contains('/') && !fname.contains('\\')
+                        val parts = fname.replace('\\', '/').split('/').filter { it.isNotEmpty() }
+                        val safe = parts.isNotEmpty() && parts.none { it == "." || it == ".." }
                         if (safe) {
                             fileEntries++
-                            if (fileEntries > 1000) throw IllegalStateException("备份文件条目过多")
-                            val f = File(tmpDir, fname)
+                            if (fileEntries > 5000) throw IllegalStateException("备份文件条目过多")
+                            val f = File(tmpDir, parts.joinToString("/"))
+                            f.parentFile?.mkdirs()
                             FileOutputStream(f).use { out ->
                                 val copied = zis.copyTo(out)
                                 totalBytes += copied
@@ -207,7 +227,7 @@ object Backup {
                 return 0
             }
             val ver = root.optInt("version", 1)
-            if (ver > 5) Logs.w("Backup", "备份版本 " + ver + " 高于当前 5，按已知字段导入")
+            if (ver > 6) Logs.w("Backup", "备份版本 " + ver + " 高于当前 6，按已知字段导入")
 
             // ★ 导入前先自动快照当前库：导入本身失败也能回到导入前
             autoNow(ctx)
@@ -287,9 +307,14 @@ object Backup {
             }
 
             // 数据库提交成功后再落媒体文件：DB 失败时不会留下半套引用
-            tmpDir.listFiles()?.forEach { src ->
+            tmpDir.walkTopDown().forEach { src ->
                 try {
-                    if (src.isFile) src.copyTo(File(ctx.filesDir, src.name), overwrite = true)
+                    if (src.isFile) {
+                        val rel = src.relativeTo(tmpDir).path
+                        val dest = File(ctx.filesDir, rel)
+                        dest.parentFile?.mkdirs()
+                        src.copyTo(dest, overwrite = true)
+                    }
                 } catch (t: Throwable) {
                     Logs.e("Backup", t, "媒体写入失败：" + src.name)
                 }
