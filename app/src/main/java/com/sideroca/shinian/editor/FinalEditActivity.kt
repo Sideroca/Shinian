@@ -354,6 +354,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 refreshSelectionBar()
             }
             onMediaTap = { id, _ -> showMediaFullscreen(id) }
+            onVideoSoundTap = { id ->
+                val audible = videoLayer?.isAudible(id) == true
+                videoLayer?.setMuted(id, audible)
+                val msg = if (audible) "已静音" else "声音已开启"
+                android.widget.Toast.makeText(this@FinalEditActivity, msg, android.widget.Toast.LENGTH_SHORT).show()
+            }
             onMediaLongPress = { id, _ -> showMediaCard(id) }
             onInlineObjectTap = { bid, obj -> handleInlineObjectTap(bid, obj) }
         }
@@ -1099,7 +1105,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
         val pl = s.article.mediaPlacements[blockId] ?: return
         val items = ArrayList<Pair<String, () -> Unit>>()
-        items.add("全屏查看" to { showMediaFullscreen(blockId) })
+        // 单击媒体已经直接全屏，长按卡片不再重复放“全屏查看”
         if (media.kind == MediaKind.VIDEO) {
             val muted = videoLayer?.isMuted(blockId) == true
             val autoMuted = videoLayer?.isAutoMuted(blockId) == true

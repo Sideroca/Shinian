@@ -1321,6 +1321,44 @@ class CustomStyleActivity : AppCompatActivity() {
         })
         body.addView(alphaLabel)
         body.addView(seek)
+        // 隐形热区/图标位置：四角可选
+        val cornerLabel = TextView(this).apply {
+            text = "声音热区/图标位置"
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        body.addView(cornerLabel)
+        val cornerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cornerChips = LinkedHashMap<String, TextView>()
+        fun refreshCorner() {
+            val cur = Settings.videoSoundCorner()
+            for ((id, tv) in cornerChips) {
+                val on = id == cur
+                tv.background = ContextCompat.getDrawable(this@CustomStyleActivity, if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+                tv.setTextColor(Themes.color(this@CustomStyleActivity, if (on) R.attr.cAccent else R.attr.cInk))
+            }
+        }
+        listOf("右下（默认）" to "br", "左下" to "bl", "右上" to "tr", "左上" to "tl").forEach { (label, id) ->
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+                isClickable = true
+                setOnClickListener {
+                    Settings.setVideoSoundCorner(id)
+                    refreshCorner()
+                }
+            }
+            Touch.press(chip, 0.95f)
+            cornerChips[id] = chip
+            cornerRow.addView(chip, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6f) })
+        }
+        body.addView(cornerRow)
+        refreshCorner()
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun btn2(label: String, run: () -> Unit): TextView = TextView(this).apply {
             text = label
@@ -1341,7 +1379,7 @@ class CustomStyleActivity : AppCompatActivity() {
         val hint = TextView(this).apply {
             textSize = 12f
             setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
-            text = "视频右下角的正方形区域可点击切换声音：静音时显示斜杠，开启时显示声波。透明度调到 0 即完全隐形，但方形区域仍可点击。"
+            text = "视频对应角的 44dp 正方形区域是隐形声音热区：点它只切换静音/开启，不会全屏。静音时显示斜杠，开启时显示声波；透明度调到 0 即完全不显示图标，但热区仍可点击。图标可用自定义图片，位置可选四角。"
             setPadding(0, dp(4f), 0, dp(10f))
         }
         body.addView(hint)

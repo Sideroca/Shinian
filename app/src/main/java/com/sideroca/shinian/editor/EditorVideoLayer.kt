@@ -3,13 +3,17 @@ package com.sideroca.shinian.editor
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.drawable.BitmapDrawable
 import android.view.Gravity
 import android.view.ViewOutlineProvider
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaKind
@@ -31,7 +35,8 @@ class EditorVideoLayer(
         val blockId: BlockId,
         val path: String,
         val container: FrameLayout,
-        val view: TextureView
+        val view: TextureView,
+        val soundIcon: ImageView
     ) {
         var surface: Surface? = null
         var player: MediaPlayer? = null
@@ -61,6 +66,7 @@ class EditorVideoLayer(
                 view.requestLayout()
             }
             if (container.rotation != pl.rotationDeg) container.rotation = pl.rotationDeg
+            updateSoundIcon()
             if (appliedShape != pl.shape || appliedRadius != pl.cornerRadius) {
                 appliedShape = pl.shape
                 appliedRadius = pl.cornerRadius
@@ -144,11 +150,49 @@ class EditorVideoLayer(
         fun applyMuted(m: Boolean) {
             muteFlag = m
             updateVolume()
+            updateSoundIcon()
         }
 
         fun applyAudible(a: Boolean) {
             audibleFlag = a
             updateVolume()
+            updateSoundIcon()
+        }
+
+        fun updateSoundIcon() {
+            val iv = soundIcon
+            val alpha = try { Settings.videoSoundButtonAlpha() } catch (_: Throwable) { 85 }.coerceIn(0, 100)
+            iv.visibility = if (alpha <= 0) View.INVISIBLE else View.VISIBLE
+            iv.alpha = alpha / 100f
+            val muted = muteFlag || !audibleFlag
+            val custom = try { Settings.videoSoundIconPath() } catch (_: Throwable) { "" }
+            val customFile = if (custom.isNotBlank()) File(custom) else try { Settings.videoSoundIconFile(host.context) } catch (_: Throwable) { null }
+            var applied = false
+            if (customFile != null && customFile.exists() && customFile.length() > 0) {
+                try {
+                    val bmp = BitmapFactory.decodeFile(customFile.absolutePath)
+                    if (bmp != null) {
+                        iv.setImageDrawable(BitmapDrawable(host.resources, bmp))
+                        iv.setColorFilter(if (muted) Color.argb(150, 170, 170, 170) else Color.WHITE)
+                        applied = true
+                    }
+                } catch (_: Throwable) {}
+            }
+            if (!applied) {
+                iv.setImageResource(if (muted) com.sideroca.shinian.R.drawable.ic_media_sound_off else com.sideroca.shinian.R.drawable.ic_media_sound_on)
+                iv.clearColorFilter()
+            }
+            val corner = try { Settings.videoSoundCorner() } catch (_: Throwable) { "br" }
+            val g = when (corner) {
+                "bl" -> Gravity.BOTTOM or Gravity.START
+                "tl" -> Gravity.TOP or Gravity.START
+                "tr" -> Gravity.TOP or Gravity.END
+                else -> Gravity.BOTTOM or Gravity.END
+            }
+            val lp = iv.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null) {
+                if (lp.gravity != g) { lp.gravity = g; iv.layoutParams = lp }
+            }
         }
 
         fun setPlaying(play: Boolean) {
@@ -263,7 +307,19 @@ class EditorVideoLayer(
                 isLongClickable = false
             }
             container.addView(tv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            val holder = Holder(spec.blockId, spec.block.source, container, tv)
+            val soundIv = ImageView(host.context).apply {
+                isClickable = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(2, 2, 2, 2)
+            }
+            val iconSize = (26f * host.resources.displayMetrics.density).toInt().coerceAtLeast(16)
+            container.addView(soundIv, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.BOTTOM or Gravity.END).apply {
+                val m = (4f * host.resources.displayMetrics.density).toInt()
+                setMargins(m, m, m, m)
+            })
+            val holder = Holder(spec.blockId, spec.block.source, container, tv, soundIv)
             tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                     holder.attachSurface(surface)

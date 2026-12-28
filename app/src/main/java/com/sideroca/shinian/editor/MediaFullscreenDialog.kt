@@ -39,13 +39,30 @@ object MediaFullscreenDialog {
         if (media.kind == MediaKind.VIDEO) {
             val vv = VideoView(activity)
             video = vv
+            vv.visibility = android.view.View.INVISIBLE
             content.addView(vv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                 gravity = android.view.Gravity.CENTER
             })
             vv.setOnPreparedListener { mp: MediaPlayer ->
                 mp.isLooping = true
                 mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-                vv.start()
+                // 首帧前先按真实视频比例算好居中尺寸再显示，避免“先很大再突然缩小”。
+                try {
+                    val vw = mp.videoWidth
+                    val vh = mp.videoHeight
+                    if (vw > 0 && vh > 0) {
+                        val dm = activity.resources.displayMetrics
+                        val scale = minOf(dm.widthPixels.toFloat() / vw, dm.heightPixels.toFloat() / vh)
+                        val nw = (vw * scale).toInt().coerceAtLeast(1)
+                        val nh = (vh * scale).toInt().coerceAtLeast(1)
+                        vv.layoutParams = FrameLayout.LayoutParams(nw, nh, android.view.Gravity.CENTER)
+                        vv.requestLayout()
+                    }
+                } catch (_: Throwable) {}
+                vv.post {
+                    vv.visibility = android.view.View.VISIBLE
+                    try { vv.start() } catch (_: Throwable) {}
+                }
             }
             vv.setOnErrorListener { _, _, _ ->
                 dialog.dismiss()

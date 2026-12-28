@@ -1,5 +1,6 @@
 package com.sideroca.shinian.editor
 
+import com.sideroca.shinian.Settings
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Bitmap
@@ -70,6 +71,7 @@ class ShinianEditorView @JvmOverloads constructor(
     var onArticleChanged: ((Article) -> Unit)? = null
     var onCaretChanged: ((com.sideroca.shinian.core.layout.CaretPosition?) -> Unit)? = null
     var onMediaTap: ((BlockId, MediaPlacement) -> Unit)? = null
+    var onVideoSoundTap: ((BlockId) -> Unit)? = null
     var onMediaLongPress: ((BlockId, MediaPlacement) -> Unit)? = null
     var onInlineObjectTap: ((BlockId, InlineObject) -> Unit)? = null
     /** 页面/媒体几何变化（含媒体拖动、字体/宽度变化）时通知外部媒体覆盖层重排。 */
@@ -804,10 +806,27 @@ class ShinianEditorView @JvmOverloads constructor(
                             }
                         }
                         is PageHit.Media -> {
-                            requestFocus()
-                            invalidate()
-                            onSelectionChanged?.invoke()
-                            onMediaTap?.invoke(hit.blockId, hit.placement)
+                            val mediaBlock = s.article.blocks[hit.blockId] as? MediaBlock
+                            var soundHandled = false
+                            if (mediaBlock != null && mediaBlock.kind == MediaKind.VIDEO) {
+                                val pl = hit.placement
+                                val lxTap = localX(event.x)
+                                val lyTap = localY(event.y)
+                                val hitSide = minOf(44f * density, pl.width.coerceAtLeast(1f), pl.height.coerceAtLeast(1f))
+                                val corner = try { Settings.videoSoundCorner() } catch (_: Throwable) { "br" }
+                                val left = if (corner == "bl" || corner == "tl") pl.x else pl.x + pl.width - hitSide
+                                val top = if (corner == "tl" || corner == "tr") pl.y else pl.y + pl.height - hitSide
+                                if (lxTap >= left && lxTap <= left + hitSide && lyTap >= top && lyTap <= top + hitSide) {
+                                    onVideoSoundTap?.invoke(hit.blockId)
+                                    soundHandled = true
+                                }
+                            }
+                            if (!soundHandled) {
+                                requestFocus()
+                                invalidate()
+                                onSelectionChanged?.invoke()
+                                onMediaTap?.invoke(hit.blockId, hit.placement)
+                            }
                         }
                         PageHit.None -> Unit
                     }

@@ -706,6 +706,10 @@ object Settings {
 
     fun videoSoundIconFile(c: Context): File = File(c.filesDir, "video_sound_icon.png")
 
+    /** 正文视频隐形声音热区/图标所在角：br(右下默认)/bl/tr/tl。 */
+    fun videoSoundCorner(): String = sp.getString("video_sound_corner", "br") ?: "br"
+    fun setVideoSoundCorner(v: String) = sp.edit().putString("video_sound_corner", v).apply()
+
     /** 首页单击后出现的声音按钮图标：a4 / m2 / m3 / custom（用户上传，支持 GIF/动态图）。 */
     fun homeAudioIconStyle(): String = sp.getString("home_audio_icon_style", "a4") ?: "a4"
     fun setHomeAudioIconStyle(v: String) = sp.edit().putString("home_audio_icon_style", v).apply()
