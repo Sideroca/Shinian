@@ -261,6 +261,40 @@ class ShinianEditorView @JvmOverloads constructor(
 
     fun contentWidthForMedia(): Float = contentWidthPx()
 
+    fun insertPlainText(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val s = editorSession ?: return false
+        val ok = s.insertText(text, buildPageIfNeeded())
+        if (ok) afterDocumentChanged()
+        return ok
+    }
+
+    fun deleteSelectionNow(): Boolean {
+        val s = editorSession ?: return false
+        val ok = s.deleteSelection()
+        if (ok) afterDocumentChanged()
+        return ok
+    }
+
+    fun selectAllNow(): Boolean {
+        val s = editorSession ?: return false
+        val ok = s.selectAllText()
+        if (ok) {
+            invalidate()
+            onCaretChanged?.invoke(s.caret)
+            onSelectionChanged?.invoke()
+        }
+        return ok
+    }
+
+    fun clearSelectionNow() {
+        val s = editorSession ?: return
+        s.clearSelection()
+        invalidate()
+        onCaretChanged?.invoke(s.caret)
+        onSelectionChanged?.invoke()
+    }
+
     fun insertInlineObjectAtCaret(
         kind: String,
         payload: Map<String, String>,

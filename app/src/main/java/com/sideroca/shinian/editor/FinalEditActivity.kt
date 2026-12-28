@@ -1,5 +1,9 @@
 package com.sideroca.shinian.editor
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.graphics.Color
@@ -19,6 +23,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.HorizontalScrollView
 import android.widget.TextView
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,6 +61,7 @@ class FinalEditActivity : AppCompatActivity() {
     private var undoBtn: ImageView? = null
     private var redoBtn: ImageView? = null
     private var panelController: EditorPanelController? = null
+    private var selectionBar: HorizontalScrollView? = null
     private val d by lazy { resources.displayMetrics.density }
     private val saveHandler = Handler(Looper.getMainLooper())
     private var pendingSave: Runnable? = null
@@ -171,13 +177,46 @@ class FinalEditActivity : AppCompatActivity() {
                 scheduleSave()
                 updateUndoButtons()
                 panelController?.refresh()
+                refreshSelectionBar()
             }
             onCaretChanged = { panelController?.refresh() }
-            onSelectionChanged = { panelController?.refresh() }
+            onSelectionChanged = {
+                panelController?.refresh()
+                refreshSelectionBar()
+            }
             onMediaTap = { id, _ -> showMediaCard(id) }
         }
         scroll.addView(editor, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val selRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+            setBackgroundColor(0xFFEFEAE0.toInt())
+        }
+        fun selButton(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(0xFF3A342B.toInt())
+            setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
+            isFocusable = false
+            isFocusableInTouchMode = false
+            setOnClickListener { onClick() }
+        }
+        selRow.addView(selButton("全选") { editor.selectAllNow() })
+        selRow.addView(selButton("复制") { copySelection() })
+        selRow.addView(selButton("剪切") { copySelection(); editor.deleteSelectionNow() })
+        selRow.addView(selButton("粘贴") { pasteFromClipboard() })
+        selRow.addView(selButton("删除") { editor.deleteSelectionNow() })
+        selRow.addView(selButton("分享") { shareSelection() })
+        selectionBar = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(selRow)
+        }
+        root.addView(selectionBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val panel = EditorToolPanel(this)
         root.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -188,6 +227,7 @@ class FinalEditActivity : AppCompatActivity() {
             onCustomTool = { id -> handleCustomTool(id) }
         )
 
+        selectionBar?.visibility = View.GONE
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
     }
@@ -451,6 +491,39 @@ class FinalEditActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun refreshSelectionBar() {
+        val has = editor.currentSession()?.hasSelection() == true
+        selectionBar?.visibility = if (has) View.VISIBLE else View.GONE
+    }
+
+    private fun copySelection() {
+        val text = editor.currentSession()?.selectedTextForCopy().orEmpty()
+        if (text.isEmpty()) {
+            android.widget.Toast.makeText(this, "没有可复制的文字", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("拾念", text))
+        android.widget.Toast.makeText(this, "已复制", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun pasteFromClipboard() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        if (text.isEmpty()) return
+        editor.insertPlainText(text)
+    }
+
+    private fun shareSelection() {
+        val text = editor.currentSession()?.selectedTextForCopy().orEmpty()
+        if (text.isEmpty()) return
+        val i = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(i, "分享选区"))
     }
 
     private fun loadArticle(n: Note) {

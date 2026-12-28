@@ -170,6 +170,20 @@ class EditorSession(
         return SelectionMath.mediaIds(article, a, f)
     }
 
+    /** 复制选区纯文本（按逻辑顺序拼接各文字块片段；媒体不进入纯文本）。 */
+    fun selectedTextForCopy(): String {
+        val ranges = selectedTextRanges()
+        if (ranges.isEmpty()) return ""
+        val sb = StringBuilder()
+        for (r in ranges) {
+            val b = article.blocks[r.blockId] as? TextBlock ?: continue
+            val s = r.start.coerceIn(0, b.text.length)
+            val e = r.end.coerceIn(s, b.text.length)
+            sb.append(b.text, s, e)
+        }
+        return sb.toString()
+    }
+
     /** 选区起点处合并后的样式（供面板/动作判断是否选中）。 */
     fun styleAtSelectionStart(): TextStyle {
         val a = selectionAnchor
