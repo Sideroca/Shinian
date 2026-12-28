@@ -2998,9 +2998,11 @@ class MainActivity : AppCompatActivity() {
         val fx = Settings.bhPosX()
         val fy = Settings.bhPosY()
         val centerBottom = forceBottomCenter || tempHole
+        val tempX = w / 2f + dp(Settings.bhHiddenOffsetXDp().toFloat())
+        val tempY = defY + dp(Settings.bhHiddenOffsetYDp().toFloat())
         hole.moveTo(
-            if (centerBottom) w / 2f else if (fx >= 0f) w * fx else w / 2f,
-            if (centerBottom) defY else if (fy >= 0f) h * fy else defY
+            if (centerBottom) tempX else if (fx >= 0f) w * fx else w / 2f,
+            if (centerBottom) tempY else if (fy >= 0f) h * fy else defY
         )
         // ★ 保证整颗（含吸积盘）都在视野里 —— 否则贴边会被切掉（用户实测"黑洞不是完整的"）
         hole.clampInto(w, h, dp(4f).toFloat())

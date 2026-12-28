@@ -487,6 +487,54 @@ class CustomStyleActivity : AppCompatActivity() {
                 "编辑器里的黑洞预览不受影响。"
         ))
 
+        // 隐藏状态下长按拖拽时，临时黑洞的起始位置（相对底部居中的偏移，可左右/上下调）
+        val tempXLabel = TextView(this).apply {
+            text = "隐藏时临时黑洞 · 左右 " + Settings.bhHiddenOffsetXDp() + "dp（负数偏左 / 正数偏右）"
+            textSize = 14f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            setPadding(0, dp(12f), 0, dp(2f))
+        }
+        body.addView(tempXLabel)
+        val tempXBar = android.widget.SeekBar(this).apply {
+            max = 400
+            progress = (Settings.bhHiddenOffsetXDp() + 200).coerceIn(0, 400)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        Ratchet.attach(tempXBar, 1, {
+            val v = tempXBar.progress - 200
+            tempXLabel.text = "隐藏时临时黑洞 · 左右 " + v + "dp（负数偏左 / 正数偏右）"
+            Settings.setBhHiddenOffsetXDp(v)
+        })
+        body.addView(tempXBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        val tempYLabel = TextView(this).apply {
+            text = "隐藏时临时黑洞 · 上下 " + Settings.bhHiddenOffsetYDp() + "dp（负数上移，默认 -80dp）"
+            textSize = 14f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            setPadding(0, dp(8f), 0, dp(2f))
+        }
+        body.addView(tempYLabel)
+        val tempYBar = android.widget.SeekBar(this).apply {
+            max = 500
+            progress = (Settings.bhHiddenOffsetYDp() + 400).coerceIn(0, 500)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        Ratchet.attach(tempYBar, 4, {
+            val v = tempYBar.progress - 400
+            tempYLabel.text = "隐藏时临时黑洞 · 上下 " + v + "dp（负数上移，默认 -80dp）"
+            Settings.setBhHiddenOffsetYDp(v)
+        })
+        body.addView(tempYBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        body.addView(hint(
+            "这两个滑条只控制「黑洞已隐藏、长按开始删除拖拽」时临时冒出的黑洞起始位置。\n" +
+                "默认比原来底部位置高 80dp；左右 -200~200dp，上下 -400~100dp，松手后会按位置限制在屏幕内。"
+        ))
+
         body.addView(sectionLabel("黑洞样式"))
 
         // 三枚样式芯片按 2 + 1 两行摆放：原来的单行会被挤到“自定义图片”折成两行

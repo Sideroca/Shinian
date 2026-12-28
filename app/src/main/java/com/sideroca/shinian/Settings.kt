@@ -727,6 +727,12 @@ object Settings {
     fun bhHidden(): Boolean = sp.getBoolean("bh_hidden", false)
     fun setBhHidden(v: Boolean) = sp.edit().putBoolean("bh_hidden", v).apply()
 
+    /** 隐藏状态下长按拖拽临时显示的黑洞起始位置：相对底部居中位置的偏移（dp）。默认上移 80dp，更靠近屏幕中上部。 */
+    fun bhHiddenOffsetXDp(): Int = sp.getInt("bh_hidden_offset_x_dp", 0).coerceIn(-200, 200)
+    fun setBhHiddenOffsetXDp(v: Int) = sp.edit().putInt("bh_hidden_offset_x_dp", v.coerceIn(-200, 200)).apply()
+    fun bhHiddenOffsetYDp(): Int = sp.getInt("bh_hidden_offset_y_dp", -80).coerceIn(-400, 100)
+    fun setBhHiddenOffsetYDp(v: Int) = sp.edit().putInt("bh_hidden_offset_y_dp", v.coerceIn(-400, 100)).apply()
+
     // ===== 首页「吞噬动画」参数（设置页可调）=====
     fun bhEatDuration(): Float = sp.getFloat("bh_eat_duration", 5.0f).coerceIn(3f, 10f)
     fun setBhEatDuration(v: Float) = sp.edit().putFloat("bh_eat_duration", v.coerceIn(3f, 10f)).apply()
