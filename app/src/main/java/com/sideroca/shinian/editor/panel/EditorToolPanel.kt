@@ -655,7 +655,8 @@ class EditorToolPanel @JvmOverloads constructor(
     fun setInputActive(active: Boolean) {
         if (inputActive == active) return
         inputActive = active
-        alpha = if (active) 1f else 0.38f
+        alpha = 1f
+        visibility = if (active) View.VISIBLE else View.GONE
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {

@@ -290,10 +290,17 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         themeCard = c(R.attr.cCard, 0xFFF7F4EC.toInt())
     }
 
-    /** 只有键盘出现后，光标与底部操作按钮才“亮起来”；键盘收起时隐藏光标并置灰禁用操作栏。 */
-    private fun updateEditingChrome(imeOpen: Boolean) {
-        try { if (::editor.isInitialized) editor.setImeVisible(imeOpen) } catch (_: Throwable) {}
-        try { panelView?.setInputActive(imeOpen) } catch (_: Throwable) {}
+    /**
+     * 操作栏显示条件：光标所在编辑区获得焦点 + 键盘已出现 + 当前没有文字选区。
+     * 平时（未点击/键盘未出现/只有光标没键盘）底部操作按钮完全隐藏。
+     */
+    private fun updateEditingChrome(imeOpen: Boolean = lastImeOpen) {
+        try {
+            val editorActive = ::editor.isInitialized && editor.isFocused && editor.currentSession()?.caret != null
+            val hasSelection = selectionBar?.visibility == View.VISIBLE
+            val showPanel = imeOpen && editorActive && !hasSelection
+            panelView?.setInputActive(showPanel)
+        } catch (_: Throwable) {}
     }
 
     /** 键盘弹出时底部操作栏 bottomMargin=0 紧贴键盘；键盘收起时才使用设置里的离底边距离。 */
@@ -475,7 +482,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 }
             }
             setPadding(dp(20f), dp(10f), dp(20f), dp(160f))
-            setOnFocusChangeListener { _, _ -> }
+            setOnFocusChangeListener { _, _ -> updateEditingChrome(lastImeOpen) }
             onArticleChanged = {
                 ensureAudioStillReferenced()
                 scheduleSave()
@@ -484,7 +491,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 refreshSelectionBar()
                 updatePageIndicator()
             }
-            onCaretChanged = { panelController?.refresh(); updatePageIndicator() }
+            onCaretChanged = { panelController?.refresh(); updatePageIndicator(); updateEditingChrome(lastImeOpen) }
             onPageTurn = { next ->
                 val target = editor.currentPage() + (if (next) 1 else -1)
                 if (editor.goToPage(target)) updatePageIndicator()
@@ -1876,7 +1883,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun refreshSelectionBar() {
         val has = editor.currentSession()?.hasSelection() == true
         selectionBar?.visibility = if (has) View.VISIBLE else View.GONE
-        panelView?.visibility = if (has) View.GONE else View.VISIBLE
+        updateEditingChrome(lastImeOpen)
     }
 
     private fun copySelection() {
