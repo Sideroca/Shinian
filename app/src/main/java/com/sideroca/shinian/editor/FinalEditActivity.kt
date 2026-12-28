@@ -25,6 +25,8 @@ import com.sideroca.shinian.Repo
 import com.sideroca.shinian.core.data.ArticleCodec
 import com.sideroca.shinian.core.data.LegacyRichTextMigration
 import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.editor.panel.EditorPanelController
+import com.sideroca.shinian.editor.panel.EditorToolPanel
 import java.io.File
 
 /**
@@ -40,6 +42,7 @@ class FinalEditActivity : AppCompatActivity() {
     private lateinit var titleEdit: EditText
     private var undoBtn: ImageView? = null
     private var redoBtn: ImageView? = null
+    private var panelController: EditorPanelController? = null
     private val d by lazy { resources.displayMetrics.density }
     private val saveHandler = Handler(Looper.getMainLooper())
     private var pendingSave: Runnable? = null
@@ -145,11 +148,22 @@ class FinalEditActivity : AppCompatActivity() {
             onArticleChanged = {
                 scheduleSave()
                 updateUndoButtons()
+                panelController?.refresh()
             }
-            onCaretChanged = { }
+            onCaretChanged = { panelController?.refresh() }
+            onSelectionChanged = { panelController?.refresh() }
         }
         scroll.addView(editor, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val panel = EditorToolPanel(this)
+        root.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        panelController = EditorPanelController(
+            panel = panel,
+            getSession = { editor.currentSession() },
+            onChanged = { editor.notifyDocumentMutated() },
+            onCustomTool = { id -> android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show() }
+        )
 
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
@@ -171,6 +185,7 @@ class FinalEditActivity : AppCompatActivity() {
         )
         editor.setArticle(article)
         updateUndoButtons()
+        panelController?.refresh()
     }
 
     private fun updateUndoButtons() {
