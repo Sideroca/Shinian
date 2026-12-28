@@ -265,9 +265,20 @@ class PageLayoutResult(
         if (streams.isEmpty()) return PageHit.None
 
         val inBand = streams.filter { it.region.coversY(y) }
-        val target = inBand.minByOrNull { horizontalDistance(x, it.region) }
+        val baseTarget = inBand.minByOrNull { horizontalDistance(x, it.region) }
             ?: streams.minByOrNull { rectDistanceSq(x, y, it.region) }
             ?: return PageHit.None
+        // 同一区域里可能临时栈式排列多条流（媒体移开但保留原锚点）：优先找这一高度上有行的流，
+        // 空白处则归到该区域最下面的一条流，保证虚拟光标不会插进已有文字中。
+        val sameRegion = if (baseTarget.region.coversY(y)) {
+            streams.filter { it.region == baseTarget.region }
+        } else listOf(baseTarget)
+        val lineOwner = sameRegion.firstOrNull { s ->
+            s.lines.any { y >= it.y - 0.01f && y < it.bottom }
+        }
+        val target = lineOwner
+            ?: sameRegion.maxByOrNull { it.contentBottom }
+            ?: baseTarget
 
         val line = target.lines.firstOrNull { y >= it.y - 0.01f && y < it.bottom }
         if (line != null) {

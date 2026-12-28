@@ -31,7 +31,7 @@ object MediaFullscreenDialog {
     fun show(activity: Activity, media: MediaBlock, onDismiss: () -> Unit = {}) {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) }
-        val content = FrameLayout(activity)
+        val content = FrameLayout(activity).apply { clipChildren = false }
         root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         var video: VideoView? = null
         var gifDrawable: Drawable? = null
@@ -46,16 +46,21 @@ object MediaFullscreenDialog {
             vv.setOnPreparedListener { mp: MediaPlayer ->
                 mp.isLooping = true
                 mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-                // 首帧前先按真实视频比例算好居中尺寸再显示，避免“先很大再突然缩小”。
+                // 文件已是 rot0 归一化视频：按显式 rotation 旋转整个 View，并按旋转后的显示尺寸居中适配屏幕。
                 try {
-                    val vw = mp.videoWidth
-                    val vh = mp.videoHeight
-                    if (vw > 0 && vh > 0) {
+                    val rw = mp.videoWidth
+                    val rh = mp.videoHeight
+                    if (rw > 0 && rh > 0) {
+                        val rot = VideoMediaNormalizer.totalRotation(media)
+                        val swap = rot == 90 || rot == 270
+                        val dispW = if (swap) rh else rw
+                        val dispH = if (swap) rw else rh
                         val dm = activity.resources.displayMetrics
-                        val scale = minOf(dm.widthPixels.toFloat() / vw, dm.heightPixels.toFloat() / vh)
-                        val nw = (vw * scale).toInt().coerceAtLeast(1)
-                        val nh = (vh * scale).toInt().coerceAtLeast(1)
+                        val scale = minOf(dm.widthPixels.toFloat() / dispW, dm.heightPixels.toFloat() / dispH)
+                        val nw = (rw * scale).toInt().coerceAtLeast(1)
+                        val nh = (rh * scale).toInt().coerceAtLeast(1)
                         vv.layoutParams = FrameLayout.LayoutParams(nw, nh, android.view.Gravity.CENTER)
+                        vv.rotation = rot.toFloat()
                         vv.requestLayout()
                     }
                 } catch (_: Throwable) {}

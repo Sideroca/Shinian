@@ -1,11 +1,13 @@
 package com.sideroca.shinian.editor
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.text.TextPaint
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionMath
@@ -311,23 +313,17 @@ class EditorPageRenderer {
         canvas.rotate(pl.rotationDeg, cx, cy)
         val rect = RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
         if (bitmap != null) {
-            canvas.save()
             when (pl.shape) {
-                MediaShape.CIRCLE -> {
-                    val p = Path()
-                    p.addOval(rect, Path.Direction.CW)
-                    canvas.clipPath(p)
+                MediaShape.RECT -> {
+                    canvas.save()
+                    canvas.clipRect(rect)
+                    drawBitmapCenterCrop(canvas, bitmap, rect)
+                    canvas.restore()
                 }
-                MediaShape.ROUND -> {
-                    val p = Path()
-                    val rad = pl.cornerRadius.coerceAtLeast(0f)
-                    p.addRoundRect(rect, rad, rad, Path.Direction.CW)
-                    canvas.clipPath(p)
+                MediaShape.ROUND, MediaShape.CIRCLE -> {
+                    drawBitmapShapeShader(canvas, bitmap, rect, pl)
                 }
-                MediaShape.RECT -> canvas.clipRect(rect)
             }
-            drawBitmapCenterCrop(canvas, bitmap, rect)
-            canvas.restore()
             canvas.drawRect(rect, mediaEdgePaint)
             canvas.restore()
             return
@@ -365,6 +361,32 @@ class EditorPageRenderer {
         canvas.drawText(kindLabel, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
         textPaint.textAlign = Paint.Align.LEFT
         canvas.restore()
+    }
+
+    /** 圆角/椭圆图片用 BitmapShader 直接画形状，避免每帧 clipPath 走慢路径；不降低图片分辨率/画质。 */
+    private fun drawBitmapShapeShader(canvas: Canvas, bmp: Bitmap, dst: RectF, pl: MediaPlacement) {
+        val bw = bmp.width.toFloat()
+        val bh = bmp.height.toFloat()
+        if (bw <= 0f || bh <= 0f || dst.width() <= 0f || dst.height() <= 0f) return
+        val scale = maxOf(dst.width() / bw, dst.height() / bh)
+        val drawW = bw * scale
+        val drawH = bh * scale
+        val left = dst.left + (dst.width() - drawW) / 2f
+        val top = dst.top + (dst.height() - drawH) / 2f
+        val shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val m = Matrix()
+        m.setScale(scale, scale)
+        m.postTranslate(left, top)
+        shader.setLocalMatrix(m)
+        bitmapPaint.shader = shader
+        if (pl.shape == MediaShape.CIRCLE) {
+            canvas.drawOval(dst, bitmapPaint)
+        } else {
+            val rad = pl.cornerRadius.coerceAtLeast(0f)
+                .coerceAtMost(minOf(dst.width(), dst.height()) / 2f)
+            canvas.drawRoundRect(dst, rad, rad, bitmapPaint)
+        }
+        bitmapPaint.shader = null
     }
 
     private fun drawBitmapCenterFit(canvas: Canvas, bmp: Bitmap, dst: RectF) {

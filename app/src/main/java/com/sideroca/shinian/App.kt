@@ -1,6 +1,9 @@
 package com.sideroca.shinian
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
+import com.sideroca.shinian.editor.audio.AmbientAudioController
 import java.io.PrintWriter
 import java.io.StringWriter
 
@@ -16,6 +19,16 @@ class App : Application() {
         AiApiServer.start(this)
         // 自定义模式（狙击镜）的跨页面入口球 + 自动还原 + 返回键拦截
         UiEditHost.install(this)
+        // 氛围音乐全局前后台：App 切到别的软件暂停并保留进度，回来继续播放
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) { AmbientAudioController.onActivityStarted() }
+            override fun onActivityStopped(activity: Activity) { AmbientAudioController.onActivityStopped() }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
         // ★ 在 Repo.init 打开数据库之前，先把旧库原样复制一份（升级迁移的最后保险）
         Backup.snapshotDbBeforeOpen(this)
         val old = Thread.getDefaultUncaughtExceptionHandler()

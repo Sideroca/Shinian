@@ -45,7 +45,7 @@ object SceneStore {
                 CameraState(
                     centerX = o.optDouble("centerX", 0.0).toFloat(),
                     centerY = o.optDouble("centerY", 0.0).toFloat(),
-                    zoom = o.optDouble("zoom", 1.0).toFloat().coerceAtLeast(0.01f),
+                    zoom = o.optDouble("zoom", 1.0).toFloat().coerceAtLeast(0.001f),
                     rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
                     pitchDeg = o.optDouble("pitchDeg", 0.0).toFloat(),
                     yawDeg = o.optDouble("yawDeg", 0.0).toFloat()

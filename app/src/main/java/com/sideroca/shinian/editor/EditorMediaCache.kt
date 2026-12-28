@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
-import android.util.LruCache
+import com.sideroca.shinian.VideoFrameDecoder
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
@@ -15,23 +15,27 @@ import kotlin.math.max
  * 编辑页媒体缓存：图片/GIF 取首帧、视频取代表帧作为页内画面。
  * 实时视频播放层以后独立接入；这里先保证媒体不再只是灰块，且绘制不反复解码。
  */
-class EditorMediaCache(private val maxBytes: Int = 24 * 1024 * 1024) {
-    private val cache = object : LruCache<String, Bitmap>(maxBytes) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
+class EditorMediaCache(private val maxBytes: Int = 64 * 1024 * 1024) {
+    // 访问顺序的位图缓存：最近显示的位图即使很大也保留至少 4 张，不能因为超过字节预算就每次重绘都重新解码
+    // （大图/多图笔记会因此在拖动和每帧重绘时极端卡顿；这里不降分辨率/画质）。
+    private val cache = LinkedHashMap<String, Bitmap>(16, 0.75f, true)
+    private var cachedBytes = 0L
     private val failed = HashSet<String>()
 
     fun bitmapFor(block: MediaBlock, placement: MediaPlacement): Bitmap? {
         if (block.kind == MediaKind.AUDIO) return null
         val source = block.source
-        if (source.isBlank() || !File(source).exists()) return null
+        if (source.isBlank()) return null
         // 媒体拖动/缩放滑条会频繁重绘：缓存只按文件源存一份，不在每次滑条变化时重新解码大图/视频帧。
-        val key = "${block.kind.name}|$source"
-        cache.get(key)?.let { return it }
+        val videoRotation = if (block.kind == MediaKind.VIDEO) VideoMediaNormalizer.totalRotation(block) else 0
+        val key = if (block.kind == MediaKind.VIDEO) "${block.kind.name}|$source|r$videoRotation"
+                  else "${block.kind.name}|$source"
+        cache[key]?.let { return it }
         if (key in failed) return null
+        if (!File(source).exists()) return null
         val bmp = try {
             when (block.kind) {
-                MediaKind.VIDEO -> loadVideoFrame(source, MAX_DECODE_WIDTH)
+                MediaKind.VIDEO -> loadVideoFrame(source, MAX_DECODE_WIDTH, videoRotation)
                 MediaKind.IMAGE, MediaKind.GIF -> loadImage(source, MAX_DECODE_WIDTH)
                 MediaKind.AUDIO -> null
             }
@@ -43,8 +47,25 @@ class EditorMediaCache(private val maxBytes: Int = 24 * 1024 * 1024) {
             failed.add(key)
             return null
         }
-        cache.put(key, bmp)
+        putCache(key, bmp)
         return bmp
+    }
+
+    private fun putCache(key: String, bmp: Bitmap) {
+        cache.remove(key)?.let { cachedBytes -= it.byteCount.toLong().coerceAtLeast(0L) }
+        cache[key] = bmp
+        cachedBytes += bmp.byteCount.toLong().coerceAtLeast(0L)
+        val minKeep = 4
+        val maxEntries = 14
+        while (cache.size > 1) {
+            val overCount = cache.size > maxEntries
+            val overBytes = cache.size > minKeep && cachedBytes > maxBytes
+            if (!overCount && !overBytes) break
+            val it = cache.entries.iterator()
+            val eldest = it.next()
+            cachedBytes -= eldest.value.byteCount.toLong().coerceAtLeast(0L)
+            it.remove()
+        }
     }
 
     companion object {
@@ -90,15 +111,17 @@ class EditorMediaCache(private val maxBytes: Int = 24 * 1024 * 1024) {
         }
     }
 
-    private fun loadVideoFrame(path: String, targetW: Int): Bitmap? {
+    private fun loadVideoFrame(path: String, targetW: Int, rotationDeg: Int): Bitmap? {
         var mmr: MediaMetadataRetriever? = null
         try {
-            mmr = MediaMetadataRetriever()
-            mmr.setDataSource(path)
-            val rawFrame = mmr.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: mmr.frameAtTime
-                ?: return null
-            val rotated = rotateByMetadata(rawFrame, mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0)
+            // 优先 MediaCodec 解原始帧（不含容器旋转 metadata），再按显式方向旋转，避免厂商 MMR 预旋转差异。
+            val rawFrame = try { VideoFrameDecoder.firstFrameRaw(path) } catch (_: Throwable) { null }
+            val frame = rawFrame ?: run {
+                mmr = MediaMetadataRetriever()
+                mmr!!.setDataSource(path)
+                mmr!!.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: mmr!!.frameAtTime
+            } ?: return null
+            val rotated = rotateByMetadata(frame, VideoMediaNormalizer.normalizeDeg(rotationDeg))
             if (rotated.width > targetW * 2) {
                 val nh = max(1, (rotated.height.toFloat() * targetW / rotated.width).toInt())
                 val scaled = Bitmap.createScaledBitmap(rotated, targetW, nh, true)

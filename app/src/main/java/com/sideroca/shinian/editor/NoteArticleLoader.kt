@@ -17,9 +17,9 @@ object NoteArticleLoader {
     ): Article {
         val raw = note.content
         if (raw.isNotBlank() && raw.contains("\"formatVersion\"")) {
-            ArticleCodec.decode(raw)?.let { return it }
+            ArticleCodec.decode(raw)?.let { return VideoMediaNormalizer.normalize(it) }
         }
-        return LegacyRichTextMigration.migrate(
+        val migrated = LegacyRichTextMigration.migrate(
             noteId = note.id.toString(),
             title = note.title,
             legacyJson = raw,
@@ -30,5 +30,6 @@ object NoteArticleLoader {
                 mediaSizeProvider = AndroidLegacyMediaSizeProvider(context)
             )
         )
+        return VideoMediaNormalizer.normalize(migrated)
     }
 }

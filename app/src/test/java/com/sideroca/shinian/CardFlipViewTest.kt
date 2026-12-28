@@ -225,6 +225,6 @@ class CardFlipViewTest {
         walk(back)
         assertTrue(texts.contains("背面"))
         assertTrue(texts.contains("测试笔记"))
-        assertTrue(texts.any { it.contains("背面自由文本") })
+        assertTrue(texts.any { it.contains("点击进入背面笔记") })
     }
 }

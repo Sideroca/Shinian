@@ -123,3 +123,59 @@ class VideoMatrixTest {
         }
     }
 }
+
+/** 显式 0/90/180/270 旋转 + centerCrop 矩阵（归一化 rot0 视频）的纯数学验证。 */
+class VideoMatrixRotatedTest {
+    private fun bounds(f: VideoMatrixMath.RotatedFit, w: Float, h: Float): FloatArray {
+        val pts = arrayOf(0f to 0f, w to 0f, 0f to h, w to h)
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        for ((x, y) in pts) {
+            val ox = f.m00 * x + f.m01 * y + f.tx
+            val oy = f.m10 * x + f.m11 * y + f.ty
+            if (ox < minX) minX = ox
+            if (ox > maxX) maxX = ox
+            if (oy < minY) minY = oy
+            if (oy > maxY) maxY = oy
+        }
+        return floatArrayOf(minX, minY, maxX, maxY)
+    }
+
+    @Test
+    fun rotation0MatchesExistingCenterCrop() {
+        val vw = 1080f; val vh = 2400f; val rw = 1920f; val rh = 1080f
+        val f = VideoMatrixMath.fit(vw, vh, rw, rh, 1f, 0.5f, 0.5f)
+        val old = floatArrayOf(
+            vw * (1f - f.sx) / 2f + f.tx, vh * (1f - f.sy) / 2f + f.ty,
+            vw * (1f + f.sx) / 2f + f.tx, vh * (1f + f.sy) / 2f + f.ty
+        )
+        val r = VideoMatrixMath.fitRotated(vw, vh, rw, rh, 0, 1f, 0.5f, 0.5f)
+        val b = bounds(r, vw, vh)
+        assertEquals(old[0], b[0], 0.05f)
+        assertEquals(old[1], b[1], 0.05f)
+        assertEquals(old[2], b[2], 0.05f)
+        assertEquals(old[3], b[3], 0.05f)
+    }
+
+    @Test
+    fun allFourRotationsCoverViewWithoutDistortion() {
+        val rnd = kotlin.random.Random(20261229)
+        repeat(3000) {
+            val vw = rnd.nextInt(80, 4320).toFloat()
+            val vh = rnd.nextInt(80, 4320).toFloat()
+            val rw = rnd.nextInt(80, 4320).toFloat()
+            val rh = rnd.nextInt(80, 4320).toFloat()
+            val rot = listOf(0, 90, 180, 270)[rnd.nextInt(4)]
+            val zoom = 1f + rnd.nextFloat() * 2.5f
+            val fx = rnd.nextFloat()
+            val fy = rnd.nextFloat()
+            val f = VideoMatrixMath.fitRotated(vw, vh, rw, rh, rot, zoom, fx, fy)
+            val b = bounds(f, vw, vh)
+            val swap = rot == 90 || rot == 270
+            val expectAspect = (if (swap) rh else rw) / (if (swap) rw else rh)
+            val gotAspect = (b[2] - b[0]) / (b[3] - b[1]).coerceAtLeast(0.0001f)
+            assertEquals("aspect rot=$rot", expectAspect, gotAspect, 0.003f * expectAspect)
+            assertTrue("cover $b", b[0] <= 0.02f && b[1] <= 0.02f && b[2] >= vw - 0.02f && b[3] >= vh - 0.02f)
+        }
+    }
+}

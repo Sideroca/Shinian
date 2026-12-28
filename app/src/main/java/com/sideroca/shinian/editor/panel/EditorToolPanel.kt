@@ -1,9 +1,11 @@
 package com.sideroca.shinian.editor.panel
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -13,64 +15,47 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.GridLayout
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.sideroca.shinian.CenteredGlyphLabel
+import com.sideroca.shinian.FormatRow
 import com.sideroca.shinian.R
 import com.sideroca.shinian.StrikeLabel
 import com.sideroca.shinian.core.action.EditorActionState
 import com.sideroca.shinian.editor.ui.SkinStore
+import kotlin.math.abs
+import kotlin.math.max
 
 /**
- * 终局编辑器底部操作面板（独立模块）。
- * 外观沿用旧版操作按钮：bg_btn_line / bg_chip_on 背景、单字方形按钮、多字胶囊按钮、
- * CenteredGlyphLabel/StrikeLabel 及 B/I/U/阴影特殊字形；点击/长按/拖拽业务仍由 Controller 处理。
+ * 终局编辑器底部操作面板（沿用旧 FlowFormatPanel 视觉与分页抽屉实现）：
+ *
+ *   EditorToolPanel（垂直）
+ *     ├─ drawer（4×5 键盘式上滑抽屉；GONE 时收起）
+ *     │    ├─ 24dp 把手 grip（按住跟手下拉收起，松手过阈值才收）
+ *     │    ├─ HorizontalScrollView 分页容器（第一页 5 列 20 个工具，第二页 3 列其余工具）
+ *     │    └─ 页码圆点
+ *     └─ barScroll（底部单行格式栏）
+ *
+ * 外观与 M4/M5 旧实现一致：底部整条面板、抽屉顶部 20dp 圆角并与底栏上下连通（打开时底栏隐藏，
+ * 抽屉从底栏位置向上展开，无悬浮空隙）、bg_btn_line/bg_chip_on 卡片式按钮、页码圆点。
+ * 业务仍走 EditorPanelController 与 EditorAction；长按拖拽排序/SkinStore 控件图片覆盖保留。
  */
 class EditorToolPanel @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : LinearLayout(context, attrs) {
 
-    private val d = resources.displayMetrics.density
-    private fun dp(v: Float) = (v * d).toInt()
+    private val density = resources.displayMetrics.density
+    private fun dp(v: Float): Int = (v * density).toInt()
 
-    private val drawer = GridLayout(context).apply {
-        columnCount = 5
-        visibility = View.GONE
-        setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
-        elevation = dp(8f).toFloat()
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            val r = dp(20f).toFloat()
-            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            setColor(0xFFF7F4EC.toInt())
-        }
-    }
-    private val bar = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(12f), dp(6f), dp(12f), dp(10f))
-    }
-    private val barScroll = HorizontalScrollView(context).apply {
-        isHorizontalScrollBarEnabled = false
-        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        addView(bar)
-    }
-    private val toggle = TextView(context).apply {
-        text = "⌃"
-        gravity = Gravity.CENTER
-        textSize = 16f
-        setTextColor(0xFF6F675C.toInt())
-        isFocusable = false
-        isFocusableInTouchMode = false
-        setOnClickListener { setDrawerOpen(!isDrawerOpen) }
-    }
-
-    private data class ButtonPair(val compact: TextView, val drawer: TextView?)
-    private val buttons = HashMap<String, MutableList<ButtonPair>>()
+    private val buttons = HashMap<String, MutableList<TextView>>()
+    private val allButtons = ArrayList<TextView>()
+    private val pages = ArrayList<LinearLayout>()
+    private val dots = ArrayList<TextView>()
     private var specs: List<PanelToolSpec> = emptyList()
     private var surfaceColor: Int = 0xFFF7F4EC.toInt()
     private var inkColor: Int = 0xFF3A342B.toInt()
@@ -78,91 +63,198 @@ class EditorToolPanel @JvmOverloads constructor(
     private var onTap: ((PanelToolSpec) -> Unit)? = null
     private var onLong: ((PanelToolSpec) -> Unit)? = null
     private var onReorder: ((String, String) -> Unit)? = null
-    private val allButtons = ArrayList<TextView>()
-    private var pullDownRawX = 0f
-    private var pullDownRawY = 0f
-    private var pullArmed = false
-    private var pullConsumed = false
-    private var pullCancelled = false
+    private var lastStates: Map<String, EditorActionState?> = emptyMap()
 
-    val isDrawerOpen: Boolean get() = drawer.visibility == View.VISIBLE
+    private lateinit var drawer: LinearLayout
+    private lateinit var grip: FrameLayout
+    private lateinit var pageScroll: HorizontalScrollView
+    private lateinit var pageHost: LinearLayout
+    private lateinit var pageDots: LinearLayout
+    private lateinit var barScroll: HorizontalScrollView
+    private lateinit var singleRow: FormatRow
 
-    private fun singleButtonHeight(): Int {
-        val small = resources.displayMetrics.heightPixels < dp(520f)
-        return if (small) dp(34f) else dp(38f)
+    private var drawerOpen = false
+    private var drawerAnimator: ValueAnimator? = null
+    private var barHeight = 0
+    private var currentPage = 0
+    private var gripStartH = 0
+    private var gripDownY = 0f
+
+    private companion object {
+        const val FIRST_PAGE_SIZE = 20
+        const val GRID_COLUMNS = 5
+        const val SECOND_PAGE_COLUMNS = 3
     }
 
-    private fun gridCellHeight(): Int {
-        val hPx = resources.displayMetrics.heightPixels
-        val maxDrawer = (hPx * 0.62f).toInt()
-        val fixed = dp(40f) + dp(10f)
-        val cell = ((maxDrawer - fixed) / 4f).toInt()
-        return cell.coerceIn(dp(34f), dp(46f))
-    }
+    val isDrawerOpen: Boolean get() = drawerOpen
 
     init {
         orientation = VERTICAL
         isFocusable = false
         isFocusableInTouchMode = false
         setBackgroundColor(surfaceColor)
-        addView(drawer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        val row = LinearLayout(context).apply {
+        buildShell()
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
+
+    private fun updateSurface() {
+        setBackgroundColor(surfaceColor)
+        if (::drawer.isInitialized) {
+            drawer.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(surfaceColor)
+                val r = dp(20f).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+        }
+        if (::grip.isInitialized) {
+            (grip.getChildAt(0)?.background as? GradientDrawable)?.setColor(withAlpha(inkColor, 90))
+        }
+    }
+
+    private fun buildShell() {
+        // ── 展开的 4 行抽屉（上下与底栏连接：打开时隐藏底栏，抽屉从底栏位置向上展开） ──
+        drawer = LinearLayout(context).apply {
+            orientation = VERTICAL
+            visibility = View.GONE
+            // 不设 elevation：旧版顶部圆角 + elevation 会在圆角两端产生“夹角阴影”伪影；
+            // 抽屉与底栏同色面板本来也不需要浮空投影。
+            elevation = 0f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(surfaceColor)
+                val r = dp(20f).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            clipChildren = false
+            clipToPadding = false
+        }
+        grip = FrameLayout(context).apply {
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(24f))
+            isClickable = true
+            isFocusable = false
+            setPadding(0, dp(2f), 0, 0)
+        }
+        val handle = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(2f).toFloat()
+                setColor(withAlpha(inkColor, 90))
+            }
+        }
+        grip.addView(handle, FrameLayout.LayoutParams(dp(36f), dp(4f), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(2f)
+        })
+        grip.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    gripDownY = e.rawY
+                    v.alpha = 0.7f
+                    drawerAnimator?.cancel()
+                    drawerAnimator = null
+                    val measured = measureDrawerHeight()
+                    gripStartH = if (measured > 0) measured else drawer.height.coerceAtLeast(dp(80f))
+                    val lp = drawer.layoutParams
+                    lp.height = gripStartH
+                    drawer.layoutParams = lp
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - gripDownY
+                    val lp = drawer.layoutParams
+                    val nh = if (dy > 0f) (gripStartH - dy).toInt().coerceAtLeast(dp(8f)) else gripStartH
+                    if (lp.height != nh) {
+                        lp.height = nh
+                        drawer.layoutParams = lp
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.alpha = 1f
+                    val curH = drawer.height.coerceAtLeast(dp(8f))
+                    val moved = gripStartH - curH
+                    val dismissAt = max((gripStartH * 0.28f).toInt(), dp(56f))
+                    if (e.actionMasked == MotionEvent.ACTION_UP && moved >= dismissAt) {
+                        setDrawerOpen(false)
+                    } else {
+                        val anim = ValueAnimator.ofInt(curH, gripStartH).setDuration(150L).apply {
+                            interpolator = DecelerateInterpolator()
+                            addUpdateListener { a ->
+                                val lp = drawer.layoutParams
+                                lp.height = (a.animatedValue as Int).coerceAtLeast(dp(8f))
+                                drawer.layoutParams = lp
+                            }
+                            addListener(object : AnimatorListenerAdapter() {
+                                override fun onAnimationEnd(animation: Animator) {
+                                    if (drawerAnimator === animation) drawerAnimator = null
+                                    if (drawerOpen) {
+                                        val lp = drawer.layoutParams
+                                        lp.height = gripStartH
+                                        drawer.layoutParams = lp
+                                    }
+                                }
+                            })
+                        }
+                        drawerAnimator = anim
+                        anim.start()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        drawer.addView(grip)
+
+        pageScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        }
+        pageHost = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        pageScroll.addView(pageHost)
+        drawer.addView(pageScroll)
+
+        pageDots = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(18f))
+            setPadding(0, 0, 0, dp(4f))
+        }
+        drawer.addView(pageDots)
+        addView(drawer)
+
+        // ── 收起态底部单行格式栏 ──
+        barScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        }
+        singleRow = FormatRow(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), dp(6f), dp(12f), dp(10f))
+            isFocusable = false
+            onPullUp = { setDrawerOpen(true) }
+            onPullDown = { setDrawerOpen(false) }
         }
-        row.addView(barScroll, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(toggle, LayoutParams(dp(40f), dp(40f)))
-        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-    }
-
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                pullDownRawX = ev.rawX
-                pullDownRawY = ev.rawY
-                pullArmed = true
-                pullConsumed = false
-                pullCancelled = false
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (pullArmed && !pullConsumed && !pullCancelled) {
-                    val dx = kotlin.math.abs(ev.rawX - pullDownRawX)
-                    val up = pullDownRawY - ev.rawY
-                    val down = -up
-                    val threshold = 20f * d
-                    if (!isDrawerOpen && up > threshold && up > dx * 1.2f) {
-                        setDrawerOpen(true)
-                        pullConsumed = true
-                        pullArmed = false
-                        return true
-                    }
-                    if (isDrawerOpen && down > threshold && down > dx * 1.2f) {
-                        setDrawerOpen(false)
-                        pullConsumed = true
-                        pullArmed = false
-                        return true
-                    }
-                    if (dx > threshold && dx > kotlin.math.max(kotlin.math.abs(up), kotlin.math.abs(down)) * 1.2f) {
-                        pullCancelled = true
-                        pullArmed = false
-                    }
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                pullArmed = false
-                pullConsumed = false
-            }
-        }
-        return super.onInterceptTouchEvent(ev)
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            pullConsumed = false
-            pullArmed = false
-            return true
-        }
-        return pullConsumed || super.onTouchEvent(event)
+        barScroll.addView(
+            singleRow,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        addView(barScroll)
+        updateSurface()
     }
 
     fun bind(
@@ -175,39 +267,195 @@ class EditorToolPanel @JvmOverloads constructor(
         this.onTap = onTap
         this.onLong = onLong
         this.onReorder = onReorder
-        bar.removeAllViews()
-        drawer.removeAllViews()
-        buttons.clear()
-        allButtons.clear()
-        val singleH = singleButtonHeight()
-        val gridH = gridCellHeight()
-        for (spec in tools) {
-            val compact = makeButton(spec)
-            val single = spec.label.length == 1
-            val lp = if (single) {
-                LinearLayout.LayoutParams(singleH, singleH).apply { marginEnd = dp(8f) }
-            } else {
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, singleH).apply { marginEnd = dp(8f) }
-            }
-            bar.addView(compact, lp)
-            var dr: TextView? = null
-            if (spec.secondary) {
-                dr = makeButton(spec)
-                val cell = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = gridH
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(dp(3f), dp(5f), dp(3f), dp(5f))
-                }
-                drawer.addView(dr, cell)
-            }
-            buttons.getOrPut(spec.id) { ArrayList() }.add(ButtonPair(compact, dr))
-        }
-        refreshStates(emptyMap())
+        rebuildUi()
     }
 
-    private fun buttonBg(specId: String, selected: Boolean, fallbackRes: Int): Drawable? {
-        val skin = SkinStore.component(context, "editor.tool.$specId")
+    private fun rebuildUi() {
+        buttons.clear()
+        allButtons.clear()
+        pages.clear()
+        dots.clear()
+        pageHost.removeAllViews()
+        pageDots.removeAllViews()
+        singleRow.removeAllViews()
+        currentPage = 0
+
+        val pageWidth = resources.displayMetrics.widthPixels.coerceAtLeast(dp(200f))
+        val first = specs.take(FIRST_PAGE_SIZE)
+        val second = specs.drop(FIRST_PAGE_SIZE)
+        addPage(first, GRID_COLUMNS, pageWidth)
+        if (second.isNotEmpty()) addPage(second, SECOND_PAGE_COLUMNS, pageWidth)
+        updateDots()
+        pageDots.visibility = if (pages.size > 1) View.VISIBLE else View.GONE
+
+        // 底部单行：全部工具（与之前一致，横向可滑）
+        val singleH = singleButtonHeight()
+        for (spec in specs) {
+            val btn = makeButton(spec, grid = false, cellHeight = singleH)
+            val lp = (btn.layoutParams as? LinearLayout.LayoutParams) ?: LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, singleH
+            )
+            lp.marginEnd = dp(8f)
+            singleRow.addView(btn, lp)
+        }
+
+        pageScroll.setOnScrollChangeListener { _, scrollX, _, _, _ ->
+            val w = pageScroll.width.coerceAtLeast(1)
+            val idx = if (pages.size <= 1) 0 else ((scrollX + w / 2) / w).coerceIn(0, pages.lastIndex)
+            if (idx != currentPage) {
+                currentPage = idx
+                updateDots()
+            }
+        }
+        refreshStates(lastStates)
+        if (drawerOpen) {
+            post {
+                if (drawerOpen) {
+                    val target = measureDrawerHeight().coerceAtLeast(dp(120f))
+                    val lp = drawer.layoutParams
+                    lp.height = target
+                    drawer.layoutParams = lp
+                }
+            }
+        }
+    }
+
+    fun setDrawerOpen(open: Boolean) {
+        if (open) openDrawer() else closeDrawer()
+    }
+
+    fun openDrawer() {
+        if (drawerOpen || specs.isEmpty()) return
+        drawerOpen = true
+        drawerAnimator?.cancel()
+        val target = measureDrawerHeight().coerceAtLeast(dp(120f))
+        if (barHeight <= 0 && barScroll.height > 0) barHeight = barScroll.height
+        val barH = if (barHeight > 0) barHeight else dp(54f)
+        val start = if (drawer.visibility == View.VISIBLE) drawer.height.coerceIn(barH, target) else barH
+        barScroll.visibility = View.GONE
+        val lp = drawer.layoutParams
+        lp.height = start
+        drawer.layoutParams = lp
+        drawer.visibility = View.VISIBLE
+        drawer.alpha = 1f
+        val anim = ValueAnimator.ofInt(start, target).setDuration(230L)
+        anim.interpolator = DecelerateInterpolator(1.6f)
+        anim.addUpdateListener { a ->
+            lp.height = (a.animatedValue as Int).coerceAtLeast(0)
+            drawer.layoutParams = lp
+        }
+        anim.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (drawerAnimator === animation) drawerAnimator = null
+                if (drawerOpen) {
+                    lp.height = target
+                    drawer.layoutParams = lp
+                }
+            }
+        })
+        drawerAnimator = anim
+        anim.start()
+    }
+
+    fun closeDrawer(immediate: Boolean = false) {
+        if (!drawerOpen && !immediate && drawerAnimator == null) return
+        drawerOpen = false
+        drawerAnimator?.cancel()
+        drawerAnimator = null
+        val lp = drawer.layoutParams
+        fun restoreBar() {
+            lp.height = LayoutParams.WRAP_CONTENT
+            drawer.layoutParams = lp
+            drawer.visibility = View.GONE
+            barScroll.visibility = View.VISIBLE
+        }
+        if (immediate || drawer.visibility != View.VISIBLE) {
+            restoreBar()
+            return
+        }
+        val barH = if (barHeight > 0) barHeight
+        else if (barScroll.height > 0) barScroll.height else dp(54f)
+        val start = drawer.height.coerceAtLeast(1)
+        val anim = ValueAnimator.ofInt(start, barH.coerceAtMost(start)).setDuration(180L)
+        anim.interpolator = DecelerateInterpolator(1.3f)
+        anim.addUpdateListener { a ->
+            lp.height = (a.animatedValue as Int).coerceAtLeast(0)
+            drawer.layoutParams = lp
+        }
+        anim.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (drawerAnimator === animation) drawerAnimator = null
+                if (!drawerOpen) restoreBar()
+            }
+        })
+        drawerAnimator = anim
+        anim.start()
+    }
+
+    private fun singleButtonHeight(): Int {
+        val small = resources.displayMetrics.heightPixels < dp(520f)
+        return if (small) dp(34f) else dp(38f)
+    }
+
+    private fun gridCellHeight(): Int {
+        val hPx = resources.displayMetrics.heightPixels
+        val maxDrawer = (hPx * 0.62f).toInt()
+        // grip + dots + 页面上下 padding + 4 行各自 10dp 上下 padding
+        val fixed = dp(24f) + dp(18f) + dp(8f) + dp(40f)
+        val cell = ((maxDrawer - fixed) / 4f).toInt()
+        return cell.coerceIn(dp(30f), dp(44f))
+    }
+
+    private fun measureDrawerHeight(): Int {
+        val oldH = drawer.layoutParams.height
+        drawer.layoutParams.height = LayoutParams.WRAP_CONTENT
+        val w = if (width > 0) width else resources.displayMetrics.widthPixels
+        drawer.measure(
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val h = drawer.measuredHeight
+        drawer.layoutParams.height = oldH
+        return h
+    }
+
+    private fun addPage(list: List<PanelToolSpec>, columns: Int, pageWidth: Int) {
+        val page = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutParams = LinearLayout.LayoutParams(pageWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(0, dp(2f), 0, dp(2f))
+        }
+        val cellH = gridCellHeight()
+        for (chunk in list.chunked(columns)) {
+            val row = FormatRow(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(5f), dp(12f), dp(5f))
+                isFocusable = false
+                onPullDown = { setDrawerOpen(false) }
+            }
+            for ((i, spec) in chunk.withIndex()) {
+                val btn = makeButton(spec, grid = true, cellHeight = cellH)
+                val lp = LinearLayout.LayoutParams(0, cellH, 1f).apply {
+                    marginEnd = if (i < chunk.lastIndex) dp(8f) else 0
+                }
+                row.addView(btn, lp)
+            }
+            if (chunk.size < columns) {
+                for (i in chunk.size until columns) {
+                    row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply {
+                        marginEnd = if (i < columns - 1) dp(8f) else 0
+                    })
+                }
+            }
+            page.addView(row)
+        }
+        pages.add(page)
+        pageHost.addView(page)
+    }
+
+    private fun buttonBg(spec: PanelToolSpec, selected: Boolean): Drawable? {
+        val skin = SkinStore.component(context, "editor.tool.${spec.id}")
         if (skin != null) {
             val path = if (selected && skin.selectedImage.isNotEmpty()) skin.selectedImage else skin.normalImage
             if (path.isNotEmpty()) {
@@ -217,24 +465,23 @@ class EditorToolPanel @JvmOverloads constructor(
                 } catch (_: Throwable) {}
             }
             if (selected && skin.normalImage.isNotEmpty()) {
-                // 只有普通态图片时，选中态仍用图片，只改文字色
                 try {
                     val f = java.io.File(skin.normalImage)
                     if (f.exists()) BitmapFactory.decodeFile(skin.normalImage)?.let { return BitmapDrawable(resources, it) }
                 } catch (_: Throwable) {}
             }
         }
-        return ContextCompat.getDrawable(context, fallbackRes)
+        return ContextCompat.getDrawable(context, if (selected) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
     }
 
-    private fun makeButton(spec: PanelToolSpec): TextView {
+    private fun makeButton(spec: PanelToolSpec, grid: Boolean, cellHeight: Int): TextView {
         val single = spec.label.length == 1
-        val v: TextView = when {
+        val b: TextView = when {
             spec.label == "S" -> StrikeLabel(context)
             single -> CenteredGlyphLabel(context)
             else -> TextView(context)
         }
-        v.apply {
+        b.apply {
             text = spec.label
             textSize = if (single) 17f else 13f
             maxLines = 1
@@ -243,8 +490,9 @@ class EditorToolPanel @JvmOverloads constructor(
             setTextColor(inkColor)
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             if (single) setPadding(0, 0, 0, dp(2f))
+            else if (grid) setPadding(dp(2f), 0, dp(2f), 0)
             else setPadding(dp(14f), 0, dp(14f), 0)
-            background = buttonBg(spec.id, false, R.drawable.bg_btn_line)
+            background = buttonBg(spec, false)
             isClickable = true
             isFocusable = false
             isFocusableInTouchMode = false
@@ -255,7 +503,7 @@ class EditorToolPanel @JvmOverloads constructor(
                 "B" -> {
                     paint.style = android.graphics.Paint.Style.FILL_AND_STROKE
                     paint.strokeJoin = android.graphics.Paint.Join.ROUND
-                    paint.strokeWidth = 0.9f * d
+                    paint.strokeWidth = 0.9f * density
                 }
                 "I" -> {
                     setTypeface(typeface, Typeface.ITALIC)
@@ -265,7 +513,24 @@ class EditorToolPanel @JvmOverloads constructor(
                 "阴影" -> setShadowLayer(dp(2.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0x77000000)
             }
         }
-        allButtons.add(v)
+        attachTouchHandler(b, spec)
+        allButtons.add(b)
+        buttons.getOrPut(spec.id) { ArrayList() }.add(b)
+        if (!grid) {
+            val h = singleButtonHeight()
+            b.layoutParams = if (single) {
+                LinearLayout.LayoutParams(h, h).apply { marginEnd = dp(8f) }
+            } else {
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    h
+                ).apply { marginEnd = dp(8f) }
+            }
+        }
+        return b
+    }
+
+    private fun attachTouchHandler(v: TextView, spec: PanelToolSpec) {
         val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         v.setOnTouchListener(object : View.OnTouchListener {
             private var downRawX = 0f
@@ -364,37 +629,90 @@ class EditorToolPanel @JvmOverloads constructor(
             }
         })
         v.tag = spec.id
-        return v
-    }
-
-    fun setDrawerOpen(open: Boolean) {
-        drawer.visibility = if (open) View.VISIBLE else View.GONE
-        toggle.text = if (open) "⌄" else "⌃"
     }
 
     fun applyTheme(surface: Int, ink: Int, accent: Int) {
         surfaceColor = surface
         inkColor = ink
         accentColor = accent
-        setBackgroundColor(surfaceColor)
-        (drawer.background as? GradientDrawable)?.setColor(surfaceColor)
-        toggle.setTextColor(inkColor)
-        refreshStates(emptyMap())
+        updateSurface()
+        refreshStates(lastStates)
     }
 
     fun refreshStates(states: Map<String, EditorActionState?>) {
+        lastStates = states
         for (spec in specs) {
             val st = if (spec.actionId != null) states[spec.actionId] else null
             val enabled = st?.enabled ?: true
             val selected = st?.selected == true && enabled
-            for (pair in buttons[spec.id].orEmpty()) {
-                for (v in listOfNotNull(pair.compact, pair.drawer)) {
-                    v.isEnabled = enabled
-                    v.alpha = 1f
-                    v.setTextColor(if (selected) accentColor else inkColor)
-                    v.background = buttonBg(spec.id, selected, if (selected) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+            for (b in buttons[spec.id].orEmpty()) {
+                b.isEnabled = enabled
+                b.alpha = 1f
+                b.setTextColor(if (selected) accentColor else inkColor)
+                b.background = buttonBg(spec, selected)
+            }
+        }
+    }
+
+    private fun updateDots() {
+        pageDots.removeAllViews()
+        dots.clear()
+        if (pages.size <= 1) return
+        for (i in pages.indices) {
+            val on = i == currentPage
+            val tv = TextView(context).apply {
+                text = if (on) "●" else "○"
+                textSize = 10f
+                setTextColor(if (on) accentColor else withAlpha(inkColor, 120))
+                setPadding(dp(8f), 0, dp(8f), 0)
+                isClickable = true
+                isFocusable = false
+                setOnClickListener { scrollToPage(i) }
+            }
+            dots.add(tv)
+            pageDots.addView(tv)
+        }
+    }
+
+    fun scrollToPage(index: Int, smooth: Boolean = true) {
+        val idx = index.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        if (pages.isEmpty()) return
+        val x = idx * pageScroll.width.coerceAtLeast(1)
+        if (smooth) pageScroll.smoothScrollTo(x, 0) else pageScroll.scrollTo(x, 0)
+    }
+
+    fun pageIndexOfTool(id: String): Int {
+        val i = specs.indexOfFirst { it.id == id }
+        return if (i < 0) -1 else if (i < FIRST_PAGE_SIZE) 0 else 1
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0) {
+            val pageWidth = w.coerceAtLeast(dp(200f))
+            for (p in pages) {
+                val lp = p.layoutParams
+                if (lp.width != pageWidth) {
+                    lp.width = pageWidth
+                    p.layoutParams = lp
+                }
+            }
+            if (drawerOpen) {
+                post {
+                    if (drawerOpen) {
+                        val target = measureDrawerHeight()
+                        val lp = drawer.layoutParams
+                        lp.height = target
+                        drawer.layoutParams = lp
+                    }
                 }
             }
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        drawerAnimator?.cancel()
+        drawerAnimator = null
+        super.onDetachedFromWindow()
     }
 }

@@ -111,6 +111,9 @@ object ArticleLayout {
         val incoming = HashMap<StreamId, MutableList<TextFragment>>()
         val incomingMinY = HashMap<StreamId, Float>()
         val results = LinkedHashMap<StreamId, StreamLayoutResult>()
+        // 多条流可能因为媒体移开/移入暂时落到同一个区域：保留各流原锚点，区域里按顺序向下栈式排列；
+        // 媒体回到不遮挡原区域的位置时，各流会按原锚点自动回到原区域（弹性恢复，不丢原位置）。
+        val regionStackBottom = HashMap<TextRegion, Float>()
 
         for (id in topo) {
             val stream = streamById[id] ?: continue
@@ -126,16 +129,28 @@ object ArticleLayout {
                 own.addAll(paragraphFragments(block))
             }
             val all = incoming[id].orEmpty() + own
+            val stackStart = regionStackBottom[region]
+            val inMin = incomingMinY[id]
+            val initialMin = when {
+                stackStart == null -> inMin
+                inMin == null -> stackStart
+                else -> max(stackStart, inMin)
+            }
             val res = StreamLayoutEngine.layout(
                 article = article,
                 streamId = id,
                 region = region,
                 fragments = all,
-                initialMinY = incomingMinY[id],
+                initialMinY = initialMin,
                 cfg = config,
                 measurer = measurer
             )
             results[id] = res
+            if (res.lines.isNotEmpty()) {
+                val bottom = res.contentBottom
+                val old = regionStackBottom[region]
+                regionStackBottom[region] = if (old == null) bottom else max(old, bottom)
+            }
             if (res.pending.isNotEmpty()) {
                 val dst = fallbackInPage[id]
                 if (dst != null) {

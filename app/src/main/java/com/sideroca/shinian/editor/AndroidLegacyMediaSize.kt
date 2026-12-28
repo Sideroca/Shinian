@@ -21,7 +21,11 @@ class AndroidLegacyMediaSizeProvider(private val context: Context) :
                 val w = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return null
                 val h = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
                 if (w <= 0 || h <= 0) return null
-                return widthPx.toFloat() to (h.toFloat() * widthPx / w)
+                val rot = try { com.sideroca.shinian.VideoNormalizer.probeRotation(source) } catch (_: Throwable) { 0 }
+                val swap = rot == 90 || rot == 270
+                val sw = if (swap) h else w
+                val sh = if (swap) w else h
+                return widthPx.toFloat() to (sh.toFloat() * widthPx / sw)
             } catch (_: Throwable) {
                 return null
             } finally {

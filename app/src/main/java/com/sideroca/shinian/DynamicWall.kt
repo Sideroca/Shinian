@@ -183,6 +183,20 @@ object DynamicWall {
         return m
     }
 
+    /** 已归一化 rot0 视频的 centerCrop + 显式 0/90/180/270 旋转矩阵（页内视频/全屏共用）。 */
+    fun videoMatrixRotated(
+        viewW: Int, viewH: Int, rawW: Int, rawH: Int,
+        rotationDeg: Int, zoom: Float = 1f, focusX: Float = 0.5f, focusY: Float = 0.5f
+    ): android.graphics.Matrix {
+        val f = VideoMatrixMath.fitRotated(
+            viewW.toFloat(), viewH.toFloat(), rawW.toFloat(), rawH.toFloat(),
+            rotationDeg, zoom, focusX, focusY
+        )
+        return android.graphics.Matrix().apply {
+            setValues(floatArrayOf(f.m00, f.m01, f.tx, f.m10, f.m11, f.ty, 0f, 0f, 1f))
+        }
+    }
+
     /** 横屏壁纸展示更多原画面：contain（整段完整显示，不裁切）。 */
     fun videoContainMatrix(viewW: Int, viewH: Int, videoW: Int, videoH: Int): android.graphics.Matrix {
         val m = android.graphics.Matrix()

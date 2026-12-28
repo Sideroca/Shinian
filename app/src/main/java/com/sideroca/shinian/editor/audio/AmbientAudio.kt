@@ -138,3 +138,111 @@ class AmbientAudioPlayer {
         try { p?.release() } catch (_: Throwable) {}
     }
 }
+
+/**
+ * App 级唯一氛围音乐播放器（首页/笔记/其他页面共用）：
+ * - 只要 App 还在前台，同一首氛围音乐持续播放；切到另一个配置了氛围音乐的页面时切换到新曲；
+ * - 没有氛围音乐的页面不打断当前音乐；
+ * - App 切后台只 pause 不释放，回到前台从原进度继续；
+ * - 同一个 path 再次 play 也是继续进度，不从头开始。
+ */
+object AmbientAudioController {
+    private var mp: MediaPlayer? = null
+    private var prepared = false
+    private var wantPlaying = true
+    private var volumePct = 55
+    private var currentPath = ""
+    private var appForeground = true
+    private var startedActivities = 0
+
+    fun currentPath(): String = currentPath
+    fun isPlaying(): Boolean = mp?.let { try { it.isPlaying } catch (_: Throwable) { false } } ?: false
+    fun isWanted(): Boolean = wantPlaying
+
+    fun play(path: String, volumePct: Int) {
+        if (path.isBlank() || !File(path).exists()) return
+        if (currentPath == path && mp != null) {
+            setVolume(volumePct)
+            wantPlaying = true
+            if (appForeground) resumeInternal()
+            return
+        }
+        releaseInternal()
+        currentPath = path
+        this.volumePct = volumePct.coerceIn(0, 100)
+        wantPlaying = true
+        try {
+            val p = MediaPlayer()
+            p.setAudioStreamType(AudioManager.STREAM_MUSIC)
+            p.setDataSource(path)
+            p.isLooping = true
+            val v = this.volumePct / 100f
+            p.setVolume(v, v)
+            p.setOnPreparedListener {
+                prepared = true
+                if (wantPlaying && appForeground) try { it.start() } catch (_: Throwable) {}
+            }
+            p.setOnErrorListener { _, _, _ -> stop(); true }
+            p.prepareAsync()
+            mp = p
+        } catch (_: Throwable) {
+            stop()
+        }
+    }
+
+    fun setVolume(pct: Int) {
+        volumePct = pct.coerceIn(0, 100)
+        val v = volumePct / 100f
+        try { mp?.setVolume(v, v) } catch (_: Throwable) {}
+    }
+
+    /** 暂停但保留当前曲目与进度（页面关闭氛围/App 切后台都用它）。 */
+    fun pause() {
+        wantPlaying = false
+        pauseInternal()
+    }
+
+    /** 彻底停止并释放（仅移除氛围音乐/切换曲目前清理时用）。 */
+    fun stop() {
+        wantPlaying = false
+        releaseInternal()
+    }
+
+    fun stopIfPath(path: String) {
+        if (path.isNotEmpty() && currentPath == path) stop()
+    }
+
+    private fun pauseInternal() {
+        try { if (mp?.isPlaying == true) mp?.pause() } catch (_: Throwable) {}
+    }
+
+    private fun resumeInternal() {
+        val p = mp ?: return
+        try { if (prepared && !p.isPlaying) p.start() } catch (_: Throwable) {}
+    }
+
+    private fun releaseInternal() {
+        prepared = false
+        currentPath = ""
+        val p = mp
+        mp = null
+        try { p?.stop() } catch (_: Throwable) {}
+        try { p?.release() } catch (_: Throwable) {}
+    }
+
+    fun onActivityStarted() {
+        startedActivities += 1
+        if (startedActivities == 1) {
+            appForeground = true
+            if (wantPlaying) resumeInternal()
+        }
+    }
+
+    fun onActivityStopped() {
+        if (startedActivities > 0) startedActivities -= 1
+        if (startedActivities == 0) {
+            appForeground = false
+            pauseInternal()
+        }
+    }
+}

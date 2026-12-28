@@ -1,7 +1,7 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-29 B36）
+# 拾念 · AI 交接（当前状态 / 2026-12-29 B37）
 
-> 仓库 `/workspace/Shinian`；B36 / 2.5.2，versionCode 200。已获用户授权 push 到公开仓库 `git@github.com:Sideroca/Shinian.git`（main）。
-> 最新 APK：`/workspace/拾念-B36.apk`；本地下载服务 `http://127.0.0.1:8787/拾念-B36.apk`（serve_dl_once 进程常驻，不主动退）。
+> 仓库 `/workspace/Shinian`；B37 / 2.6.0，versionCode 201。已获用户授权 push 到公开仓库 `git@github.com:Sideroca/Shinian.git`（main）。
+> 最新 APK：`/workspace/拾念-B37.apk`；本地下载服务 `http://127.0.0.1:8787/拾念-B37.apk`（serve_dl_once 进程常驻，不主动退）。
 > 构建：本地 Gradle `/workspace/.tools/gradle-8.9/bin/gradle`，JDK21，SDK `/workspace/.tools/android`；用 `tools/check.sh` 落日志；不要带 `--no-daemon`；不要并发 Gradle；`SmokeTest` 全量环境 aarch64 SQLite 报错非业务失败。
 > 云端：GitHub Actions `.github/workflows/android.yml` 自动打 debug APK（artifact `shinian-debug-apk`；4 核 Xeon 6975P-C/15GiB，缓存后 Build 步 ~14s）。Codespaces `.devcontainer/`（4 核 16GB，Debian bookworm + JDK17 + Android SDK35 + build-tools 34/35 + Gradle8.9 + sshd feature）：冷依赖构建 ~2m14s，无 build cache 的 clean 构建 53s，有缓存 clean 4s；用 `gh codespace ssh` 进入 `/workspaces/Shinian` 跑 `gradle :app:assembleDebug --console=plain`。注意 AGP 默认需要 build-tools 34.0.0，别只装 35。
 > **子代理规则（用户最新要求）**：AI 助手只可 `stop` 子代理，**不许 `rm`/delete 子代理会话**，删除只能由用户操作。`/workspace/工作区信息/05-子代理与消息总线.md` 与 `/workspace/rikkahub-子代理/README.md` 已按此修改（这两个文件不在 git）。
@@ -67,7 +67,7 @@
 ### B33–B35 新增（2026-12-28～29）
 - **B33（2.4.0）**：64 套主题补齐 11 语义色槽/shape/effects；`SkinStore`+设置页「主题混搭」色槽覆盖与工具按钮图片覆盖；背面笔记独立 Article 存储/编辑（`BackNoteStore`）；笔记与首页独立氛围音乐（`AmbientAudio`，不占正文块）；GIF 正文实时层/壁纸/全屏；首页单击壁纸滑条+声音按钮（A4/m2/m3 三图标+自定义动图+中央淡灰╳静音，停留时间 0.1s～任意）；视频同时播放/同时有声上限设置（默认 4/1，手动取消静音可抢占，自动静音在媒体卡标识）；相机多通道轨道/贝塞尔/弧线（`CameraTracks.kt`）。
 - **B34（2.5.0）**：崩溃弹窗消费式一次性（启动取出即清，含 `lastLog`，清崩溃也清两者，崩溃头带版本）；编辑页光标/键盘/媒体层同步/视频透明首帧/长按/全屏居中/待用样式；画布只按当前文章+成员持久化、空白处按世界坐标新建文章；操作按钮恒实心不透明；文案统一「外观」；`Backup` v6 支持 `files/` 子目录并纳入 media/backnotes/ambient/skin_components/dyn_*/dynnote_*/video_*/audio_* 等；长按媒体卡去掉全屏项。
-- **B36（2.5.2）**：修视频移动结束全 App 极端卡顿（`EditorVideoLayer.updateSoundIcon` 每次 sync 都 setImageResource → requestLayout→onLayout→sync 无限布局循环；改为状态 key 变化才更新）；长按媒体松手兜底：按够 300ms 即使计时器被卡顿延迟也打开媒体卡，不误触发全屏；放大媒体时自动右推/等比缩小右侧同排媒体（`MediaFit.squeezeRightNeighbors`，手势预览支持多媒体同时变化，和缩放同一次撤销；缩小不反向放大别人）。
+- **B37（2.6.0）**：氛围音乐全局跨页面持续/切后台保留进度回来续播；文字弹性恢复（媒体移开/回原位不永久合并流，同区多流栈式排布）；图片缓存保活 + 圆角/圆形图片 BitmapShader；搜索框返回键退出搜索 + 导航栏 inset 修复；画布双指旋转 12° 门限、缩放 0.001–1024×、空白新建空草稿自动回收；VideoNormalizer 接入新编辑器（rot0 归一化、显式方向、静态/实时/全屏/画布首帧统一）；VideoCrop 恢复（笔记背景/独立封面/取景）；外观卡片重新设计（2×2 背景格/封面视频/视频取景/氛围音乐）；首页卡片长按松手快捷编辑（不必进笔记）；面板顶部夹角阴影去掉；CardFlip 过期测试修复。\n- **B36（2.5.2）**：修视频移动结束全 App 极端卡顿（`EditorVideoLayer.updateSoundIcon` 每次 sync 都 setImageResource → requestLayout→onLayout→sync 无限布局循环；改为状态 key 变化才更新）；长按媒体松手兜底：按够 300ms 即使计时器被卡顿延迟也打开媒体卡，不误触发全屏；放大媒体时自动右推/等比缩小右侧同排媒体（`MediaFit.squeezeRightNeighbors`，手势预览支持多媒体同时变化，和缩放同一次撤销；缩小不反向放大别人）。
 - **B35（2.5.1）**：笔记内视频 44dp 隐形声音热区（默认右下，四角可选；图标可自定义/透明度 0；点热区只切声音不触发全屏）；全屏视频准备前先按真实比例算好居中尺寸防跳变；氛围音乐状态持久化+「每次打开自动播放」选项；插入媒体用 `MediaFit.fit` 避让已有媒体并等比缩小，否则下移；媒体拖动/缩放改成轻量预览（拖动中不重排全文，仅改 placement + overlay，结束时重排一次；拖视频隐藏静态帧防双影；`ShinianEditorView.begin/update/endMediaGesturePreview`）；首页声音图标位置可自由偏移（默认左上 15dp）；CI/Codespaces 构建链见 `docs/` 与 `/workspace/工作区信息/02-工具与构建.md`。
 
 ## 已知风险 / 还没做完

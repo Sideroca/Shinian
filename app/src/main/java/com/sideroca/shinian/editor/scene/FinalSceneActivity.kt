@@ -14,6 +14,8 @@ import com.sideroca.shinian.Note
 import com.sideroca.shinian.R
 import com.sideroca.shinian.Repo
 import com.sideroca.shinian.Themes
+import com.sideroca.shinian.core.data.ArticleCodec
+import com.sideroca.shinian.core.data.ArticlePlainText
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.scene.SceneArticleBlock
 import com.sideroca.shinian.core.scene.SceneState
@@ -35,6 +37,7 @@ class FinalSceneActivity : AppCompatActivity() {
     private val d by lazy { resources.displayMetrics.density }
     private var loadedOnce = false
     private var focusNoteId = -1L
+    private var pendingDraftNoteId = -1L
     private val memberIds = LinkedHashSet<String>()
     private var cameraSaveRunnable: Runnable? = null
     private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -104,6 +107,7 @@ class FinalSceneActivity : AppCompatActivity() {
         if (loadedOnce) {
             val cam = sceneView.scene.camera
             val selected = sceneView.scene.selectedArticleId
+            cleanupEmptyDraftIfNeeded()
             loadScene(first = false)
             sceneView.setCamera(cam)
             if (selected != null) {
@@ -181,7 +185,7 @@ class FinalSceneActivity : AppCompatActivity() {
                 val vw = max(1f, resources.displayMetrics.widthPixels.toFloat())
                 val vh = max(1f, resources.displayMetrics.heightPixels.toFloat())
                 val fitZoom = minOf(vw / max(1f, maxX - minX), vh / max(1f, maxY - minY)) * 0.7f
-                CameraState(centerX = cx, centerY = cy, zoom = fitZoom.coerceIn(0.1f, 2f))
+                CameraState(centerX = cx, centerY = cy, zoom = fitZoom.coerceIn(0.001f, 2f))
             }
             sceneView.setCamera(c)
         }
@@ -209,7 +213,37 @@ class FinalSceneActivity : AppCompatActivity() {
         val oldBlocks = sceneView.scene.blocks.filter { it.articleId != id } + newBlock
         sceneView.setContent(oldBlocks, articles)
         saveSceneNow()
+        pendingDraftNoteId = nid
         startActivity(Intent(this, FinalEditActivity::class.java).putExtra("id", nid))
+    }
+
+    /**
+     * 画布空白处单击会立即进入新文章书写；如果用户什么也没写就返回，把这篇空草稿删掉并移除画布块，
+     * 不在画布上留下白色空文章（对应规则“不写点别处则取消”）。
+     */
+    private fun cleanupEmptyDraftIfNeeded() {
+        val id = pendingDraftNoteId
+        if (id <= 0L) return
+        pendingDraftNoteId = -1L
+        val key = id.toString()
+        val note = try { Repo.byId(id) } catch (_: Throwable) { null }
+        if (note != null && !isBlankDraft(note)) return // 真的写了内容：保留
+        memberIds.remove(key)
+        articles.remove(key)
+        val remaining = sceneView.scene.blocks.filter { it.articleId != key }
+        sceneView.setContent(remaining, articles)
+        try { SceneStore.save(this, remaining, sceneView.scene.camera, memberIds) } catch (_: Throwable) {}
+        if (note != null) {
+            try { Repo.deleteByIds(listOf(id)) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun isBlankDraft(note: Note): Boolean {
+        if (note.title.isNotBlank()) return false
+        val raw = note.content
+        if (raw.isBlank()) return true
+        val article = ArticleCodec.decode(raw) ?: return false // 未知/旧格式不删，防丢数据
+        return ArticlePlainText.plain(article).isBlank()
     }
 
     override fun onPause() {

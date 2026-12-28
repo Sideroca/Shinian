@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -18,14 +19,16 @@ import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.Surface
+import android.view.TextureView
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.VideoView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -52,6 +55,7 @@ import com.sideroca.shinian.DynamicWall
 import com.sideroca.shinian.Repo
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
+import com.sideroca.shinian.VideoNormalizer
 import com.sideroca.shinian.core.data.ArticleCodec
 import com.sideroca.shinian.core.data.ArticlePlainText
 import com.sideroca.shinian.core.data.LegacyRichTextMigration
@@ -63,7 +67,7 @@ import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.editor.ai.AiChatDialog
-import com.sideroca.shinian.editor.audio.AmbientAudioPlayer
+import com.sideroca.shinian.editor.audio.AmbientAudioController
 import com.sideroca.shinian.editor.audio.AmbientConfig
 import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import com.sideroca.shinian.editor.audio.AudioRecorder
@@ -104,10 +108,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var aiChatDialog: AiChatDialog? = null
     private var audioRecorder: AudioRecorder? = null
     private var gifLayer: EditorGifLayer? = null
-    private var ambientPlayer: AmbientAudioPlayer? = null
     private var ambientConfig: AmbientConfig = AmbientConfig()
     private var bgScrimView: View? = null
-    private var bgVideoView: VideoView? = null
+    private var bgVideoView: TextureView? = null
+    private var bgVideoSurface: Surface? = null
+    private var bgVideoPlayer: MediaPlayer? = null
+    private var bgVideoW = 0
+    private var bgVideoH = 0
+    private var bgVideoPath: String? = null
+    private var bgVideoPrepared = false
     private var bgAnimatedDrawable: AnimatedImageDrawable? = null
     private val d by lazy { resources.displayMetrics.density }
     private val saveHandler = Handler(Looper.getMainLooper())
@@ -142,7 +151,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val cfg = AmbientAudioStore.importAudio(this, noteId, uri)
             if (cfg != null) {
                 ambientConfig = cfg
-                startAmbient(force = true)
+                startAmbient()
                 android.widget.Toast.makeText(this, "氛围音乐已设置", android.widget.Toast.LENGTH_SHORT).show()
             } else {
                 android.widget.Toast.makeText(this, "音频读取失败", android.widget.Toast.LENGTH_SHORT).show()
@@ -155,6 +164,35 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             scheduleSave()
             applyNoteWallpaper()
             android.widget.Toast.makeText(this, "外观背景已设置", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    private val coverVideoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) setCoverVideo(uri)
+    }
+    private val noteVideoCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val i = res.data
+            Settings.setNoteDynCrop(
+                noteId,
+                i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("zoom", 1f) ?: 1f
+            )
+            applyNoteWallpaper()
+            android.widget.Toast.makeText(this, "已更新笔记视频取景", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    private val coverVideoCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val i = res.data
+            Settings.setNoteCoverCrop(
+                noteId,
+                i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("zoom", 1f) ?: 1f
+            )
+            Settings.setNoteCoverWall(noteId, DynamicWall.PAGE_VIDEO)
+            android.widget.Toast.makeText(this, "已设置独立封面视频（含取景）", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -185,6 +223,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     editor.cancelMediaMoveMode()
                     panelController?.refresh()
                     refreshSelectionBar()
+                } else if (panelView?.isDrawerOpen == true) {
+                    panelView?.setDrawerOpen(false)
                 } else {
                     flushSave()
                     finish()
@@ -362,6 +402,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             onMediaLongPress = { id, _ -> showMediaCard(id) }
             onInlineObjectTap = { bid, obj -> handleInlineObjectTap(bid, obj) }
+            onOutsidePanelTap = {
+                val pv = panelView
+                if (pv != null && pv.isDrawerOpen) {
+                    pv.setDrawerOpen(false)
+                    true
+                } else false
+            }
         }
         val editorHost = FrameLayout(this)
         scroll.addView(editorHost, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -370,7 +417,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         videoLayer = vLayer
         val gLayer = EditorGifLayer(editorHost, editor)
         gifLayer = gLayer
-        ambientPlayer = AmbientAudioPlayer()
         editor.onLayoutChanged = { vLayer.sync(); gLayer.sync() }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -427,7 +473,23 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         selectionBar?.visibility = View.GONE
 
         val outer = FrameLayout(this).apply { setBackgroundColor(themeBg) }
-        val bgVideo = VideoView(this).apply { visibility = View.GONE }
+        val bgVideo = TextureView(this).apply {
+            visibility = View.GONE
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                    if (!bgVideoPath.isNullOrBlank()) prepareBgVideo()
+                }
+                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                    applyBgVideoMatrix()
+                }
+                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                    releaseBgVideoPlayer()
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+            }
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyBgVideoMatrix() }
+        }
         bgVideoView = bgVideo
         outer.addView(bgVideo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val bgImage = ImageView(this).apply {
@@ -459,10 +521,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val wall = n.wall
         val kind = DynamicWall.kind(wall)
         bgAnimatedDrawable = null
-        val bgVideo = bgVideoView
-        bgVideo?.setOnPreparedListener(null)
-        try { bgVideo?.stopPlayback() } catch (_: Throwable) {}
-        if (bgVideo != null) bgVideo.visibility = View.GONE
+        releaseBgVideoPlayer()
+        bgVideoPath = null
+        bgVideoView?.visibility = View.GONE
         bgImage.visibility = View.GONE
         bgImage.setImageDrawable(null)
 
@@ -473,7 +534,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             scrim.visibility = if (a > 0) View.VISIBLE else View.GONE
         }
 
-        if (kind == "video" && bgVideo != null) {
+        if (kind == "video" && bgVideoView != null) {
             val f = DynamicWall.noteFile(filesDir, wall, noteId)
             if (!f.exists() || f.length() <= 0) {
                 scrim.visibility = View.GONE
@@ -481,19 +542,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 editor.paperColor = themeBg
                 return
             }
-            bgVideo.visibility = View.VISIBLE
-            bgVideo.setOnPreparedListener { mp ->
-                mp.isLooping = true
-                mp.setVolume(0f, 0f)
-                bgVideo.start()
-            }
-            bgVideo.setOnErrorListener { _, _, _ ->
-                bgVideo.visibility = View.GONE
-                editor.drawPaperBackground = true
-                editor.paperColor = themeBg
-                true
-            }
-            try { bgVideo.setVideoPath(f.absolutePath) } catch (_: Throwable) { bgVideo.visibility = View.GONE }
+            bgVideoPath = f.absolutePath
+            bgVideoW = 0
+            bgVideoH = 0
+            val tv = bgVideoView
+            tv?.visibility = View.VISIBLE
+            if (tv != null && tv.isAvailable) prepareBgVideo()
             showScrim()
             editor.drawPaperBackground = false
             return
@@ -537,23 +591,328 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         editor.drawPaperBackground = false
     }
 
+    private fun prepareBgVideo() {
+        val tv = bgVideoView ?: return
+        val st = tv.surfaceTexture ?: return
+        val path = bgVideoPath ?: return
+        if (path.isBlank() || !File(path).exists()) return
+        releaseBgVideoPlayer()
+        try {
+            val sf = Surface(st)
+            bgVideoSurface = sf
+            val mp = MediaPlayer()
+            bgVideoPlayer = mp
+            mp.setDataSource(path)
+            mp.isLooping = true
+            mp.setVolume(0f, 0f)
+            mp.setSurface(sf)
+            mp.setOnVideoSizeChangedListener { _, w, h ->
+                bgVideoW = w
+                bgVideoH = h
+                applyBgVideoMatrix()
+            }
+            mp.setOnPreparedListener { p ->
+                bgVideoPrepared = true
+                if (p.videoWidth > 0 && p.videoHeight > 0) {
+                    bgVideoW = p.videoWidth
+                    bgVideoH = p.videoHeight
+                }
+                applyBgVideoMatrix()
+                try {
+                    if (!isFinishing && !isDestroyed) p.start()
+                } catch (_: Throwable) {}
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                bgVideoView?.visibility = View.GONE
+                if (::editor.isInitialized) {
+                    editor.drawPaperBackground = true
+                    editor.paperColor = themeBg
+                }
+                true
+            }
+            mp.prepareAsync()
+        } catch (_: Throwable) {
+            bgVideoView?.visibility = View.GONE
+            releaseBgVideoPlayer()
+        }
+    }
+
+    private fun applyBgVideoMatrix() {
+        val tv = bgVideoView ?: return
+        val vw = tv.width
+        val vh = tv.height
+        if (vw <= 0 || vh <= 0 || bgVideoW <= 0 || bgVideoH <= 0) return
+        val m = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            // 横屏展示更多原画面：contain 完整显示，不沿用竖屏的紧裁切。
+            DynamicWall.videoContainMatrix(vw, vh, bgVideoW, bgVideoH)
+        } else {
+            // 竖屏：centerCrop 铺满整个屏幕（含状态栏/导航栏区域）；默认中心，保留取景设置。
+            DynamicWall.videoMatrix(
+                vw, vh, bgVideoW, bgVideoH,
+                Settings.noteDynCropZ(noteId),
+                Settings.noteDynCropX(noteId),
+                Settings.noteDynCropY(noteId)
+            )
+        }
+        tv.setTransform(m)
+    }
+
+    private fun releaseBgVideoPlayer() {
+        bgVideoPrepared = false
+        val p = bgVideoPlayer
+        bgVideoPlayer = null
+        try { if (p?.isPlaying == true) p.stop() } catch (_: Throwable) {}
+        try { p?.setSurface(null) } catch (_: Throwable) {}
+        try { p?.release() } catch (_: Throwable) {}
+        try { bgVideoSurface?.release() } catch (_: Throwable) {}
+        bgVideoSurface = null
+    }
+
     private fun showWallpaperMenu(anchor: View) {
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "笔记外观"))
+        box.addView(EditorUiKit.hint(this, "给这篇笔记换一张纸，或者配一段背景声。"))
+
+        val wall = note?.wall ?: ""
+        val wallKind = DynamicWall.kind(wall)
+        val current = when {
+            wallKind == "video" -> "video"
+            wallKind == "gif" -> "gif"
+            wall.isNotBlank() && wall != "none" -> "image"
+            else -> "default"
+        }
+
+        fun smallSection(text: String): TextView = TextView(this).apply {
+            this.text = text
+            textSize = 11.5f
+            letterSpacing = 0.08f
+            setTextColor(withAlphaPct(themeSub, 78))
+            setPadding(dp(2f), dp(8f), 0, dp(5f))
+        }
+
+        var popup: android.widget.PopupWindow? = null
+
+        fun iconCircle(glyph: String, active: Boolean): TextView = TextView(this).apply {
+            text = glyph
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(if (active) themeAccent else themeSub)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(withAlphaPct(if (active) themeAccent else themeInk, if (active) 28 else 14))
+            }
+        }
+
+        fun tile(glyph: String, title: String, desc: String, selected: Boolean, onClick: () -> Unit): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ContextCompat.getDrawable(this@FinalEditActivity, if (selected) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+                isClickable = true
+                setPadding(dp(11f), dp(9f), dp(10f), dp(9f))
+                setOnClickListener { popup?.dismiss(); onClick() }
+                com.sideroca.shinian.Touch.press(this, 0.96f)
+                val topRow = LinearLayout(this@FinalEditActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                topRow.addView(iconCircle(glyph, selected), LinearLayout.LayoutParams(dp(30f), dp(30f)))
+                topRow.addView(TextView(this@FinalEditActivity).apply {
+                    text = title
+                    textSize = 13.5f
+                    setTextColor(if (selected) themeAccent else themeInk)
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    includeFontPadding = false
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
+                addView(topRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                addView(TextView(this@FinalEditActivity).apply {
+                    text = desc
+                    textSize = 10.5f
+                    setTextColor(withAlphaPct(themeSub, 85))
+                    includeFontPadding = false
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, dp(5f), 0, 0)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+
+        fun row(vararg children: View): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            for ((i, v) in children.withIndex()) {
+                addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i > 0) marginStart = dp(6f)
+                })
+            }
+        }
+
+        box.addView(smallSection("背景"))
+        box.addView(row(
+            tile("▧", "图片背景", "相册选择 · 手动取景", current == "image") { wallpaperPicker.launch("image/*") },
+            tile("◈", "动态图背景", "GIF / 动态 WebP", current == "gif") { dynamicGifPicker.launch("image/gif") }
+        ))
+        box.addView(row(
+            tile("▶", "视频背景", "静音循环 · 铺满屏幕", current == "video") { dynamicVideoPicker.launch("video/*") },
+            tile("↺", "恢复默认", "回到笔记纸色背景", current == "default") {
+                note?.wall = ""
+                scheduleSave()
+                applyNoteWallpaper()
+            }
+        ), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6f)
+        })
+
+        fun navRow(glyph: String, title: String, desc: String, active: Boolean, onClick: () -> Unit): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ContextCompat.getDrawable(this@FinalEditActivity, if (active) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+                isClickable = true
+                setPadding(dp(11f), dp(9f), dp(11f), dp(9f))
+                setOnClickListener { popup?.dismiss(); onClick() }
+                com.sideroca.shinian.Touch.press(this, 0.96f)
+                addView(iconCircle(glyph, active), LinearLayout.LayoutParams(dp(30f), dp(30f)))
+                val texts = LinearLayout(this@FinalEditActivity).apply { orientation = LinearLayout.VERTICAL }
+                texts.addView(TextView(this@FinalEditActivity).apply {
+                    text = title
+                    textSize = 13.5f
+                    setTextColor(if (active) themeAccent else themeInk)
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    includeFontPadding = false
+                })
+                texts.addView(TextView(this@FinalEditActivity).apply {
+                    text = desc
+                    textSize = 10.5f
+                    setTextColor(withAlphaPct(themeSub, 85))
+                    includeFontPadding = false
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, dp(5f), 0, 0)
+                })
+                addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
+                addView(TextView(this@FinalEditActivity).apply {
+                    text = "›"
+                    textSize = 22f
+                    setTextColor(withAlphaPct(themeSub, 70))
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(4f)
+                })
+            }
+
+        box.addView(smallSection("首页封面"))
+        val coverW = Settings.noteCoverWall(noteId)
+        val coverF = DynamicWall.coverFile(filesDir, coverW, noteId)
+        val hasIndependentCover = DynamicWall.kind(coverW).isNotEmpty() && coverF.exists() && coverF.length() > 0
+        box.addView(navRow("▤", "封面视频", coverSummaryText(), hasIndependentCover) { showCoverVideoDialog(anchor) })
+        box.addView(navRow("⌖", "视频取景位置", activeVideoCropSummary(), false) { launchActiveVideoCrop() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+
+        box.addView(smallSection("声音"))
+        val ambientConfigured = ambientConfig.path.isNotBlank() && File(ambientConfig.path).exists()
+        val ambientOn = ambientConfigured && ambientConfig.enabled
+        val ambState = when {
+            !ambientConfigured -> "本笔记背景声 · 未设置"
+            ambientOn -> "本笔记背景声 · 已开启 · ${File(ambientConfig.path).name}"
+            else -> "本笔记背景声 · 已关闭"
+        }
+        box.addView(navRow("♪", "氛围音乐", ambState, ambientOn) { showAmbientAudioMenu(anchor) })
+
+        popup = EditorUiKit.showCard(this, anchor, box)
+    }
+
+    private fun setCoverVideo(uri: Uri) {
+        val dest = DynamicWall.coverFile(filesDir, DynamicWall.PAGE_VIDEO, noteId)
+        com.sideroca.shinian.VideoPlayback.release("card:$noteId", null)
+        if (!DynamicWall.copyUri(this, uri, dest)) {
+            android.widget.Toast.makeText(this, "封面视频读取失败", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        coverVideoCropResult.launch(
+            Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
+                .putExtra("video", dest.absolutePath)
+                .putExtra("aspect", 150f / 138f)
+                .putExtra("focusX", Settings.noteCoverCropX(noteId))
+                .putExtra("focusY", Settings.noteCoverCropY(noteId))
+                .putExtra("zoom", Settings.noteCoverCropZ(noteId))
+        )
+    }
+
+    private fun coverSummaryText(): String {
+        val c = Settings.noteCoverWall(noteId)
+        val f = DynamicWall.coverFile(filesDir, c, noteId)
+        return when {
+            DynamicWall.kind(c).isNotEmpty() && f.exists() && f.length() > 0 -> "独立封面视频 · 点击更改"
+            DynamicWall.kind(note?.wall ?: "").isNotEmpty() -> "跟随笔记内部视频 · 点击可另选"
+            else -> "未设置 · 点击选择封面视频"
+        }
+    }
+
+    private fun activeVideoCropSummary(): String {
+        val c = Settings.noteCoverWall(noteId)
+        val cf = DynamicWall.coverFile(filesDir, c, noteId)
+        if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) return "当前调整：独立封面视频"
+        val wall = note?.wall ?: ""
+        val nf = DynamicWall.noteFile(filesDir, wall, noteId)
+        if (DynamicWall.kind(wall) == "video" && nf.exists() && nf.length() > 0) return "当前调整：笔记背景视频"
+        return "当前没有可调整的视频"
+    }
+
+    private fun launchActiveVideoCrop() {
+        val c = Settings.noteCoverWall(noteId)
+        val cf = DynamicWall.coverFile(filesDir, c, noteId)
+        if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) {
+            coverVideoCropResult.launch(
+                Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
+                    .putExtra("video", cf.absolutePath)
+                    .putExtra("aspect", 150f / 138f)
+                    .putExtra("focusX", Settings.noteCoverCropX(noteId))
+                    .putExtra("focusY", Settings.noteCoverCropY(noteId))
+                    .putExtra("zoom", Settings.noteCoverCropZ(noteId))
+            )
+            return
+        }
+        val wall = note?.wall ?: ""
+        val nf = DynamicWall.noteFile(filesDir, wall, noteId)
+        if (DynamicWall.kind(wall) == "video" && nf.exists() && nf.length() > 0) {
+            noteVideoCropResult.launch(
+                Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
+                    .putExtra("video", nf.absolutePath)
+                    .putExtra("aspect", DynamicWall.windowAspect(this))
+                    .putExtra("focusX", Settings.noteDynCropX(noteId))
+                    .putExtra("focusY", Settings.noteDynCropY(noteId))
+                    .putExtra("zoom", Settings.noteDynCropZ(noteId))
+            )
+            return
+        }
+        android.widget.Toast.makeText(this, "当前没有视频背景或封面视频", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showCoverVideoDialog(anchor: View) {
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "封面视频"))
+        box.addView(EditorUiKit.hint(this, "只改首页卡片缩略图，跟随笔记内部视频或单独选一条。"))
         var popup: android.widget.PopupWindow? = null
         fun act(label: String, run: () -> Unit) {
             box.addView(EditorUiKit.actionButton(this, label) { popup?.dismiss(); run() },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         }
-        act("选择图片背景（手动取景）") { wallpaperPicker.launch("image/*") }
-        act("选择动态图/GIF 背景") { dynamicGifPicker.launch("image/gif") }
-        act("选择视频背景") { dynamicVideoPicker.launch("video/*") }
-        act("恢复默认背景") {
-            note?.wall = ""
-            scheduleSave()
-            applyNoteWallpaper()
+        act("跟随笔记内部视频（默认）") {
+            Settings.setNoteCoverWall(noteId, "")
+            com.sideroca.shinian.VideoPlayback.release("card:$noteId", null)
+            android.widget.Toast.makeText(this, "封面已恢复跟随笔记内部视频/动态图", android.widget.Toast.LENGTH_SHORT).show()
         }
-        act("氛围音乐（本笔记背景声）…") { showAmbientAudioMenu(anchor) }
+        act("选择独立封面视频…") { coverVideoPicker.launch("video/*") }
+        val c = Settings.noteCoverWall(noteId)
+        val cf = DynamicWall.coverFile(filesDir, c, noteId)
+        if (DynamicWall.kind(c).isNotEmpty() && cf.exists() && cf.length() > 0) {
+            act("清除独立封面，恢复跟随") {
+                Settings.setNoteCoverWall(noteId, "")
+                com.sideroca.shinian.VideoPlayback.release("card:$noteId", null)
+                android.widget.Toast.makeText(this, "已恢复跟随", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         popup = EditorUiKit.showCard(this, anchor, box)
     }
 
@@ -565,6 +924,16 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             scheduleSave()
             applyNoteWallpaper()
             android.widget.Toast.makeText(this, if (kind == "video") "视频背景已设置" else "动态图背景已设置", android.widget.Toast.LENGTH_SHORT).show()
+            if (kind == "video") {
+                noteVideoCropResult.launch(
+                    Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
+                        .putExtra("video", dest.absolutePath)
+                        .putExtra("aspect", DynamicWall.windowAspect(this))
+                        .putExtra("focusX", Settings.noteDynCropX(noteId))
+                        .putExtra("focusY", Settings.noteDynCropY(noteId))
+                        .putExtra("zoom", Settings.noteDynCropZ(noteId))
+                )
+            }
         } else {
             android.widget.Toast.makeText(this, "背景读取失败", android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -921,13 +1290,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 android.widget.Toast.makeText(this, "视频读取失败", android.widget.Toast.LENGTH_SHORT).show()
                 return
             }
+            // 继承旧编辑器 VideoNormalizer：带 rotation metadata 的视频无损重封装成 .rot0.mp4，
+            // 真实方向显式存 baseRotationDeg，后续首帧/实时层/全屏都按这个角度旋转。
+            val norm = try { VideoNormalizer.normalizeIfNeeded(file.absolutePath) } catch (_: Throwable) { VideoNormalizer.Result(file.absolutePath, 0, false) }
+            val srcPath = if (norm.normalized && norm.path.isNotEmpty()) norm.path else file.absolutePath
+            val rot = VideoMediaNormalizer.normalizeDeg(norm.rotationDeg)
+            val swap = rot == 90 || rot == 270
+            val dw = if (swap) mh else mw
+            val dh = if (swap) mw else mh
             val cw = editor.contentWidthForMedia()
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
-            val height = width * mh.toFloat() / mw.toFloat()
+            val height = width * dh.toFloat() / dw.toFloat()
             val x = ((cw - width) / 2f).coerceAtLeast(0f)
             val y = editor.insertionYForMedia()
             val id = BlockId("m_${System.nanoTime()}")
-            val media = MediaBlock(id, MediaKind.VIDEO, file.absolutePath)
+            val media = MediaBlock(id, MediaKind.VIDEO, srcPath, rotationOffsetDeg = 0, baseRotationDeg = rot)
             val pl = MediaPlacement(0, x, y, width, height)
             if (editor.insertMediaAtCaret(media, pl)) {
                 android.widget.Toast.makeText(this, "已插入视频（暂显示代表帧）", android.widget.Toast.LENGTH_SHORT).show()
@@ -952,7 +1329,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 if (ambientConfig.path.isNotEmpty()) {
                     ambientConfig = ambientConfig.copy(enabled = !ambientConfig.enabled)
                     AmbientAudioStore.save(this, noteId, ambientConfig)
-                    if (ambientConfig.enabled) startAmbient(force = true) else ambientPlayer?.stop()
+                    if (ambientConfig.enabled) startAmbient() else AmbientAudioController.pause()
                     android.widget.Toast.makeText(this, if (ambientConfig.enabled) "氛围音乐已开启" else "氛围音乐已关闭", android.widget.Toast.LENGTH_SHORT).show()
                 } else showAmbientAudioMenu(panelView ?: editor)
             }
@@ -960,13 +1337,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
     }
 
-    private fun startAmbient(force: Boolean = false) {
+    private fun startAmbient() {
         val cfg = ambientConfig
-        if (!cfg.enabled || cfg.path.isBlank() || !File(cfg.path).exists()) {
-            ambientPlayer?.stop(); return
+        if (cfg.path.isBlank() || !File(cfg.path).exists()) return // 本页未设置氛围音乐：不打断其他页面正在播的音乐
+        if (!cfg.enabled) {
+            AmbientAudioController.pause()
+            return
         }
-        val p = ambientPlayer ?: AmbientAudioPlayer().also { ambientPlayer = it }
-        if (force || p.currentPath() != cfg.path) p.play(cfg.path, cfg.volumePct) else p.resume()
+        AmbientAudioController.play(cfg.path, cfg.volumePct)
     }
 
     private fun showAmbientAudioMenu(anchor: View) {
@@ -982,7 +1360,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         box.addView(EditorUiKit.sliderRow(this, "音量", 0, 100, ambientConfig.volumePct, { "$it%" }) { v ->
             ambientConfig = ambientConfig.copy(volumePct = v)
             AmbientAudioStore.save(this, noteId, ambientConfig)
-            ambientPlayer?.setVolume(v)
+            if (AmbientAudioController.currentPath() == ambientConfig.path) AmbientAudioController.setVolume(v)
         })
         var popup: android.widget.PopupWindow? = null
         fun act(label: String, run: () -> Unit) {
@@ -994,12 +1372,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             act(if (ambientConfig.enabled) "暂停氛围音乐" else "播放氛围音乐") {
                 ambientConfig = ambientConfig.copy(enabled = !ambientConfig.enabled)
                 AmbientAudioStore.save(this, noteId, ambientConfig)
-                if (ambientConfig.enabled) startAmbient(force = true) else ambientPlayer?.stop()
+                if (ambientConfig.enabled) startAmbient() else AmbientAudioController.pause()
             }
             act("移除氛围音乐") {
+                val oldPath = ambientConfig.path
                 AmbientAudioStore.clear(this, noteId)
                 ambientConfig = AmbientConfig()
-                ambientPlayer?.stop()
+                AmbientAudioController.stopIfPath(oldPath)
                 android.widget.Toast.makeText(this, "已移除氛围音乐", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
@@ -1675,9 +2054,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     override fun onPause() {
         AiApiBridge.detach(this)
         if (audioRecorder?.isRecording == true) finishRecordingAndInsert()
-        try { bgVideoView?.pause() } catch (_: Throwable) {}
+        try { if (bgVideoPlayer?.isPlaying == true) bgVideoPlayer?.pause() } catch (_: Throwable) {}
         try { bgAnimatedDrawable?.stop() } catch (_: Throwable) {}
-        try { ambientPlayer?.pause() } catch (_: Throwable) {}
         try { gifLayer?.onPause() } catch (_: Throwable) {}
         flushSave()
         AudioNotePlayer.stop()
@@ -1690,7 +2068,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         videoLayer?.onResume()
         gifLayer?.onResume()
         startAmbient()
-        try { bgVideoView?.takeIf { it.visibility == View.VISIBLE }?.start() } catch (_: Throwable) {}
+        try {
+            if (bgVideoPrepared && bgVideoView?.visibility == View.VISIBLE && bgVideoPlayer?.isPlaying == false) {
+                bgVideoPlayer?.start()
+            }
+        } catch (_: Throwable) {}
         try { bgAnimatedDrawable?.takeIf { !it.isRunning }?.start() } catch (_: Throwable) {}
         AiApiBridge.attach(this)
     }
@@ -1701,14 +2083,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         flushSave()
         formulaCache?.destroy()
         formulaCache = null
-        try { bgVideoView?.stopPlayback() } catch (_: Throwable) {}
+        releaseBgVideoPlayer()
+        bgVideoPath = null
         bgVideoView = null
         try { bgAnimatedDrawable?.stop() } catch (_: Throwable) {}
         bgAnimatedDrawable = null
         gifLayer?.release()
         gifLayer = null
-        ambientPlayer?.stop()
-        ambientPlayer = null
         videoLayer?.release()
         videoLayer = null
         super.onDestroy()

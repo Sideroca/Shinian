@@ -14,6 +14,7 @@ import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
+import com.sideroca.shinian.DynamicWall
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaKind
@@ -36,7 +37,8 @@ class EditorVideoLayer(
         val path: String,
         val container: FrameLayout,
         val view: TextureView,
-        val soundIcon: ImageView
+        val soundIcon: ImageView,
+        val rotationDeg: Int
     ) {
         var surface: Surface? = null
         var player: MediaPlayer? = null
@@ -48,6 +50,23 @@ class EditorVideoLayer(
         private var appliedShape: MediaShape? = null
         private var appliedRadius = -1f
         private var soundIconKey: String? = null
+        private var videoW = 0
+        private var videoH = 0
+
+        init {
+            view.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+                if (r - l != or - ol || b - t != ob - ot) applyVideoTransform()
+            }
+        }
+
+        /** 页内视频按 centerCrop 等比铺满媒体矩形，不拉伸变形（与静态首帧/首页视频一致）。 */
+        private fun applyVideoTransform() {
+            val vw = view.width
+            val vh = view.height
+            if (vw <= 0 || vh <= 0 || videoW <= 0 || videoH <= 0) return
+            // 文件已由 VideoNormalizer 归一化为 rot0，按媒体显式 base+offset 旋转并 centerCrop。
+            view.setTransform(DynamicWall.videoMatrixRotated(vw, vh, videoW, videoH, rotationDeg, 1f, 0.5f, 0.5f))
+        }
 
         fun apply(spec: MediaOverlaySpec) {
             val pl = spec.placement
@@ -122,8 +141,18 @@ class EditorVideoLayer(
                 mp.setDataSource(path)
                 mp.isLooping = true
                 mp.setSurface(surface)
+                mp.setOnVideoSizeChangedListener { _, w, h ->
+                    videoW = w
+                    videoH = h
+                    applyVideoTransform()
+                }
                 mp.setOnPreparedListener {
                     prepared = true
+                    if (it.videoWidth > 0 && it.videoHeight > 0) {
+                        videoW = it.videoWidth
+                        videoH = it.videoHeight
+                    }
+                    applyVideoTransform()
                     updateVolume(it)
                     if (wantPlaying && !released) {
                         try { it.start() } catch (_: Throwable) {}
@@ -327,7 +356,7 @@ class EditorVideoLayer(
                 val m = (4f * host.resources.displayMetrics.density).toInt()
                 setMargins(m, m, m, m)
             })
-            val holder = Holder(spec.blockId, spec.block.source, container, tv, soundIv)
+            val holder = Holder(spec.blockId, spec.block.source, container, tv, soundIv, VideoMediaNormalizer.totalRotation(spec.block))
             tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
                     holder.attachSurface(surface)

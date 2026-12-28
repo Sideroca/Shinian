@@ -1170,76 +1170,13 @@ class EditorSession(
      * - 光标所在流被合并时自动改指新的主流。
      * 不复制任何文字内容。
      */
+    /**
+     * 媒体移动/改尺寸后不再改写流锚点，也不强行把落到同一区域的流合并掉：
+     * 每条文字流保留自己的原始锚点和块序列；暂时落到同一区域时由 ArticleLayout 按顺序栈式排版，
+     * 媒体再移到不遮挡原区域的位置时，文字会自动按原锚点回到原处（“文字有惯性/恢复原位”）。
+     */
     private fun rebalanceStreamsForMedia(config: StreamLayoutConfig?) {
-        if (config == null) return
-        val pages = article.streams.map { it.pageIndex }.distinct()
-        if (pages.isEmpty()) return
-        val updatedByOriginal = HashMap<StreamId, TextStream>()
-        val canonicalFor = HashMap<StreamId, StreamId>()
-        val drop = HashSet<StreamId>()
-        for (page in pages) {
-            val pageStreams = article.streams.filter { it.pageIndex == page }
-            if (pageStreams.isEmpty()) continue
-            val rects = article.mediaPlacements.filterValues { it.pageIndex == page }.values.map {
-                MediaRect(it.x, it.y, it.x + it.width, it.y + it.height)
-            }
-            val regions = TextRegions.compute(
-                rects, config.contentWidth, config.minTextWidth, config.textMediaGapPx, config.mediaVerticalPad
-            )
-            if (regions.isEmpty()) continue
-            data class Claim(var stream: TextStream, val blocks: MutableList<BlockId>)
-            val claims = LinkedHashMap<Int, Claim>()
-            for (st in pageStreams) {
-                val r = TextRegions.pickRegion(regions, st.anchor) ?: continue
-                val idx = regions.indexOf(r)
-                val existing = claims[idx]
-                if (existing == null) {
-                    claims[idx] = Claim(st, st.blockIds.toMutableList())
-                } else {
-                    // 多条流落到同一区域：后来的块并入先来的流，按逻辑顺序排
-                    existing.blocks.addAll(st.blockIds)
-                    canonicalFor[st.id] = existing.stream.id
-                    drop.add(st.id)
-                }
-            }
-            for ((_, claim) in claims) {
-                val st = claim.stream
-                val r = regions[claims.entries.first { it.value === claim }.key]
-                val ordered = claim.blocks.distinct().sortedBy { article.logicalOrder.indexOf(it) }
-                updatedByOriginal[st.id] = st.copy(
-                    anchor = com.sideroca.shinian.core.model.StreamAnchor(r.x0 + 1f, r.y0 + 1f),
-                    blockIds = ordered
-                )
-            }
-        }
-        if (updatedByOriginal.isEmpty() && canonicalFor.isEmpty()) return
-        val newStreams = ArrayList<TextStream>()
-        for (st in article.streams) {
-            if (st.id in drop) continue
-            val up = updatedByOriginal[st.id]
-            if (up != null) newStreams.add(up)
-            else if (st.pageIndex !in pages) newStreams.add(st)
-            else {
-                // 没被重新认领的流保留原样，避免误删
-                newStreams.add(st)
-            }
-        }
-        if (newStreams == article.streams) return
-        article = article.copy(streams = newStreams)
-        // 修正光标所属流
-        val c = caret
-        if (c != null && newStreams.none { it.id == c.streamId }) {
-            var targetId = canonicalFor[c.streamId]
-            // 可能链式合并
-            var guard = 0
-            while (targetId != null && targetId !in newStreams.map { it.id } && guard++ < 10) {
-                targetId = canonicalFor[targetId]
-            }
-            val target = newStreams.firstOrNull { it.id == targetId }
-                ?: newStreams.firstOrNull { c.blockId != null && c.blockId in it.blockIds }
-                ?: newStreams.firstOrNull { it.pageIndex == c.pageIndex }
-            if (target != null) caret = c.copy(streamId = target.id, rowHint = -1)
-        }
+        // 保留接口给现有媒体事务调用；不再修改 article.streams / caret.streamId。
     }
 
     /** 某页已经没有媒体时，把该页的多条文字流合并回一条（按逻辑顺序），避免失去区域后多流重叠。 */

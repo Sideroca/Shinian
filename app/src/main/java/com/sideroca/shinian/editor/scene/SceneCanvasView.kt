@@ -21,6 +21,7 @@ import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.scene.PinchRotationGate
 import com.sideroca.shinian.core.scene.SceneArticleBlock
 import com.sideroca.shinian.core.scene.SceneMath
 import com.sideroca.shinian.core.scene.SceneState
@@ -92,6 +93,7 @@ class SceneCanvasView @JvmOverloads constructor(
     private var pinching = false
     private var lastPinchDist = 0f
     private var lastPinchAngle = 0f
+    private val pinchRotationGate = PinchRotationGate(12f)
     private var pressBlockId: String? = null
     private var draggingBlockId: String? = null
     private val longPressHandler = Handler(Looper.getMainLooper())
@@ -264,6 +266,7 @@ class SceneCanvasView @JvmOverloads constructor(
                     pinching = true
                     lastPinchDist = pointerDistance(event)
                     lastPinchAngle = pointerAngle(event)
+                    pinchRotationGate.reset()
                 }
                 return true
             }
@@ -290,11 +293,17 @@ class SceneCanvasView @JvmOverloads constructor(
                     val angle = pointerAngle(event)
                     if (lastPinchDist > 0.5f) {
                         val ratio = dist / lastPinchDist
-                        val zoom = (scene.camera.zoom * ratio).coerceIn(0.1f, 8f)
+                        // 画布是“无限缩放”：上限放到 1024×，下限也放开到 0.001×（可缩到看全很多篇文章）。
+                        val zoom = (scene.camera.zoom * ratio).coerceIn(0.001f, 1024f)
                         var da = angle - lastPinchAngle
                         while (da > 180f) da -= 360f
                         while (da < -180f) da += 360f
-                        scene = scene.copy(camera = scene.camera.copy(zoom = zoom, rotationDeg = scene.camera.rotationDeg - da))
+                        // 双指缩放时手指角度常有几度自然抖动：累计超过 12° 才激活旋转，避免轻轻缩放就带动画布朝向。
+                        val appliedDa = pinchRotationGate.accept(da)
+                        scene = scene.copy(camera = scene.camera.copy(
+                            zoom = zoom,
+                            rotationDeg = scene.camera.rotationDeg - appliedDa
+                        ))
                         moved = true
                         onCameraChanged?.invoke(scene.camera)
                         invalidate()
@@ -357,12 +366,14 @@ class SceneCanvasView @JvmOverloads constructor(
                     }
                 }
                 pinching = false
+                pinchRotationGate.reset()
                 pressBlockId = null
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 cancelBlockLongPress()
                 pinching = false
+                pinchRotationGate.reset()
                 draggingBlockId = null
                 pressBlockId = null
                 return true
