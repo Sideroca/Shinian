@@ -261,6 +261,29 @@ class ShinianEditorView @JvmOverloads constructor(
 
     fun contentWidthForMedia(): Float = contentWidthPx()
 
+    fun insertInlineObjectAtCaret(
+        kind: String,
+        payload: Map<String, String>,
+        width: Float,
+        ascent: Float,
+        descent: Float,
+        placeholder: Char
+    ): Boolean {
+        val s = editorSession ?: return false
+        val p = buildPageIfNeeded()
+        val ok = s.insertInlineObject(kind, payload, width, ascent, descent, placeholder, p)
+        if (ok) afterDocumentChanged()
+        return ok
+    }
+
+    fun foldSelectionAtCaret(title: String, width: Float, ascent: Float, descent: Float): Boolean {
+        val s = editorSession ?: return false
+        val p = buildPageIfNeeded()
+        val ok = s.foldSelection(title, width, ascent, descent, p)
+        if (ok) afterDocumentChanged()
+        return ok
+    }
+
     /** 在光标处插入固定媒体（把当前文字块切成前后两段并分到独立文字流）。 */
     fun insertMediaAtCaret(media: MediaBlock, placement: MediaPlacement): Boolean {
         val s = editorSession ?: return false

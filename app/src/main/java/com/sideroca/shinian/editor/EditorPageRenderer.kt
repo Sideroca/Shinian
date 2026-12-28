@@ -177,6 +177,14 @@ class EditorPageRenderer {
                 objectPaint.color = withAlpha(theme.accentColor, 45)
                 canvas.drawRoundRect(r, 6f * d, 6f * d, objectPaint)
                 val obj = block.objects.firstOrNull { it.id == g.inlineObjectId }
+                if (obj != null && obj.kind == "divider") {
+                    quoteBarPaint.color = withAlpha(theme.accentColor, 110)
+                    canvas.drawRoundRect(
+                        RectF(r.left, r.centerY() - 1f * d, r.right, r.centerY() + 1f * d),
+                        d, d, quoteBarPaint
+                    )
+                    continue
+                }
                 if (obj != null) {
                     textPaint.typeface = theme.baseTypeface
                     textPaint.textSize = theme.baseFontPx

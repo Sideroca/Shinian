@@ -34,6 +34,11 @@ object EditorPanelSpecs {
         PanelToolSpec("clear_paper", "去纸底", EditorActionIds.CLEAR_PAPER, secondary = true),
         PanelToolSpec("clear_format", "清格式", EditorActionIds.CLEAR_FORMAT, secondary = true),
         PanelToolSpec("image", "图片", secondary = true),
+        PanelToolSpec("video", "视频", secondary = true),
+        PanelToolSpec("formula", "公式", secondary = true),
+        PanelToolSpec("fold", "折叠", secondary = true),
+        PanelToolSpec("link", "跳转", secondary = true),
+        PanelToolSpec("divider", "分割线", secondary = true),
         PanelToolSpec("undo", "↶", EditorActionIds.UNDO),
         PanelToolSpec("redo", "↷", EditorActionIds.REDO)
     )

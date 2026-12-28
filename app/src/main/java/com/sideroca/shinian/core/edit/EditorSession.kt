@@ -632,6 +632,95 @@ class EditorSession(
         return true
     }
 
+    /**
+     * 在光标/选区处插入行内原子对象（公式/折叠/跳转/音频等）：
+     * 占一个占位字符，排版引擎按对象尺寸画盒子；原文和隐藏内容保存在对象 payload 里。
+     */
+    fun insertInlineObject(
+        kind: String,
+        payload: Map<String, String>,
+        width: Float,
+        ascent: Float,
+        descent: Float,
+        placeholder: Char,
+        page: PageLayoutResult? = null
+    ): Boolean {
+        if (width <= 0f) return false
+        pushUndo()
+        if (hasSelection()) {
+            if (!deleteSelectionInternal()) {
+                undoStack.removeLastOrNull()
+                return false
+            }
+        }
+        val inserted = insertTextInternal(placeholder.toString(), page, push = false)
+        if (!inserted) {
+            undoStack.removeLastOrNull()
+            return false
+        }
+        val pos = caret
+        if (pos == null || pos.blockId == null) {
+            undoStack.removeLastOrNull()
+            return false
+        }
+        val block = article.blocks[pos.blockId] as? TextBlock
+        if (block == null) {
+            undoStack.removeLastOrNull()
+            return false
+        }
+        val objStart = (pos.offsetInBlock - 1).coerceAtLeast(0)
+        val objEnd = objStart + 1
+        if (objEnd > block.text.length) {
+            undoStack.removeLastOrNull()
+            return false
+        }
+        val obj = InlineObject(
+            id = nextBlockId("o"),
+            start = objStart,
+            end = objEnd,
+            width = width,
+            ascent = ascent,
+            descent = descent,
+            kind = kind,
+            payload = payload
+        )
+        val newObjects = (block.objects.filter { it.end <= objStart || it.start >= objEnd } + obj).sortedBy { it.start }
+        val newBlock = block.copy(objects = newObjects)
+        replaceBlock(newBlock)
+        selectionAnchor = null
+        return true
+    }
+
+    /** 把当前同一文字块选区折叠成一个折叠对象；隐藏内容原样存入 payload。 */
+    fun foldSelection(title: String, width: Float, ascent: Float, descent: Float, page: PageLayoutResult? = null): Boolean {
+        val ranges = selectedTextRanges()
+        if (ranges.size != 1) return false
+        val r = ranges.single()
+        val block = article.blocks[r.blockId] as? TextBlock ?: return false
+        val hidden = block.text.substring(r.start.coerceIn(0, block.text.length), r.end.coerceIn(0, block.text.length))
+        val payload = mapOf(
+            "title" to title,
+            "hidden" to hidden
+        )
+        return insertInlineObject("fold", payload, width, ascent, descent, '\uE000', page)
+    }
+
+    /** 修改媒体空间数据（移动/缩放/旋转/形状）；保持编号与逻辑顺序不变，撤销可恢复。 */
+    fun updateMediaPlacement(
+        blockId: BlockId,
+        transform: (com.sideroca.shinian.core.model.MediaPlacement) -> com.sideroca.shinian.core.model.MediaPlacement
+    ): Boolean {
+        val old = article.mediaPlacements[blockId] ?: return false
+        val next = transform(old)
+        if (next.width <= 0f || next.height <= 0f) return false
+        if (next == old) return false
+        pushUndo()
+        val newPlacements = LinkedHashMap(article.mediaPlacements)
+        newPlacements[blockId] = next
+        article = article.copy(mediaPlacements = newPlacements)
+        return true
+    }
+
     /** 删除媒体块及其空间位置；内容块编号从逻辑顺序移除；可撤销。 */
     fun deleteMediaBlock(blockId: BlockId): Boolean {
         val block = article.blocks[blockId] as? com.sideroca.shinian.core.model.MediaBlock ?: return false

@@ -1,6 +1,7 @@
 package com.sideroca.shinian.editor
 
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -12,13 +13,16 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -60,6 +64,9 @@ class FinalEditActivity : AppCompatActivity() {
     private var mediaCache: EditorMediaCache? = null
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) insertPickedImage(uri)
+    }
+    private val videoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) insertPickedVideo(uri)
     }
 
     private fun dp(v: Float): Int = (v * d).toInt()
@@ -167,6 +174,7 @@ class FinalEditActivity : AppCompatActivity() {
             }
             onCaretChanged = { panelController?.refresh() }
             onSelectionChanged = { panelController?.refresh() }
+            onMediaTap = { id, _ -> showMediaCard(id) }
         }
         scroll.addView(editor, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -177,13 +185,7 @@ class FinalEditActivity : AppCompatActivity() {
             panel = panel,
             getSession = { editor.currentSession() },
             onChanged = { editor.notifyDocumentMutated() },
-            onCustomTool = { id ->
-                if (id == "image") {
-                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                } else {
-                    android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
+            onCustomTool = { id -> handleCustomTool(id) }
         )
 
         setContentView(root)
@@ -222,6 +224,233 @@ class FinalEditActivity : AppCompatActivity() {
         } catch (t: Throwable) {
             android.widget.Toast.makeText(this, "图片插入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun handleCustomTool(id: String) {
+        when (id) {
+            "image" -> imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            "video" -> videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            "formula" -> showFormulaDialog()
+            "fold" -> showFoldDialog()
+            "link" -> showLinkDialog()
+            "divider" -> insertDivider()
+            else -> android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun insertDivider() {
+        val cw = editor.contentWidthForMedia()
+        val b = editor.baseFontPx
+        val ok = editor.insertInlineObjectAtCaret(
+            kind = "divider",
+            payload = emptyMap(),
+            width = cw * 0.78f,
+            ascent = -b * 0.55f,
+            descent = b * 0.55f,
+            placeholder = '\uE003'
+        )
+        if (ok) android.widget.Toast.makeText(this, "已插入分割线", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showFormulaDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(8f), dp(18f), 0)
+        }
+        val input = EditText(this).apply { hint = "LaTeX，如 x^2 + y^2"; textSize = 15f }
+        val display = CheckBox(this).apply { text = "独立公式"; textSize = 14f }
+        box.addView(input); box.addView(display)
+        AlertDialog.Builder(this)
+            .setTitle("插入公式")
+            .setView(box)
+            .setPositiveButton("插入") { _, _ ->
+                val latex = input.text?.toString()?.trim().orEmpty()
+                if (latex.isEmpty()) return@setPositiveButton
+                val isDisplay = display.isChecked
+                val b = editor.baseFontPx
+                val cw = editor.contentWidthForMedia()
+                val width = if (isDisplay) maxOf(80f * d, cw * 0.58f)
+                else maxOf(36f * d, latex.length * b * 0.55f)
+                val ok = editor.insertInlineObjectAtCaret(
+                    kind = "math",
+                    payload = mapOf("latex" to latex, "display" to if (isDisplay) "1" else "0"),
+                    width = width,
+                    ascent = -b * 1.35f,
+                    descent = b * 0.38f,
+                    placeholder = '\uE001'
+                )
+                if (ok) android.widget.Toast.makeText(this, "已插入公式", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showFoldDialog() {
+        val s = editor.currentSession()
+        val ranges = s?.selectedTextRanges().orEmpty()
+        if (ranges.size != 1) {
+            android.widget.Toast.makeText(this, "请先选中同一段内的文字", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val input = EditText(this).apply { hint = "折叠标题（可留空）"; textSize = 15f }
+        AlertDialog.Builder(this)
+            .setTitle("折叠选中文字")
+            .setView(input)
+            .setPositiveButton("折叠") { _, _ ->
+                val title = input.text?.toString().orEmpty()
+                val b = editor.baseFontPx
+                val labelLen = if (title.isNotEmpty()) title.length else 4
+                val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
+                if (editor.foldSelectionAtCaret(title, width, -b * 1.25f, b * 0.35f)) {
+                    android.widget.Toast.makeText(this, "已折叠", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showLinkDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(8f), dp(18f), 0)
+        }
+        val idInput = EditText(this).apply {
+            hint = "目标笔记编号（数字 id）"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        val labelInput = EditText(this).apply { hint = "显示文字（默认：跳转笔记）" }
+        box.addView(idInput); box.addView(labelInput)
+        AlertDialog.Builder(this)
+            .setTitle("插入笔记跳转")
+            .setView(box)
+            .setPositiveButton("插入") { _, _ ->
+                val target = idInput.text?.toString()?.trim()?.toLongOrNull() ?: 0L
+                if (target <= 0L) return@setPositiveButton
+                val label = labelInput.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "跳转笔记"
+                val b = editor.baseFontPx
+                val width = maxOf(56f * d, label.length * b + 26f * d)
+                val ok = editor.insertInlineObjectAtCaret(
+                    kind = "link",
+                    payload = mapOf("targetId" to target.toString(), "label" to label),
+                    width = width,
+                    ascent = -b * 1.2f,
+                    descent = b * 0.35f,
+                    placeholder = '\uE002'
+                )
+                if (ok) android.widget.Toast.makeText(this, "已插入跳转", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun insertPickedVideo(uri: Uri) {
+        try {
+            val dir = File(filesDir, "media").apply { mkdirs() }
+            val file = File(dir, "vid_${System.nanoTime()}.mp4")
+            val input = contentResolver.openInputStream(uri) ?: return
+            input.use { inp -> FileOutputStream(file).use { out -> inp.copyTo(out) } }
+            var mw = 0; var mh = 0
+            var mmr: MediaMetadataRetriever? = null
+            try {
+                mmr = MediaMetadataRetriever()
+                mmr.setDataSource(file.absolutePath)
+                mw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                mh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            } finally {
+                try { mmr?.release() } catch (_: Throwable) {}
+            }
+            if (mw <= 0 || mh <= 0) {
+                android.widget.Toast.makeText(this, "视频读取失败", android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            val cw = editor.contentWidthForMedia()
+            val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
+            val height = width * mh.toFloat() / mw.toFloat()
+            val x = ((cw - width) / 2f).coerceAtLeast(0f)
+            val y = editor.insertionY()
+            val id = BlockId("m_${System.nanoTime()}")
+            val media = MediaBlock(id, MediaKind.VIDEO, file.absolutePath)
+            val pl = MediaPlacement(0, x, y, width, height)
+            if (editor.insertMediaAtCaret(media, pl)) {
+                android.widget.Toast.makeText(this, "已插入视频（暂显示代表帧）", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        } catch (t: Throwable) {
+            android.widget.Toast.makeText(this, "视频插入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showMediaCard(blockId: BlockId) {
+        val s = editor.currentSession() ?: return
+        val media = s.article.blocks[blockId] as? MediaBlock ?: return
+        val pl = s.article.mediaPlacements[blockId] ?: return
+        val actions = arrayOf("删除", "旋转 90°", "切换形状（矩形/圆角/圆形）", "调整大小（面积）")
+        AlertDialog.Builder(this)
+            .setTitle(if (media.kind == MediaKind.VIDEO) "视频" else "图片")
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> {
+                        if (s.deleteMediaBlock(blockId)) editor.notifyDocumentMutated()
+                    }
+                    1 -> {
+                        if (s.updateMediaPlacement(blockId) { it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) }) {
+                            editor.notifyDocumentMutated()
+                        }
+                    }
+                    2 -> {
+                        val next = when (pl.shape) {
+                            com.sideroca.shinian.core.model.MediaShape.RECT ->
+                                com.sideroca.shinian.core.model.MediaShape.ROUND
+                            com.sideroca.shinian.core.model.MediaShape.ROUND ->
+                                com.sideroca.shinian.core.model.MediaShape.CIRCLE
+                            else -> com.sideroca.shinian.core.model.MediaShape.RECT
+                        }
+                        if (s.updateMediaPlacement(blockId) {
+                                it.copy(shape = next, cornerRadius = if (next == com.sideroca.shinian.core.model.MediaShape.ROUND) 14f * d else 0f)
+                            }) {
+                            editor.notifyDocumentMutated()
+                        }
+                    }
+                    3 -> showResizeMediaDialog(blockId)
+                }
+            }
+            .show()
+    }
+
+    private fun showResizeMediaDialog(blockId: BlockId) {
+        val s = editor.currentSession() ?: return
+        val pl = s.article.mediaPlacements[blockId] ?: return
+        val cw = editor.contentWidthForMedia().coerceAtLeast(1f)
+        val initialPct = ((pl.width / cw) * 100f).toInt().coerceIn(20, 100)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(8f), dp(18f), 0)
+        }
+        val label = TextView(this).apply { text = "宽度 ${initialPct}%"; textSize = 14f }
+        val bar = SeekBar(this).apply {
+            max = 80
+            progress = initialPct - 20
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    label.text = "宽度 ${progress + 20}%"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        box.addView(label); box.addView(bar)
+        AlertDialog.Builder(this)
+            .setTitle("媒体面积（保持比例，位置不动）")
+            .setView(box)
+            .setPositiveButton("确定") { _, _ ->
+                val pct = (bar.progress + 20) / 100f
+                val newW = cw * pct
+                val newH = newW * pl.height / pl.width
+                if (s.updateMediaPlacement(blockId) { it.copy(width = newW, height = newH) }) {
+                    editor.notifyDocumentMutated()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun loadArticle(n: Note) {
