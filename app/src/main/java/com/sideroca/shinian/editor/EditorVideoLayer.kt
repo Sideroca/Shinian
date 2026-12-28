@@ -3,7 +3,9 @@ package com.sideroca.shinian.editor
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
+import android.graphics.Outline
 import android.view.Gravity
+import android.view.ViewOutlineProvider
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
@@ -76,10 +78,20 @@ class EditorVideoLayer(
                 }
                 MediaShape.RECT -> gd.shape = GradientDrawable.RECTANGLE
             }
-            gd.setColor(0xFF000000.toInt())
-            // TextureView 不支持 setBackgroundDrawable；背景/圆角裁切放在外层普通 FrameLayout 上。
-            container.background = gd
-            container.clipToOutline = true
+            // 不铺黑色底：首帧到来前让下面的静态帧可见，避免进入笔记时闪黑块。
+            container.background = null
+            val shape = pl.shape
+            val radius = pl.cornerRadius.coerceAtLeast(0f)
+            container.clipToOutline = shape != MediaShape.RECT
+            container.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: android.view.View, outline: Outline) {
+                    when (shape) {
+                        MediaShape.CIRCLE -> outline.setOval(0, 0, view.width, view.height)
+                        MediaShape.ROUND -> outline.setRoundRect(0, 0, view.width, view.height, radius)
+                        MediaShape.RECT -> outline.setRect(0, 0, view.width, view.height)
+                    }
+                }
+            }
         }
 
         fun attachSurface(st: SurfaceTexture) {
@@ -218,6 +230,7 @@ class EditorVideoLayer(
     }
 
     fun sync() {
+        if (host.isInLayout) { host.post { sync() }; return }
         val specs = editor.mediaOverlaySpecs()
             .filter { it.block.kind == MediaKind.VIDEO && File(it.block.source).exists() }
         val wanted = specs.associateBy { it.blockId }

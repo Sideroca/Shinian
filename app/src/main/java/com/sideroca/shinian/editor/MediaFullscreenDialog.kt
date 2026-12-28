@@ -39,7 +39,9 @@ object MediaFullscreenDialog {
         if (media.kind == MediaKind.VIDEO) {
             val vv = VideoView(activity)
             video = vv
-            content.addView(vv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            content.addView(vv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = android.view.Gravity.CENTER
+            })
             vv.setOnPreparedListener { mp: MediaPlayer ->
                 mp.isLooping = true
                 mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
@@ -72,7 +74,9 @@ object MediaFullscreenDialog {
                 }
             } catch (_: Throwable) {
             }
-            content.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            content.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = android.view.Gravity.CENTER
+            })
         }
 
         var zoom = 1f

@@ -2,9 +2,11 @@ package com.sideroca.shinian.editor
 
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.sideroca.shinian.DynamicWall
@@ -47,9 +49,19 @@ class EditorGifLayer(
                     MediaShape.ROUND -> { gd.shape = GradientDrawable.RECTANGLE; gd.cornerRadius = pl.cornerRadius.coerceAtLeast(0f) }
                     MediaShape.RECT -> gd.shape = GradientDrawable.RECTANGLE
                 }
-                gd.setColor(0xFF000000.toInt())
-                container.background = gd
-                container.clipToOutline = true
+                container.background = null
+                val shape = pl.shape
+                val radius = pl.cornerRadius.coerceAtLeast(0f)
+                container.clipToOutline = shape != MediaShape.RECT
+                container.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        when (shape) {
+                            MediaShape.CIRCLE -> outline.setOval(0, 0, view.width, view.height)
+                            MediaShape.ROUND -> outline.setRoundRect(0, 0, view.width, view.height, radius)
+                            MediaShape.RECT -> outline.setRect(0, 0, view.width, view.height)
+                        }
+                    }
+                }
             }
         }
         fun start() { (drawable as? AnimatedImageDrawable)?.let { try { if (!it.isRunning) it.start() } catch (_: Throwable) {} } }
@@ -64,6 +76,7 @@ class EditorGifLayer(
     private var resumed = true
 
     fun sync() {
+        if (host.isInLayout) { host.post { sync() }; return }
         val specs = editor.mediaOverlaySpecs().filter { it.block.kind == MediaKind.GIF && File(it.block.source).exists() }
         val wanted = specs.associateBy { it.blockId }
         for (id in holders.keys.toList()) {

@@ -269,7 +269,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         top.addView(pageIndicator, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val wallBtn = TextView(this).apply {
-            text = "壁纸"
+            text = "外观"
             textSize = 13f
             setTextColor(themeSub)
             setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
@@ -283,7 +283,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             setOnClickListener {
                 flushSave()
-                startActivity(Intent(this@FinalEditActivity, FinalSceneActivity::class.java))
+                startActivity(Intent(this@FinalEditActivity, FinalSceneActivity::class.java).putExtra("focusId", noteId))
             }
         }
         top.addView(canvasBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -434,6 +434,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         bgScrimView = scrim
         outer.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         outer.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (::editor.isInitialized && scroll.height > 0 && editor.minimumHeight != scroll.height) {
+                editor.minimumHeight = scroll.height
+                editor.requestLayout()
+            }
+        }
         applyNoteWallpaper()
         setContentView(outer)
         ViewCompat.requestApplyInsets(root)
@@ -527,15 +533,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private fun showWallpaperMenu(anchor: View) {
         val box = EditorUiKit.box(this)
-        box.addView(EditorUiKit.title(this, "笔记壁纸"))
+        box.addView(EditorUiKit.title(this, "笔记外观"))
         var popup: android.widget.PopupWindow? = null
         fun act(label: String, run: () -> Unit) {
             box.addView(EditorUiKit.actionButton(this, label) { popup?.dismiss(); run() },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         }
-        act("选择图片作为壁纸（手动取景）") { wallpaperPicker.launch("image/*") }
-        act("选择动态图/GIF 壁纸") { dynamicGifPicker.launch("image/gif") }
-        act("选择视频壁纸") { dynamicVideoPicker.launch("video/*") }
+        act("选择图片背景（手动取景）") { wallpaperPicker.launch("image/*") }
+        act("选择动态图/GIF 背景") { dynamicGifPicker.launch("image/gif") }
+        act("选择视频背景") { dynamicVideoPicker.launch("video/*") }
         act("恢复默认背景") {
             note?.wall = ""
             scheduleSave()
@@ -614,7 +620,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * bh.toFloat() / bw.toFloat()
             val x = ((cw - width) / 2f).coerceAtLeast(0f)
-            val y = editor.insertionY()
+            val y = editor.insertionYForMedia()
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, if (isGif) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
             val pl = MediaPlacement(0, x, y, width, height)
@@ -913,7 +919,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * mh.toFloat() / mw.toFloat()
             val x = ((cw - width) / 2f).coerceAtLeast(0f)
-            val y = editor.insertionY()
+            val y = editor.insertionYForMedia()
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, MediaKind.VIDEO, file.absolutePath)
             val pl = MediaPlacement(0, x, y, width, height)
@@ -1473,7 +1479,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val x = if (args.has("x") && args.has("y")) args.optDouble("x", 0.0).toFloat().coerceAtLeast(0f)
         else ((cw - mw) / 2f).coerceAtLeast(0f)
         val y = if (args.has("x") && args.has("y")) args.optDouble("y", 0.0).toFloat().coerceAtLeast(0f)
-        else editor.insertionY()
+        else editor.insertionYForMedia()
         val id = BlockId("m_${System.nanoTime()}")
         val media = MediaBlock(id, kind, path)
         val pl = MediaPlacement(0, x, y, mw, mh)

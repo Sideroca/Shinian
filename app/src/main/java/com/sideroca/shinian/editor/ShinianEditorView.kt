@@ -113,6 +113,8 @@ class ShinianEditorView @JvmOverloads constructor(
     private var pageSwipeFired = false
     private val longPressHandler = Handler(Looper.getMainLooper())
     private var longPressRunnable: Runnable? = null
+    private var layoutChangedScheduled = false
+    private var previewLayoutScheduled = false
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -178,11 +180,14 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 滑条/拖动实时预览媒体几何变化：只重排重绘，不写文章、不触发自动保存。 */
     fun previewMediaGeometryChanged() {
         invalidatePageCache()
-        requestLayout()
-        invalidate()
-        // 立即让实时视频层跟随新几何，再补一次布局后的同步，避免视频层停在旧位置/旧大小。
-        postLayoutChanged()
-        post { postLayoutChanged() }
+        if (previewLayoutScheduled) return
+        previewLayoutScheduled = true
+        postOnAnimation {
+            previewLayoutScheduled = false
+            requestLayout()
+            invalidate()
+            postLayoutChanged()
+        }
     }
 
     /** 外观改变（字号、字体、颜色、行距）后重建。 */
@@ -248,7 +253,8 @@ class ShinianEditorView @JvmOverloads constructor(
         else MeasureSpec.getSize(widthMeasureSpec)
         val p = buildPageIfNeeded()
         val contentH = if (p != null) pageContentHeight(p) else baseFontPx * 1.4f
-        val desiredH = (paddingTop + paddingBottom + contentH + 0.5f).toInt().coerceAtLeast(1)
+        val desiredH = (paddingTop + paddingBottom + contentH + 0.5f).toInt()
+            .coerceAtLeast(minimumHeight).coerceAtLeast(1)
         val finalH = resolveSize(desiredH, heightMeasureSpec)
         setMeasuredDimension(finalW, finalH)
     }
@@ -357,7 +363,13 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     private fun postLayoutChanged() {
-        onLayoutChanged?.invoke()
+        if (layoutChangedScheduled) return
+        layoutChangedScheduled = true
+        // 绝不在 layout 回调里同步增删覆盖层子 View：统一下一帧执行并合并多次请求。
+        post {
+            layoutChangedScheduled = false
+            onLayoutChanged?.invoke()
+        }
     }
 
     /** 插入媒体时取光标当前所在页/高度；虚拟光标按虚拟行顶。 */
@@ -369,6 +381,24 @@ class ShinianEditorView @JvmOverloads constructor(
             p.resolveCaret(pos)?.let { return it.top }
         }
         return 0f
+    }
+
+    /** 媒体插入位置：已有文字的当前行下方，不挤占已经写好的文字；空行/无光标时用行顶。 */
+    fun insertionYForMedia(): Float {
+        val p = buildPageIfNeeded() ?: return insertionY()
+        val s = editorSession
+        val pos = s?.caret
+        if (p != null && pos != null) {
+            val geo = p.resolveCaret(pos)
+            if (geo != null) {
+                val block = geo.blockId?.let { s?.article?.blocks?.get(it) as? com.sideroca.shinian.core.model.TextBlock }
+                if (block != null && block.text.isNotEmpty()) {
+                    return geo.bottom + lineSpacingExtraPx
+                }
+                if (geo.isVirtual) return geo.top
+            }
+        }
+        return insertionY()
     }
 
     fun contentWidthForMedia(): Float = contentWidthPx()
@@ -536,7 +566,7 @@ class ShinianEditorView @JvmOverloads constructor(
                             }
                         }
                         longPressRunnable = rr
-                        longPressHandler.postDelayed(rr, 420L)
+                        longPressHandler.postDelayed(rr, 320L)
                     }
                     val handles = SelectionHandles.resolve(s.article, p, s.selectionAnchor, s.caret)
                     if (handles != null) {
@@ -695,6 +725,7 @@ class ShinianEditorView @JvmOverloads constructor(
                         is PageHit.Caret -> {
                             clearComposition()
                             requestFocus()
+                            post { try { restartInput(); showKeyboard() } catch (_: Throwable) {} }
                             val pos = hit.position
                             val bid = pos.blockId
                             val obj = if (bid != null) {
@@ -708,7 +739,6 @@ class ShinianEditorView @JvmOverloads constructor(
                             if (obj != null && bid != null) {
                                 onInlineObjectTap?.invoke(bid, obj)
                             } else {
-                                showKeyboard()
                                 post { bringCaretIntoView() }
                             }
                         }

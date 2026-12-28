@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.sideroca.shinian.Note
 import com.sideroca.shinian.R
 import com.sideroca.shinian.Repo
 import com.sideroca.shinian.Themes
@@ -33,6 +34,8 @@ class FinalSceneActivity : AppCompatActivity() {
     private val articles = HashMap<String, Article>()
     private val d by lazy { resources.displayMetrics.density }
     private var loadedOnce = false
+    private var focusNoteId = -1L
+    private val memberIds = LinkedHashSet<String>()
     private var cameraSaveRunnable: Runnable? = null
     private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaCache: EditorMediaCache? = null
@@ -42,6 +45,7 @@ class FinalSceneActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         Repo.init(this)
+        focusNoteId = intent.getLongExtra("focusId", intent.getLongExtra("id", -1L))
         val bg = color(R.attr.cBg, 0xFFEDE8DE.toInt())
         val ink = color(R.attr.cInk, 0xFF26231F.toInt())
         val accent = color(R.attr.cAccent, 0xFF9C7A54.toInt())
@@ -60,10 +64,11 @@ class FinalSceneActivity : AppCompatActivity() {
                 }
             }
         }
+        sceneView.onEmptyTap = { wx, wy -> createArticleAt(wx, wy) }
         sceneView.onBlockMoved = { _, _ -> saveSceneNow() }
         sceneView.onCameraChanged = { cam ->
             cameraSaveRunnable?.let { uiHandler.removeCallbacks(it) }
-            val r = Runnable { SceneStore.save(this, sceneView.scene.blocks, cam) }
+            val r = Runnable { SceneStore.save(this, sceneView.scene.blocks, cam, memberIds) }
             cameraSaveRunnable = r
             uiHandler.postDelayed(r, 500L)
         }
@@ -114,7 +119,18 @@ class FinalSceneActivity : AppCompatActivity() {
         try { Themes.color(this, attr) } catch (_: Throwable) { fallback }
 
     private fun loadScene(first: Boolean) {
-        val notes = Repo.allNotes().filter { it.deletedAt == 0L }.take(30)
+        val allNotes = Repo.allNotes().filter { it.deletedAt == 0L }
+        val saved = SceneStore.load(this)
+        val focusId = focusNoteId
+        val notes: List<Note>
+        if (focusId > 0) {
+            memberIds.clear()
+            memberIds.add(focusId.toString())
+            memberIds.addAll(saved.members)
+            notes = allNotes.filter { it.id.toString() in memberIds }
+        } else {
+            notes = allNotes.take(30)
+        }
         articles.clear()
         val localWidth = (resources.displayMetrics.widthPixels - (40f * d).toInt()).coerceAtLeast(240).toFloat()
         val baseFont = 15f * resources.displayMetrics.scaledDensity
@@ -122,20 +138,27 @@ class FinalSceneActivity : AppCompatActivity() {
         val cols = 3
         val stepX = localWidth * 1.12f
         val stepY = localWidth * 1.85f
-        val saved = SceneStore.load(this)
-        notes.forEachIndexed { i, n ->
+        val idx = notes.indexOfFirst { it.id == focusId }.let { if (it < 0) 0 else it }
+        val ordered = if (focusId > 0 && notes.isNotEmpty()) listOf(notes[idx]) + notes.filterIndexed { i, _ -> i != idx } else notes
+        val useOrder = if (focusId > 0) ordered else notes
+        useOrder.forEachIndexed { i, n ->
             val id = n.id.toString()
             val article = NoteArticleLoader.load(this, n, localWidth, baseFont, d)
             articles[id] = article
             val col = i % cols
             val row = i / cols
-            val defaultTransform = com.sideroca.shinian.core.space.ArticleBlockTransform(
-                x = col * stepX,
-                y = row * stepY,
-                scaleX = 1f,
-                scaleY = 1f,
-                rotationDeg = 0f
-            )
+            val defaultTransform = if (focusId > 0) {
+                if (n.id == focusId) com.sideroca.shinian.core.space.ArticleBlockTransform(0f, 0f)
+                else com.sideroca.shinian.core.space.ArticleBlockTransform(col * stepX, row * stepY)
+            } else {
+                com.sideroca.shinian.core.space.ArticleBlockTransform(
+                    x = col * stepX,
+                    y = row * stepY,
+                    scaleX = 1f,
+                    scaleY = 1f,
+                    rotationDeg = 0f
+                )
+            }
             blocks.add(
                 SceneArticleBlock(
                     articleId = id,
@@ -165,6 +188,30 @@ class FinalSceneActivity : AppCompatActivity() {
         loadedOnce = true
     }
 
+    private fun createArticleAt(wx: Float, wy: Float) {
+        val folder = try { Repo.byId(focusNoteId)?.folder } catch (_: Throwable) { null } ?: "剧情"
+        val nid = try { Repo.create(folder) } catch (_: Throwable) { -1L }
+        if (nid <= 0L) return
+        val id = nid.toString()
+        memberIds.add(id)
+        val n = Repo.byId(nid) ?: return
+        val localWidth = (resources.displayMetrics.widthPixels - (40f * d).toInt()).coerceAtLeast(240).toFloat()
+        val baseFont = 15f * resources.displayMetrics.scaledDensity
+        val article = NoteArticleLoader.load(this, n, localWidth, baseFont, d)
+        articles[id] = article
+        val newBlock = SceneArticleBlock(
+            articleId = id,
+            transform = com.sideroca.shinian.core.space.ArticleBlockTransform(wx, wy),
+            width = localWidth,
+            height = localWidth * 1.4f,
+            zIndex = sceneView.scene.blocks.size
+        )
+        val oldBlocks = sceneView.scene.blocks.filter { it.articleId != id } + newBlock
+        sceneView.setContent(oldBlocks, articles)
+        saveSceneNow()
+        startActivity(Intent(this, FinalEditActivity::class.java).putExtra("id", nid))
+    }
+
     override fun onPause() {
         saveSceneNow()
         super.onPause()
@@ -174,7 +221,7 @@ class FinalSceneActivity : AppCompatActivity() {
         cameraSaveRunnable?.let { uiHandler.removeCallbacks(it) }
         cameraSaveRunnable = null
         try {
-            if (::sceneView.isInitialized) SceneStore.save(this, sceneView.scene.blocks, sceneView.scene.camera)
+            if (::sceneView.isInitialized) SceneStore.save(this, sceneView.scene.blocks, sceneView.scene.camera, memberIds)
         } catch (_: Throwable) {
         }
     }

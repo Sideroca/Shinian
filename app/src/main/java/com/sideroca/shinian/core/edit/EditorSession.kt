@@ -42,6 +42,9 @@ class EditorSession(
     /** 选区另一端；caret 始终是焦点端。null 表示没有选区。 */
     var selectionAnchor: CaretPosition? = null
         private set
+    /** 无选区时点击格式按钮（B/I/U/字色等）暂存给下一次输入使用的样式。 */
+    var pendingStyle: TextStyle? = null
+        private set
 
     private data class Snapshot(
         val article: Article,
@@ -173,6 +176,7 @@ class EditorSession(
                 caret = hit.position
                 selectionAnchor = null
                 selectedMedia = null
+                pendingStyle = null
             }
             is PageHit.Media -> {
                 selectedMedia = hit.blockId
@@ -275,6 +279,7 @@ class EditorSession(
                 }
             }
         }
+        pendingStyle?.let { return it }
         val pos = caret
         val bid = pos?.blockId
         if (bid != null) {
@@ -298,6 +303,13 @@ class EditorSession(
             newBlocks[r.blockId] = TextStyleOps.applyStyleRange(block, r.start, r.end, transform)
         }
         article = article.copy(blocks = newBlocks)
+        return true
+    }
+
+    /** 有选区就改选区样式；无选区则暂存为下一次输入的待用样式（旧版操作习惯）。 */
+    fun applyOrStoreStyle(transform: (TextStyle) -> TextStyle): Boolean {
+        if (selectedTextRanges().isNotEmpty()) return applyTextStyle(transform)
+        pendingStyle = transform(pendingStyle ?: TextStyle())
         return true
     }
 
@@ -370,7 +382,10 @@ class EditorSession(
             val newId = nextBlockId("t")
             val leadingText = "\n".repeat(leading)
             val blockText = leadingText + text
-            val block = TextBlock(newId, blockText)
+            var block = TextBlock(newId, blockText)
+            pendingStyle?.let { ps ->
+                block = TextStyleOps.applyStyleRange(block, leadingText.length, block.text.length) { cur -> cur.merged(ps) }
+            }
             if (push && !alreadyPushed) pushUndo()
             val newBlocks = LinkedHashMap(article.blocks)
             newBlocks[newId] = block
@@ -394,11 +409,14 @@ class EditorSession(
         val block = article.blocks[pos.blockId] as? TextBlock ?: return false
         val at = pos.offsetInBlock.coerceIn(0, block.text.length)
         val newText = block.text.substring(0, at) + text + block.text.substring(at)
-        val newBlock = block.copy(
+        var newBlock = block.copy(
             text = newText,
             spans = shiftSpansInsert(block.spans, at, text.length),
             objects = shiftObjectsInsert(block.objects, at, text.length)
         )
+        pendingStyle?.let { ps ->
+            newBlock = TextStyleOps.applyStyleRange(newBlock, at, at + text.length) { cur -> cur.merged(ps) }
+        }
         if (push) pushUndo()
         replaceBlock(newBlock)
         caret = pos.copy(

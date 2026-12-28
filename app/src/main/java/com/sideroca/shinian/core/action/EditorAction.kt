@@ -66,10 +66,7 @@ object EditorActionIds {
 private fun styleAction(
     session: EditorSession,
     transform: (TextStyle) -> TextStyle
-): Boolean {
-    if (session.selectedTextRanges().isEmpty()) return false
-    return session.applyTextStyle(transform)
-}
+): Boolean = session.applyOrStoreStyle(transform)
 
 private fun hasTextSelection(session: EditorSession): Boolean = session.selectedTextRanges().isNotEmpty()
 
@@ -80,7 +77,7 @@ object BuiltInActions {
             override val label = "B"
             override val longPressDescription = "加粗力度 0.1–1.6"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().bold > 0f
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val current = session.styleAtSelectionStart()
                 val w = arg?.toFloatOrNull()?.coerceIn(0.1f, 1.6f)
@@ -97,7 +94,7 @@ object BuiltInActions {
             override val label = "I"
             override val longPressDescription = "倾斜程度 0.05–0.8"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().italicSkew > 0f
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val current = session.styleAtSelectionStart()
                 val skew = arg?.toFloatOrNull()?.coerceIn(0.05f, 0.8f)
@@ -111,7 +108,7 @@ object BuiltInActions {
             override val id = EditorActionIds.UNDERLINE
             override val label = "U"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().underline
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val cur = session.styleAtSelectionStart().underline
                 return styleAction(session) { it.copy(underline = !cur) }
@@ -121,7 +118,7 @@ object BuiltInActions {
             override val id = EditorActionIds.STRIKE
             override val label = "S"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().strike
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val cur = session.styleAtSelectionStart().strike
                 return styleAction(session) { it.copy(strike = !cur) }
@@ -131,7 +128,7 @@ object BuiltInActions {
             override val id = EditorActionIds.SHADOW
             override val label = "阴影"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().shadow
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val cur = session.styleAtSelectionStart().shadow
                 return styleAction(session) { it.copy(shadow = !cur) }
@@ -142,7 +139,7 @@ object BuiltInActions {
             override val label = "字色"
             override val longPressDescription = "ARGB 颜色整数"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().color != null
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val color = arg?.toLongOrNull()?.toInt() ?: return false
                 return styleAction(session) { it.copy(color = color) }
@@ -151,7 +148,7 @@ object BuiltInActions {
         object : EditorAction {
             override val id = EditorActionIds.CLEAR_COLOR
             override val label = "默认字色"
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean =
                 styleAction(session) { it.copy(color = null) }
         },
@@ -160,7 +157,7 @@ object BuiltInActions {
             override val label = "透明"
             override val longPressDescription = "透明度 0–255"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().alpha != 255
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val a = arg?.toIntOrNull()?.coerceIn(0, 255) ?: 128
                 return styleAction(session) { it.copy(alpha = a) }
@@ -170,7 +167,7 @@ object BuiltInActions {
             override val id = EditorActionIds.SIZE_DOWN
             override val label = "A-"
             override val longPressDescription = "缩小比例（默认 0.9）"
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val f = arg?.toFloatOrNull()?.coerceIn(0.5f, 0.99f) ?: 0.9f
                 return styleAction(session) { it.copy(fontScale = (it.fontScale * f).coerceIn(0.5f, 3f)) }
@@ -180,7 +177,7 @@ object BuiltInActions {
             override val id = EditorActionIds.SIZE_UP
             override val label = "A+"
             override val longPressDescription = "放大比例（默认 1.12）"
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val f = arg?.toFloatOrNull()?.coerceIn(1.01f, 2f) ?: 1.12f
                 return styleAction(session) { it.copy(fontScale = (it.fontScale * f).coerceIn(0.5f, 3f)) }
@@ -191,7 +188,7 @@ object BuiltInActions {
             override val label = "引用"
             override val longPressDescription = "引用缩进像素（默认 16）"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().quoteIndent > 0f
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val cur = session.styleAtSelectionStart().quoteIndent
                 val indent = arg?.toFloatOrNull()?.coerceIn(4f, 200f) ?: 16f
@@ -202,7 +199,7 @@ object BuiltInActions {
             override val id = EditorActionIds.PARA_GAP
             override val label = "段距"
             override val longPressDescription = "段距额外像素（可为负）"
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val gap = arg?.toFloatOrNull() ?: return false
                 return styleAction(session) { it.copy(paragraphGapPx = gap) }
@@ -213,7 +210,7 @@ object BuiltInActions {
             override val label = "纸底"
             override val longPressDescription = "颜色ARGB,高度百分比"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().paperColor != null
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val parts = arg?.split(',')?.map { it.trim() } ?: return false
                 val color = parts.getOrNull(0)?.toLongOrNull()?.toInt() ?: return false
@@ -224,14 +221,14 @@ object BuiltInActions {
         object : EditorAction {
             override val id = EditorActionIds.CLEAR_PAPER
             override val label = "去纸底"
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean =
                 styleAction(session) { it.copy(paperColor = null) }
         },
         object : EditorAction {
             override val id = EditorActionIds.CLEAR_FORMAT
             override val label = "清格式"
-            override fun isEnabled(session: EditorSession) = hasTextSelection(session)
+            override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean =
                 styleAction(session) { TextStyle() }
         },

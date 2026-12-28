@@ -11,21 +11,22 @@ import java.io.File
 /** 终局无限画布状态保存：文章块的摆放变换 + 相机，不改变文章内部内容。 */
 object SceneStore {
     private const val FILE = "final_scene.json"
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     data class Saved(
         val transforms: Map<String, ArticleBlockTransform>,
-        val camera: CameraState?
+        val camera: CameraState?,
+        val members: Set<String> = emptySet()
     )
 
     private fun file(ctx: Context): File = File(ctx.filesDir, FILE)
 
     fun load(ctx: Context): Saved {
         val f = file(ctx)
-        if (!f.exists()) return Saved(emptyMap(), null)
+        if (!f.exists()) return Saved(emptyMap(), null, emptySet())
         return try {
             val root = JSONObject(f.readText())
-            if (root.optInt("version", 0) < VERSION) return Saved(emptyMap(), null)
+            if (root.optInt("version", 0) < VERSION) return Saved(emptyMap(), null, emptySet())
             val map = HashMap<String, ArticleBlockTransform>()
             val arr = root.optJSONArray("blocks") ?: JSONArray()
             for (i in 0 until arr.length()) {
@@ -50,13 +51,17 @@ object SceneStore {
                     yawDeg = o.optDouble("yawDeg", 0.0).toFloat()
                 )
             }
-            Saved(map, camera)
+            val members = HashSet<String>()
+            root.optJSONArray("members")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optString(i, "").takeIf { it.isNotEmpty() }?.let { members.add(it) }
+            }
+            Saved(map, camera, members)
         } catch (_: Throwable) {
-            Saved(emptyMap(), null)
+            Saved(emptyMap(), null, emptySet())
         }
     }
 
-    fun save(ctx: Context, blocks: List<SceneArticleBlock>, camera: CameraState) {
+    fun save(ctx: Context, blocks: List<SceneArticleBlock>, camera: CameraState, members: Set<String> = emptySet()) {
         try {
             val root = JSONObject()
             root.put("version", VERSION)
@@ -70,6 +75,7 @@ object SceneStore {
                     .put("rotationDeg", t.rotationDeg.toDouble()))
             }
             root.put("blocks", arr)
+            root.put("members", JSONArray().apply { for (m in members) put(m) })
             root.put("camera", JSONObject()
                 .put("centerX", camera.centerX.toDouble()).put("centerY", camera.centerY.toDouble())
                 .put("zoom", camera.zoom.toDouble()).put("rotationDeg", camera.rotationDeg.toDouble())

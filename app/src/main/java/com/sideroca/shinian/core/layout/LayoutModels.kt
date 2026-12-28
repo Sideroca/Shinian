@@ -253,7 +253,8 @@ class PageLayoutResult(
      * 3) 返回完整光标位置或媒体命中，绝不只返回一个 offset。
      */
     fun hitTest(x: Float, y: Float): PageHit {
-        for (m in media) {
+        // 先命中后绘制（视觉上在最上层）的媒体，重叠时点击/长按符合直觉。
+        for (m in media.asReversed()) {
             val pl = m.placement
             if (x >= pl.x - 0.01f && x <= pl.x + pl.width + 0.01f &&
                 y >= pl.y - 0.01f && y <= pl.y + pl.height + 0.01f

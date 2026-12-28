@@ -81,6 +81,7 @@ class SceneCanvasView @JvmOverloads constructor(
     var onSelectedArticleChanged: ((String?) -> Unit)? = null
     var onBlockMoved: ((String, com.sideroca.shinian.core.space.ArticleBlockTransform) -> Unit)? = null
     var onCameraChanged: ((CameraState) -> Unit)? = null
+    var onEmptyTap: ((Float, Float) -> Unit)? = null
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
@@ -345,6 +346,14 @@ class SceneCanvasView @JvmOverloads constructor(
                     onSelectedArticleChanged?.invoke(hit?.articleId)
                     if (hit != null && SceneMath.canEditText(hit, scene.camera, zoomPolicy)) {
                         onRequestEditArticle?.invoke(hit.articleId)
+                    } else if (hit == null) {
+                        val inv = com.sideroca.shinian.core.space.SpaceChain.screenToArticle(
+                            com.sideroca.shinian.core.space.ArticleBlockTransform(),
+                            scene.camera,
+                            vp
+                        )
+                        val world = inv?.map(Vec2(event.x, event.y))
+                        if (world != null) onEmptyTap?.invoke(world.x, world.y)
                     }
                 }
                 pinching = false
