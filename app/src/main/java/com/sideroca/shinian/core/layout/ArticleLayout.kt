@@ -19,7 +19,8 @@ object ArticleLayout {
         pageIndex: Int,
         config: StreamLayoutConfig,
         measurer: TextMeasurer,
-        fallback: Map<StreamId, StreamId> = emptyMap()
+        fallback: Map<StreamId, StreamId> = emptyMap(),
+        autoFallback: Boolean = true
     ): PageLayoutResult {
         val issues = ArrayList<String>()
         val orderIndex = article.logicalOrder.withIndex().associate { it.value to it.index }
@@ -54,9 +55,29 @@ object ArticleLayout {
             }
         }
 
+        // 未显式指定回退关系时：区域写到媒体底部后，自动落到同页“媒体下方整行”等更晚出现的区域流。
+        val effectiveFallback = HashMap<StreamId, StreamId>()
+        effectiveFallback.putAll(fallback)
+        if (autoFallback && fallback.isEmpty()) {
+            for (src in streamsForPage) {
+                val sr = regionByStream[src.id] ?: continue
+                if (sr.y1 >= Float.MAX_VALUE / 4f) continue
+                val dst = streamsForPage.asSequence()
+                    .filter { it.id != src.id }
+                    .mapNotNull { other ->
+                        val r = regionByStream[other.id] ?: return@mapNotNull null
+                        if (r.y0 >= sr.y1 - 0.5f && r.y0 > sr.y0 + 0.5f &&
+                            r.x0 <= sr.x0 + 0.5f && r.x1 >= sr.x1 - 0.5f
+                        ) other.id to r.y0 else null
+                    }
+                    .minByOrNull { it.second }
+                    ?.first
+                if (dst != null) effectiveFallback[src.id] = dst
+            }
+        }
         // 回退关系按拓扑序处理，保证上游先把片段交给下游再排下游。
         val fallbackInPage = HashMap<StreamId, StreamId>()
-        for ((src, dst) in fallback) {
+        for ((src, dst) in effectiveFallback) {
             if (src in streamById && dst in streamById && src != dst) fallbackInPage[src] = dst
         }
         val indegree = HashMap<StreamId, Int>()
