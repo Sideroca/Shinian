@@ -11,6 +11,8 @@ import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import org.json.JSONArray
 import org.json.JSONObject
+import com.sideroca.shinian.core.data.ArticleCodec
+import com.sideroca.shinian.core.data.ArticlePlainText
 
 /** 富文本序列化：文字 + 格式（加粗/斜体/下划线/删除线/阴影/字号/引用）<-> JSON */
 object RichText {
@@ -79,6 +81,10 @@ object RichText {
         if (json.isBlank()) return ""
         return try {
             val j = JSONObject(json)
+            // 新编辑器保存的是 v2 Article JSON：首页摘要/搜索/分享统一从这里还原纯文本。
+            if (j.optInt("formatVersion", 0) >= ArticleCodec.FORMAT_VERSION) {
+                ArticleCodec.decode(json)?.let { return ArticlePlainText.plain(it) }
+            }
             expandedAll(j.optString("t", ""), j.optJSONArray("s")).replace("\uFFFC", "［图片］")
         } catch (e: Exception) {
             // 摘要层也不能静默变空：至少退回原始文本，别让首页/搜索看起来“笔记没了”
@@ -483,7 +489,11 @@ object RichText {
     /** 应急：不解析 span，只把 JSON 里的 `t` 原样捞出来；连 JSON 都不是就直接返回原文。 */
     fun rawText(json: String): String {
         return try {
-            JSONObject(json).optString("t", json)
+            val j = JSONObject(json)
+            if (j.optInt("formatVersion", 0) >= ArticleCodec.FORMAT_VERSION) {
+                ArticleCodec.decode(json)?.let { return ArticlePlainText.plain(it) }
+            }
+            j.optString("t", json)
         } catch (e: Exception) {
             json
         }
