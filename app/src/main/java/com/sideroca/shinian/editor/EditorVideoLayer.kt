@@ -47,6 +47,7 @@ class EditorVideoLayer(
         var audibleFlag = true
         private var appliedShape: MediaShape? = null
         private var appliedRadius = -1f
+        private var soundIconKey: String? = null
 
         fun apply(spec: MediaOverlaySpec) {
             val pl = spec.placement
@@ -160,17 +161,25 @@ class EditorVideoLayer(
         }
 
         fun updateSoundIcon() {
-            val iv = soundIcon
             val alpha = try { Settings.videoSoundButtonAlpha() } catch (_: Throwable) { 85 }.coerceIn(0, 100)
-            iv.visibility = if (alpha <= 0) View.INVISIBLE else View.VISIBLE
-            iv.alpha = alpha / 100f
             val muted = muteFlag || !audibleFlag
+            val corner = try { Settings.videoSoundCorner() } catch (_: Throwable) { "br" }
             val custom = try { Settings.videoSoundIconPath() } catch (_: Throwable) { "" }
             val customFile = if (custom.isNotBlank()) File(custom) else try { Settings.videoSoundIconFile(host.context) } catch (_: Throwable) { null }
+            val customOk = customFile != null && customFile.exists() && customFile.length() > 0
+            val fileKey = if (customOk) "${customFile!!.absolutePath}:${customFile.length()}:${customFile.lastModified()}" else ""
+            // 每次 sync（包括每帧移动视频）都会调用这里；状态没变绝不能 setImageResource，
+            // 否则 ImageView.requestLayout 会触发 onLayout→sync→setImageResource 的无限布局循环（全 App 卡死）。
+            val key = "$alpha|$muted|$corner|$fileKey"
+            if (key == soundIconKey) return
+            soundIconKey = key
+            val iv = soundIcon
+            iv.visibility = if (alpha <= 0) View.INVISIBLE else View.VISIBLE
+            iv.alpha = alpha / 100f
             var applied = false
-            if (customFile != null && customFile.exists() && customFile.length() > 0) {
+            if (customOk) {
                 try {
-                    val bmp = BitmapFactory.decodeFile(customFile.absolutePath)
+                    val bmp = BitmapFactory.decodeFile(customFile!!.absolutePath)
                     if (bmp != null) {
                         iv.setImageDrawable(BitmapDrawable(host.resources, bmp))
                         iv.setColorFilter(if (muted) Color.argb(150, 170, 170, 170) else Color.WHITE)
@@ -182,7 +191,6 @@ class EditorVideoLayer(
                 iv.setImageResource(if (muted) com.sideroca.shinian.R.drawable.ic_media_sound_off else com.sideroca.shinian.R.drawable.ic_media_sound_on)
                 iv.clearColorFilter()
             }
-            val corner = try { Settings.videoSoundCorner() } catch (_: Throwable) { "br" }
             val g = when (corner) {
                 "bl" -> Gravity.BOTTOM or Gravity.START
                 "tl" -> Gravity.TOP or Gravity.START

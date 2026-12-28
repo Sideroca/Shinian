@@ -3,6 +3,7 @@ package com.sideroca.shinian.core.edit
 import com.sideroca.shinian.core.layout.ArticleLayout
 import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
+import com.sideroca.shinian.core.layout.MediaFit
 import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
@@ -13,6 +14,7 @@ import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.ContentBlock
 import com.sideroca.shinian.core.model.InlineObject
+import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextSpan
@@ -1036,7 +1038,7 @@ class EditorSession(
         if (next.width <= 0f || next.height <= 0f || next == old) return false
         val map = LinkedHashMap(article.mediaPlacements)
         map[blockId] = next
-        article = article.copy(mediaPlacements = map)
+        article = article.copy(mediaPlacements = squeezeRightNeighborsAfterGrow(blockId, old, next, map))
         return true
     }
 
@@ -1080,9 +1082,37 @@ class EditorSession(
         pushUndo()
         val newPlacements = LinkedHashMap(article.mediaPlacements)
         newPlacements[blockId] = next
-        article = article.copy(mediaPlacements = newPlacements)
+        article = article.copy(mediaPlacements = squeezeRightNeighborsAfterGrow(blockId, old, next, newPlacements))
         rebalanceStreamsForMedia(lastLayoutConfig)
         return true
+    }
+
+    /**
+     * 手动调大媒体（面积等）时，右侧同排媒体按几何自动右移/等比缩小，避免两个媒体重叠；
+     * 移动位置或缩小媒体不触发，保持“改谁只改谁、缩小不拉大别人”的规则。
+     */
+    private fun squeezeRightNeighborsAfterGrow(
+        blockId: BlockId,
+        old: MediaPlacement,
+        next: MediaPlacement,
+        placements: LinkedHashMap<BlockId, MediaPlacement>
+    ): Map<BlockId, MediaPlacement> {
+        val cfg = lastLayoutConfig ?: return placements
+        val grew = next.width > old.width + 0.01f || next.height > old.height + 0.01f
+        if (!grew) return placements
+        val adjusted = MediaFit.squeezeRightNeighbors(
+            changedId = blockId,
+            placements = placements,
+            contentWidth = cfg.contentWidth,
+            gap = cfg.textMediaGapPx,
+            minWidth = cfg.minTextWidth
+        )
+        if (adjusted.isEmpty()) return placements
+        val out = LinkedHashMap(placements)
+        for ((id, pl) in adjusted) {
+            if (id != blockId) out[id] = pl
+        }
+        return out
     }
 
     /** 删除媒体块及其空间位置；内容块编号从逻辑顺序移除；可撤销。 */

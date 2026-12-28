@@ -1,5 +1,6 @@
 package com.sideroca.shinian.core.layout
 
+import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaPlacement
 
 /**
@@ -61,5 +62,67 @@ object MediaFit {
         }
         val bottom = blockers.maxOf { it.y + it.height } + gap
         return placement.copy(x = 0f, y = bottom)
+    }
+
+    /**
+     * 放大某个媒体后，自动处理它右侧同排的媒体：
+     * - 只看与它纵向重叠、中心在它右边的媒体；
+     * - 右侧媒体先向右让出 gap；顶到内容右边界时保持宽高比缩小；
+     * - 缩到 [minWidth] 仍放不下时保持最小宽度并尽量留在屏内（允许与左侧重叠，不推走/不换行）；
+     * - 不移动、不放大左边的媒体；缩小时不反向拉大右侧媒体。
+     * 输入的 [placements] 应已包含 [changedId] 的新位置；返回需要更新的右侧媒体（不含 changedId）。
+     */
+    fun squeezeRightNeighbors(
+        changedId: BlockId,
+        placements: Map<BlockId, MediaPlacement>,
+        contentWidth: Float,
+        gap: Float = 0f,
+        minWidth: Float = 10f
+    ): Map<BlockId, MediaPlacement> {
+        val changed = placements[changedId] ?: return emptyMap()
+        val cw = contentWidth.coerceAtLeast(1f)
+        val safeGap = gap.coerceAtLeast(0f)
+        val minW = minWidth.coerceIn(1f, cw)
+        val changedCenter = changed.x + changed.width / 2f
+        val changedBottom = changed.y + changed.height
+        val candidates = placements.filter { (id, pl) ->
+            id != changedId && pl.pageIndex == changed.pageIndex &&
+                pl.width > 0f && pl.height > 0f &&
+                pl.x + pl.width / 2f > changedCenter + 0.01f &&
+                pl.y < changedBottom - 0.01f && pl.y + pl.height > changed.y + 0.01f
+        }.map { it.key to it.value }.sortedBy { it.second.x }
+        if (candidates.isEmpty()) return emptyMap()
+        val working = LinkedHashMap(placements)
+        val out = LinkedHashMap<BlockId, MediaPlacement>()
+        for ((id, original) in candidates) {
+            val cur = working[id] ?: original
+            val center = cur.x + cur.width / 2f
+            var blockerRight = changed.x + changed.width
+            for ((otherId, other) in working) {
+                if (otherId == id || otherId == changedId) continue
+                if (other.pageIndex != cur.pageIndex) continue
+                if (other.x + other.width / 2f >= center) continue
+                if (other.y >= cur.y + cur.height - 0.01f || other.y + other.height <= cur.y + 0.01f) continue
+                val right = other.x + other.width
+                if (right > blockerRight) blockerRight = right
+            }
+            val minX = blockerRight + safeGap
+            if (cur.x >= minX - 0.01f) continue
+            val available = cw - minX
+            val next = if (available >= cur.width - 0.01f) {
+                cur.copy(x = minX)
+            } else if (available >= minW) {
+                val scale = available / cur.width
+                cur.copy(x = minX, width = available, height = (cur.height * scale).coerceAtLeast(1f))
+            } else {
+                val nw = minOf(cur.width, minW)
+                val scale = nw / cur.width
+                val nx = (cw - nw).coerceAtLeast(0f)
+                cur.copy(x = nx, width = nw, height = (cur.height * scale).coerceAtLeast(1f))
+            }
+            working[id] = next
+            out[id] = next
+        }
+        return out
     }
 }

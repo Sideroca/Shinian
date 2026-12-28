@@ -112,6 +112,7 @@ class ShinianEditorView @JvmOverloads constructor(
     private var mediaDragStartY = 0f
     private var pressedMediaId: BlockId? = null
     private var mediaLongFired = false
+    private val mediaLongPressMs = 300L
     private var pageSwipeNext: Boolean? = null
     private var pageSwipeFired = false
     private val longPressHandler = Handler(Looper.getMainLooper())
@@ -119,7 +120,7 @@ class ShinianEditorView @JvmOverloads constructor(
     private var layoutChangedScheduled = false
     private var previewLayoutScheduled = false
     private var previewMediaId: BlockId? = null
-    private var previewMediaPlacement: MediaPlacement? = null
+    private val previewMediaPlacements = HashMap<BlockId, MediaPlacement>()
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -233,16 +234,18 @@ class ShinianEditorView @JvmOverloads constructor(
         val cur = page
         if (cur != null && layoutWidth == w.toInt()) {
             if (layoutArticle === s.article) return cur
-            val pvId = previewMediaId
-            val pv = previewMediaPlacement
-            if (pvId != null && pv != null) {
+            if (previewMediaId != null) {
                 // 拖动/缩放媒体时先只移动媒体矩形和实时层，文字排版等松手后再重排，避免每帧全篇重排卡顿与拖影。
+                // 支持多个媒体同时变化（例如放大左边图片时，右边视频被自动挤小）。
                 return com.sideroca.shinian.core.layout.PageLayoutResult(
                     pageIndex = cur.pageIndex,
                     config = cur.config,
                     regions = cur.regions,
                     streams = cur.streams,
-                    media = cur.media.map { if (it.blockId == pvId) it.copy(placement = pv) else it },
+                    media = cur.media.map { pm ->
+                        val pv = previewMediaPlacements[pm.blockId]
+                        if (pv != null) pm.copy(placement = pv) else pm
+                    },
                     issues = cur.issues,
                     baseMetrics = cur.baseMetrics
                 )
@@ -522,14 +525,22 @@ class ShinianEditorView @JvmOverloads constructor(
     fun beginMediaGesturePreview(blockId: BlockId) {
         val s = editorSession ?: return
         previewMediaId = blockId
-        previewMediaPlacement = s.article.mediaPlacements[blockId]
+        capturePreviewMediaPlacements()
+    }
+
+    private fun capturePreviewMediaPlacements() {
+        previewMediaPlacements.clear()
+        val s = editorSession ?: return
+        val page = s.pageIndex
+        for ((id, pl) in s.article.mediaPlacements) {
+            if (pl.pageIndex == page) previewMediaPlacements[id] = pl
+        }
     }
 
     fun updateMediaGesturePreview(blockId: BlockId) {
         val s = editorSession ?: return
         if (previewMediaId != blockId) return
-        val pl = s.article.mediaPlacements[blockId] ?: return
-        previewMediaPlacement = pl
+        capturePreviewMediaPlacements()
         // 触摸事件中直接同步覆盖层，实时视频与静态帧在同一位置，不出现拖影。
         onLayoutChanged?.invoke()
         invalidate()
@@ -537,7 +548,7 @@ class ShinianEditorView @JvmOverloads constructor(
 
     fun endMediaGesturePreview() {
         previewMediaId = null
-        previewMediaPlacement = null
+        previewMediaPlacements.clear()
         invalidatePageCache()
         requestLayout()
         invalidate()
@@ -629,7 +640,7 @@ class ShinianEditorView @JvmOverloads constructor(
                             }
                         }
                         longPressRunnable = rr
-                        longPressHandler.postDelayed(rr, 320L)
+                        longPressHandler.postDelayed(rr, mediaLongPressMs)
                     }
                     val handles = SelectionHandles.resolve(s.article, p, s.selectionAnchor, s.caret)
                     if (handles != null) {
@@ -746,6 +757,8 @@ class ShinianEditorView @JvmOverloads constructor(
                     parent?.requestDisallowInterceptTouchEvent(false)
                     return true
                 }
+                val pressedIdAtUp = pressedMediaId
+                val heldMsAtUp = event.eventTime - event.downTime
                 pressedMediaId = null
                 val dmUp = draggingMedia
                 if (dmUp != null) {
@@ -807,6 +820,13 @@ class ShinianEditorView @JvmOverloads constructor(
                         }
                         is PageHit.Media -> {
                             val mediaBlock = s.article.blocks[hit.blockId] as? MediaBlock
+                            // 保底：长按计时器因主线程卡顿/弹窗抢触摸没能先触发时，
+                            // 松手只要按够久也应当召唤媒体卡片，绝不能误触发单击全屏。
+                            if (pressedIdAtUp == hit.blockId && heldMsAtUp >= mediaLongPressMs) {
+                                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onMediaLongPress?.invoke(hit.blockId, hit.placement)
+                                return true
+                            }
                             var soundHandled = false
                             if (mediaBlock != null && mediaBlock.kind == MediaKind.VIDEO) {
                                 val pl = hit.placement
