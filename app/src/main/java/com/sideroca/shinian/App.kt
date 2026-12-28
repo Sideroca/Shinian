@@ -28,7 +28,7 @@ class App : Application() {
                 e.printStackTrace(PrintWriter(sw))
                 val stamp = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA)
                     .format(java.util.Date())
-                val full = "拾念崩溃日志\n时间：" + stamp + "\n线程：" + t.name + "\n\n" + sw.toString()
+                val full = "拾念崩溃日志\n版本：" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n时间：" + stamp + "\n线程：" + t.name + "\n\n" + sw.toString()
                 getSharedPreferences("crash", MODE_PRIVATE).edit().putString("last", full).commit()
             } catch (ignored: Exception) {
             }

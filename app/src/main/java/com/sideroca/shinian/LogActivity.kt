@@ -113,6 +113,7 @@ class LogActivity : AppCompatActivity() {
             .setTitle("清空日志？")
             .setPositiveButton("清空") { _, _ ->
                 Logs.clear()
+                getSharedPreferences("crash", MODE_PRIVATE).edit().remove("lastLog").remove("last").apply()
                 refresh()
             }
             .setNegativeButton("取消", null)

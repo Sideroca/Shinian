@@ -410,6 +410,9 @@ class MainActivity : AppCompatActivity() {
 
         val crash = getSharedPreferences("crash", MODE_PRIVATE).getString("last", null)
         if (!crash.isNullOrEmpty()) {
+            // 启动时只弹一次：取出后立即消费，避免每次重建/更新软件都重复弹同一条旧崩溃。
+            // 完整现场仍保留在 lastLog 中，可从「运行日志 → 上次崩溃」查看。
+            getSharedPreferences("crash", MODE_PRIVATE).edit().remove("last").apply()
             showCrashDialog(crash)
         }
     }
@@ -4125,7 +4128,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, LogActivity::class.java))
             }
             .setNegativeButton("清除") { _, _ ->
-                getSharedPreferences("crash", MODE_PRIVATE).edit().remove("last").apply()
+                getSharedPreferences("crash", MODE_PRIVATE).edit().remove("last").remove("lastLog").apply()
             }
             .setCancelable(false)
             .show()
