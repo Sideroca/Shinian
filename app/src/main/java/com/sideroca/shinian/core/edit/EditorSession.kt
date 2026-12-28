@@ -7,6 +7,8 @@ import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
 import com.sideroca.shinian.core.layout.TextMeasurer
+import com.sideroca.shinian.core.layout.TextRegions
+import com.sideroca.shinian.core.layout.MediaRect
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.ContentBlock
@@ -52,6 +54,7 @@ class EditorSession(
     private var idCounter = 0
     private var mediaGestureSnapshot: Snapshot? = null
     private var mediaGestureBlock: BlockId? = null
+    private var lastLayoutConfig: StreamLayoutConfig? = null
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
@@ -60,7 +63,10 @@ class EditorSession(
         config: StreamLayoutConfig,
         measurer: TextMeasurer,
         fallback: Map<StreamId, StreamId> = emptyMap()
-    ): PageLayoutResult = ArticleLayout.layout(article, pageIndex, config, measurer, fallback)
+    ): PageLayoutResult {
+        lastLayoutConfig = config
+        return ArticleLayout.layout(article, pageIndex, config, measurer, fallback)
+    }
 
     private fun pushUndo() {
         if (restoring) return
@@ -961,6 +967,7 @@ class EditorSession(
         mediaGestureSnapshot = null
         mediaGestureBlock = null
         if (!changed) return false
+        rebalanceStreamsForMedia(lastLayoutConfig)
         undoStack.addLast(snap)
         while (undoStack.size > 100) undoStack.removeFirst()
         redoStack.clear()
@@ -993,6 +1000,7 @@ class EditorSession(
         val newPlacements = LinkedHashMap(article.mediaPlacements)
         newPlacements[blockId] = next
         article = article.copy(mediaPlacements = newPlacements)
+        rebalanceStreamsForMedia(lastLayoutConfig)
         return true
     }
 
@@ -1011,6 +1019,7 @@ class EditorSession(
             logicalOrder = newOrder
         )
         article = normalizeAfterMediaRemoved(article)
+        rebalanceStreamsForMedia(lastLayoutConfig)
         if (selectedMedia == blockId) selectedMedia = null
         return true
     }
@@ -1040,6 +1049,86 @@ class EditorSession(
         val newBlocks = LinkedHashMap(article.blocks)
         newBlocks[newBlock.id] = newBlock
         article = article.copy(blocks = newBlocks)
+    }
+
+    /**
+     * 媒体几何变化后重新锚定/合并文字流：
+     * - 按当前媒体重新切区域；
+     * - 每条流重新选自己所在区域并把锚点贴到区域左上附近；
+     * - 多条流落到同一区域时按逻辑顺序合并成一条（避免重叠）；
+     * - 光标所在流被合并时自动改指新的主流。
+     * 不复制任何文字内容。
+     */
+    private fun rebalanceStreamsForMedia(config: StreamLayoutConfig?) {
+        if (config == null) return
+        val pages = article.streams.map { it.pageIndex }.distinct()
+        if (pages.isEmpty()) return
+        val updatedByOriginal = HashMap<StreamId, TextStream>()
+        val canonicalFor = HashMap<StreamId, StreamId>()
+        val drop = HashSet<StreamId>()
+        for (page in pages) {
+            val pageStreams = article.streams.filter { it.pageIndex == page }
+            if (pageStreams.isEmpty()) continue
+            val rects = article.mediaPlacements.filterValues { it.pageIndex == page }.values.map {
+                MediaRect(it.x, it.y, it.x + it.width, it.y + it.height)
+            }
+            val regions = TextRegions.compute(
+                rects, config.contentWidth, config.minTextWidth, config.textMediaGapPx, config.mediaVerticalPad
+            )
+            if (regions.isEmpty()) continue
+            data class Claim(var stream: TextStream, val blocks: MutableList<BlockId>)
+            val claims = LinkedHashMap<Int, Claim>()
+            for (st in pageStreams) {
+                val r = TextRegions.pickRegion(regions, st.anchor) ?: continue
+                val idx = regions.indexOf(r)
+                val existing = claims[idx]
+                if (existing == null) {
+                    claims[idx] = Claim(st, st.blockIds.toMutableList())
+                } else {
+                    // 多条流落到同一区域：后来的块并入先来的流，按逻辑顺序排
+                    existing.blocks.addAll(st.blockIds)
+                    canonicalFor[st.id] = existing.stream.id
+                    drop.add(st.id)
+                }
+            }
+            for ((_, claim) in claims) {
+                val st = claim.stream
+                val r = regions[claims.entries.first { it.value === claim }.key]
+                val ordered = claim.blocks.distinct().sortedBy { article.logicalOrder.indexOf(it) }
+                updatedByOriginal[st.id] = st.copy(
+                    anchor = com.sideroca.shinian.core.model.StreamAnchor(r.x0 + 1f, r.y0 + 1f),
+                    blockIds = ordered
+                )
+            }
+        }
+        if (updatedByOriginal.isEmpty() && canonicalFor.isEmpty()) return
+        val newStreams = ArrayList<TextStream>()
+        for (st in article.streams) {
+            if (st.id in drop) continue
+            val up = updatedByOriginal[st.id]
+            if (up != null) newStreams.add(up)
+            else if (st.pageIndex !in pages) newStreams.add(st)
+            else {
+                // 没被重新认领的流保留原样，避免误删
+                newStreams.add(st)
+            }
+        }
+        if (newStreams == article.streams) return
+        article = article.copy(streams = newStreams)
+        // 修正光标所属流
+        val c = caret
+        if (c != null && newStreams.none { it.id == c.streamId }) {
+            var targetId = canonicalFor[c.streamId]
+            // 可能链式合并
+            var guard = 0
+            while (targetId != null && targetId !in newStreams.map { it.id } && guard++ < 10) {
+                targetId = canonicalFor[targetId]
+            }
+            val target = newStreams.firstOrNull { it.id == targetId }
+                ?: newStreams.firstOrNull { c.blockId != null && c.blockId in it.blockIds }
+                ?: newStreams.firstOrNull { it.pageIndex == c.pageIndex }
+            if (target != null) caret = c.copy(streamId = target.id, rowHint = -1)
+        }
     }
 
     /** 某页已经没有媒体时，把该页的多条文字流合并回一条（按逻辑顺序），避免失去区域后多流重叠。 */
