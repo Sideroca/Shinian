@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
  * B 方案新编辑页第一版：加载真实笔记 + FlowEditorView 编辑 + 自动保存。
  * 目前先用简单顶栏与基础编辑；格式栏/外观/纸底/公式/折叠/插入媒体等逐步接回。
  */
-class FlowEditActivity : AppCompatActivity() {
+class FlowEditActivity : AppCompatActivity(), AiEditorHost {
 
     private lateinit var editor: FlowEditorView
     private lateinit var titleView: android.widget.EditText
@@ -3902,7 +3902,7 @@ class FlowEditActivity : AppCompatActivity() {
         return null
     }
 
-    fun aiState(): org.json.JSONObject {
+    override fun aiState(): org.json.JSONObject {
         val out = org.json.JSONObject().put("ok", true)
         try {
             val t = editor.text
@@ -3948,7 +3948,7 @@ class FlowEditActivity : AppCompatActivity() {
         return out
     }
 
-    fun aiSnapshotPng(): ByteArray? {
+    override fun aiSnapshotPng(): ByteArray? {
         return try {
             if (!::rootOuter.isInitialized) return null
             val v = rootOuter
@@ -4075,7 +4075,7 @@ class FlowEditActivity : AppCompatActivity() {
         scheduleSave()
     }
 
-    fun aiAction(action: String, args: org.json.JSONObject): org.json.JSONObject {
+    override fun aiAction(action: String, args: org.json.JSONObject): org.json.JSONObject {
         val out = org.json.JSONObject()
         try {
             when (action) {

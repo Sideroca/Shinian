@@ -19,15 +19,22 @@ import java.net.URLDecoder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** FlowEditActivity 与本地 API 之间的轻量桥：只保存当前前台笔记编辑器弱引用。 */
-object AiApiBridge {
-    @Volatile private var flowRef: WeakReference<FlowEditActivity>? = null
+/** 任意前台笔记编辑器（旧 FlowEditActivity / 终局 FinalEditActivity）向本地 AI API 暴露的最小接口。 */
+interface AiEditorHost {
+    fun aiState(): JSONObject
+    fun aiSnapshotPng(): ByteArray?
+    fun aiAction(action: String, args: JSONObject): JSONObject
+}
 
-    fun attach(a: FlowEditActivity) { flowRef = WeakReference(a) }
-    fun detach(a: FlowEditActivity) {
-        if (flowRef?.get() === a) flowRef = null
+/** 当前前台笔记编辑器与本地 API 之间的轻量桥：只保存弱引用。 */
+object AiApiBridge {
+    @Volatile private var hostRef: WeakReference<AiEditorHost>? = null
+
+    fun attach(a: AiEditorHost) { hostRef = WeakReference(a) }
+    fun detach(a: AiEditorHost) {
+        if (hostRef?.get() === a) hostRef = null
     }
-    fun current(): FlowEditActivity? = flowRef?.get()
+    fun current(): AiEditorHost? = hostRef?.get()
 }
 
 /**

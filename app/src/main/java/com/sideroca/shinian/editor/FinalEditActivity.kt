@@ -4,7 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.media.MediaMetadataRetriever
 import android.graphics.Color
 import android.net.Uri
@@ -36,6 +38,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.sideroca.shinian.AiApiBridge
+import com.sideroca.shinian.AiEditorHost
 import com.sideroca.shinian.AudioNotePlayer
 import com.sideroca.shinian.Note
 import com.sideroca.shinian.R
@@ -44,6 +48,7 @@ import com.sideroca.shinian.Repo
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.data.ArticleCodec
+import com.sideroca.shinian.core.data.ArticlePlainText
 import com.sideroca.shinian.core.data.LegacyRichTextMigration
 import com.sideroca.shinian.core.edit.TextCleanupMode
 import com.sideroca.shinian.core.model.Article
@@ -62,7 +67,7 @@ import java.io.FileOutputStream
  * 负责：真实笔记加载（v2 或旧 JSON 一次性迁移）、ShinianEditorView、自动保存 v2。
  * 格式面板/媒体插入/壁纸等模块仍在迁入；旧编辑器冻结等待替换。
  */
-class FinalEditActivity : AppCompatActivity() {
+class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private var noteId = -1L
     private var note: Note? = null
@@ -909,7 +914,339 @@ class FinalEditActivity : AppCompatActivity() {
         }
     }
 
+    // ───────────────────────── 本地 AI 控制台宿主接口 ─────────────────────────
+
+    override fun aiState(): org.json.JSONObject {
+        val out = org.json.JSONObject().put("ok", true)
+        try {
+            val s = editor.currentSession()
+            val article = s?.article ?: editor.currentArticle()
+            out.put("noteId", noteId)
+                .put("title", if (::titleEdit.isInitialized) titleEdit.text.toString() else note?.title.orEmpty())
+                .put("text", article?.let { ArticlePlainText.plain(it) } ?: "")
+                .put("formatVersion", ArticleCodec.FORMAT_VERSION)
+                .put("pageCount", 1)
+                .put("engine", "final")
+            if (s != null) {
+                out.put("undoDepth", s.undoDepth).put("redoDepth", s.redoDepth)
+                val c = s.caret
+                if (c != null) {
+                    out.put("caret", org.json.JSONObject()
+                        .put("streamId", c.streamId.value)
+                        .put("blockId", c.blockId?.value ?: "")
+                        .put("offset", c.offsetInBlock)
+                        .put("virtual", c.isVirtual))
+                }
+                out.put("hasSelection", s.hasSelection())
+                val ranges = org.json.JSONArray()
+                for (r in s.selectedTextRanges()) {
+                    ranges.put(org.json.JSONObject().put("blockId", r.blockId.value)
+                        .put("start", r.start).put("end", r.end))
+                }
+                out.put("selectionRanges", ranges)
+                out.put("selectedMedia", s.selectedMedia?.value ?: "")
+                val blocks = org.json.JSONArray()
+                for (id in s.article.logicalOrder) {
+                    val b = s.article.blocks[id] ?: continue
+                    val bo = org.json.JSONObject().put("id", id.value).put("type",
+                        when (b) {
+                            is com.sideroca.shinian.core.model.TextBlock -> "text"
+                            is MediaBlock -> "media"
+                            else -> "pageBreak"
+                        })
+                    if (b is com.sideroca.shinian.core.model.TextBlock) {
+                        bo.put("chars", b.text.length).put("objects", b.objects.size)
+                    }
+                    blocks.put(bo)
+                }
+                out.put("blocks", blocks)
+                val media = org.json.JSONArray()
+                for (id in s.article.logicalOrder) {
+                    val pl = s.article.mediaPlacements[id] ?: continue
+                    val blk = s.article.blocks[id] as? MediaBlock ?: continue
+                    media.put(org.json.JSONObject().put("id", id.value).put("kind", blk.kind.name.lowercase())
+                        .put("source", blk.source)
+                        .put("x", pl.x.toDouble()).put("y", pl.y.toDouble())
+                        .put("width", pl.width.toDouble()).put("height", pl.height.toDouble())
+                        .put("shape", pl.shape.name.lowercase())
+                        .put("shapeRadius", pl.cornerRadius.toDouble())
+                        .put("rotation", pl.rotationDeg.toInt()))
+                }
+                out.put("media", media)
+            }
+            val tools = org.json.JSONArray()
+            for (t in com.sideroca.shinian.editor.panel.EditorPanelSpecs.defaultTools()) tools.put(t.id)
+            out.put("tools", tools)
+        } catch (t: Throwable) {
+            out.put("ok", false).put("error", t.message ?: "state_failed")
+        }
+        return out
+    }
+
+    override fun aiSnapshotPng(): ByteArray? {
+        return try {
+            val v = findViewById<View>(android.R.id.content) ?: window?.decorView ?: return null
+            val w = v.width
+            val h = v.height
+            if (w <= 0 || h <= 0) return null
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            v.draw(c)
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            try { bmp.recycle() } catch (_: Throwable) {}
+            out.toByteArray()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun resolveAiColor(v: Any?): Int? {
+        if (v == null) return null
+        if (v is Number) return v.toInt()
+        val s = v.toString().trim()
+        if (s.startsWith("#")) {
+            val h = s.substring(1)
+            val full = when (h.length) { 6 -> "FF$h"; 8 -> h; else -> return null }
+            return full.toLongOrNull(16)?.toInt()
+        }
+        if (s.startsWith("0x", true)) return s.substring(2).toLongOrNull(16)?.toInt()
+        s.toLongOrNull()?.toInt()?.let { return it }
+        val token = when (s.lowercase()) {
+            "ink" -> R.attr.cInk
+            "note_ink", "noteink" -> R.attr.cNoteInk
+            "sub", "subtext" -> R.attr.cSub
+            "accent" -> R.attr.cAccent
+            "page", "bg", "background" -> R.attr.cBg
+            "card" -> R.attr.cCard
+            "line" -> R.attr.cLine
+            "danger", "red" -> R.attr.cRed
+            else -> 0
+        }
+        if (token != 0) return try { Themes.color(this, token) } catch (_: Throwable) { null }
+        return null
+    }
+
+    private fun aiFindMedia(args: org.json.JSONObject): BlockId? {
+        val s = editor.currentSession() ?: return null
+        val direct = args.optString("id", args.optString("mediaId", ""))
+        if (direct.isNotEmpty() && s.article.mediaPlacements.containsKey(BlockId(direct))) return BlockId(direct)
+        val idx = args.optInt("mediaIndex", args.optInt("index", -1))
+        if (idx >= 0) {
+            var i = 0
+            for (id in s.article.logicalOrder) {
+                if (s.article.mediaPlacements.containsKey(id)) {
+                    if (i == idx) return id
+                    i++
+                }
+            }
+        }
+        return null
+    }
+
+    private fun aiInsertMediaFromPath(path: String, kind: MediaKind, args: org.json.JSONObject): Boolean {
+        val f = File(path)
+        if (!f.exists() || f.length() <= 0L) return false
+        val cw = editor.contentWidthForMedia()
+        var mw = args.optDouble("width", 0.0).toFloat()
+        var mh = 0f
+        if (kind == MediaKind.VIDEO) {
+            var vw = 0; var vh = 0
+            var mmr: MediaMetadataRetriever? = null
+            try {
+                mmr = MediaMetadataRetriever(); mmr.setDataSource(path)
+                vw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                vh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            } finally { try { mmr?.release() } catch (_: Throwable) {} }
+            if (vw <= 0 || vh <= 0) return false
+            if (mw <= 0f) mw = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
+            mh = mw * vh / vw
+        } else {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, opts)
+            val bw = opts.outWidth; val bh = opts.outHeight
+            if (bw <= 0 || bh <= 0) return false
+            if (mw <= 0f) mw = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
+            mh = mw * bh / bw
+        }
+        val x = if (args.has("x") && args.has("y")) args.optDouble("x", 0.0).toFloat().coerceAtLeast(0f)
+        else ((cw - mw) / 2f).coerceAtLeast(0f)
+        val y = if (args.has("x") && args.has("y")) args.optDouble("y", 0.0).toFloat().coerceAtLeast(0f)
+        else editor.insertionY()
+        val id = BlockId("m_${System.nanoTime()}")
+        val media = MediaBlock(id, kind, path)
+        val pl = MediaPlacement(0, x, y, mw, mh)
+        return editor.insertMediaAtCaret(media, pl)
+    }
+
+    override fun aiAction(action: String, args: org.json.JSONObject): org.json.JSONObject {
+        val out = org.json.JSONObject()
+        try {
+            val s = editor.currentSession()
+            when (action) {
+                "invoke_tool" -> {
+                    val id = args.optString("tool", args.optString("id", ""))
+                    val arg = if (args.has("arg")) args.optString("arg") else null
+                    val ok = panelController?.invokeTool(id, arg) == true
+                    return out.put("ok", ok).put("tool", id).also { if (!ok) it.put("error", "unknown_or_disabled_tool") }
+                }
+                "undo" -> return out.put("ok", editor.undo())
+                "redo" -> return out.put("ok", editor.redo())
+                "save" -> { flushSave(); return out.put("ok", true) }
+                "set_title" -> {
+                    val txt = args.optString("text", args.optString("title", ""))
+                    if (::titleEdit.isInitialized) titleEdit.setText(txt)
+                    return out.put("ok", true)
+                }
+                "set_text" -> {
+                    val txt = args.optString("text", "")
+                    val bid = BlockId("t_ai")
+                    val a = Article(
+                        id = "note_$noteId",
+                        title = note?.title.orEmpty(),
+                        blocks = mapOf(bid to com.sideroca.shinian.core.model.TextBlock(bid, txt)),
+                        logicalOrder = listOf(bid),
+                        streams = listOf(com.sideroca.shinian.core.model.TextStream(
+                            com.sideroca.shinian.core.model.StreamId("main"), 0,
+                            com.sideroca.shinian.core.model.StreamAnchor(1f, 1f), listOf(bid)
+                        )),
+                        mediaPlacements = emptyMap()
+                    )
+                    editor.setArticle(a)
+                    panelController?.refresh()
+                    scheduleSave()
+                    return out.put("ok", true).put("chars", txt.length)
+                }
+                "insert_text" -> {
+                    val txt = args.optString("text", "")
+                    if (txt.isEmpty()) return out.put("ok", true).put("inserted", 0)
+                    val ok = editor.insertPlainText(txt)
+                    return out.put("ok", ok).put("inserted", if (ok) txt.length else 0)
+                }
+                "set_text_color" -> {
+                    val color = resolveAiColor(args.opt("color")) ?: return out.put("ok", false).put("error", "invalid_color")
+                    val ok = s?.applyTextStyle { it.copy(color = color) } == true
+                    if (ok) editor.notifyDocumentMutated()
+                    return out.put("ok", ok).also { if (!ok) it.put("error", "selection_required") }
+                        .put("color", String.format("#%08X", color))
+                }
+                "select" -> {
+                    if (args.optBoolean("all", false) || !args.has("start")) {
+                        return out.put("ok", editor.selectAllNow())
+                    }
+                    return out.put("ok", false).put("error", "use_all_true_or_gesture")
+                }
+                "insert_image" -> {
+                    val ok = aiInsertMediaFromPath(args.optString("path", ""), MediaKind.IMAGE, args)
+                    return out.put("ok", ok).also { if (!ok) it.put("error", "image_not_found") }
+                }
+                "insert_video" -> {
+                    val ok = aiInsertMediaFromPath(args.optString("path", ""), MediaKind.VIDEO, args)
+                    return out.put("ok", ok).also { if (!ok) it.put("error", "video_not_found") }
+                }
+                "insert_audio" -> {
+                    val path = args.optString("path", "")
+                    val f = File(path)
+                    if (!f.exists()) return out.put("ok", false).put("error", "audio_not_found")
+                    var dur = 0L
+                    var mmr: MediaMetadataRetriever? = null
+                    try {
+                        mmr = MediaMetadataRetriever(); mmr.setDataSource(path)
+                        dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    } catch (_: Throwable) {
+                    } finally { try { mmr?.release() } catch (_: Throwable) {} }
+                    val title = args.optString("title", f.nameWithoutExtension).ifBlank { "语音" }
+                    val b = editor.baseFontPx
+                    val ok = editor.insertInlineObjectAtCaret(
+                        "audio",
+                        mapOf("path" to path, "title" to title, "durationMs" to dur.toString()),
+                        170f * d, -b * 1.4f, b * 0.4f, '\uE004'
+                    )
+                    return out.put("ok", ok)
+                }
+                "insert_formula" -> {
+                    val latex = args.optString("latex", "")
+                    if (latex.isBlank()) return out.put("ok", false).put("error", "latex_required")
+                    val display = args.optBoolean("display", false)
+                    val b = editor.baseFontPx
+                    val cw = editor.contentWidthForMedia()
+                    val width = if (display) maxOf(80f * d, cw * 0.58f) else maxOf(36f * d, latex.length * b * 0.55f)
+                    val ok = editor.insertInlineObjectAtCaret(
+                        "math", mapOf("latex" to latex, "display" to if (display) "1" else "0"),
+                        width, -b * 1.35f, b * 0.38f, '\uE001'
+                    )
+                    return out.put("ok", ok)
+                }
+                "insert_fold" -> {
+                    val text = args.optString("text", "")
+                    if (text.isEmpty()) return out.put("ok", false).put("error", "text_required")
+                    val title = args.optString("title", "")
+                    val b = editor.baseFontPx
+                    val labelLen = if (title.isNotEmpty()) title.length else 4
+                    val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
+                    val ok = editor.insertInlineObjectAtCaret(
+                        "fold", mapOf("hidden" to text, "title" to title),
+                        width, -b * 1.25f, b * 0.35f, '\uE000'
+                    )
+                    return out.put("ok", ok)
+                }
+                "insert_link" -> {
+                    val target = args.optLong("targetId", args.optLong("id", -1L))
+                    if (target <= 0L) return out.put("ok", false).put("error", "targetId_required")
+                    val label = args.optString("label", "").ifBlank { "跳转笔记" }
+                    val b = editor.baseFontPx
+                    val width = maxOf(56f * d, label.length * b + 26f * d)
+                    val ok = editor.insertInlineObjectAtCaret(
+                        "link", mapOf("targetId" to target.toString(), "label" to label),
+                        width, -b * 1.2f, b * 0.35f, '\uE002'
+                    )
+                    return out.put("ok", ok)
+                }
+                "set_media_rect" -> {
+                    val id = aiFindMedia(args) ?: return out.put("ok", false).put("error", "media_not_found")
+                    val ok = s?.updateMediaPlacement(id) { pl ->
+                        pl.copy(
+                            width = if (args.has("width")) args.optDouble("width").toFloat().coerceAtLeast(8f) else pl.width,
+                            height = if (args.has("height")) args.optDouble("height").toFloat().coerceAtLeast(8f) else pl.height,
+                            x = if (args.has("x")) args.optDouble("x").toFloat().coerceAtLeast(0f) else pl.x,
+                            y = if (args.has("y")) args.optDouble("y").toFloat().coerceAtLeast(0f) else pl.y,
+                            rotationDeg = if (args.has("rotation")) args.optDouble("rotation").toFloat() else pl.rotationDeg
+                        )
+                    } == true
+                    if (ok) editor.notifyDocumentMutated()
+                    return out.put("ok", ok)
+                }
+                "set_media_shape" -> {
+                    val id = aiFindMedia(args) ?: return out.put("ok", false).put("error", "media_not_found")
+                    val sh = args.optString("shape", "rect").lowercase()
+                    val shape = when (sh) {
+                        "round" -> com.sideroca.shinian.core.model.MediaShape.ROUND
+                        "circle" -> com.sideroca.shinian.core.model.MediaShape.CIRCLE
+                        else -> com.sideroca.shinian.core.model.MediaShape.RECT
+                    }
+                    val radius = args.optDouble("shapeRadius", args.optDouble("radius", 0.0)).toFloat()
+                    val ok = s?.updateMediaPlacement(id) { it.copy(shape = shape, cornerRadius = radius) } == true
+                    if (ok) editor.notifyDocumentMutated()
+                    return out.put("ok", ok)
+                }
+                "set_theme" -> {
+                    val id = args.optString("id", args.optString("theme", ""))
+                    if (id.isNotEmpty() && Themes.byId(this, id) == null) {
+                        return out.put("ok", false).put("error", "unknown_theme")
+                    }
+                    Themes.select(this, id)
+                    recreate()
+                    return out.put("ok", true).put("theme", id.ifEmpty { "default" })
+                }
+                else -> return out.put("ok", false).put("error", "unknown_action")
+            }
+        } catch (t: Throwable) {
+            return out.put("ok", false).put("error", t.message ?: "action_failed")
+        }
+    }
+
     override fun onPause() {
+        AiApiBridge.detach(this)
         flushSave()
         AudioNotePlayer.stop()
         videoLayer?.onPause()
@@ -919,6 +1256,7 @@ class FinalEditActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         videoLayer?.onResume()
+        AiApiBridge.attach(this)
     }
 
     override fun onDestroy() {

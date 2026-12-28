@@ -37,6 +37,18 @@ class EditorPanelController(
         panel.refreshStates(states)
     }
 
+    /** 给本地 AI / 脚本/快捷键直接执行面板工具（不走弹窗，参数由 arg 传入）。 */
+    fun invokeTool(id: String, arg: String? = null): Boolean {
+        val spec = tools.firstOrNull { it.id == id } ?: return false
+        val actionId = spec.actionId ?: return false
+        val s = getSession() ?: return false
+        val useArg = arg ?: if (spec.argRequiredOnTap) normalizeArg(actionId, spec.defaultArg.orEmpty()) else null
+        val ok = registry.execute(actionId, s, useArg)
+        if (ok) onChanged()
+        refresh()
+        return ok
+    }
+
     private fun handleTap(spec: PanelToolSpec) {
         val actionId = spec.actionId
         if (actionId == null) {

@@ -58,6 +58,8 @@ class EditorSession(
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
+    val undoDepth: Int get() = undoStack.size
+    val redoDepth: Int get() = redoStack.size
 
     fun layout(
         config: StreamLayoutConfig,
