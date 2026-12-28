@@ -837,18 +837,12 @@ class FinalEditActivity : AppCompatActivity() {
     }
 
     private fun loadArticle(n: Note) {
-        val raw = n.content
-        val decoded = if (raw.isNotBlank() && raw.contains("\"formatVersion\"")) ArticleCodec.decode(raw) else null
-        val article: Article = decoded ?: LegacyRichTextMigration.migrate(
-            noteId = n.id.toString(),
-            title = n.title,
-            legacyJson = raw,
-            opts = LegacyRichTextMigration.Options(
-                contentWidth = (resources.displayMetrics.widthPixels - dp(40f)).coerceAtLeast(120).toFloat(),
-                baseFontPx = editor.baseFontPx,
-                density = d,
-                mediaSizeProvider = AndroidLegacyMediaSizeProvider(this)
-            )
+        val article = NoteArticleLoader.load(
+            context = this,
+            note = n,
+            contentWidth = (resources.displayMetrics.widthPixels - dp(40f)).coerceAtLeast(120).toFloat(),
+            baseFontPx = editor.baseFontPx,
+            density = d
         )
         editor.setArticle(article)
         updateUndoButtons()

@@ -6,11 +6,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.HapticFeedbackConstants
 import com.sideroca.shinian.core.layout.ArticleLayout
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
@@ -77,6 +79,7 @@ class SceneCanvasView @JvmOverloads constructor(
     /** 点中文章块且当前缩放允许文字编辑时回调；太小只选中块，不进入编辑/不出光标。 */
     var onRequestEditArticle: ((String) -> Unit)? = null
     var onSelectedArticleChanged: ((String?) -> Unit)? = null
+    var onBlockMoved: ((String, com.sideroca.shinian.core.space.ArticleBlockTransform) -> Unit)? = null
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
@@ -87,6 +90,10 @@ class SceneCanvasView @JvmOverloads constructor(
     private var pinching = false
     private var lastPinchDist = 0f
     private var lastPinchAngle = 0f
+    private var pressBlockId: String? = null
+    private var draggingBlockId: String? = null
+    private val longPressHandler = Handler(Looper.getMainLooper())
+    private var blockLongPress: Runnable? = null
 
     init {
         isFocusable = true
@@ -204,6 +211,22 @@ class SceneCanvasView @JvmOverloads constructor(
         )
     }
 
+    private fun cancelBlockLongPress() {
+        blockLongPress?.let { longPressHandler.removeCallbacks(it) }
+        blockLongPress = null
+    }
+
+    private fun screenDeltaToWorld(dx: Float, dy: Float): Vec2 {
+        val r = Math.toRadians(scene.camera.rotationDeg.toDouble())
+        val c = cos(r).toFloat()
+        val s = sin(r).toFloat()
+        val zoom = scene.camera.zoom.coerceAtLeast(0.0001f)
+        return Vec2((c * dx - s * dy) / zoom, (s * dx + c * dy) / zoom)
+    }
+
+    private fun hitAt(x: Float, y: Float): SceneArticleBlock? =
+        SceneMath.hitArticle(effectiveBlocks(), scene.camera, Viewport(width.toFloat(), height.toFloat()), Vec2(x, y))
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val vp = Viewport(width.toFloat(), height.toFloat())
         when (event.actionMasked) {
@@ -212,9 +235,29 @@ class SceneCanvasView @JvmOverloads constructor(
                 lastX = event.x; lastY = event.y
                 moved = false
                 pinching = false
+                draggingBlockId = null
+                cancelBlockLongPress()
+                val hit = hitAt(event.x, event.y)
+                pressBlockId = hit?.articleId
+                if (hit != null) {
+                    val id = hit.articleId
+                    val rr = Runnable {
+                        if (!moved && draggingBlockId == null && pressBlockId == id) {
+                            draggingBlockId = id
+                            scene = scene.copy(selectedArticleId = id)
+                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onSelectedArticleChanged?.invoke(id)
+                            invalidate()
+                        }
+                    }
+                    blockLongPress = rr
+                    longPressHandler.postDelayed(rr, 380L)
+                }
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                cancelBlockLongPress()
+                pressBlockId = null
                 if (event.pointerCount >= 2) {
                     pinching = true
                     lastPinchDist = pointerDistance(event)
@@ -223,13 +266,29 @@ class SceneCanvasView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                val dragId = draggingBlockId
+                if (dragId != null) {
+                    val dx = event.x - lastX
+                    val dy = event.y - lastY
+                    val wd = screenDeltaToWorld(dx, dy)
+                    scene = scene.copy(blocks = scene.blocks.map { b ->
+                        if (b.articleId == dragId) b.copy(transform = b.transform.copy(
+                            x = b.transform.x + wd.x,
+                            y = b.transform.y + wd.y
+                        )) else b
+                    })
+                    lastX = event.x; lastY = event.y
+                    moved = true
+                    invalidate()
+                    return true
+                }
                 if (event.pointerCount >= 2 && pinching) {
+                    cancelBlockLongPress()
                     val dist = pointerDistance(event)
                     val angle = pointerAngle(event)
                     if (lastPinchDist > 0.5f) {
                         val ratio = dist / lastPinchDist
                         val zoom = (scene.camera.zoom * ratio).coerceIn(0.1f, 8f)
-                        // 屏幕内容随手指旋转 +Δ，等价相机旋转角减少 Δ
                         var da = angle - lastPinchAngle
                         while (da > 180f) da -= 360f
                         while (da < -180f) da += 360f
@@ -249,18 +308,16 @@ class SceneCanvasView @JvmOverloads constructor(
                     }
                     val dx = event.x - lastX
                     val dy = event.y - lastY
-                    if (hypot((event.x - downX).toDouble(), (event.y - downY).toDouble()) > touchSlop) moved = true
+                    if (hypot((event.x - downX).toDouble(), (event.y - downY).toDouble()) > touchSlop) {
+                        moved = true
+                        cancelBlockLongPress()
+                        pressBlockId = null
+                    }
                     if (dx != 0f || dy != 0f) {
-                        val r = Math.toRadians(scene.camera.rotationDeg.toDouble())
-                        val c = cos(r).toFloat()
-                        val s = sin(r).toFloat()
-                        val zoom = scene.camera.zoom.coerceAtLeast(0.0001f)
-                        // 屏幕位移逆变换回世界位移：rotate(camRot) * (screenDelta / zoom)
-                        val wx = (c * dx - s * dy) / zoom
-                        val wy = (s * dx + c * dy) / zoom
+                        val wd = screenDeltaToWorld(dx, dy)
                         scene = scene.copy(camera = scene.camera.copy(
-                            centerX = scene.camera.centerX - wx,
-                            centerY = scene.camera.centerY - wy
+                            centerX = scene.camera.centerX - wd.x,
+                            centerY = scene.camera.centerY - wd.y
                         ))
                         invalidate()
                     }
@@ -269,8 +326,17 @@ class SceneCanvasView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                cancelBlockLongPress()
+                val dragId = draggingBlockId
+                if (dragId != null) {
+                    draggingBlockId = null
+                    pressBlockId = null
+                    val movedBlock = scene.blocks.firstOrNull { it.articleId == dragId }
+                    if (movedBlock != null) onBlockMoved?.invoke(dragId, movedBlock.transform)
+                    return true
+                }
                 if (!moved && !pinching) {
-                    val hit = SceneMath.hitArticle(effectiveBlocks(), scene.camera, vp, Vec2(event.x, event.y))
+                    val hit = hitAt(event.x, event.y)
                     scene = scene.copy(selectedArticleId = hit?.articleId)
                     invalidate()
                     onSelectedArticleChanged?.invoke(hit?.articleId)
@@ -279,10 +345,14 @@ class SceneCanvasView @JvmOverloads constructor(
                     }
                 }
                 pinching = false
+                pressBlockId = null
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                cancelBlockLongPress()
                 pinching = false
+                draggingBlockId = null
+                pressBlockId = null
                 return true
             }
         }

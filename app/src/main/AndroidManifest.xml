@@ -43,6 +43,11 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 终局无限画布（多文章/相机/缩放编辑阈值） -->
+        <activity
+            android:name=".editor.scene.FinalSceneActivity"
+            android:exported="false" />
+
         <!-- 无限画布 MVP（Flow 块实验） -->
         <activity
             android:name=".InfiniteCanvasActivity"

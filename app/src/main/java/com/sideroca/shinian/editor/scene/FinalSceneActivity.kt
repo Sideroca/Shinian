@@ -1,0 +1,162 @@
+package com.sideroca.shinian.editor.scene
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.sideroca.shinian.R
+import com.sideroca.shinian.Repo
+import com.sideroca.shinian.Themes
+import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.core.scene.SceneArticleBlock
+import com.sideroca.shinian.core.scene.SceneState
+import com.sideroca.shinian.core.space.CameraState
+import com.sideroca.shinian.editor.EditorFormulaCache
+import com.sideroca.shinian.editor.EditorMediaCache
+import com.sideroca.shinian.editor.FinalEditActivity
+import com.sideroca.shinian.editor.NoteArticleLoader
+import kotlin.math.max
+
+/**
+ * 终局无限画布页面 MVP：加载真实笔记到 SceneCanvasView，多篇文章按块摆放；
+ * 相机平移/缩放/旋转；缩得太小只可选块不进入编辑；长按文章块可拖动；
+ * 达到可编辑缩放后点击文章块进入终局编辑页。
+ */
+class FinalSceneActivity : AppCompatActivity() {
+    private lateinit var sceneView: SceneCanvasView
+    private val articles = HashMap<String, Article>()
+    private val d by lazy { resources.displayMetrics.density }
+    private var loadedOnce = false
+    private var mediaCache: EditorMediaCache? = null
+    private var formulaCache: EditorFormulaCache? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        Repo.init(this)
+        val bg = color(R.attr.cBg, 0xFFEDE8DE.toInt())
+        val ink = color(R.attr.cInk, 0xFF26231F.toInt())
+        val accent = color(R.attr.cAccent, 0xFF9C7A54.toInt())
+        val card = color(R.attr.cCard, 0xFFF7F4EC.toInt())
+
+        val outer = FrameLayout(this).apply { setBackgroundColor(bg) }
+        sceneView = SceneCanvasView(this).apply {
+            sceneBackgroundColor = bg
+            paperColor = card
+            textColor = ink
+            accentColor = accent
+            onRequestEditArticle = { id ->
+                val nid = id.toLongOrNull() ?: -1L
+                if (nid > 0L) {
+                    startActivity(Intent(this@FinalSceneActivity, FinalEditActivity::class.java).putExtra("id", nid))
+                }
+            }
+        }
+        mediaCache = EditorMediaCache()
+        formulaCache = EditorFormulaCache(this)
+        sceneView.mediaBitmapProvider = { block, pl -> mediaCache?.bitmapFor(block, pl) }
+        sceneView.inlineObjectBitmapProvider = { obj, c, size ->
+            formulaCache?.bitmapFor(obj, c, size) { sceneView.postInvalidateOnAnimation() }
+        }
+        outer.addView(sceneView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val back = TextView(this).apply {
+            text = "返回"
+            textSize = 14f
+            setTextColor(ink)
+            setPadding((10f * d).toInt(), (8f * d).toInt(), (10f * d).toInt(), (8f * d).toInt())
+            setBackgroundColor((card and 0x00FFFFFF) or (0xCC shl 24))
+            setOnClickListener { finish() }
+        }
+        outer.addView(back, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        ViewCompat.setOnApplyWindowInsetsListener(outer) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(outer)
+        ViewCompat.requestApplyInsets(outer)
+        loadScene(first = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (loadedOnce) {
+            val cam = sceneView.scene.camera
+            val selected = sceneView.scene.selectedArticleId
+            loadScene(first = false)
+            sceneView.setCamera(cam)
+            if (selected != null) {
+                // 保留选中；若文章还在就恢复
+                if (sceneView.scene.blocks.any { it.articleId == selected }) {
+                    sceneView.setContent(sceneView.scene.blocks, articles)
+                }
+            }
+        }
+    }
+
+    private fun color(attr: Int, fallback: Int): Int =
+        try { Themes.color(this, attr) } catch (_: Throwable) { fallback }
+
+    private fun loadScene(first: Boolean) {
+        val notes = Repo.allNotes().filter { it.deletedAt == 0L }.take(30)
+        articles.clear()
+        val localWidth = (resources.displayMetrics.widthPixels - (40f * d).toInt()).coerceAtLeast(240).toFloat()
+        val baseFont = 15f * resources.displayMetrics.scaledDensity
+        val blocks = ArrayList<SceneArticleBlock>()
+        val cols = 3
+        val stepX = localWidth * 1.12f
+        val stepY = localWidth * 1.85f
+        notes.forEachIndexed { i, n ->
+            val id = n.id.toString()
+            val article = NoteArticleLoader.load(this, n, localWidth, baseFont, d)
+            articles[id] = article
+            val col = i % cols
+            val row = i / cols
+            blocks.add(
+                SceneArticleBlock(
+                    articleId = id,
+                    transform = com.sideroca.shinian.core.space.ArticleBlockTransform(
+                        x = col * stepX,
+                        y = row * stepY,
+                        scaleX = 1f,
+                        scaleY = 1f,
+                        rotationDeg = 0f
+                    ),
+                    width = localWidth,
+                    height = localWidth * 1.4f,
+                    zIndex = i
+                )
+            )
+        }
+        sceneView.setContent(blocks, articles)
+        if (first) {
+            val c = if (blocks.isEmpty()) CameraState() else {
+                val minX = blocks.minOf { it.transform.x }
+                val maxX = blocks.maxOf { it.transform.x + it.width }
+                val minY = blocks.minOf { it.transform.y }
+                val maxY = blocks.maxOf { it.transform.y + it.height }
+                val cx = (minX + maxX) / 2f
+                val cy = (minY + maxY) / 2f
+                val vw = max(1f, resources.displayMetrics.widthPixels.toFloat())
+                val vh = max(1f, resources.displayMetrics.heightPixels.toFloat())
+                val fitZoom = minOf(vw / max(1f, maxX - minX), vh / max(1f, maxY - minY)) * 0.7f
+                CameraState(centerX = cx, centerY = cy, zoom = fitZoom.coerceIn(0.1f, 2f))
+            }
+            sceneView.setCamera(c)
+        }
+        loadedOnce = true
+    }
+
+    override fun onDestroy() {
+        formulaCache?.destroy()
+        formulaCache = null
+        super.onDestroy()
+    }
+}
