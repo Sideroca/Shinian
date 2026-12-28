@@ -19,6 +19,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -66,6 +67,7 @@ class FinalEditActivity : AppCompatActivity() {
     private var redoBtn: ImageView? = null
     private var panelController: EditorPanelController? = null
     private var selectionBar: HorizontalScrollView? = null
+    private var videoLayer: EditorVideoLayer? = null
     private var themeBg: Int = 0xFFFBF8F0.toInt()
     private var themeInk: Int = 0xFF26231F.toInt()
     private var themeSub: Int = 0xFF6F675C.toInt()
@@ -220,7 +222,12 @@ class FinalEditActivity : AppCompatActivity() {
             onMediaTap = { id, _ -> showMediaCard(id) }
             onInlineObjectTap = { bid, obj -> handleInlineObjectTap(bid, obj) }
         }
-        scroll.addView(editor, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val editorHost = FrameLayout(this)
+        scroll.addView(editorHost, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        editorHost.addView(editor, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val vLayer = EditorVideoLayer(editorHost, editor)
+        videoLayer = vLayer
+        editor.onLayoutChanged = { vLayer.sync() }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val selRow = LinearLayout(this).apply {
@@ -751,6 +758,7 @@ class FinalEditActivity : AppCompatActivity() {
         editor.setArticle(article)
         updateUndoButtons()
         panelController?.refresh()
+        editor.post { videoLayer?.sync() }
     }
 
     private fun updateUndoButtons() {
@@ -800,7 +808,13 @@ class FinalEditActivity : AppCompatActivity() {
     override fun onPause() {
         flushSave()
         AudioNotePlayer.stop()
+        videoLayer?.onPause()
         super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        videoLayer?.onResume()
     }
 
     override fun onDestroy() {
@@ -809,6 +823,8 @@ class FinalEditActivity : AppCompatActivity() {
         flushSave()
         formulaCache?.destroy()
         formulaCache = null
+        videoLayer?.release()
+        videoLayer = null
         super.onDestroy()
     }
 }

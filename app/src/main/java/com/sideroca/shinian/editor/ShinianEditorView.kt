@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Bitmap
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -39,6 +40,14 @@ import kotlin.math.max
  * - 绘制：EditorPageRenderer（独立文件）
  * - 输入法：EditorInputConnection（独立文件）
  */
+/** 媒体在编辑视图坐标系里的位置/形状，供真实视频层等覆盖组件共用同一份几何。 */
+data class MediaOverlaySpec(
+    val blockId: BlockId,
+    val block: MediaBlock,
+    val placement: MediaPlacement,
+    val rect: RectF
+)
+
 class ShinianEditorView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -59,6 +68,8 @@ class ShinianEditorView @JvmOverloads constructor(
     var onCaretChanged: ((com.sideroca.shinian.core.layout.CaretPosition?) -> Unit)? = null
     var onMediaTap: ((BlockId, MediaPlacement) -> Unit)? = null
     var onInlineObjectTap: ((BlockId, InlineObject) -> Unit)? = null
+    /** 页面/媒体几何变化（含媒体拖动、字体/宽度变化）时通知外部媒体覆盖层重排。 */
+    var onLayoutChanged: (() -> Unit)? = null
     /** 选区/光标变化后给面板刷新状态用。 */
     var onSelectionChanged: (() -> Unit)? = null
     /** 图片/视频帧提供者；由页面层注入缓存，渲染器本身不碰文件/解码。 */
@@ -118,6 +129,7 @@ class ShinianEditorView @JvmOverloads constructor(
         requestLayout()
         onCaretChanged?.invoke(null)
         onSelectionChanged?.invoke()
+        post { postLayoutChanged() }
     }
 
     /** 供页面层接管/保存当前编辑会话（例如恢复光标、跨配置重建）。 */
@@ -129,6 +141,7 @@ class ShinianEditorView @JvmOverloads constructor(
         requestLayout()
         onCaretChanged?.invoke(session.caret)
         onSelectionChanged?.invoke()
+        post { postLayoutChanged() }
     }
 
     val session: EditorSession? get() = editorSession
@@ -271,6 +284,29 @@ class ShinianEditorView @JvmOverloads constructor(
             movingMediaBlock = null
             invalidate()
         }
+    }
+
+    /** 取当前所有媒体的视图坐标规格（含编辑器自身 padding；外层 ScrollView 滚动自动一起走）。 */
+    fun mediaOverlaySpecs(): List<MediaOverlaySpec> {
+        val p = buildPageIfNeeded() ?: return emptyList()
+        val s = editorSession ?: return emptyList()
+        val out = ArrayList<MediaOverlaySpec>()
+        for (pm in p.media) {
+            val block = s.article.blocks[pm.blockId] as? MediaBlock ?: continue
+            val pl = pm.placement
+            val r = RectF(
+                paddingLeft + pl.x,
+                paddingTop + pl.y,
+                paddingLeft + pl.x + pl.width,
+                paddingTop + pl.y + pl.height
+            )
+            out.add(MediaOverlaySpec(pm.blockId, block, pl, r))
+        }
+        return out
+    }
+
+    private fun postLayoutChanged() {
+        onLayoutChanged?.invoke()
     }
 
     /** 插入媒体时取光标当前所在页/高度；虚拟光标按虚拟行顶。 */
@@ -464,6 +500,7 @@ class ShinianEditorView @JvmOverloads constructor(
                         val nx = (mediaDragStartX + (event.x - downX)).coerceIn(0f, maxX)
                         val ny = (mediaDragStartY + (event.y - downY)).coerceAtLeast(0f)
                         s.updateMediaPlacementDuringGesture(dm) { it.copy(x = nx, y = ny) }
+                        postLayoutChanged()
                         invalidate()
                     }
                     return true
@@ -516,6 +553,7 @@ class ShinianEditorView @JvmOverloads constructor(
                         onArticleChanged?.invoke(s.article)
                         onCaretChanged?.invoke(s.caret)
                         onSelectionChanged?.invoke()
+                        post { postLayoutChanged() }
                     } else {
                         invalidate()
                     }
@@ -720,6 +758,12 @@ class ShinianEditorView @JvmOverloads constructor(
         onArticleChanged?.invoke(s.article)
         onCaretChanged?.invoke(s.caret)
         onSelectionChanged?.invoke()
+        post { postLayoutChanged() }
         post { bringCaretIntoView() }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        postLayoutChanged()
     }
 }

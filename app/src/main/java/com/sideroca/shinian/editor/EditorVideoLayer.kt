@@ -1,0 +1,207 @@
+package com.sideroca.shinian.editor
+
+import android.graphics.SurfaceTexture
+import android.graphics.drawable.GradientDrawable
+import android.media.MediaPlayer
+import android.view.Gravity
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
+import android.widget.FrameLayout
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaKind
+import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.MediaShape
+import java.io.File
+
+/**
+ * 实时视频覆盖层：和 ShinianEditorView 放在同一个滚动内容容器里，
+ * 坐标直接取 ShinianEditorView.mediaOverlaySpecs()（同一份本地坐标 + 同一套 padding），
+ * 所以滚动/拖动媒体时视频与文字一起走，不做屏幕坐标补偿。
+ * 画布仍绘制代表帧作为兜底；TextureView 只在文件存在时覆盖播放。
+ */
+class EditorVideoLayer(
+    private val host: FrameLayout,
+    private val editor: ShinianEditorView
+) {
+    private inner class Holder(
+        val blockId: BlockId,
+        val path: String,
+        val view: TextureView
+    ) {
+        var surface: Surface? = null
+        var player: MediaPlayer? = null
+        var prepared = false
+        var wantPlaying = true
+        var released = false
+        private var appliedShape: MediaShape? = null
+        private var appliedRadius = -1f
+
+        fun apply(spec: MediaOverlaySpec) {
+            val pl = spec.placement
+            val lp = view.layoutParams as? FrameLayout.LayoutParams
+                ?: FrameLayout.LayoutParams(1, 1)
+            val w = spec.rect.width().toInt().coerceAtLeast(1)
+            val h = spec.rect.height().toInt().coerceAtLeast(1)
+            val lm = spec.rect.left.toInt()
+            val tm = spec.rect.top.toInt()
+            if (lp.width != w || lp.height != h || lp.leftMargin != lm || lp.topMargin != tm || view.layoutParams == null) {
+                lp.width = w
+                lp.height = h
+                lp.leftMargin = lm
+                lp.topMargin = tm
+                lp.gravity = Gravity.TOP or Gravity.START
+                view.layoutParams = lp
+            }
+            if (view.rotation != pl.rotationDeg) view.rotation = pl.rotationDeg
+            if (appliedShape != pl.shape || appliedRadius != pl.cornerRadius) {
+                appliedShape = pl.shape
+                appliedRadius = pl.cornerRadius
+                applyShape(pl)
+            }
+        }
+
+        private fun applyShape(pl: MediaPlacement) {
+            val gd = GradientDrawable()
+            when (pl.shape) {
+                MediaShape.CIRCLE -> gd.shape = GradientDrawable.OVAL
+                MediaShape.ROUND -> {
+                    gd.shape = GradientDrawable.RECTANGLE
+                    gd.cornerRadius = pl.cornerRadius.coerceAtLeast(0f)
+                }
+                MediaShape.RECT -> gd.shape = GradientDrawable.RECTANGLE
+            }
+            gd.setColor(0xFF000000.toInt())
+            view.background = gd
+            view.clipToOutline = true
+        }
+
+        fun attachSurface(st: SurfaceTexture) {
+            if (released) return
+            try { surface?.release() } catch (_: Throwable) {}
+            surface = Surface(st)
+            ensurePlayer()
+        }
+
+        fun detachSurface() {
+            try { player?.setSurface(null) } catch (_: Throwable) {}
+            try { surface?.release() } catch (_: Throwable) {}
+            surface = null
+        }
+
+        private fun ensurePlayer() {
+            if (released || player != null || surface == null) return
+            val mp = MediaPlayer()
+            player = mp
+            try {
+                mp.setDataSource(path)
+                mp.isLooping = true
+                mp.setSurface(surface)
+                mp.setOnPreparedListener {
+                    prepared = true
+                    if (wantPlaying && !released) {
+                        try { it.start() } catch (_: Throwable) {}
+                    }
+                }
+                mp.setOnErrorListener { _, _, _ ->
+                    view.alpha = 0f
+                    true
+                }
+                mp.prepareAsync()
+            } catch (_: Throwable) {
+                view.alpha = 0f
+                releasePlayer()
+            }
+        }
+
+        fun setPlaying(play: Boolean) {
+            wantPlaying = play
+            val mp = player ?: return
+            try {
+                if (play && prepared && !mp.isPlaying) mp.start()
+                else if (!play && mp.isPlaying) mp.pause()
+            } catch (_: Throwable) {}
+        }
+
+        private fun releasePlayer() {
+            try { player?.setSurface(null) } catch (_: Throwable) {}
+            try { player?.stop() } catch (_: Throwable) {}
+            try { player?.release() } catch (_: Throwable) {}
+            player = null
+            prepared = false
+        }
+
+        fun release() {
+            if (released) return
+            released = true
+            releasePlayer()
+            try { surface?.release() } catch (_: Throwable) {}
+            surface = null
+            try { host.removeView(view) } catch (_: Throwable) {}
+        }
+    }
+
+    private val holders = LinkedHashMap<BlockId, Holder>()
+    private var resumed = true
+
+    fun sync() {
+        val specs = editor.mediaOverlaySpecs()
+            .filter { it.block.kind == MediaKind.VIDEO && File(it.block.source).exists() }
+        val wanted = specs.associateBy { it.blockId }
+        val oldIt = holders.keys.toList()
+        for (id in oldIt) {
+            val h = holders[id] ?: continue
+            val spec = wanted[id]
+            if (spec == null || spec.block.source != h.path) {
+                h.release()
+                holders.remove(id)
+            }
+        }
+        for (spec in specs) {
+            val existing = holders[spec.blockId]
+            if (existing != null) {
+                existing.apply(spec)
+                continue
+            }
+            val tv = TextureView(host.context).apply {
+                isClickable = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isLongClickable = false
+            }
+            val holder = Holder(spec.blockId, spec.block.source, tv)
+            tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                    holder.attachSurface(surface)
+                }
+                override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+                override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                    holder.detachSurface()
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+            }
+            holder.wantPlaying = resumed
+            holders[spec.blockId] = holder
+            val lp = FrameLayout.LayoutParams(1, 1).apply { gravity = Gravity.TOP or Gravity.START }
+            host.addView(tv, lp)
+            holder.apply(spec)
+        }
+    }
+
+    fun onPause() {
+        resumed = false
+        holders.values.forEach { it.setPlaying(false) }
+    }
+
+    fun onResume() {
+        resumed = true
+        holders.values.forEach { it.setPlaying(true) }
+        sync()
+    }
+
+    fun release() {
+        holders.values.toList().forEach { it.release() }
+        holders.clear()
+    }
+}
