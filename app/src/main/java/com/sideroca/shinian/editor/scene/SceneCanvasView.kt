@@ -1,0 +1,311 @@
+package com.sideroca.shinian.editor.scene
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import com.sideroca.shinian.core.layout.ArticleLayout
+import com.sideroca.shinian.core.layout.PageLayoutResult
+import com.sideroca.shinian.core.layout.StreamLayoutConfig
+import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.InlineObject
+import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.scene.SceneArticleBlock
+import com.sideroca.shinian.core.scene.SceneMath
+import com.sideroca.shinian.core.scene.SceneState
+import com.sideroca.shinian.core.scene.ZoomEditPolicy
+import com.sideroca.shinian.core.space.Affine2D
+import com.sideroca.shinian.core.space.CameraState
+import com.sideroca.shinian.core.space.Vec2
+import com.sideroca.shinian.core.space.Viewport
+import com.sideroca.shinian.core.edit.EditorSession
+import com.sideroca.shinian.editor.EditorPageRenderer
+import com.sideroca.shinian.editor.EditorRenderTheme
+import com.sideroca.shinian.editor.AndroidTextMeasurer
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+/**
+ * 终局无限画布视图 MVP：
+ * - 多篇文章只是 SceneArticleBlock，在相机/块变换下绘制；
+ * - 文章内部仍用 ArticleLayout 本地排版，不随画布缩放改数据；
+ * - 缩得太小时按 ZoomEditPolicy 禁用文字编辑/光标，只能选块、看、动镜头；
+ * - 命中用屏幕→文章本地逆变换。
+ */
+class SceneCanvasView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    private val d = resources.displayMetrics.density
+    private val renderer = EditorPageRenderer()
+    private val basePaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 15f * resources.displayMetrics.scaledDensity
+    }
+    private val measurer = AndroidTextMeasurer(basePaint, basePaint.textSize)
+    private val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    var sceneBackgroundColor: Int = 0xFFEDE8DE.toInt()
+    var paperColor: Int = 0xFFFBF8F0.toInt()
+    var textColor: Int = 0xFF26231F.toInt()
+    var accentColor: Int = 0xFF9C7A54.toInt()
+    var baseFontPx: Float = 15f * resources.displayMetrics.scaledDensity
+    var zoomPolicy: ZoomEditPolicy = ZoomEditPolicy()
+
+    var mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null
+    var inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null
+
+    var scene: SceneState = SceneState()
+        private set
+    private var articles: Map<String, Article> = emptyMap()
+    private data class Cached(val article: Article, val width: Int, val page: PageLayoutResult)
+    private val pageCache = HashMap<String, Cached>()
+
+    /** 点中文章块且当前缩放允许文字编辑时回调；太小只选中块，不进入编辑/不出光标。 */
+    var onRequestEditArticle: ((String) -> Unit)? = null
+    var onSelectedArticleChanged: ((String?) -> Unit)? = null
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var moved = false
+    private var pinching = false
+    private var lastPinchDist = 0f
+    private var lastPinchAngle = 0f
+
+    init {
+        isFocusable = true
+        isClickable = true
+        setWillNotDraw(false)
+    }
+
+    fun setContent(blocks: List<SceneArticleBlock>, articles: Map<String, Article>) {
+        this.articles = articles
+        this.scene = scene.copy(blocks = blocks)
+        pageCache.clear()
+        invalidate()
+    }
+
+    fun setCamera(camera: CameraState) {
+        scene = scene.copy(camera = camera)
+        invalidate()
+    }
+
+    fun selectedBlock(): SceneArticleBlock? =
+        scene.selectedArticleId?.let { id -> scene.blocks.firstOrNull { it.articleId == id } }
+
+    fun canEditSelected(): Boolean {
+        val b = selectedBlock() ?: return false
+        return SceneMath.canEditText(b, scene.camera, zoomPolicy)
+    }
+
+    private fun cachedFor(block: SceneArticleBlock): Cached? {
+        val article = articles[block.articleId] ?: return null
+        val width = block.width.toInt().coerceAtLeast(80)
+        val cur = pageCache[block.articleId]
+        if (cur != null && cur.article === article && cur.width == width) return cur
+        val cfg = StreamLayoutConfig(
+            contentWidth = width.toFloat(),
+            baseFontPx = baseFontPx,
+            lineSpacingExtra = 6f * d,
+            textMediaGapPx = 3f * d,
+            mediaVerticalPad = 6f * d
+        )
+        val page = ArticleLayout.layout(article, 0, cfg, measurer)
+        val c = Cached(article, width, page)
+        pageCache[block.articleId] = c
+        return c
+    }
+
+    private fun effectiveBlocks(): List<SceneArticleBlock> =
+        scene.blocks.map { b ->
+            val p = cachedFor(b)
+            val h = if (p != null) {
+                var bottom = 0f
+                for (s in p.page.streams) for (l in s.lines) if (l.bottom > bottom) bottom = l.bottom
+                for (m in p.page.media) if (m.placement.y + m.placement.height > bottom) bottom = m.placement.y + m.placement.height
+                bottom.coerceAtLeast(p.page.baseLineHeight)
+            } else b.height
+            b.copy(height = h)
+        }
+
+    private fun theme() = EditorRenderTheme(
+        baseFontPx = baseFontPx,
+        lineSpacingMultiplier = 1f,
+        lineSpacingExtraPx = 6f * d,
+        density = d,
+        textColor = textColor,
+        paperColor = paperColor,
+        caretColor = accentColor,
+        accentColor = accentColor,
+        mediaPlaceholderColor = 0xFFE7E1D7.toInt(),
+        baseTypeface = basePaint.typeface
+    )
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(sceneBackgroundColor)
+        val vp = Viewport(width.toFloat(), height.toFloat())
+        val blocks = effectiveBlocks().sortedWith(compareBy<SceneArticleBlock> { it.zIndex }.thenBy { it.transform.x })
+        for (b in blocks) {
+            val cache = cachedFor(b) ?: continue
+            val toScreen = SceneMath.articleToScreen(b, scene.camera, vp)
+            canvas.save()
+            canvas.concat(toScreen.toAndroidMatrix())
+            // 文章本地纸底
+            paperPaint.color = paperColor
+            canvas.drawRect(0f, 0f, b.width, b.height, paperPaint)
+            val tempSession = EditorSession(cache.article)
+            renderer.draw(
+                canvas = canvas,
+                article = cache.article,
+                page = cache.page,
+                session = tempSession,
+                theme = theme(),
+                composingText = "",
+                caretVisible = false,
+                isFocused = false,
+                mediaBitmapProvider = mediaBitmapProvider,
+                inlineObjectBitmapProvider = inlineObjectBitmapProvider
+            )
+            if (scene.selectedArticleId == b.articleId) {
+                borderPaint.color = accentColor
+                // 边框随缩放可能很细；用本地单位反算大约 2dp 的视觉宽度
+                val eff = SceneMath.effectiveScale(b, scene.camera).coerceAtLeast(0.01f)
+                borderPaint.strokeWidth = 2f * d / eff
+                canvas.drawRect(0f, 0f, b.width, b.height, borderPaint)
+            }
+            canvas.restore()
+        }
+    }
+
+    private fun affineToMatrix(a: Affine2D): Matrix = Matrix().apply {
+        setValues(
+            floatArrayOf(
+                a.m00, a.m01, a.tx,
+                a.m10, a.m11, a.ty,
+                0f, 0f, 1f
+            )
+        )
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val vp = Viewport(width.toFloat(), height.toFloat())
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x; downY = event.y
+                lastX = event.x; lastY = event.y
+                moved = false
+                pinching = false
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2) {
+                    pinching = true
+                    lastPinchDist = pointerDistance(event)
+                    lastPinchAngle = pointerAngle(event)
+                }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount >= 2 && pinching) {
+                    val dist = pointerDistance(event)
+                    val angle = pointerAngle(event)
+                    if (lastPinchDist > 0.5f) {
+                        val ratio = dist / lastPinchDist
+                        val zoom = (scene.camera.zoom * ratio).coerceIn(0.1f, 8f)
+                        // 屏幕内容随手指旋转 +Δ，等价相机旋转角减少 Δ
+                        var da = angle - lastPinchAngle
+                        while (da > 180f) da -= 360f
+                        while (da < -180f) da += 360f
+                        scene = scene.copy(camera = scene.camera.copy(zoom = zoom, rotationDeg = scene.camera.rotationDeg - da))
+                        moved = true
+                        invalidate()
+                    }
+                    lastPinchDist = dist
+                    lastPinchAngle = angle
+                    return true
+                }
+                if (event.pointerCount == 1) {
+                    if (pinching) {
+                        pinching = false
+                        lastX = event.x; lastY = event.y
+                        return true
+                    }
+                    val dx = event.x - lastX
+                    val dy = event.y - lastY
+                    if (hypot((event.x - downX).toDouble(), (event.y - downY).toDouble()) > touchSlop) moved = true
+                    if (dx != 0f || dy != 0f) {
+                        val r = Math.toRadians(scene.camera.rotationDeg.toDouble())
+                        val c = cos(r).toFloat()
+                        val s = sin(r).toFloat()
+                        val zoom = scene.camera.zoom.coerceAtLeast(0.0001f)
+                        // 屏幕位移逆变换回世界位移：rotate(camRot) * (screenDelta / zoom)
+                        val wx = (c * dx - s * dy) / zoom
+                        val wy = (s * dx + c * dy) / zoom
+                        scene = scene.copy(camera = scene.camera.copy(
+                            centerX = scene.camera.centerX - wx,
+                            centerY = scene.camera.centerY - wy
+                        ))
+                        invalidate()
+                    }
+                    lastX = event.x; lastY = event.y
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved && !pinching) {
+                    val hit = SceneMath.hitArticle(effectiveBlocks(), scene.camera, vp, Vec2(event.x, event.y))
+                    scene = scene.copy(selectedArticleId = hit?.articleId)
+                    invalidate()
+                    onSelectedArticleChanged?.invoke(hit?.articleId)
+                    if (hit != null && SceneMath.canEditText(hit, scene.camera, zoomPolicy)) {
+                        onRequestEditArticle?.invoke(hit.articleId)
+                    }
+                }
+                pinching = false
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                pinching = false
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun pointerDistance(e: MotionEvent): Float {
+        if (e.pointerCount < 2) return 0f
+        return hypot((e.getX(0) - e.getX(1)).toDouble(), (e.getY(0) - e.getY(1)).toDouble()).toFloat()
+    }
+
+    private fun pointerAngle(e: MotionEvent): Float {
+        if (e.pointerCount < 2) return 0f
+        return Math.toDegrees(atan2((e.getY(1) - e.getY(0)).toDouble(), (e.getX(1) - e.getX(0)).toDouble())).toFloat()
+    }
+}
+
+private fun Affine2D.toAndroidMatrix(): Matrix = Matrix().apply {
+    setValues(
+        floatArrayOf(
+            m00, m01, tx,
+            m10, m11, ty,
+            0f, 0f, 1f
+        )
+    )
+}
