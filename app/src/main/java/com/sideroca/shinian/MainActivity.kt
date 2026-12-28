@@ -128,6 +128,8 @@ class MainActivity : AppCompatActivity() {
     private var homeAmbientPlayer: AmbientAudioPlayer? = null
     private var homeAmbientConfig: AmbientConfig = AmbientConfig()
     private var homeAmbientKey: String = ""
+    private var homeAmbientSig: String = ""
+    private var homeAmbientPausedByButton: Boolean = false
     private var activeCardAudioId = -1L
     /** 最近一次出声的卡片：点空白静音后记住它，按音量上键可以恢复出声 */
     private var lastAudibleCardId = -1L
@@ -614,8 +616,17 @@ class MainActivity : AppCompatActivity() {
         }
         val cfg = AmbientAudioStore.loadKey(this, key)
         homeAmbientConfig = cfg
+        val sig = "$key|${cfg.path}|${cfg.enabled}|${cfg.volumePct}"
+        if (sig != homeAmbientSig) {
+            homeAmbientSig = sig
+            homeAmbientPausedByButton = false
+        }
         if (!cfg.enabled || cfg.path.isBlank() || !java.io.File(cfg.path).exists()) {
             homeAmbientPlayer?.stop()
+            return
+        }
+        if (homeAmbientPausedByButton) {
+            homeAmbientPlayer?.pause()
             return
         }
         val p = homeAmbientPlayer ?: AmbientAudioPlayer().also { homeAmbientPlayer = it }
@@ -865,11 +876,16 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun hasHomeAmbient(): Boolean {
+        val cfg = homeAmbientConfig
+        return cfg.enabled && cfg.path.isNotBlank() && java.io.File(cfg.path).exists()
+    }
+
     /** 单击首页空白：按壁纸是否真有横向多余内容显示底部位置滑条；有可见卡片视频则显示声音按钮。 */
     private fun showWallControlsOnTap() {
         if (uiOverlayGesture || searchMode || dragGhost != null) return
         val hasPan = wallExtraX > dp(2f).toFloat()
-        val hasAudio = cardVideos.values.any { it.kind == "video" && it.visible }
+        val hasAudio = cardVideos.values.any { it.kind == "video" && it.visible } || hasHomeAmbient()
         if (!hasPan && !hasAudio) return
         cancelWallSliderHide()
         if (hasPan) showWallPanSlider()
@@ -884,7 +900,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateWallAudioButton() {
         val icon = wallAudioIcon ?: return
-        val audible = activeCardAudioId > 0 && !cardAudioMutedByBlank
+        val audible = if (hasHomeAmbient()) !homeAmbientPausedByButton
+        else activeCardAudioId > 0 && !cardAudioMutedByBlank
         wallAudioBadge?.visibility = if (audible) View.GONE else View.VISIBLE
         icon.alpha = if (audible) 1f else 0.55f
         val style = try { Settings.homeAudioIconStyle() } catch (_: Throwable) { "a4" }
@@ -918,6 +935,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleCardAudioFromWallButton() {
+        if (hasHomeAmbient()) {
+            homeAmbientPausedByButton = !homeAmbientPausedByButton
+            if (homeAmbientPausedByButton) {
+                homeAmbientPlayer?.pause()
+            } else {
+                val cfg = homeAmbientConfig
+                val p = homeAmbientPlayer
+                if (p == null || p.currentPath() != cfg.path) {
+                    val np = p ?: AmbientAudioPlayer().also { homeAmbientPlayer = it }
+                    np.play(cfg.path, cfg.volumePct)
+                } else p.resume()
+            }
+            updateWallAudioButton()
+            cancelWallSliderHide()
+            scheduleWallSliderHide()
+            return
+        }
         val anyAudible = activeCardAudioId > 0 && !cardAudioMutedByBlank
         if (anyAudible) {
             muteCardAudioByBlankTap()
