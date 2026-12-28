@@ -129,7 +129,6 @@ class MainActivity : AppCompatActivity() {
     private var homeAmbientConfig: AmbientConfig = AmbientConfig()
     private var homeAmbientKey: String = ""
     private var homeAmbientSig: String = ""
-    private var homeAmbientPausedByButton: Boolean = false
     private var activeCardAudioId = -1L
     /** 最近一次出声的卡片：点空白静音后记住它，按音量上键可以恢复出声 */
     private var lastAudibleCardId = -1L
@@ -614,18 +613,15 @@ class MainActivity : AppCompatActivity() {
             homeAmbientPlayer = null
             homeAmbientKey = key
         }
-        val cfg = AmbientAudioStore.loadKey(this, key)
+        var cfg = AmbientAudioStore.loadKey(this, key)
+        val exists = cfg.path.isNotBlank() && java.io.File(cfg.path).exists()
+        // 默认保持上次开关；设置里选“每次打开自动播放”时才强制启用
+        if (exists && Settings.ambientAutoPlayOnOpen() && !cfg.enabled) {
+            cfg = cfg.copy(enabled = true)
+            AmbientAudioStore.saveKey(this, key, cfg)
+        }
         homeAmbientConfig = cfg
-        val sig = "$key|${cfg.path}|${cfg.enabled}|${cfg.volumePct}"
-        if (sig != homeAmbientSig) {
-            homeAmbientSig = sig
-            homeAmbientPausedByButton = false
-        }
-        if (!cfg.enabled || cfg.path.isBlank() || !java.io.File(cfg.path).exists()) {
-            homeAmbientPlayer?.stop()
-            return
-        }
-        if (homeAmbientPausedByButton) {
+        if (!exists || !cfg.enabled) {
             homeAmbientPlayer?.pause()
             return
         }
@@ -878,7 +874,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun hasHomeAmbient(): Boolean {
         val cfg = homeAmbientConfig
-        return cfg.enabled && cfg.path.isNotBlank() && java.io.File(cfg.path).exists()
+        return cfg.path.isNotBlank() && java.io.File(cfg.path).exists()
     }
 
     /** 单击首页空白：按壁纸是否真有横向多余内容显示底部位置滑条；有可见卡片视频则显示声音按钮。 */
@@ -901,7 +897,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateWallAudioButton() {
         val icon = wallAudioIcon ?: return
-        val audible = if (hasHomeAmbient()) !homeAmbientPausedByButton
+        val audible = if (hasHomeAmbient()) homeAmbientConfig.enabled
         else activeCardAudioId > 0 && !cardAudioMutedByBlank
         wallAudioBadge?.visibility = if (audible) View.GONE else View.VISIBLE
         icon.alpha = if (audible) 1f else 0.55f
@@ -937,11 +933,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleCardAudioFromWallButton() {
         if (hasHomeAmbient()) {
-            homeAmbientPausedByButton = !homeAmbientPausedByButton
-            if (homeAmbientPausedByButton) {
+            val cfg = homeAmbientConfig.copy(enabled = !homeAmbientConfig.enabled)
+            homeAmbientConfig = cfg
+            AmbientAudioStore.saveKey(this, homeAmbientKey, cfg)
+            if (!cfg.enabled) {
                 homeAmbientPlayer?.pause()
             } else {
-                val cfg = homeAmbientConfig
                 val p = homeAmbientPlayer
                 if (p == null || p.currentPath() != cfg.path) {
                     val np = p ?: AmbientAudioPlayer().also { homeAmbientPlayer = it }

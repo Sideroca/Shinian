@@ -1264,7 +1264,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             density = d
         )
         editor.setArticle(article)
-        ambientConfig = AmbientAudioStore.load(this, noteId)
+        var ambCfg = AmbientAudioStore.load(this, noteId)
+        if (ambCfg.path.isNotBlank() && File(ambCfg.path).exists() &&
+            Settings.ambientAutoPlayOnOpen() && !ambCfg.enabled) {
+            ambCfg = ambCfg.copy(enabled = true)
+            AmbientAudioStore.save(this, noteId, ambCfg)
+        }
+        ambientConfig = ambCfg
         updateUndoButtons()
         panelController?.refresh()
         updatePageIndicator()

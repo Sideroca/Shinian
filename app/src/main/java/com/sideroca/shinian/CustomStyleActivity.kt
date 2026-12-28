@@ -152,6 +152,7 @@ class CustomStyleActivity : AppCompatActivity() {
         buildBurnSection(findViewById(R.id.csBody))
         buildVideoSoundSection(findViewById(R.id.csBody))
         buildHomeAudioIconSection(findViewById(R.id.csBody))
+        buildAmbientAutoPlaySection(findViewById(R.id.csBody))
         buildMediaTextGapSection(findViewById(R.id.csBody))
         buildFlowPanelBottomSection(findViewById(R.id.csBody))
         buildLineSpacingSection(findViewById(R.id.csBody))
@@ -1124,6 +1125,45 @@ class CustomStyleActivity : AppCompatActivity() {
     private fun updateVideoSoundState() {
         val custom = Settings.videoSoundIconPath().isNotEmpty()
         videoSoundState?.text = "正文视频右下角声音按钮 · 透明度 ${Settings.videoSoundButtonAlpha()}% · ${if (custom) "自定义图标" else "内置浅白听筒图标"}"
+    }
+
+    private fun buildAmbientAutoPlaySection(body: LinearLayout) {
+        fun dp(v: Float) = (v * d).toInt()
+        body.addView(sectionLabel("氛围音乐 · 重新打开时"))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4f), 0, dp(4f))
+        }
+        val chips = LinkedHashMap<Boolean, TextView>()
+        fun refresh() {
+            val cur = Settings.ambientAutoPlayOnOpen()
+            for ((auto, tv) in chips) {
+                val on = cur == auto
+                tv.background = ContextCompat.getDrawable(this@CustomStyleActivity, if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+                tv.setTextColor(Themes.color(this@CustomStyleActivity, if (on) R.attr.cAccent else R.attr.cInk))
+            }
+        }
+        listOf("保持上次开关状态（默认）" to false, "每次打开自动播放" to true).forEach { (label, auto) ->
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+                isClickable = true
+                setOnClickListener {
+                    Settings.setAmbientAutoPlayOnOpen(auto)
+                    refresh()
+                }
+            }
+            Touch.press(tv, 0.95f)
+            chips[auto] = tv
+            row.addView(tv, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8f) })
+        }
+        body.addView(row)
+        refresh()
+        body.addView(hint("默认保持上次的播放/关闭状态：如果上次关掉了声音，重新打开仍保持关闭。选“每次打开自动播放”则每次进入笔记或首页时强制开启。"))
     }
 
     private fun updateHomeAudioState() {

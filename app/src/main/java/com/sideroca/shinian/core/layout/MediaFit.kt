@@ -1,0 +1,65 @@
+package com.sideroca.shinian.core.layout
+
+import com.sideroca.shinian.core.model.MediaPlacement
+
+/**
+ * 插入/摆放媒体时自动避开已有媒体：在同高度带找空闲横向间隙，
+ * 空间不够时按原宽高比自动缩小塞进间隙；实在没有间隙则移到所有阻挡媒体下方。
+ * 不缩文字、不拉伸图片；只算几何。
+ */
+object MediaFit {
+    fun fit(
+        placement: MediaPlacement,
+        existing: List<MediaPlacement>,
+        contentWidth: Float,
+        gap: Float = 0f,
+        minWidth: Float = 10f
+    ): MediaPlacement {
+        val cw = contentWidth.coerceAtLeast(1f)
+        if (placement.width <= 0f || placement.height <= 0f) return placement
+        val others = existing.filter { it.pageIndex == placement.pageIndex && it.width > 0f && it.height > 0f }
+        val y0 = placement.y
+        val y1 = placement.y + placement.height
+        val blockers = others.filter { it.y < y1 && it.y + it.height > y0 }
+        if (blockers.isEmpty()) return placement.copy(x = placement.x.coerceIn(0f, (cw - placement.width).coerceAtLeast(0f)))
+        // 已被阻挡则按水平区间切空闲区（不把 gap 算作占用，避免极端狭窄时完全找不到）
+        val occ = blockers.map { maxOf(0f, it.x) to minOf(cw, it.x + it.width) }
+            .filter { it.second > it.first }
+            .sortedBy { it.first }
+        val merged = ArrayList<Pair<Float, Float>>()
+        for (iv in occ) {
+            val last = merged.lastOrNull()
+            if (last != null && iv.first <= last.second + 0.01f) {
+                merged[merged.size - 1] = last.first to maxOf(last.second, iv.second)
+            } else merged.add(iv)
+        }
+        val gaps = ArrayList<Pair<Float, Float>>()
+        var cur = 0f
+        for ((a, b) in merged) {
+            if (a > cur + 0.01f) gaps.add(cur to a)
+            cur = maxOf(cur, b)
+        }
+        if (cur < cw - 0.01f) gaps.add(cur to cw)
+        if (gaps.isEmpty()) {
+            val bottom = blockers.maxOf { it.y + it.height } + gap
+            return placement.copy(x = 0f, y = bottom)
+        }
+        // 优先包含原 x 的间隙，否则选最宽间隙
+        val px = placement.x.coerceIn(0f, cw)
+        val best = gaps.firstOrNull { px >= it.first - 0.01f && px <= it.second + 0.01f }
+            ?: gaps.maxByOrNull { it.second - it.first }!!
+        val gapW = (best.second - best.first).coerceAtLeast(0f)
+        val usable = maxOf(0f, gapW - gap)
+        if (usable >= minWidth) {
+            val nw = minOf(placement.width, usable)
+            val scale = nw / placement.width
+            val nh = (placement.height * scale).coerceAtLeast(1f)
+            val nx = if (px >= best.first - 0.01f && px <= best.second + 0.01f)
+                px.coerceIn(best.first, (best.second - nw).coerceAtLeast(best.first))
+            else best.first
+            return placement.copy(x = nx, width = nw, height = nh)
+        }
+        val bottom = blockers.maxOf { it.y + it.height } + gap
+        return placement.copy(x = 0f, y = bottom)
+    }
+}

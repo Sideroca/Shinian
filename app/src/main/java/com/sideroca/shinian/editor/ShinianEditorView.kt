@@ -489,10 +489,18 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 在光标处插入固定媒体（把当前文字块切成前后两段并分到独立文字流）。 */
     fun insertMediaAtCaret(media: MediaBlock, placement: MediaPlacement): Boolean {
         val s = editorSession ?: return false
+        val cw = contentWidthPx()
+        val fitted = com.sideroca.shinian.core.layout.MediaFit.fit(
+            placement = placement,
+            existing = s.article.mediaPlacements.values.filter { it.pageIndex == placement.pageIndex },
+            contentWidth = cw,
+            gap = 3f * density,
+            minWidth = 10f * density
+        )
         val ok = s.insertMedia(
             media = media,
-            placement = placement,
-            contentWidth = contentWidthPx(),
+            placement = fitted,
+            contentWidth = cw,
             minTextWidth = baseFontPx * 0.7f,
             mediaGap = 3f * density
         )

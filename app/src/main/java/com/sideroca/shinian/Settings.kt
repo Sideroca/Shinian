@@ -718,6 +718,10 @@ object Settings {
     fun homeAudioIconOffsetYDp(): Int = sp.getInt("home_audio_offset_y_dp", -15)
     fun setHomeAudioIconOffsetYDp(v: Int) = sp.edit().putInt("home_audio_offset_y_dp", v).apply()
 
+    /** 氛围音乐（笔记/首页）每次打开 App 是否强制重新播放；默认 false = 保持上次开关状态。 */
+    fun ambientAutoPlayOnOpen(): Boolean = sp.getBoolean("ambient_auto_play_on_open", false)
+    fun setAmbientAutoPlayOnOpen(v: Boolean) = sp.edit().putBoolean("ambient_auto_play_on_open", v).apply()
+
     /** 单篇笔记同时播放的视频路数上限（1–8，默认 4）。 */
     fun videoPlayLimit(): Int = sp.getInt("video_play_limit", 4).coerceIn(1, 8)
     fun setVideoPlayLimit(v: Int) = sp.edit().putInt("video_play_limit", v.coerceIn(1, 8)).apply()
