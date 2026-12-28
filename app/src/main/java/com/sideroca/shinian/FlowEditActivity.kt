@@ -4090,6 +4090,75 @@ class FlowEditActivity : AppCompatActivity() {
                     editor.refreshFlowLayout(); scheduleMathRenders(); scheduleSave()
                     return out.put("ok", true)
                 }
+                "newspaper_row" -> {
+                    val t = editor.text ?: return out.put("ok", false).put("error", "no_editor")
+                    val side = args.optString("side", "left").lowercase()
+                    val isVideo = args.optString("kind", "").equals("video", true) ||
+                        args.optString("path", "").lowercase().endsWith(".mp4") ||
+                        args.optString("path", "").lowercase().endsWith(".webm")
+                    var mediaPath = args.optString("path", args.optString("media", ""))
+                    if (mediaPath.isEmpty()) {
+                        val an = args.optString("asset", args.optString("assetId", ""))
+                        if (an.isNotEmpty()) {
+                            val f = java.io.File(java.io.File(filesDir, "ai_assets"), an.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                            if (f.exists()) mediaPath = f.absolutePath
+                        }
+                    }
+                    if (mediaPath.isEmpty() || !java.io.File(mediaPath).exists())
+                        return out.put("ok", false).put("error", "media_not_found")
+                    val cw = editor.contentWidthForMedia()
+                    val pct = args.optDouble("widthPct", 42.0).coerceIn(15.0, 70.0).toFloat() / 100f
+                    val w = (cw * pct).coerceIn(dp(60f).toFloat(), cw.coerceAtLeast(dp(60f).toFloat()))
+                    val x = if (side == "right") (cw - w).coerceAtLeast(0f) else 0f
+                    val res0 = editor.layoutSnapshot()
+                    val pg0 = res0?.pages?.getOrNull(editor.visiblePage) ?: res0?.pages?.firstOrNull()
+                    val baseH = pg0?.height ?: 0f
+                    val rowGap = if (baseH > 0.5f) dp(Settings.flowLineSpacingExtraDp().toFloat()).toFloat() else 0f
+                    val rowY = baseH + rowGap
+                    val title = args.optString("title", "")
+                    val body = args.optString("text", "")
+                    val composed = when {
+                        title.isNotEmpty() && body.isNotEmpty() -> title + "\n" + body
+                        title.isNotEmpty() -> title
+                        else -> body
+                    }
+                    val bodyStyle = args.optJSONObject("style")
+                    val titleStyle = args.optJSONObject("titleStyle")
+                    fun insertMediaAtEnd() {
+                        editor.setSelection(t.length)
+                        val ma = org.json.JSONObject()
+                            .put("path", mediaPath).put("x", x.toDouble()).put("y", rowY.toDouble())
+                            .put("width", w.toDouble())
+                        if (args.has("shape")) ma.put("shape", args.optString("shape"))
+                        if (args.has("shapeRadius")) ma.put("shapeRadius", args.optDouble("shapeRadius"))
+                        if (args.has("rotation")) ma.put("rotation", args.optInt("rotation"))
+                        if (isVideo) aiInsertVideo(mediaPath, ma) else aiInsertImage(mediaPath, ma)
+                    }
+                    fun insertTextAtEnd(): Int {
+                        val snap = takeSnapshot()
+                        val start = t.length
+                        t.insert(start, composed)
+                        val end = start + composed.length
+                        if (bodyStyle != null) aiApplyStyle(t, start, end, bodyStyle)
+                        if (titleStyle != null && title.isNotEmpty()) aiApplyStyle(t, start, (start + title.length).coerceAtMost(end), titleStyle)
+                        editor.setSelection(end)
+                        if (snap != null) pushUndo(snap)
+                        editor.refreshFlowLayout()
+                        updateMetaText(); scheduleSave()
+                        return end
+                    }
+                    if (side == "right") {
+                        insertTextAtEnd()
+                        insertMediaAtEnd()
+                    } else {
+                        insertMediaAtEnd()
+                        insertTextAtEnd()
+                    }
+                    val res1 = editor.layoutSnapshot()
+                    val pg1 = res1?.pages?.getOrNull(editor.visiblePage) ?: res1?.pages?.firstOrNull()
+                    return out.put("ok", true).put("side", side).put("rowY", rowY.toDouble())
+                        .put("nextRowY", pg1?.height?.toDouble() ?: 0.0)
+                }
                 "set_media_rect" -> {
                     val el = aiFindMedia(args) ?: return out.put("ok", false).put("error", "media_not_found")
                     if (args.has("width")) el.flowSetWidthPx(args.optDouble("width").toFloat().coerceAtLeast(8f))

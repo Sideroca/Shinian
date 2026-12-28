@@ -109,6 +109,16 @@ object AiApiServer {
                 method == "GET" && path == "/v1/capabilities" -> sendJson(c, 200, capabilities())
                 method == "GET" && path == "/v1/notes" -> sendJson(c, 200, onMain { notesList(app) }.first ?: JSONObject().put("ok", false).put("error", "timeout"))
                 method == "GET" && path == "/v1/palettes" -> sendJson(c, 200, onMain { palettesJson(app) }.first ?: JSONObject().put("ok", false).put("error", "timeout"))
+                method == "GET" && path == "/v1/assets" -> sendJson(c, 200, assetsList(app))
+                method == "GET" && path == "/v1/assets/file" -> {
+                    val f = assetFile(app, query["name"] ?: "")
+                    if (f != null && f.exists()) {
+                        val ext = f.name.substringAfterLast('.', "").lowercase()
+                        val mime = when (ext) { "png" -> "image/png"; "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; "gif" -> "image/gif"; "mp4" -> "video/mp4"; "mp3" -> "audio/mpeg"; "wav" -> "audio/wav"; "m4a" -> "audio/mp4"; "ogg" -> "audio/ogg"; else -> "application/octet-stream" }
+                        sendBytes(c, 200, mime, f.readBytes())
+                    } else sendJson(c, 404, JSONObject().put("ok", false).put("error", "asset_not_found"))
+                }
+                method == "POST" && path == "/v1/assets/upload" -> sendJson(c, 200, uploadAsset(app, query, body))
                 method == "GET" && path == "/v1/state" -> sendJson(c, 200, stateOrError())
                 method == "GET" && path == "/v1/snapshot" -> {
                     val r = onMainRaw { AiApiBridge.current()?.aiSnapshotPng() }
@@ -137,13 +147,14 @@ object AiApiServer {
             .put("port", PORT)
             .put("tools", tools)
             .put("endpoints", JSONArray().put("GET /v1/capabilities").put("GET /v1/notes")
-                .put("GET /v1/state").put("GET /v1/snapshot")
+                .put("GET /v1/state").put("GET /v1/snapshot").put("GET /v1/palettes")
+                .put("GET /v1/assets").put("GET /v1/assets/file?name=...").put("POST /v1/assets/upload?name=...")
                 .put("POST /v1/action").put("POST /v1/media/upload?name=...&kind=image|video|audio"))
             .put("actions", JSONArray()
                 .put("open_note").put("invoke_tool").put("set_title").put("insert_text").put("set_text")
                 .put("select").put("set_text_color").put("set_theme").put("measure_text").put("insert_image").put("insert_video").put("insert_audio")
                 .put("insert_formula").put("insert_fold").put("insert_link").put("save")
-                .put("set_media_rect").put("set_media_shape"))
+                .put("set_media_rect").put("set_media_shape").put("create_note").put("newspaper_row"))
     }
 
     private fun notesList(app: Application): JSONObject {
@@ -170,6 +181,23 @@ object AiApiServer {
             return JSONObject().put("ok", false).put("error", "invalid_json")
         }
         val act = obj.optString("action", obj.optString("op", ""))
+        if (act == "create_note") {
+            val pr = onMain {
+                try {
+                    Repo.init(app)
+                    val folder = obj.optString("folder", "剧情").ifBlank { "剧情" }
+                    val id = Repo.create(folder)
+                    val title = obj.optString("title", "")
+                    if (title.isNotEmpty()) {
+                        Repo.byId(id)?.let { n -> Repo.update(n.copy(title = title)) }
+                    }
+                    JSONObject().put("ok", true).put("id", id).put("title", title)
+                } catch (t: Throwable) {
+                    JSONObject().put("ok", false).put("error", t.message ?: "create_failed")
+                }
+            }
+            return pr.first ?: JSONObject().put("ok", false).put("error", "timeout")
+        }
         if (act == "open_note") {
             val pr = onMain {
                 val id = obj.optLong("id", -1L)
@@ -190,7 +218,6 @@ object AiApiServer {
             }
             return pr.first ?: JSONObject().put("ok", false).put("error", "timeout")
         }
-        if (act == "create_note") { return JSONObject().put("ok", false).put("error", "not_implemented_yet") }
         val pr = onMain {
             val f = AiApiBridge.current()
                 ?: return@onMain JSONObject().put("ok", false).put("error", "no_note_open")
@@ -216,6 +243,49 @@ object AiApiServer {
         } catch (t: Throwable) {
             JSONObject().put("ok", false).put("error", t.message ?: "palettes_failed")
         }
+    }
+
+    private fun assetDir(app: Application): File = File(app.filesDir, "ai_assets").apply { mkdirs() }
+
+    private fun assetFile(app: Application, rawName: String): File? {
+        val safe = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+        if (safe.isBlank() || safe.startsWith(".") || safe.contains("..")) return null
+        val f = File(assetDir(app), safe)
+        return if (f.exists() && f.isFile) f else null
+    }
+
+    private fun kindOfName(name: String): String {
+        val e = name.substringAfterLast('.', "").lowercase()
+        return when (e) {
+            "png", "jpg", "jpeg", "webp", "gif", "bmp" -> "image"
+            "mp4", "webm", "mkv", "mov" -> "video"
+            "mp3", "wav", "m4a", "ogg", "flac" -> "audio"
+            else -> "file"
+        }
+    }
+
+    private fun assetsList(app: Application): JSONObject {
+        return try {
+            val arr = JSONArray()
+            for (f in assetDir(app).listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: emptyList()) {
+                arr.put(JSONObject().put("name", f.name).put("path", f.absolutePath)
+                    .put("bytes", f.length()).put("kind", kindOfName(f.name))
+                    .put("url", "/v1/assets/file?name=" + java.net.URLEncoder.encode(f.name, "UTF-8")))
+            }
+            JSONObject().put("ok", true).put("dir", assetDir(app).absolutePath).put("assets", arr)
+        } catch (t: Throwable) { JSONObject().put("ok", false).put("error", t.message ?: "assets_failed") }
+    }
+
+    private fun uploadAsset(app: Application, query: Map<String, String>, body: ByteArray): JSONObject {
+        return try {
+            if (body.isEmpty()) return JSONObject().put("ok", false).put("error", "empty_body")
+            val rawName = query["name"] ?: "asset.bin"
+            val safe = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120).ifBlank { "asset.bin" }
+            val f = File(assetDir(app), safe)
+            f.outputStream().use { it.write(body) }
+            JSONObject().put("ok", true).put("name", safe).put("path", f.absolutePath)
+                .put("bytes", f.length()).put("kind", kindOfName(safe))
+        } catch (t: Throwable) { JSONObject().put("ok", false).put("error", t.message ?: "asset_upload_failed") }
     }
 
     private fun uploadMedia(app: Application, query: Map<String, String>, body: ByteArray): JSONObject {

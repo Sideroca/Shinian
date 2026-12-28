@@ -30,6 +30,8 @@ class CropActivity : AppCompatActivity() {
 
     private lateinit var img: ImageView
     private lateinit var overlay: CropOverlayView
+    private var zoomSeek: android.widget.SeekBar? = null
+    private var zoomSyncing = false
     private var bmp: Bitmap? = null
     private var target = "page"
     private var srcPath = ""
@@ -79,6 +81,28 @@ class CropActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.tvCancelC).setOnClickListener { finish() }
         findViewById<TextView>(R.id.tvDoneC).setOnClickListener { confirm() }
+        zoomSeek = findViewById<android.widget.SeekBar?>(R.id.cropZoom)?.apply {
+            max = 300
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser || zoomSyncing) return
+                    val target = sMin * (1f + progress / 100f).coerceIn(1f, 4f)
+                    if (s > 0.0001f) {
+                        zoomAt(fx + fw / 2f, fy + fh / 2f, target / s)
+                        clamp(); apply()
+                    }
+                }
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+            })
+        }
+        findViewById<TextView>(R.id.tvResetZoomC)?.setOnClickListener {
+            zoomSeek?.let { sb -> zoomSyncing = true; sb.progress = 0; zoomSyncing = false }
+            s = sMin
+            tx = fx + (fw - (bmp?.width ?: 0) * s) / 2f
+            ty = fy + (fh - (bmp?.height ?: 0) * s) / 2f
+            clamp(); apply()
+        }
         findViewById<View>(R.id.cropRoot).setOnTouchListener { _, ev ->
             handleTouch(ev)
             true
@@ -153,6 +177,13 @@ class CropActivity : AppCompatActivity() {
         m.setScale(s, s)
         m.postTranslate(tx, ty)
         img.imageMatrix = m
+        try {
+            val sb = zoomSeek
+            if (sb != null && !zoomSyncing) {
+                val p = (((s / sMin.coerceAtLeast(0.0001f)) - 1f) * 100f).toInt().coerceIn(0, 300)
+                if (sb.progress != p) { zoomSyncing = true; sb.progress = p; zoomSyncing = false }
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun clamp() {
