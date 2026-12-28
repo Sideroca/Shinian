@@ -7,6 +7,7 @@ import android.graphics.RectF
 import android.text.TextPaint
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionMath
+import com.sideroca.shinian.core.edit.SelectionHandles
 import com.sideroca.shinian.core.edit.TextStyleOps
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutResult
@@ -37,6 +38,7 @@ class EditorPageRenderer {
     private val selectionEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val objectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val quoteBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     fun draw(
         canvas: Canvas,
@@ -92,6 +94,20 @@ class EditorPageRenderer {
                         )
                     }
                 }
+            }
+        }
+
+        // 选区两端手柄（绘制/触摸共用 SelectionHandles 的同一几何）
+        val handles = SelectionHandles.resolve(article, page, session.selectionAnchor, session.caret)
+        if (handles != null) {
+            handlePaint.color = theme.caretColor
+            selectionEdgePaint.color = theme.paperColor
+            selectionEdgePaint.strokeWidth = 2f * d
+            for (h in listOf(handles.first, handles.second)) {
+                val radius = 6.5f * d
+                canvas.drawLine(h.x, h.y - radius, h.x, h.bottom, handlePaint)
+                canvas.drawCircle(h.x, h.y, radius, handlePaint)
+                canvas.drawCircle(h.x, h.y, radius - 1.5f * d, selectionEdgePaint)
             }
         }
     }

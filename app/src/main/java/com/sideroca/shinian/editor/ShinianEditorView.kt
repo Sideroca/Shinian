@@ -4,17 +4,23 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.text.TextPaint
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.HapticFeedbackConstants
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.ScrollView
 import com.sideroca.shinian.core.edit.EditorSession
+import com.sideroca.shinian.core.edit.SelectionHandles
+import com.sideroca.shinian.core.edit.WordSelection
+import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
@@ -70,6 +76,12 @@ class ShinianEditorView @JvmOverloads constructor(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
+    private var longPressSelecting = false
+    private var draggingHandle = 0
+    private var fixedSelectionCaret: CaretPosition? = null
+    private var longPressAnchor: CaretPosition? = null
+    private val longPressHandler = Handler(Looper.getMainLooper())
+    private var longPressRunnable: Runnable? = null
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -231,19 +243,132 @@ class ShinianEditorView @JvmOverloads constructor(
         canvas.restore()
     }
 
+    private fun cancelSelectionLongPress() {
+        longPressRunnable?.let { longPressHandler.removeCallbacks(it) }
+        longPressRunnable = null
+    }
+
+    private fun localX(px: Float): Float = px - paddingLeft
+    private fun localY(py: Float): Float = py - paddingTop
+
+    private fun startLongPressSelection(px: Float, py: Float) {
+        val p = buildPageIfNeeded() ?: return
+        val s = editorSession ?: return
+        val lx = localX(px)
+        val ly = localY(py)
+        val hit = p.hitTest(lx, ly) as? PageHit.Caret ?: return
+        val pos = hit.position
+        val bid = pos.blockId ?: return
+        val block = s.article.blocks[bid] as? com.sideroca.shinian.core.model.TextBlock ?: return
+        if (block.text.isEmpty()) return
+        val (a, b) = WordSelection.rangeAt(block, pos.offsetInBlock)
+        if (b <= a) return
+        val start = pos.copy(offsetInBlock = a, affinity = com.sideroca.shinian.core.layout.CaretAffinity.UPSTREAM, rowHint = -1)
+        val end = pos.copy(offsetInBlock = b, affinity = com.sideroca.shinian.core.layout.CaretAffinity.DOWNSTREAM, rowHint = -1)
+        s.setSelection(start, end)
+        longPressSelecting = true
+        longPressAnchor = start
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        parent?.requestDisallowInterceptTouchEvent(true)
+        invalidate()
+        onCaretChanged?.invoke(s.caret)
+        onSelectionChanged?.invoke()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y
+                longPressSelecting = false
+                draggingHandle = 0
+                fixedSelectionCaret = null
+                longPressAnchor = null
+                cancelSelectionLongPress()
+                val p = buildPageIfNeeded()
+                val s = editorSession
+                if (p != null && s != null) {
+                    val lx = localX(event.x)
+                    val ly = localY(event.y)
+                    val handles = SelectionHandles.resolve(s.article, p, s.selectionAnchor, s.caret)
+                    if (handles != null) {
+                        val radius = 26f * density
+                        if (handles.first.hit(lx, ly, radius)) {
+                            draggingHandle = 1
+                            fixedSelectionCaret = handles.second.caret
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            return true
+                        }
+                        if (handles.second.hit(lx, ly, radius)) {
+                            draggingHandle = 2
+                            fixedSelectionCaret = handles.first.caret
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            return true
+                        }
+                    }
+                    val hit = p.hitTest(lx, ly)
+                    if (hit is PageHit.Caret && hit.position.blockId != null) {
+                        val r = Runnable {
+                            if (draggingHandle == 0) startLongPressSelection(event.x, event.y)
+                        }
+                        longPressRunnable = r
+                        // 长按选词约 300ms（与交互规则一致）
+                        longPressHandler.postDelayed(r, 300L)
+                    }
+                }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val p = buildPageIfNeeded()
+                val s = editorSession
+                if (p != null && s != null) {
+                    if (draggingHandle != 0) {
+                        val fixed = fixedSelectionCaret
+                        val c = p.caretForClick(localX(event.x), localY(event.y))
+                        if (fixed != null && c != null && c.blockId != null) {
+                            if (draggingHandle == 1) s.setSelection(c, fixed)
+                            else s.setSelection(fixed, c)
+                            invalidate()
+                            onCaretChanged?.invoke(s.caret)
+                            onSelectionChanged?.invoke()
+                        }
+                        return true
+                    }
+                    if (longPressSelecting) {
+                        val anchor = longPressAnchor
+                        val c = p.caretForClick(localX(event.x), localY(event.y))
+                        if (anchor != null && c != null && c.blockId != null) {
+                            s.setSelection(anchor, c)
+                            invalidate()
+                            onCaretChanged?.invoke(s.caret)
+                            onSelectionChanged?.invoke()
+                        }
+                        return true
+                    }
+                }
+                if (kotlin.math.abs(event.x - downX) > touchSlop || kotlin.math.abs(event.y - downY) > touchSlop) {
+                    cancelSelectionLongPress()
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                }
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                cancelSelectionLongPress()
+                if (draggingHandle != 0 || longPressSelecting) {
+                    draggingHandle = 0
+                    longPressSelecting = false
+                    fixedSelectionCaret = null
+                    longPressAnchor = null
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+                    onSelectionChanged?.invoke()
+                    return true
+                }
                 val dx = event.x - downX
                 val dy = event.y - downY
                 if (dx * dx + dy * dy <= touchSlop * touchSlop) {
                     val p = buildPageIfNeeded() ?: return true
                     val s = editorSession ?: return true
-                    val hit = s.placeCaretAt(p, event.x - paddingLeft, event.y - paddingTop)
+                    val hit = s.placeCaretAt(p, localX(event.x), localY(event.y))
                     when (hit) {
                         is PageHit.Caret -> {
                             clearComposition()
@@ -264,9 +389,18 @@ class ShinianEditorView @JvmOverloads constructor(
                         PageHit.None -> Unit
                     }
                 }
+                parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
-            MotionEvent.ACTION_CANCEL -> return true
+            MotionEvent.ACTION_CANCEL -> {
+                cancelSelectionLongPress()
+                longPressSelecting = false
+                draggingHandle = 0
+                fixedSelectionCaret = null
+                longPressAnchor = null
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
         }
         return super.onTouchEvent(event)
     }
