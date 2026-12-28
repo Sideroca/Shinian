@@ -3,6 +3,9 @@ package com.sideroca.shinian
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import com.sideroca.shinian.editor.audio.AmbientAudioPlayer
+import com.sideroca.shinian.editor.audio.AmbientConfig
+import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -122,6 +125,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val cardVideos = HashMap<Long, CardVideoHolder>()
+    private var homeAmbientPlayer: AmbientAudioPlayer? = null
+    private var homeAmbientConfig: AmbientConfig = AmbientConfig()
+    private var homeAmbientKey: String = ""
     private var activeCardAudioId = -1L
     /** 最近一次出声的卡片：点空白静音后记住它，按音量上键可以恢复出声 */
     private var lastAudibleCardId = -1L
@@ -183,6 +189,11 @@ class MainActivity : AppCompatActivity() {
     private var wallPanAnimator: android.animation.ValueAnimator? = null
     private var wallPanSliderWrap: FrameLayout? = null
     private var wallPanSlider: android.widget.SeekBar? = null
+    private var wallAudioBtn: FrameLayout? = null
+    private var wallAudioIcon: android.widget.ImageView? = null
+    private var wallAudioBadge: android.widget.TextView? = null
+    private var wallAudioIconKey: String = ""
+    private var wallAudioAnim: android.graphics.drawable.Drawable? = null
     private var wallPanHideRunnable: Runnable? = null
     private var wallSliderDragging = false
     private var updatingWallSlider = false
@@ -245,7 +256,7 @@ class MainActivity : AppCompatActivity() {
         }
         canvasView.onDoubleTap = { fitCanvas(canvasView) }
         // 点击卡片以外的空白区域：把所有卡片视频静音（继续播放，不暂停、不改进度）
-        canvasView.onTapEmpty = { muteCardAudioByBlankTap() }
+        canvasView.onTapEmpty = { showWallControlsOnTap() }
         findViewById<ImageView>(R.id.bgImage)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             applyWallpaperPanMatrix()
         }
@@ -502,6 +513,7 @@ class MainActivity : AppCompatActivity() {
         holeView.post { placeHole() }
         applyCanvas()
         applyUiEdits()
+        refreshHomeAmbient()
         if (Diagnostics.enabled) {
             Diagnostics.stats(this)
             diagInvariants("resume")
@@ -521,6 +533,7 @@ class MainActivity : AppCompatActivity() {
         // 注意：不能无差别暂停所有视频会话——如果刚把某张卡片交接给笔记，
         // 那个会话 owner 已变成 "note:<id>"，这里只暂停仍属于首页卡片的会话（已交接的会自动 no-op）。
         for (h in cardVideos.values) pauseCardVideo(h)
+        try { homeAmbientPlayer?.pause() } catch (_: Throwable) {}
         DynamicWall.stopAnimated(animatedWall)
         try {
             if (wallPlayer?.isPlaying == true) wallPlayer?.pause()
@@ -541,6 +554,8 @@ class MainActivity : AppCompatActivity() {
         cancelWallSliderHide()
         wallPanSliderWrap?.animate()?.cancel()
         wallPanSliderWrap?.visibility = View.GONE
+        wallAudioBtn?.animate()?.cancel()
+        wallAudioBtn?.visibility = View.GONE
         stopWallPan()
         if (dragGhost != null) endDrag(0f, 0f, true)
         getSharedPreferences("canvas", MODE_PRIVATE).edit()
@@ -584,6 +599,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** 首页当前页的氛围装饰音频：独立于卡片/壁纸，进首页循环，离开暂停。 */
+    private fun refreshHomeAmbient() {
+        val key = AmbientAudioStore.homeKey(Settings.currentPage())
+        if (key != homeAmbientKey) {
+            homeAmbientPlayer?.stop()
+            homeAmbientPlayer = null
+            homeAmbientKey = key
+        }
+        val cfg = AmbientAudioStore.loadKey(this, key)
+        homeAmbientConfig = cfg
+        if (!cfg.enabled || cfg.path.isBlank() || !java.io.File(cfg.path).exists()) {
+            homeAmbientPlayer?.stop()
+            return
+        }
+        val p = homeAmbientPlayer ?: AmbientAudioPlayer().also { homeAmbientPlayer = it }
+        if (p.currentPath() != cfg.path) p.play(cfg.path, cfg.volumePct)
+        else { p.setVolume(cfg.volumePct); p.resume() }
     }
 
     private fun muteCardAudioByBlankTap() {
@@ -828,6 +862,77 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** 单击首页空白：按壁纸是否真有横向多余内容显示底部位置滑条；有可见卡片视频则显示声音按钮。 */
+    private fun showWallControlsOnTap() {
+        if (uiOverlayGesture || searchMode || dragGhost != null) return
+        val hasPan = wallExtraX > dp(2f).toFloat()
+        val hasAudio = cardVideos.values.any { it.kind == "video" && it.visible }
+        if (!hasPan && !hasAudio) return
+        cancelWallSliderHide()
+        if (hasPan) showWallPanSlider()
+        if (hasAudio) {
+            updateWallAudioButton()
+            wallAudioBtn?.visibility = View.VISIBLE
+            wallAudioBtn?.alpha = 0f
+            wallAudioBtn?.animate()?.alpha(0.9f)?.setDuration(160)?.start()
+        }
+        scheduleWallSliderHide()
+    }
+
+    private fun updateWallAudioButton() {
+        val icon = wallAudioIcon ?: return
+        val audible = activeCardAudioId > 0 && !cardAudioMutedByBlank
+        wallAudioBadge?.visibility = if (audible) View.GONE else View.VISIBLE
+        icon.alpha = if (audible) 1f else 0.55f
+        val style = try { Settings.homeAudioIconStyle() } catch (_: Throwable) { "a4" }
+        val key = if (style == "custom") "custom|${Settings.homeAudioIconPath()}" else style
+        if (key == wallAudioIconKey) return
+        wallAudioIconKey = key
+        try { (wallAudioAnim as? android.graphics.drawable.AnimatedImageDrawable)?.stop() } catch (_: Throwable) {}
+        wallAudioAnim = null
+        if (style == "custom") {
+            val path = Settings.homeAudioIconPath()
+            val f = if (path.isNotBlank()) java.io.File(path) else Settings.homeAudioIconFile(this)
+            val dr = if (f.exists() && f.length() > 0) DynamicWall.decodeDrawable(f) else null
+            if (dr != null) {
+                wallAudioAnim = dr
+                icon.setImageDrawable(dr)
+                if (dr is android.graphics.drawable.AnimatedImageDrawable) {
+                    try {
+                        dr.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
+                        dr.start()
+                    } catch (_: Throwable) {}
+                }
+                return
+            }
+        }
+        val res = when (style) {
+            "m2" -> R.drawable.home_audio_m2
+            "m3" -> R.drawable.home_audio_m3
+            else -> R.drawable.home_audio_a4
+        }
+        icon.setImageResource(res)
+    }
+
+    private fun toggleCardAudioFromWallButton() {
+        val anyAudible = activeCardAudioId > 0 && !cardAudioMutedByBlank
+        if (anyAudible) {
+            muteCardAudioByBlankTap()
+        } else {
+            if (!tryUnmuteCardByVolumeUp()) {
+                val visibleVid = cardVideos.entries.firstOrNull { it.value.kind == "video" && it.value.visible }
+                if (visibleVid != null) {
+                    activeCardAudioId = visibleVid.key
+                    cardAudioMutedByBlank = false
+                    syncCardVideoVolumes()
+                }
+            }
+        }
+        updateWallAudioButton()
+        cancelWallSliderHide()
+        scheduleWallSliderHide()
+    }
+
     // ── 壁纸边缘长按后临时出现的底部快捷滑条（细、半透明、自动消失） ──
     private fun setupWallPanSlider() {
         val root = (findViewById<View>(R.id.bgImage)?.parent as? FrameLayout) ?: return
@@ -894,6 +999,38 @@ class MainActivity : AppCompatActivity() {
         })
         wallPanSliderWrap = wrap
         wallPanSlider = sb
+        val audioBtn = FrameLayout(this).apply {
+            elevation = dp(6f).toFloat()
+            visibility = View.GONE
+            alpha = 0f
+            isClickable = true
+            isFocusable = false
+            setOnClickListener { toggleCardAudioFromWallButton() }
+        }
+        val iconView = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
+            isClickable = false
+        }
+        audioBtn.addView(iconView, FrameLayout.LayoutParams(dp(44f), dp(44f), Gravity.CENTER))
+        val badge = android.widget.TextView(this).apply {
+            text = "╳"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(0xCCB8BDC4.toInt())
+            setShadowLayer(dp(1.5f).toFloat(), 0f, dp(0.8f).toFloat(), 0x55000000)
+            background = null
+            visibility = View.GONE
+            isClickable = false
+        }
+        audioBtn.addView(badge, FrameLayout.LayoutParams(dp(44f), dp(44f), Gravity.CENTER))
+        wallAudioIcon = iconView
+        wallAudioBadge = badge
+        root.addView(audioBtn, FrameLayout.LayoutParams(dp(44f), dp(44f), Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = dp(14f)
+            bottomMargin = dp(132f)
+        })
+        wallAudioBtn = audioBtn
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateWallPanSliderPos()
         }
@@ -915,12 +1052,27 @@ class MainActivity : AppCompatActivity() {
             lp.bottomMargin = nb
             wrap.layoutParams = lp
         }
+        val ab = wallAudioBtn
+        if (ab != null) {
+            val alp = ab.layoutParams as? FrameLayout.LayoutParams
+            if (alp != null) {
+                val wantBottom = nb + dp(8f)
+                if (alp.bottomMargin != wantBottom) {
+                    alp.bottomMargin = wantBottom
+                    ab.layoutParams = alp
+                }
+            }
+        }
     }
 
     private fun hitsWallPanSlider(rawX: Float, rawY: Float): Boolean {
-        val wrap = wallPanSliderWrap ?: return false
-        if (wrap.visibility != View.VISIBLE) return false
-        return screenRectContains(wrap, rawX, rawY)
+        wallPanSliderWrap?.takeIf { it.visibility == View.VISIBLE }?.let {
+            if (screenRectContains(it, rawX, rawY)) return true
+        }
+        wallAudioBtn?.takeIf { it.visibility == View.VISIBLE }?.let {
+            if (screenRectContains(it, rawX, rawY)) return true
+        }
+        return false
     }
 
     private fun showWallPanSlider() {
@@ -948,7 +1100,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun scheduleWallSliderHide() {
         cancelWallSliderHide()
-        if (wallPanSliderWrap?.visibility != View.VISIBLE) return
+        val sliderShown = wallPanSliderWrap?.visibility == View.VISIBLE
+        val audioShown = wallAudioBtn?.visibility == View.VISIBLE
+        if (!sliderShown && !audioShown) return
         val r = Runnable {
             if (!wallSliderDragging) hideWallPanSlider()
         }
@@ -963,12 +1117,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideWallPanSlider() {
         cancelWallSliderHide()
-        val wrap = wallPanSliderWrap ?: return
-        if (wrap.visibility != View.VISIBLE) return
-        wrap.animate().cancel()
-        wrap.animate().alpha(0f).setDuration(220).withEndAction {
-            wrap.visibility = View.GONE
-        }.start()
+        val wrap = wallPanSliderWrap
+        if (wrap != null && wrap.visibility == View.VISIBLE) {
+            wrap.animate().cancel()
+            wrap.animate().alpha(0f).setDuration(220).withEndAction {
+                wrap.visibility = View.GONE
+            }.start()
+        }
+        val ab = wallAudioBtn
+        if (ab != null && ab.visibility == View.VISIBLE) {
+            ab.animate().cancel()
+            ab.animate().alpha(0f).setDuration(220).withEndAction {
+                ab.visibility = View.GONE
+            }.start()
+        }
     }
 
     /** 画布上的块可视矩形直接命中（不依赖 rowsBox 的布局边界） */
@@ -1359,6 +1521,7 @@ class MainActivity : AppCompatActivity() {
                 if (id != null && id > 0) {
                     curPage = id
                     Settings.setCurrentPage(id)
+                    refreshHomeAmbient()
                     fillRows()
                 } else {
                     Toast.makeText(this, "名字不行（重复 / 超过 8 字）", Toast.LENGTH_SHORT).show()
@@ -1455,6 +1618,7 @@ class MainActivity : AppCompatActivity() {
         // 布局完立刻按内容包围盒夹一次：旧 prefs 里可能存着上千万的 tx/ty
         applyCanvas()
         applyUiEdits()
+        refreshHomeAmbient()
         // 清掉不属于当前页的卡片会话（比如从笔记返回后对应卡片已不在当前页，避免隐形播放）
         VideoPlayback.releaseCardSessionsNotIn(notes.map { it.id }.toSet())
         canvasView.post { refreshCardVideos() }
@@ -1502,9 +1666,10 @@ class MainActivity : AppCompatActivity() {
         val maxUpd = homeNotes.maxOfOrNull { it.updatedAt } ?: 0L
         val noteApps = homeNotes.joinToString("|") { noteAppearanceSig(it) }
         // fx/fy 是拖拽后的当前位置；视图本身已经在了；放进签名会导致“拖一下再回来”就重建
+        val backSig = notes.joinToString(",") { it.id.toString() + ":" + BackNoteStore.file(this, it.id).lastModified() }
         val fs = Repo.topFolders(curPage).joinToString("|") { it.name + "," + it.pageId + "," + it.parent }
         val ps = Repo.pages().joinToString("|") { it.id.toString() + "," + it.name + "," + it.pos }
-        return "$active:$maxUpd:$noteApps:$fs:$ps:$curPage:" +
+        return "$active:$maxUpd:$noteApps:$backSig:$fs:$ps:$curPage:" +
             Settings.folderShape() + ":" + Settings.folderColor() + ":" +
             Settings.folderSizeDp() + ":" + Settings.cardOpacity(curPageTarget())
     }
@@ -1858,9 +2023,9 @@ class MainActivity : AppCompatActivity() {
         block.front.addView(date, lp2)
         block.setOnClickListener {
             if (block.isShowingBack) {
-                // 原型预留：点击背面进入「背面笔记/自由文本」；宿主可先接管回调。
                 if (onNoteBackFaceClick?.invoke(n) == true) return@setOnClickListener
-                openBackNotePrototype(n)
+                startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java)
+                    .putExtra("id", n.id).putExtra("back", true))
             } else {
                 // B 方案正式入口：笔记卡片直接进 Flow 新编辑器；背景视频由 FlowEditActivity 自己建 flowbg 会话
                 startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", n.id))
@@ -3810,6 +3975,8 @@ class MainActivity : AppCompatActivity() {
         DynamicWall.stopAnimated(animatedWall)
         animatedWall = null
         releaseWallPlayer()
+        try { homeAmbientPlayer?.stop() } catch (_: Throwable) {}
+        homeAmbientPlayer = null
         super.onDestroy()
     }
 

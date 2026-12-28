@@ -4,18 +4,26 @@ import android.app.Activity
 import android.app.Dialog
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.media.MediaPlayer
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.VideoView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.sideroca.shinian.DynamicWall
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
-import kotlin.math.max
+import java.io.File
 
 /** 全屏媒体查看：纯黑背景、单击关闭、双击 2.5×/复位、双指缩放 1–8×、单指平移、视频循环。 */
 object MediaFullscreenDialog {
@@ -26,6 +34,7 @@ object MediaFullscreenDialog {
         val content = FrameLayout(activity)
         root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         var video: VideoView? = null
+        var gifDrawable: Drawable? = null
 
         if (media.kind == MediaKind.VIDEO) {
             val vv = VideoView(activity)
@@ -47,8 +56,20 @@ object MediaFullscreenDialog {
                 setBackgroundColor(Color.BLACK)
             }
             try {
-                val bmp = BitmapFactory.decodeFile(media.source)
-                if (bmp != null) iv.setImageBitmap(bmp)
+                if (media.kind == MediaKind.GIF) {
+                    val dr = DynamicWall.decodeDrawable(File(media.source))
+                    if (dr != null) {
+                        gifDrawable = dr
+                        iv.setImageDrawable(dr)
+                        if (dr is AnimatedImageDrawable) {
+                            dr.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                            dr.start()
+                        }
+                    }
+                } else {
+                    val bmp = BitmapFactory.decodeFile(media.source)
+                    if (bmp != null) iv.setImageBitmap(bmp)
+                }
             } catch (_: Throwable) {
             }
             content.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -109,11 +130,30 @@ object MediaFullscreenDialog {
         content.children().forEach { it.setOnTouchListener(touchListener) }
 
         dialog.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.BLACK))
+            decorView.setBackgroundColor(Color.BLACK)
+            decorView.setPadding(0, 0, 0, 0)
+            addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+            addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            WindowCompat.setDecorFitsSystemWindows(this, false)
+        }
         dialog.setOnShowListener {
-            try { dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) } catch (_: Throwable) {}
+            try {
+                val w = dialog.window
+                if (w != null) {
+                    w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    w.decorView.setPadding(0, 0, 0, 0)
+                    WindowCompat.setDecorFitsSystemWindows(w, false)
+                    val ctrl = WindowInsetsControllerCompat(w, w.decorView)
+                    ctrl.hide(WindowInsetsCompat.Type.systemBars())
+                    ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } catch (_: Throwable) {}
         }
         dialog.setOnDismissListener {
             try { video?.stopPlayback() } catch (_: Throwable) {}
+            try { (gifDrawable as? AnimatedImageDrawable)?.stop() } catch (_: Throwable) {}
             onDismiss()
         }
         dialog.show()

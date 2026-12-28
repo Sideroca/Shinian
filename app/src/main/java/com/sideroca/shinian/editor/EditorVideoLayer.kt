@@ -169,14 +169,29 @@ class EditorVideoLayer(
     private val holders = LinkedHashMap<BlockId, Holder>()
     private val mutedIds = HashSet<BlockId>()
     private var order: List<BlockId> = emptyList()
+    private var preferredSoundId: BlockId? = null
     private var resumed = true
 
     fun isMuted(id: BlockId): Boolean = id in mutedIds
 
     fun setMuted(id: BlockId, muted: Boolean) {
-        if (muted) mutedIds.add(id) else mutedIds.remove(id)
+        if (muted) {
+            mutedIds.add(id)
+            if (preferredSoundId == id) preferredSoundId = null
+        } else {
+            mutedIds.remove(id)
+            // 用户手动取消静音：该视频抢占声音名额（排在分配顺序最前），其余超限视频自动静音。
+            preferredSoundId = id
+        }
         holders[id]?.applyMuted(muted)
         enforceLimits()
+    }
+
+    fun isAudible(id: BlockId): Boolean = holders[id]?.audibleFlag == true
+
+    fun isAutoMuted(id: BlockId): Boolean {
+        val h = holders[id] ?: return false
+        return h.wantPlaying && !h.muteFlag && !h.audibleFlag
     }
 
     /** 按设置限制同时播放/同时有声的视频数；默认播放上限 4、有声上限 1。 */
@@ -184,8 +199,10 @@ class EditorVideoLayer(
         if (holders.isEmpty()) return
         val maxPlay = try { Settings.videoPlayLimit() } catch (_: Throwable) { 4 }.coerceAtLeast(1)
         val maxSound = try { Settings.videoSoundLimit() } catch (_: Throwable) { 1 }.coerceAtLeast(0)
-        val ids = if (order.isNotEmpty()) order.filter { holders.containsKey(it) } + holders.keys.filter { it !in order }
+        val base = if (order.isNotEmpty()) order.filter { holders.containsKey(it) } + holders.keys.filter { it !in order }
         else holders.keys.toList()
+        val pref = preferredSoundId
+        val ids = if (pref != null && pref in holders) listOf(pref) + base.filter { it != pref } else base
         var playing = 0
         var sounding = 0
         for (id in ids) {

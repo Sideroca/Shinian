@@ -33,6 +33,7 @@ class CustomStyleActivity : AppCompatActivity() {
     private var bhCustomState: TextView? = null
     private var burnState: TextView? = null
     private var videoSoundState: TextView? = null
+    private var homeAudioState: TextView? = null
 
     private val pickVideoSoundIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -44,6 +45,23 @@ class CustomStyleActivity : AppCompatActivity() {
                 Settings.setVideoSoundIconPath(dest.absolutePath)
                 updateVideoSoundState()
                 Toast.makeText(this, "已应用自定义视频声音图标", Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {
+                Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val pickHomeAudioIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val dest = Settings.homeAudioIconFile(this)
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    dest.outputStream().use { out -> ins.copyTo(out) }
+                } ?: throw java.io.IOException("无法读取图片")
+                Settings.setHomeAudioIconPath(dest.absolutePath)
+                Settings.setHomeAudioIconStyle("custom")
+                updateHomeAudioState()
+                Toast.makeText(this, "已应用自定义声音图标（支持动态图）", Toast.LENGTH_SHORT).show()
             } catch (_: Throwable) {
                 Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
             }
@@ -132,6 +150,7 @@ class CustomStyleActivity : AppCompatActivity() {
         buildCardFlipSection(findViewById(R.id.csBody))
         buildBurnSection(findViewById(R.id.csBody))
         buildVideoSoundSection(findViewById(R.id.csBody))
+        buildHomeAudioIconSection(findViewById(R.id.csBody))
         buildMediaTextGapSection(findViewById(R.id.csBody))
         buildFlowPanelBottomSection(findViewById(R.id.csBody))
         buildLineSpacingSection(findViewById(R.id.csBody))
@@ -1104,6 +1123,93 @@ class CustomStyleActivity : AppCompatActivity() {
     private fun updateVideoSoundState() {
         val custom = Settings.videoSoundIconPath().isNotEmpty()
         videoSoundState?.text = "正文视频右下角声音按钮 · 透明度 ${Settings.videoSoundButtonAlpha()}% · ${if (custom) "自定义图标" else "内置浅白听筒图标"}"
+    }
+
+    private fun updateHomeAudioState() {
+        val st = Settings.homeAudioIconStyle()
+        val label = when (st) {
+            "m2" -> "m2 耳机音波"
+            "m3" -> "m3 钢琴音符"
+            "custom" -> "自定义上传（支持 GIF/动态图）"
+            else -> "A4 扩音器（默认）"
+        }
+        homeAudioState?.text = "首页声音按钮图标 · 当前：$label"
+    }
+
+    private fun buildHomeAudioIconSection(body: LinearLayout) {
+        fun dp(v: Float) = (v * d).toInt()
+        body.addView(sectionLabel("首页声音按钮图标"))
+        val state = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cSub))
+            setPadding(0, dp(4f), 0, dp(6f))
+        }
+        homeAudioState = state
+        body.addView(state)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun chip(label: String, style: String) {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+                isClickable = true
+                setOnClickListener {
+                    if (style == "custom" && !Settings.homeAudioIconFile(this@CustomStyleActivity).exists() && !java.io.File(Settings.homeAudioIconPath()).exists()) {
+                        pickHomeAudioIcon.launch("image/*")
+                    } else {
+                        Settings.setHomeAudioIconStyle(style)
+                        if (style == "custom" && Settings.homeAudioIconPath().isBlank()) {
+                            Settings.setHomeAudioIconPath(Settings.homeAudioIconFile(this@CustomStyleActivity).absolutePath)
+                        }
+                    }
+                    refreshHomeAudioChips()
+                    updateHomeAudioState()
+                }
+            }
+            Touch.press(tv, 0.95f)
+            homeAudioChips[style] = tv
+            row.addView(tv, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8f) })
+        }
+        chip("A4 扩音器", "a4"); chip("m2 耳机", "m2"); chip("m3 钢琴", "m3"); chip("自定义", "custom")
+        body.addView(row)
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8f), 0, 0)
+        }
+        fun btn(label: String, run: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setPadding(dp(8f), dp(9f), dp(8f), dp(9f))
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener { run() }
+        }
+        row2.addView(btn("上传图标（支持动态图）…") { pickHomeAudioIcon.launch("image/*") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6f) })
+        row2.addView(btn("恢复默认 A4") {
+            Settings.setHomeAudioIconStyle("a4")
+            refreshHomeAudioChips()
+            updateHomeAudioState()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        body.addView(row2)
+        body.addView(hint("首页单击屏幕后右侧出现的声音按钮使用这个图标；A4/m2/m3 为内置可选，自定义支持 PNG/JPG/GIF/动态 WebP/APNG。已抠掉原图圆圈底，保留音波。"))
+        refreshHomeAudioChips()
+        updateHomeAudioState()
+    }
+
+    private val homeAudioChips = LinkedHashMap<String, TextView>()
+    private fun refreshHomeAudioChips() {
+        val cur = Settings.homeAudioIconStyle()
+        for ((id, tv) in homeAudioChips) {
+            val on = cur == id
+            tv.background = ContextCompat.getDrawable(this, if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+            tv.setTextColor(Themes.color(this, if (on) R.attr.cAccent else R.attr.cInk))
+        }
     }
 
     private fun buildVideoSoundSection(body: LinearLayout) {

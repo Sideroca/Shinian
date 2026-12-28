@@ -43,6 +43,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.sideroca.shinian.AiApiBridge
+import com.sideroca.shinian.BackNoteStore
 import com.sideroca.shinian.AiEditorHost
 import com.sideroca.shinian.AudioNotePlayer
 import com.sideroca.shinian.Note
@@ -62,12 +63,16 @@ import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.editor.ai.AiChatDialog
+import com.sideroca.shinian.editor.audio.AmbientAudioPlayer
+import com.sideroca.shinian.editor.audio.AmbientConfig
+import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import com.sideroca.shinian.editor.audio.AudioRecorder
 import com.sideroca.shinian.editor.panel.EditorPanelController
 import com.sideroca.shinian.editor.scene.FinalSceneActivity
 import com.sideroca.shinian.editor.ui.EditorUiKit
 import com.sideroca.shinian.editor.panel.EditorToolPanel
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 
 /**
@@ -78,6 +83,8 @@ import java.io.FileOutputStream
 class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private var noteId = -1L
+    private var backMode = false
+    private var backTitleText = ""
     private var note: Note? = null
     private lateinit var editor: ShinianEditorView
     private lateinit var titleEdit: EditText
@@ -96,6 +103,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var bgImageView: ImageView? = null
     private var aiChatDialog: AiChatDialog? = null
     private var audioRecorder: AudioRecorder? = null
+    private var gifLayer: EditorGifLayer? = null
+    private var ambientPlayer: AmbientAudioPlayer? = null
+    private var ambientConfig: AmbientConfig = AmbientConfig()
     private var bgScrimView: View? = null
     private var bgVideoView: VideoView? = null
     private var bgAnimatedDrawable: AnimatedImageDrawable? = null
@@ -127,6 +137,18 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private val dynamicVideoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) setDynamicWallpaperFromUri(uri, "video")
     }
+    private val ambientAudioPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val cfg = AmbientAudioStore.importAudio(this, noteId, uri)
+            if (cfg != null) {
+                ambientConfig = cfg
+                startAmbient(force = true)
+                android.widget.Toast.makeText(this, "氛围音乐已设置", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                android.widget.Toast.makeText(this, "音频读取失败", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     private val wallpaperCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK) {
             note?.wall = "custom"
@@ -144,12 +166,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED)
         Repo.init(this)
         noteId = intent.getLongExtra("id", -1L)
+        backMode = intent.getBooleanExtra("back", false)
         val n = Repo.byId(noteId)
         if (n == null) {
             finish()
             return
         }
         note = n
+        if (backMode) backTitleText = BackNoteStore.load(this, noteId)?.title.orEmpty()
         loadThemeColors()
         buildUi()
         loadArticle(n)
@@ -219,12 +243,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             setBackgroundColor(Color.TRANSPARENT)
             isSingleLine = true
             setPadding(dp(4f), 0, dp(4f), 0)
-            setText(note?.title ?: "")
+            setText(if (backMode) backTitleText else (note?.title ?: ""))
+            hint = if (backMode) "背面标题" else "标题"
             addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, before: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
-                    note?.title = s?.toString() ?: ""
+                    if (backMode) backTitleText = s?.toString() ?: "" else note?.title = s?.toString() ?: ""
                     scheduleSave()
                 }
             })
@@ -337,7 +362,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         editorHost.addView(editor, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val vLayer = EditorVideoLayer(editorHost, editor)
         videoLayer = vLayer
-        editor.onLayoutChanged = { vLayer.sync() }
+        val gLayer = EditorGifLayer(editorHost, editor)
+        gifLayer = gLayer
+        ambientPlayer = AmbientAudioPlayer()
+        editor.onLayoutChanged = { vLayer.sync(); gLayer.sync() }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val selRow = LinearLayout(this).apply {
@@ -513,6 +541,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             scheduleSave()
             applyNoteWallpaper()
         }
+        act("氛围音乐（本笔记背景声）…") { showAmbientAudioMenu(anchor) }
         popup = EditorUiKit.showCard(this, anchor, box)
     }
 
@@ -563,11 +592,16 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun insertPickedImage(uri: Uri) {
         try {
             val dir = File(filesDir, "media").apply { mkdirs() }
-            val file = File(dir, "img_${System.nanoTime()}.img")
+            val mime = contentResolver.getType(uri)?.lowercase() ?: ""
+            val fileTmp = File(dir, "img_${System.nanoTime()}.img")
             val input = contentResolver.openInputStream(uri) ?: return
             input.use { inp ->
-                FileOutputStream(file).use { out -> inp.copyTo(out) }
+                FileOutputStream(fileTmp).use { out -> inp.copyTo(out) }
             }
+            val head = ByteArray(6)
+            try { FileInputStream(fileTmp).use { it.read(head) } } catch (_: Throwable) {}
+            val isGif = mime == "image/gif" || (head.size >= 4 && String(head, 0, 3) == "GIF")
+            val file = if (isGif) File(dir, "gif_${System.nanoTime()}.gif").also { fileTmp.renameTo(it) } else fileTmp
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, opts)
             val bw = opts.outWidth
@@ -582,10 +616,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val x = ((cw - width) / 2f).coerceAtLeast(0f)
             val y = editor.insertionY()
             val id = BlockId("m_${System.nanoTime()}")
-            val media = MediaBlock(id, MediaKind.IMAGE, file.absolutePath)
+            val media = MediaBlock(id, if (isGif) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
             val pl = MediaPlacement(0, x, y, width, height)
             if (editor.insertMediaAtCaret(media, pl)) {
-                android.widget.Toast.makeText(this, "已插入图片", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, if (isGif) "已插入动态图" else "已插入图片", android.widget.Toast.LENGTH_SHORT).show()
             } else {
                 android.widget.Toast.makeText(this, "插入失败", android.widget.Toast.LENGTH_SHORT).show()
             }
@@ -725,6 +759,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     android.widget.Toast.makeText(this, "已新建第 ${p + 1} 页", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
+            "ambient" -> showAmbientAudioMenu(panelView ?: editor)
             "ai" -> {
                 val d = AiChatDialog(
                     activity = this,
@@ -901,8 +936,63 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
+            "ambient" -> {
+                if (ambientConfig.path.isNotEmpty()) {
+                    ambientConfig = ambientConfig.copy(enabled = !ambientConfig.enabled)
+                    AmbientAudioStore.save(this, noteId, ambientConfig)
+                    if (ambientConfig.enabled) startAmbient(force = true) else ambientPlayer?.stop()
+                    android.widget.Toast.makeText(this, if (ambientConfig.enabled) "氛围音乐已开启" else "氛围音乐已关闭", android.widget.Toast.LENGTH_SHORT).show()
+                } else showAmbientAudioMenu(panelView ?: editor)
+            }
             else -> handleCustomTool(id)
         }
+    }
+
+    private fun startAmbient(force: Boolean = false) {
+        val cfg = ambientConfig
+        if (!cfg.enabled || cfg.path.isBlank() || !File(cfg.path).exists()) {
+            ambientPlayer?.stop(); return
+        }
+        val p = ambientPlayer ?: AmbientAudioPlayer().also { ambientPlayer = it }
+        if (force || p.currentPath() != cfg.path) p.play(cfg.path, cfg.volumePct) else p.resume()
+    }
+
+    private fun showAmbientAudioMenu(anchor: View) {
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "氛围音乐"))
+        val fileName = if (ambientConfig.path.isEmpty()) "未设置" else File(ambientConfig.path).name
+        val state = TextView(this).apply {
+            text = "当前：$fileName · ${if (ambientConfig.enabled) "开启" else "关闭"}"
+            textSize = 13f
+            setTextColor(themeSub)
+        }
+        box.addView(state)
+        box.addView(EditorUiKit.sliderRow(this, "音量", 0, 100, ambientConfig.volumePct, { "$it%" }) { v ->
+            ambientConfig = ambientConfig.copy(volumePct = v)
+            AmbientAudioStore.save(this, noteId, ambientConfig)
+            ambientPlayer?.setVolume(v)
+        })
+        var popup: android.widget.PopupWindow? = null
+        fun act(label: String, run: () -> Unit) {
+            box.addView(EditorUiKit.actionButton(this, label) { popup?.dismiss(); run() },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        }
+        act("选择音频文件…") { ambientAudioPicker.launch("audio/*") }
+        if (ambientConfig.path.isNotEmpty() && File(ambientConfig.path).exists()) {
+            act(if (ambientConfig.enabled) "暂停氛围音乐" else "播放氛围音乐") {
+                ambientConfig = ambientConfig.copy(enabled = !ambientConfig.enabled)
+                AmbientAudioStore.save(this, noteId, ambientConfig)
+                if (ambientConfig.enabled) startAmbient(force = true) else ambientPlayer?.stop()
+            }
+            act("移除氛围音乐") {
+                AmbientAudioStore.clear(this, noteId)
+                ambientConfig = AmbientConfig()
+                ambientPlayer?.stop()
+                android.widget.Toast.makeText(this, "已移除氛围音乐", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        box.addView(EditorUiKit.hint(this, "氛围音乐独立于笔记正文：不显示内容块，进入笔记时在后台循环播放；离开页面自动暂停。"))
+        popup = EditorUiKit.showCard(this, anchor, box)
     }
 
     private fun beginRecording() {
@@ -1006,10 +1096,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         items.add("全屏查看" to { showMediaFullscreen(blockId) })
         if (media.kind == MediaKind.VIDEO) {
             val muted = videoLayer?.isMuted(blockId) == true
-            items.add((if (muted) "取消静音" else "静音") to {
-                videoLayer?.setMuted(blockId, !muted)
-                android.widget.Toast.makeText(this, if (!muted) "已静音" else "已取消静音", android.widget.Toast.LENGTH_SHORT).show()
-            })
+            val autoMuted = videoLayer?.isAutoMuted(blockId) == true
+            items.add(
+                when {
+                    autoMuted -> "被同时有声上限自动静音（点此抢占声音）"
+                    muted -> "取消静音"
+                    else -> "静音"
+                } to {
+                    videoLayer?.setMuted(blockId, !muted)
+                    android.widget.Toast.makeText(
+                        this,
+                        if (muted) "已取消静音（优先获得声音）" else "已静音",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            )
         }
         items.add("移动（拖动）" to {
             editor.startMediaMove(blockId)
@@ -1143,18 +1244,23 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
 
     private fun loadArticle(n: Note) {
+        val sourceNote = if (backMode) {
+            val data = BackNoteStore.load(this, noteId)
+            n.copy(title = backTitleText.ifEmpty { n.title + "·背面" }, content = data?.content.orEmpty())
+        } else n
         val article = NoteArticleLoader.load(
             context = this,
-            note = n,
+            note = sourceNote,
             contentWidth = (resources.displayMetrics.widthPixels - dp(40f)).coerceAtLeast(120).toFloat(),
             baseFontPx = editor.baseFontPx,
             density = d
         )
         editor.setArticle(article)
+        ambientConfig = AmbientAudioStore.load(this, noteId)
         updateUndoButtons()
         panelController?.refresh()
         updatePageIndicator()
-        editor.post { videoLayer?.sync() }
+        editor.post { videoLayer?.sync(); gifLayer?.sync() }
     }
 
     private fun updateUndoButtons() {
@@ -1191,9 +1297,16 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         if (!dirty) return
         val n = note ?: return
         val article = editor.currentArticle() ?: return
-        ensureLegacyBackupIfNeeded(n.content)
         try {
-            n.content = ArticleCodec.encode(article)
+            val encoded = ArticleCodec.encode(article)
+            if (backMode) {
+                BackNoteStore.save(this, noteId, backTitleText, encoded)
+                Repo.byId(noteId)?.let { cur -> Repo.update(cur.copy(updatedAt = System.currentTimeMillis())) }
+                dirty = false
+                return
+            }
+            ensureLegacyBackupIfNeeded(n.content)
+            n.content = encoded
             n.updatedAt = System.currentTimeMillis()
             Repo.update(n)
             dirty = false
@@ -1544,6 +1657,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         if (audioRecorder?.isRecording == true) finishRecordingAndInsert()
         try { bgVideoView?.pause() } catch (_: Throwable) {}
         try { bgAnimatedDrawable?.stop() } catch (_: Throwable) {}
+        try { ambientPlayer?.pause() } catch (_: Throwable) {}
+        try { gifLayer?.onPause() } catch (_: Throwable) {}
         flushSave()
         AudioNotePlayer.stop()
         videoLayer?.onPause()
@@ -1553,6 +1668,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     override fun onResume() {
         super.onResume()
         videoLayer?.onResume()
+        gifLayer?.onResume()
+        startAmbient()
         try { bgVideoView?.takeIf { it.visibility == View.VISIBLE }?.start() } catch (_: Throwable) {}
         try { bgAnimatedDrawable?.takeIf { !it.isRunning }?.start() } catch (_: Throwable) {}
         AiApiBridge.attach(this)
@@ -1568,6 +1685,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         bgVideoView = null
         try { bgAnimatedDrawable?.stop() } catch (_: Throwable) {}
         bgAnimatedDrawable = null
+        gifLayer?.release()
+        gifLayer = null
+        ambientPlayer?.stop()
+        ambientPlayer = null
         videoLayer?.release()
         videoLayer = null
         super.onDestroy()

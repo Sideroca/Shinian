@@ -29,7 +29,9 @@ object CardFlipBackContent {
         val ink = Themes.color(context, R.attr.cInk)
         val sub = Themes.color(context, R.attr.cSub)
         val accent = Themes.color(context, R.attr.cAccent)
-        val title = note.title.trim().ifEmpty { "无标题" }
+        val back = BackNoteStore.load(context, note.id)
+        val title = back?.title?.trim().orEmpty().ifEmpty { note.title.trim().ifEmpty { "无标题" } }
+        val preview = BackNoteStore.preview(context, note.id).ifEmpty { "背面还空着，点击进入背面笔记" }
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -60,9 +62,9 @@ object CardFlipBackContent {
         ).apply { topMargin = dp(5f) })
 
         root.addView(TextView(context).apply {
-            text = "背面自由文本\n点击进入背面笔记"
+            text = preview + "\n点击进入背面笔记"
             textSize = 11f
-            maxLines = 2
+            maxLines = 3
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(sub)
             setLineSpacing(dp(1.5f).toFloat(), 1f)

@@ -44,6 +44,7 @@ object EditorPanelSpecs {
         PanelToolSpec("cleanup", "清理", secondary = true),
         PanelToolSpec("new_page", "新页", secondary = true),
         PanelToolSpec("ai", "AI", secondary = true),
+        PanelToolSpec("ambient", "氛围", secondary = true),
         PanelToolSpec("undo", "↶", EditorActionIds.UNDO),
         PanelToolSpec("redo", "↷", EditorActionIds.REDO)
     )

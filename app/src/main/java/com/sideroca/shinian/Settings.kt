@@ -225,8 +225,8 @@ object Settings {
         sp.edit().putInt("wall_pan_hold_ms", v.coerceIn(500, 4000)).apply()
     }
 
-    /** 触发后底部快捷滑条停留多久（毫秒，默认 2500） */
-    fun wallPanSliderMs(): Int = sp.getInt("wall_pan_slider_ms", 2500).coerceIn(500, 6000)
+    /** 单击屏幕后壁纸滑条/声音按钮停留多久（毫秒，默认 1000；可调 500–6000，步进 100） */
+    fun wallPanSliderMs(): Int = sp.getInt("wall_pan_slider_ms", 1000).coerceIn(500, 6000)
 
     fun setWallPanSliderMs(v: Int) {
         sp.edit().putInt("wall_pan_slider_ms", v.coerceIn(500, 6000)).apply()
@@ -705,6 +705,13 @@ object Settings {
     fun setVideoSoundIconPath(v: String) { sp.edit().putString("video_sound_icon_path", v).apply() }
 
     fun videoSoundIconFile(c: Context): File = File(c.filesDir, "video_sound_icon.png")
+
+    /** 首页单击后出现的声音按钮图标：a4 / m2 / m3 / custom（用户上传，支持 GIF/动态图）。 */
+    fun homeAudioIconStyle(): String = sp.getString("home_audio_icon_style", "a4") ?: "a4"
+    fun setHomeAudioIconStyle(v: String) = sp.edit().putString("home_audio_icon_style", v).apply()
+    fun homeAudioIconPath(): String = sp.getString("home_audio_icon_path", "") ?: ""
+    fun setHomeAudioIconPath(v: String) = sp.edit().putString("home_audio_icon_path", v).apply()
+    fun homeAudioIconFile(c: Context): File = File(c.filesDir, "home_audio_icon.img")
 
     /** 单篇笔记同时播放的视频路数上限（1–8，默认 4）。 */
     fun videoPlayLimit(): Int = sp.getInt("video_play_limit", 4).coerceIn(1, 8)

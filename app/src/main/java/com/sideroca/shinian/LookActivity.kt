@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.sideroca.shinian.editor.audio.AmbientAudioStore
+import com.sideroca.shinian.editor.audio.AmbientConfig
 import java.io.File
 
 /**
@@ -32,6 +34,17 @@ class LookActivity : AppCompatActivity() {
     private var panSpeedLabel: TextView? = null
     private var pageId: Long = -1L
     private var pageTarget = "page"
+    private var homeAmbientState: TextView? = null
+    private val pickHomeAmbient = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null && pageId > 0) {
+            val key = AmbientAudioStore.homeKey(pageId)
+            val cfg = AmbientAudioStore.importAudioKey(this, key, uri)
+            if (cfg != null) {
+                toast("首页氛围音乐已设置")
+                updateHomeAmbientState()
+            } else toast("音频读取失败")
+        }
+    }
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
@@ -205,6 +218,7 @@ class LookActivity : AppCompatActivity() {
         )
         lookBar.attach(inner)
         body.addView(wallPanSpeedEntry())
+        body.addView(homeAmbientEntry())
 
         // 配色主题入口放在卡片浓度滑杆下方
         body.addView(entry("配色主题 · 64 套", R.attr.cAccent) {
@@ -449,6 +463,107 @@ class LookActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun updateHomeAmbientState() {
+        if (pageId <= 0) return
+        val cfg = AmbientAudioStore.loadKey(this, AmbientAudioStore.homeKey(pageId))
+        val label = when {
+            cfg.path.isBlank() -> "未设置"
+            !File(cfg.path).exists() -> "文件缺失"
+            !cfg.enabled -> "已暂停 · ${File(cfg.path).name}"
+            else -> "播放中 · ${File(cfg.path).name}"
+        }
+        homeAmbientState?.text = "首页氛围音乐（当前页）· $label"
+    }
+
+    private fun homeAmbientEntry(): LinearLayout {
+        val tv = entry("首页氛围音乐（当前页）…", R.attr.cInk) { showHomeAmbientDialog() }
+        homeAmbientState = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+            setPadding(0, 0, 0, dp(2f))
+        }
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(tv); wrap.addView(homeAmbientState)
+        updateHomeAmbientState()
+        return wrap
+    }
+
+    private fun showHomeAmbientDialog() {
+        if (pageId <= 0) return
+        val key = AmbientAudioStore.homeKey(pageId)
+        var cfg = AmbientAudioStore.loadKey(this, key)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
+        }
+        val status = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+        }
+        fun refresh() {
+            status.text = if (cfg.path.isBlank()) "当前：未设置（不在首页显示任何媒体块，只播放声音）"
+            else "当前：${File(cfg.path).name} · ${if (cfg.enabled) "开启" else "关闭"} · 音量 ${cfg.volumePct}%"
+        }
+        val volLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+            text = "音量 · ${cfg.volumePct}%"
+        }
+        val volBar = android.widget.SeekBar(this).apply {
+            max = 100; progress = cfg.volumePct
+        }
+        volBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                cfg = cfg.copy(volumePct = progress)
+                volLabel.text = "音量 · $progress%"
+                AmbientAudioStore.saveKey(this@LookActivity, key, cfg)
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        box.addView(status)
+        box.addView(volLabel)
+        box.addView(volBar)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun b(label: String, run: () -> Unit): TextView = TextView(this).apply {
+            text = label; textSize = 12.5f; gravity = Gravity.CENTER
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+            background = ContextCompat.getDrawable(this@LookActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener { run() }
+        }
+        row.addView(b(if (cfg.enabled) "暂停" else "启用") {
+            cfg = cfg.copy(enabled = !cfg.enabled)
+            AmbientAudioStore.saveKey(this, key, cfg)
+            refresh(); updateHomeAmbientState()
+        })
+        row.addView(b("选择音频…") {
+            pickHomeAmbient.launch("audio/*")
+            refresh()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        row.addView(b("移除") {
+            AmbientAudioStore.clearKey(this, key)
+            cfg = AmbientConfig()
+            refresh(); updateHomeAmbientState()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
+        box.addView(TextView(this).apply {
+            text = "首页每页可单独设置一条氛围音频；不占卡片、不显示媒体块，进入首页循环播放，离开暂停。"
+            textSize = 11.5f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
+            setPadding(0, dp(8f), 0, 0)
+        })
+        refresh()
+        AlertDialog.Builder(this)
+            .setTitle("首页氛围音乐（当前页）")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("完成") { _, _ -> updateHomeAmbientState() }
+            .show()
+    }
+
+    private fun testDummyHomeAmbientEntryUnused() {}
     // ───────────────────────── 壁纸边缘慢速平移 ─────────────────────────
 
     private fun wallPanSpeedEntry(): TextView {
@@ -556,7 +671,7 @@ class LookActivity : AppCompatActivity() {
         }) { updatePanSpeedLabel() }
 
         wrap.addView(TextView(this).apply {
-            text = "在首页空白处按住屏幕左/右边缘达到触发时间后，壁纸会慢慢露出横图两侧，笔记和卡片不动；同时页面按钮上方会出现一条很淡的临时滑条，可左右拖动快速定位，松手后停留设定时间自动消失。0 = 关闭边缘自动平移。"
+            text = "首页空白处单击屏幕：如果当前壁纸确实有横向可移动内容，底部会出现一条临时滑条，左右拖动可调整壁纸位置；有可见卡片视频时右侧同时出现声音按钮，点一下静音/恢复。滑条和声音按钮停留设定时间后自动消失。原边缘长按平移仍保留：按住屏幕左/右边缘达到触发时间后，壁纸会慢慢露出横图两侧。0 = 关闭边缘自动平移。"
             textSize = 11.5f
             setTextColor(sub)
             setPadding(0, dp(8f), 0, dp(4f))
