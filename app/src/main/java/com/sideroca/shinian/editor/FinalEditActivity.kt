@@ -9,6 +9,7 @@ import android.media.MediaMetadataRetriever
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -19,6 +20,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.VideoView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -221,7 +223,8 @@ class FinalEditActivity : AppCompatActivity() {
                 panelController?.refresh()
                 refreshSelectionBar()
             }
-            onMediaTap = { id, _ -> showMediaCard(id) }
+            onMediaTap = { id, _ -> showMediaFullscreen(id) }
+            onMediaLongPress = { id, _ -> showMediaCard(id) }
             onInlineObjectTap = { bid, obj -> handleInlineObjectTap(bid, obj) }
         }
         val editorHost = FrameLayout(this)
@@ -671,25 +674,76 @@ class FinalEditActivity : AppCompatActivity() {
         if (!still) AudioNotePlayer.stop()
     }
 
+    private fun showMediaFullscreen(blockId: BlockId) {
+        val s = editor.currentSession() ?: return
+        val media = s.article.blocks[blockId] as? MediaBlock ?: return
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        var vv: VideoView? = null
+        if (media.kind == MediaKind.VIDEO) {
+            val video = VideoView(this)
+            vv = video
+            root.addView(video, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            video.setOnPreparedListener { mp: MediaPlayer ->
+                mp.isLooping = true
+                mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+                video.start()
+            }
+            video.setOnErrorListener { _, _, _ ->
+                dialog.dismiss()
+                true
+            }
+            video.setOnClickListener { dialog.dismiss() }
+            try { video.setVideoPath(media.source) } catch (_: Throwable) { dialog.dismiss(); return }
+        } else {
+            val iv = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setBackgroundColor(Color.BLACK)
+                setOnClickListener { dialog.dismiss() }
+            }
+            try {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
+                val bmp = BitmapFactory.decodeFile(media.source, opts)
+                if (bmp != null) iv.setImageBitmap(bmp)
+            } catch (_: Throwable) {
+            }
+            root.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        dialog.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        dialog.setOnShowListener {
+            try {
+                dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            } catch (_: Throwable) {
+            }
+        }
+        dialog.setOnDismissListener {
+            try { vv?.stopPlayback() } catch (_: Throwable) {}
+            videoLayer?.onResume()
+        }
+        videoLayer?.onPause()
+        dialog.show()
+    }
+
     private fun showMediaCard(blockId: BlockId) {
         val s = editor.currentSession() ?: return
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
         val pl = s.article.mediaPlacements[blockId] ?: return
-        val actions = arrayOf("移动（拖动）", "旋转 90°", "切换形状（矩形/圆角/圆形）", "调整大小（面积）", "删除")
+        val actions = arrayOf("全屏查看", "移动（拖动）", "旋转 90°", "切换形状（矩形/圆角/圆形）", "调整大小（面积）", "删除")
         AlertDialog.Builder(this)
             .setTitle(if (media.kind == MediaKind.VIDEO) "视频" else "图片")
             .setItems(actions) { _, which ->
                 when (which) {
-                    0 -> {
+                    0 -> showMediaFullscreen(blockId)
+                    1 -> {
                         editor.startMediaMove(blockId)
                         android.widget.Toast.makeText(this, "按住媒体拖动改位置，点空白结束", android.widget.Toast.LENGTH_SHORT).show()
                     }
-                    1 -> {
+                    2 -> {
                         if (s.updateMediaPlacement(blockId) { it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) }) {
                             editor.notifyDocumentMutated()
                         }
                     }
-                    2 -> {
+                    3 -> {
                         val next = when (pl.shape) {
                             com.sideroca.shinian.core.model.MediaShape.RECT ->
                                 com.sideroca.shinian.core.model.MediaShape.ROUND
@@ -703,8 +757,8 @@ class FinalEditActivity : AppCompatActivity() {
                             editor.notifyDocumentMutated()
                         }
                     }
-                    3 -> showResizeMediaDialog(blockId)
-                    4 -> {
+                    4 -> showResizeMediaDialog(blockId)
+                    5 -> {
                         if (s.deleteMediaBlock(blockId)) editor.notifyDocumentMutated()
                     }
                 }

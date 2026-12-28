@@ -69,6 +69,7 @@ class ShinianEditorView @JvmOverloads constructor(
     var onArticleChanged: ((Article) -> Unit)? = null
     var onCaretChanged: ((com.sideroca.shinian.core.layout.CaretPosition?) -> Unit)? = null
     var onMediaTap: ((BlockId, MediaPlacement) -> Unit)? = null
+    var onMediaLongPress: ((BlockId, MediaPlacement) -> Unit)? = null
     var onInlineObjectTap: ((BlockId, InlineObject) -> Unit)? = null
     /** 页面/媒体几何变化（含媒体拖动、字体/宽度变化）时通知外部媒体覆盖层重排。 */
     var onLayoutChanged: (() -> Unit)? = null
@@ -104,6 +105,8 @@ class ShinianEditorView @JvmOverloads constructor(
     private var draggingMedia: BlockId? = null
     private var mediaDragStartX = 0f
     private var mediaDragStartY = 0f
+    private var pressedMediaId: BlockId? = null
+    private var mediaLongFired = false
     private val longPressHandler = Handler(Looper.getMainLooper())
     private var longPressRunnable: Runnable? = null
 
@@ -440,6 +443,8 @@ class ShinianEditorView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y
                 longPressSelecting = false
+                pressedMediaId = null
+                mediaLongFired = false
                 draggingHandle = 0
                 fixedSelectionCaret = null
                 longPressAnchor = null
@@ -462,6 +467,21 @@ class ShinianEditorView @JvmOverloads constructor(
                                 return true
                             }
                         }
+                    }
+                    val mediaHit = p.hitTest(lx, ly) as? PageHit.Media
+                    if (mediaHit != null) {
+                        pressedMediaId = mediaHit.blockId
+                        mediaLongFired = false
+                        val med = mediaHit
+                        val rr = Runnable {
+                            if (pressedMediaId == med.blockId && draggingMedia == null) {
+                                mediaLongFired = true
+                                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onMediaLongPress?.invoke(med.blockId, med.placement)
+                            }
+                        }
+                        longPressRunnable = rr
+                        longPressHandler.postDelayed(rr, 420L)
                     }
                     val handles = SelectionHandles.resolve(s.article, p, s.selectionAnchor, s.caret)
                     if (handles != null) {
@@ -536,12 +556,20 @@ class ShinianEditorView @JvmOverloads constructor(
                 }
                 if (kotlin.math.abs(event.x - downX) > touchSlop || kotlin.math.abs(event.y - downY) > touchSlop) {
                     cancelSelectionLongPress()
+                    pressedMediaId = null
                     parent?.requestDisallowInterceptTouchEvent(false)
                 }
                 return true
             }
             MotionEvent.ACTION_UP -> {
                 cancelSelectionLongPress()
+                if (mediaLongFired) {
+                    mediaLongFired = false
+                    pressedMediaId = null
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+                pressedMediaId = null
                 val dmUp = draggingMedia
                 if (dmUp != null) {
                     draggingMedia = null
@@ -620,6 +648,8 @@ class ShinianEditorView @JvmOverloads constructor(
                     invalidate()
                 }
                 longPressSelecting = false
+                pressedMediaId = null
+                mediaLongFired = false
                 draggingHandle = 0
                 fixedSelectionCaret = null
                 longPressAnchor = null
