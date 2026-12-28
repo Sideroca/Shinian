@@ -265,7 +265,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             setImageResource(R.drawable.ic_undo)
             setColorFilter(themeInk)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            setBackgroundResource(R.drawable.bg_history_btn)
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             setOnClickListener {
                 if (editor.undo()) updateUndoButtons()
             }
@@ -274,7 +275,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             setImageResource(R.drawable.ic_redo)
             setColorFilter(themeInk)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            setBackgroundResource(R.drawable.bg_history_btn)
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             setOnClickListener {
                 if (editor.redo()) updateUndoButtons()
             }
