@@ -985,41 +985,43 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val s = editor.currentSession() ?: return
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
         val pl = s.article.mediaPlacements[blockId] ?: return
-        val actions = arrayOf("全屏查看", "移动（拖动）", "旋转 90°", "切换形状（矩形/圆角/圆形）", "调整大小（面积）", "删除")
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add("全屏查看" to { showMediaFullscreen(blockId) })
+        if (media.kind == MediaKind.VIDEO) {
+            val muted = videoLayer?.isMuted(blockId) == true
+            items.add((if (muted) "取消静音" else "静音") to {
+                videoLayer?.setMuted(blockId, !muted)
+                android.widget.Toast.makeText(this, if (!muted) "已静音" else "已取消静音", android.widget.Toast.LENGTH_SHORT).show()
+            })
+        }
+        items.add("移动（拖动）" to {
+            editor.startMediaMove(blockId)
+            android.widget.Toast.makeText(this, "按住媒体拖动改位置，点空白结束", android.widget.Toast.LENGTH_SHORT).show()
+        })
+        items.add("旋转 90°" to {
+            if (s.updateMediaPlacement(blockId) { it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) }) {
+                editor.notifyDocumentMutated()
+            }
+        })
+        items.add("切换形状（矩形/圆角/圆形）" to {
+            val next = when (pl.shape) {
+                com.sideroca.shinian.core.model.MediaShape.RECT -> com.sideroca.shinian.core.model.MediaShape.ROUND
+                com.sideroca.shinian.core.model.MediaShape.ROUND -> com.sideroca.shinian.core.model.MediaShape.CIRCLE
+                else -> com.sideroca.shinian.core.model.MediaShape.RECT
+            }
+            if (s.updateMediaPlacement(blockId) {
+                    it.copy(shape = next, cornerRadius = if (next == com.sideroca.shinian.core.model.MediaShape.ROUND) 14f * d else 0f)
+                }) {
+                editor.notifyDocumentMutated()
+            }
+        })
+        items.add("调整大小（面积）" to { showResizeMediaDialog(blockId) })
+        items.add("删除" to {
+            if (s.deleteMediaBlock(blockId)) editor.notifyDocumentMutated()
+        })
         AlertDialog.Builder(this)
             .setTitle(if (media.kind == MediaKind.VIDEO) "视频" else "图片")
-            .setItems(actions) { _, which ->
-                when (which) {
-                    0 -> showMediaFullscreen(blockId)
-                    1 -> {
-                        editor.startMediaMove(blockId)
-                        android.widget.Toast.makeText(this, "按住媒体拖动改位置，点空白结束", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    2 -> {
-                        if (s.updateMediaPlacement(blockId) { it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) }) {
-                            editor.notifyDocumentMutated()
-                        }
-                    }
-                    3 -> {
-                        val next = when (pl.shape) {
-                            com.sideroca.shinian.core.model.MediaShape.RECT ->
-                                com.sideroca.shinian.core.model.MediaShape.ROUND
-                            com.sideroca.shinian.core.model.MediaShape.ROUND ->
-                                com.sideroca.shinian.core.model.MediaShape.CIRCLE
-                            else -> com.sideroca.shinian.core.model.MediaShape.RECT
-                        }
-                        if (s.updateMediaPlacement(blockId) {
-                                it.copy(shape = next, cornerRadius = if (next == com.sideroca.shinian.core.model.MediaShape.ROUND) 14f * d else 0f)
-                            }) {
-                            editor.notifyDocumentMutated()
-                        }
-                    }
-                    4 -> showResizeMediaDialog(blockId)
-                    5 -> {
-                        if (s.deleteMediaBlock(blockId)) editor.notifyDocumentMutated()
-                    }
-                }
-            }
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .show()
     }
 

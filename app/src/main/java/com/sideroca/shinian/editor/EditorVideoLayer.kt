@@ -34,6 +34,7 @@ class EditorVideoLayer(
         var prepared = false
         var wantPlaying = true
         var released = false
+        var muteFlag = false
         private var appliedShape: MediaShape? = null
         private var appliedRadius = -1f
 
@@ -99,6 +100,7 @@ class EditorVideoLayer(
                 mp.setSurface(surface)
                 mp.setOnPreparedListener {
                     prepared = true
+                    try { it.setVolume(if (muteFlag) 0f else 1f, if (muteFlag) 0f else 1f) } catch (_: Throwable) {}
                     if (wantPlaying && !released) {
                         try { it.start() } catch (_: Throwable) {}
                     }
@@ -112,6 +114,15 @@ class EditorVideoLayer(
                 view.alpha = 0f
                 releasePlayer()
             }
+        }
+
+        fun applyMuted(m: Boolean) {
+            muteFlag = m
+            val mp = player ?: return
+            try {
+                val v = if (m) 0f else 1f
+                mp.setVolume(v, v)
+            } catch (_: Throwable) {}
         }
 
         fun setPlaying(play: Boolean) {
@@ -142,7 +153,15 @@ class EditorVideoLayer(
     }
 
     private val holders = LinkedHashMap<BlockId, Holder>()
+    private val mutedIds = HashSet<BlockId>()
     private var resumed = true
+
+    fun isMuted(id: BlockId): Boolean = id in mutedIds
+
+    fun setMuted(id: BlockId, muted: Boolean) {
+        if (muted) mutedIds.add(id) else mutedIds.remove(id)
+        holders[id]?.applyMuted(muted)
+    }
 
     fun sync() {
         val specs = editor.mediaOverlaySpecs()
@@ -182,6 +201,7 @@ class EditorVideoLayer(
                 override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
             }
             holder.wantPlaying = resumed
+            holder.muteFlag = spec.blockId in mutedIds
             holders[spec.blockId] = holder
             val lp = FrameLayout.LayoutParams(1, 1).apply { gravity = Gravity.TOP or Gravity.START }
             host.addView(tv, lp)

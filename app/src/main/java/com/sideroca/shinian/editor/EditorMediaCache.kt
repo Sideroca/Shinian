@@ -2,6 +2,7 @@ package com.sideroca.shinian.editor
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.util.LruCache
 import com.sideroca.shinian.core.model.MediaBlock
@@ -70,23 +71,36 @@ class EditorMediaCache(private val maxBytes: Int = 24 * 1024 * 1024) {
         return bmp
     }
 
+    private fun rotateByMetadata(bmp: Bitmap, degrees: Int): Bitmap {
+        val d = ((degrees % 360) + 360) % 360
+        if (d == 0) return bmp
+        return try {
+            val m = Matrix()
+            m.postRotate(d.toFloat())
+            val out = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            if (out !== bmp) bmp.recycle()
+            out
+        } catch (_: Throwable) {
+            bmp
+        }
+    }
+
     private fun loadVideoFrame(path: String, targetW: Int): Bitmap? {
         var mmr: MediaMetadataRetriever? = null
         try {
             mmr = MediaMetadataRetriever()
             mmr.setDataSource(path)
-            val frame = mmr.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            val rawFrame = mmr.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: mmr.frameAtTime
                 ?: return null
-            val fm = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
-            val fh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-            if (fm != null && fh != null && fm > 0 && fh > 0 && frame.width > targetW * 2) {
-                val nh = max(1, (frame.height.toFloat() * targetW / frame.width).toInt())
-                val scaled = Bitmap.createScaledBitmap(frame, targetW, nh, true)
-                if (scaled !== frame) frame.recycle()
+            val rotated = rotateByMetadata(rawFrame, mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0)
+            if (rotated.width > targetW * 2) {
+                val nh = max(1, (rotated.height.toFloat() * targetW / rotated.width).toInt())
+                val scaled = Bitmap.createScaledBitmap(rotated, targetW, nh, true)
+                if (scaled !== rotated) rotated.recycle()
                 return scaled
             }
-            return frame
+            return rotated
         } finally {
             try { mmr?.release() } catch (_: Throwable) {}
         }
