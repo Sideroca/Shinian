@@ -38,9 +38,11 @@ object EditorUiKit {
     fun color(ctx: Context, attr: Int, fallback: Int): Int =
         try { Themes.color(ctx, attr) } catch (_: Throwable) { fallback }
 
-    fun ink(ctx: Context): Int = color(ctx, R.attr.cInk, 0xFF23201A.toInt())
-    fun sub(ctx: Context): Int = color(ctx, R.attr.cSub, 0xFF888888.toInt())
-    fun accent(ctx: Context): Int = color(ctx, R.attr.cAccent, 0xFF2B6FD6.toInt())
+    fun ink(ctx: Context): Int = SkinStore.resolveColor(ctx, "text", color(ctx, R.attr.cInk, 0xFF23201A.toInt()))
+    fun sub(ctx: Context): Int = SkinStore.resolveColor(ctx, "subText", color(ctx, R.attr.cSub, 0xFF888888.toInt()))
+    fun accent(ctx: Context): Int = SkinStore.resolveColor(ctx, "accent", color(ctx, R.attr.cAccent, 0xFF2B6FD6.toInt()))
+    fun panel(ctx: Context): Int = SkinStore.resolveColor(ctx, "panelBg", color(ctx, R.attr.cPanel, 0xFFF7F4EC.toInt()))
+    fun cardStroke(ctx: Context): Int = SkinStore.resolveColor(ctx, "cardStroke", color(ctx, R.attr.cLine, 0xFFE6DDC6.toInt()))
 
     /** 旧版卡片内容容器（统一内边距與纵向排列）。 */
     fun box(ctx: Context): LinearLayout = LinearLayout(ctx).apply {

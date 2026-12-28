@@ -857,11 +857,19 @@ object Settings {
             .apply()
     }
 
+    fun setThemeExtraColors(colors: Map<String, Int>) {
+        val ed = sp.edit()
+        for ((k, v) in colors) ed.putInt("theme_$k", v)
+        ed.apply()
+    }
+
     fun clearTheme() {
         sp.edit()
             .remove("theme_id").remove("theme_bg").remove("theme_card")
             .remove("theme_accent").remove("theme_ink").remove("theme_sub")
-            .remove("theme_line").remove("theme_panel").apply()
+            .remove("theme_line").remove("theme_panel")
+            .remove("theme_panelText").remove("theme_panelSub")
+            .remove("theme_barBg").remove("theme_barText").apply()
     }
 
     private fun themeActive(): Boolean = themeId().isNotEmpty()

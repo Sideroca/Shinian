@@ -19,9 +19,15 @@ object Themes {
         val section: String,
         val sectionLabel: String,
         val isDark: Boolean,
-        val colors: Map<String, Int>
+        val colors: Map<String, Int>,
+        val group: String = "",
+        val shape: Map<String, Float> = emptyMap(),
+        val effects: Map<String, Boolean> = emptyMap(),
+        val alphaClean: Boolean = false
     ) {
         fun color(key: String, fallback: Int = 0xFF000000.toInt()): Int = colors[key] ?: fallback
+        fun shape(key: String, fallback: Float): Float = shape[key] ?: fallback
+        fun effect(key: String, fallback: Boolean = false): Boolean = effects[key] ?: fallback
     }
 
     private var cached: List<Palette>? = null
@@ -48,6 +54,14 @@ object Themes {
                     } catch (t: Throwable) {
                     }
                 }
+                val shapeMap = HashMap<String, Float>()
+                o.optJSONObject("shape")?.let { sh ->
+                    for (k in sh.keys()) shapeMap[k] = sh.optDouble(k, 0.0).toFloat()
+                }
+                val effectMap = HashMap<String, Boolean>()
+                o.optJSONObject("effects")?.let { ef ->
+                    for (k in ef.keys()) effectMap[k] = ef.optBoolean(k, false)
+                }
                 out.add(
                     Palette(
                         id = o.optString("id"),
@@ -55,7 +69,11 @@ object Themes {
                         section = o.optString("section"),
                         sectionLabel = o.optString("sectionLabel"),
                         isDark = o.optBoolean("isDark", false),
-                        colors = map
+                        colors = map,
+                        group = o.optString("group", ""),
+                        shape = shapeMap,
+                        effects = effectMap,
+                        alphaClean = o.optBoolean("alphaClean", false)
                     )
                 )
             }
@@ -146,15 +164,26 @@ object Themes {
         val ratio = if (p.isDark) 0.10f else 0.07f
         val card = blend(p.color("card", 0xFFFFFDF7.toInt()), accent, ratio)
         val panel = blend(p.color("panelBg", p.color("card", 0xFFFBF8F0.toInt())), accent, ratio)
+        val ink = p.color("text", 0xFF23201A.toInt())
+        val sub = p.color("subText", 0xFF8D8370.toInt())
         Settings.setThemePalette(
             id = p.id,
             bg = p.color("bg", 0xFFF6F2E8.toInt()),
             card = card,
             accent = accent,
-            ink = p.color("text", 0xFF23201A.toInt()),
-            sub = p.color("subText", 0xFF8D8370.toInt()),
+            ink = ink,
+            sub = sub,
             line = p.color("cardStroke", 0xFFE6DDC6.toInt()),
             panel = panel
+        )
+        // 完整 11 语义色槽：面板/底栏色也跟随主题，供新 UI 皮肤解析器使用
+        Settings.setThemeExtraColors(
+            mapOf(
+                "panelText" to p.color("panelText", ink),
+                "panelSub" to p.color("panelSub", sub),
+                "barBg" to p.color("barBg", panel),
+                "barText" to p.color("barText", ink)
+            )
         )
         version++
     }
