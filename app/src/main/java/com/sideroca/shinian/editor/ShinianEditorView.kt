@@ -2,6 +2,7 @@ package com.sideroca.shinian.editor
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Handler
@@ -26,6 +27,7 @@ import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaPlacement
 import kotlin.math.max
 
@@ -57,6 +59,8 @@ class ShinianEditorView @JvmOverloads constructor(
     var onMediaTap: ((BlockId, MediaPlacement) -> Unit)? = null
     /** 选区/光标变化后给面板刷新状态用。 */
     var onSelectionChanged: (() -> Unit)? = null
+    /** 图片/视频帧提供者；由页面层注入缓存，渲染器本身不碰文件/解码。 */
+    var mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null
 
     private val density = resources.displayMetrics.density
     private val basePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -238,9 +242,45 @@ class ShinianEditorView @JvmOverloads constructor(
             theme = theme(),
             composingText = composingText,
             caretVisible = caretVisible,
-            isFocused = isFocused
+            isFocused = isFocused,
+            mediaBitmapProvider = mediaBitmapProvider
         )
         canvas.restore()
+    }
+
+    /** 插入媒体时取光标当前所在页/高度；虚拟光标按虚拟行顶。 */
+    fun insertionY(): Float {
+        val p = buildPageIfNeeded()
+        val s = editorSession
+        val pos = s?.caret
+        if (p != null && pos != null) {
+            p.resolveCaret(pos)?.let { return it.top }
+        }
+        return 0f
+    }
+
+    fun contentWidthForMedia(): Float = contentWidthPx()
+
+    /** 在光标处插入固定媒体（把当前文字块切成前后两段并分到独立文字流）。 */
+    fun insertMediaAtCaret(media: MediaBlock, placement: MediaPlacement): Boolean {
+        val s = editorSession ?: return false
+        val ok = s.insertMedia(
+            media = media,
+            placement = placement,
+            contentWidth = contentWidthPx(),
+            minTextWidth = baseFontPx * 0.7f,
+            mediaGap = 3f * density
+        )
+        if (ok) {
+            invalidatePageCache()
+            resetBlink()
+            requestLayout()
+            invalidate()
+            onArticleChanged?.invoke(s.article)
+            onCaretChanged?.invoke(s.caret)
+            onSelectionChanged?.invoke()
+        }
+        return ok
     }
 
     private fun cancelSelectionLongPress() {

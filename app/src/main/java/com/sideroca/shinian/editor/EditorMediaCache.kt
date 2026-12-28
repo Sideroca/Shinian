@@ -1,0 +1,94 @@
+package com.sideroca.shinian.editor
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.util.LruCache
+import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaKind
+import com.sideroca.shinian.core.model.MediaPlacement
+import java.io.File
+import kotlin.math.max
+
+/**
+ * 编辑页媒体缓存：图片/GIF 取首帧、视频取代表帧作为页内画面。
+ * 实时视频播放层以后独立接入；这里先保证媒体不再只是灰块，且绘制不反复解码。
+ */
+class EditorMediaCache(private val maxBytes: Int = 24 * 1024 * 1024) {
+    private val cache = object : LruCache<String, Bitmap>(maxBytes) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+    private val failed = HashSet<String>()
+
+    fun bitmapFor(block: MediaBlock, placement: MediaPlacement): Bitmap? {
+        if (block.kind == MediaKind.AUDIO) return null
+        val source = block.source
+        if (source.isBlank() || !File(source).exists()) return null
+        val targetW = placement.width.coerceIn(16f, 4096f).toInt()
+        val key = "${block.kind.name}|$source|$targetW|${placement.rotationDeg.toInt()}"
+        cache.get(key)?.let { return it }
+        if (key in failed) return null
+        val bmp = try {
+            when (block.kind) {
+                MediaKind.VIDEO -> loadVideoFrame(source, targetW)
+                MediaKind.IMAGE, MediaKind.GIF -> loadImage(source, targetW)
+                MediaKind.AUDIO -> null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+        if (bmp == null) {
+            if (failed.size > 256) failed.clear()
+            failed.add(key)
+            return null
+        }
+        cache.put(key, bmp)
+        return bmp
+    }
+
+    private fun loadImage(path: String, targetW: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0) return null
+        var sample = 1
+        while (w / (sample * 2) >= targetW && sample < 16) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bmp = BitmapFactory.decodeFile(path, opts) ?: return null
+        // 解码后仍比目标大很多时缩到目标宽度附近，避免长图文占内存。
+        if (bmp.width > targetW * 2) {
+            val nw = targetW
+            val nh = max(1, (bmp.height.toFloat() * nw / bmp.width).toInt())
+            val scaled = Bitmap.createScaledBitmap(bmp, nw, nh, true)
+            if (scaled !== bmp) bmp.recycle()
+            return scaled
+        }
+        return bmp
+    }
+
+    private fun loadVideoFrame(path: String, targetW: Int): Bitmap? {
+        var mmr: MediaMetadataRetriever? = null
+        try {
+            mmr = MediaMetadataRetriever()
+            mmr.setDataSource(path)
+            val frame = mmr.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: mmr.frameAtTime
+                ?: return null
+            val fm = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            val fh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            if (fm != null && fh != null && fm > 0 && fh > 0 && frame.width > targetW * 2) {
+                val nh = max(1, (frame.height.toFloat() * targetW / frame.width).toInt())
+                val scaled = Bitmap.createScaledBitmap(frame, targetW, nh, true)
+                if (scaled !== frame) frame.recycle()
+                return scaled
+            }
+            return frame
+        } finally {
+            try { mmr?.release() } catch (_: Throwable) {}
+        }
+    }
+}

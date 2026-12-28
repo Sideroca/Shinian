@@ -1,8 +1,10 @@
 package com.sideroca.shinian.editor
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.text.TextPaint
 import com.sideroca.shinian.core.edit.EditorSession
@@ -14,6 +16,7 @@ import com.sideroca.shinian.core.layout.StreamLayoutResult
 import com.sideroca.shinian.core.layout.LineBox
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.MediaShape
@@ -39,6 +42,7 @@ class EditorPageRenderer {
     private val objectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val quoteBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     fun draw(
         canvas: Canvas,
@@ -48,13 +52,18 @@ class EditorPageRenderer {
         theme: EditorRenderTheme,
         composingText: String,
         caretVisible: Boolean,
-        isFocused: Boolean
+        isFocused: Boolean,
+        mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null
     ) {
         val d = theme.density
         // 选区背景先画（在文字下方）
         drawSelection(canvas, article, page, session, theme)
         // 媒体固定空间对象
-        for (pm in page.media) drawMediaPlaceholder(canvas, article, pm.blockId, pm.placement, theme)
+        for (pm in page.media) {
+            val mediaBlock = article.blocks[pm.blockId] as? MediaBlock
+            val bmp = mediaBlock?.let { m -> mediaBitmapProvider?.invoke(m, pm.placement) }
+            drawMedia(canvas, article, pm.blockId, pm.placement, theme, bmp)
+        }
         session.selectedMedia?.let { id ->
             val pm = page.media.firstOrNull { it.blockId == id }
             if (pm != null) {
@@ -227,12 +236,13 @@ class EditorPageRenderer {
         }
     }
 
-    private fun drawMediaPlaceholder(
+    private fun drawMedia(
         canvas: Canvas,
         article: Article,
         blockId: BlockId,
         pl: MediaPlacement,
-        theme: EditorRenderTheme
+        theme: EditorRenderTheme,
+        bitmap: Bitmap?
     ) {
         val d = theme.density
         val block = article.blocks[blockId]
@@ -243,6 +253,29 @@ class EditorPageRenderer {
         val cx = pl.x + pl.width / 2f
         val cy = pl.y + pl.height / 2f
         canvas.rotate(pl.rotationDeg, cx, cy)
+        val rect = RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+        if (bitmap != null) {
+            canvas.save()
+            when (pl.shape) {
+                MediaShape.CIRCLE -> {
+                    val p = Path()
+                    p.addOval(rect, Path.Direction.CW)
+                    canvas.clipPath(p)
+                }
+                MediaShape.ROUND -> {
+                    val p = Path()
+                    val rad = pl.cornerRadius.coerceAtLeast(0f)
+                    p.addRoundRect(rect, rad, rad, Path.Direction.CW)
+                    canvas.clipPath(p)
+                }
+                MediaShape.RECT -> canvas.clipRect(rect)
+            }
+            drawBitmapCenterCrop(canvas, bitmap, rect)
+            canvas.restore()
+            canvas.drawRect(rect, mediaEdgePaint)
+            canvas.restore()
+            return
+        }
         when (pl.shape) {
             MediaShape.CIRCLE -> {
                 val r = minOf(pl.width, pl.height) / 2f
@@ -250,14 +283,12 @@ class EditorPageRenderer {
                 canvas.drawCircle(cx, cy, r, mediaEdgePaint)
             }
             MediaShape.ROUND -> {
-                val r = RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
-                canvas.drawRoundRect(r, pl.cornerRadius, pl.cornerRadius, mediaPaint)
-                canvas.drawRoundRect(r, pl.cornerRadius, pl.cornerRadius, mediaEdgePaint)
+                canvas.drawRoundRect(rect, pl.cornerRadius, pl.cornerRadius, mediaPaint)
+                canvas.drawRoundRect(rect, pl.cornerRadius, pl.cornerRadius, mediaEdgePaint)
             }
             MediaShape.RECT -> {
-                val r = RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
-                canvas.drawRect(r, mediaPaint)
-                canvas.drawRect(r, mediaEdgePaint)
+                canvas.drawRect(rect, mediaPaint)
+                canvas.drawRect(rect, mediaEdgePaint)
             }
         }
         val kindLabel = when ((block as? com.sideroca.shinian.core.model.MediaBlock)?.kind) {
@@ -278,6 +309,24 @@ class EditorPageRenderer {
         canvas.drawText(kindLabel, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
         textPaint.textAlign = Paint.Align.LEFT
         canvas.restore()
+    }
+
+    /** 按形状裁切后等比填满，不拉伸画面。 */
+    private fun drawBitmapCenterCrop(canvas: Canvas, bmp: Bitmap, dst: RectF) {
+        val bw = bmp.width.toFloat()
+        val bh = bmp.height.toFloat()
+        if (bw <= 0f || bh <= 0f || dst.width() <= 0f || dst.height() <= 0f) return
+        val scale = maxOf(dst.width() / bw, dst.height() / bh)
+        val srcW = dst.width() / scale
+        val srcH = dst.height() / scale
+        val left = (bw - srcW) / 2f
+        val top = (bh - srcH) / 2f
+        val src = android.graphics.Rect(
+            left.toInt(), top.toInt(),
+            (left + srcW).toInt().coerceAtMost(bmp.width),
+            (top + srcH).toInt().coerceAtMost(bmp.height)
+        )
+        canvas.drawBitmap(bmp, src, dst, bitmapPaint)
     }
 
     private fun drawComposing(canvas: Canvas, composingText: String, x: Float, top: Float, theme: EditorRenderTheme) {

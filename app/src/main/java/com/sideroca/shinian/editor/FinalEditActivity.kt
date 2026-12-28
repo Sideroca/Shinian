@@ -1,6 +1,8 @@
 package com.sideroca.shinian.editor
 
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +17,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -25,9 +29,14 @@ import com.sideroca.shinian.Repo
 import com.sideroca.shinian.core.data.ArticleCodec
 import com.sideroca.shinian.core.data.LegacyRichTextMigration
 import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaKind
+import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.editor.panel.EditorPanelController
 import com.sideroca.shinian.editor.panel.EditorToolPanel
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * 终局编辑器页面（新架构入口）。
@@ -48,6 +57,10 @@ class FinalEditActivity : AppCompatActivity() {
     private var pendingSave: Runnable? = null
     private var dirty = false
     private var legacyBackedUp = false
+    private var mediaCache: EditorMediaCache? = null
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) insertPickedImage(uri)
+    }
 
     private fun dp(v: Float): Int = (v * d).toInt()
 
@@ -142,7 +155,9 @@ class FinalEditActivity : AppCompatActivity() {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
         }
+        mediaCache = EditorMediaCache()
         editor = ShinianEditorView(this).apply {
+            mediaBitmapProvider = { block, pl -> mediaCache?.bitmapFor(block, pl) }
             setPadding(dp(20f), dp(10f), dp(20f), dp(160f))
             setOnFocusChangeListener { _, _ -> }
             onArticleChanged = {
@@ -162,11 +177,51 @@ class FinalEditActivity : AppCompatActivity() {
             panel = panel,
             getSession = { editor.currentSession() },
             onChanged = { editor.notifyDocumentMutated() },
-            onCustomTool = { id -> android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show() }
+            onCustomTool = { id ->
+                if (id == "image") {
+                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                } else {
+                    android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
         )
 
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun insertPickedImage(uri: Uri) {
+        try {
+            val dir = File(filesDir, "media").apply { mkdirs() }
+            val file = File(dir, "img_${System.nanoTime()}.img")
+            val input = contentResolver.openInputStream(uri) ?: return
+            input.use { inp ->
+                FileOutputStream(file).use { out -> inp.copyTo(out) }
+            }
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            val bw = opts.outWidth
+            val bh = opts.outHeight
+            if (bw <= 0 || bh <= 0) {
+                android.widget.Toast.makeText(this, "图片读取失败", android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            val cw = editor.contentWidthForMedia()
+            val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
+            val height = width * bh.toFloat() / bw.toFloat()
+            val x = ((cw - width) / 2f).coerceAtLeast(0f)
+            val y = editor.insertionY()
+            val id = BlockId("m_${System.nanoTime()}")
+            val media = MediaBlock(id, MediaKind.IMAGE, file.absolutePath)
+            val pl = MediaPlacement(0, x, y, width, height)
+            if (editor.insertMediaAtCaret(media, pl)) {
+                android.widget.Toast.makeText(this, "已插入图片", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                android.widget.Toast.makeText(this, "插入失败", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        } catch (t: Throwable) {
+            android.widget.Toast.makeText(this, "图片插入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun loadArticle(n: Note) {

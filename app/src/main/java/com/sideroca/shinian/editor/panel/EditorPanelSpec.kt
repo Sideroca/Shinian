@@ -33,6 +33,7 @@ object EditorPanelSpecs {
         PanelToolSpec("paper", "纸底", EditorActionIds.PAPER, defaultArg = "0xFFFFE8A3,35", argRequiredOnTap = true, paramHint = "颜色ARGB,高度百分比，如 0xFFFFE8A3,35"),
         PanelToolSpec("clear_paper", "去纸底", EditorActionIds.CLEAR_PAPER, secondary = true),
         PanelToolSpec("clear_format", "清格式", EditorActionIds.CLEAR_FORMAT, secondary = true),
+        PanelToolSpec("image", "图片", secondary = true),
         PanelToolSpec("undo", "↶", EditorActionIds.UNDO),
         PanelToolSpec("redo", "↷", EditorActionIds.REDO)
     )

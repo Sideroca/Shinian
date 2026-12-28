@@ -440,6 +440,124 @@ class EditorSession(
         return true
     }
 
+    /**
+     * 在光标处插入固定媒体：把当前文字块按光标切成前后两段，
+     * 前段留在当前流，后段按媒体几何放进右侧或媒体下方的新文字流；
+     * 光标若在空区域虚拟位置，则媒体直接加入文章（不凭空造文字）。
+     */
+    fun insertMedia(
+        media: com.sideroca.shinian.core.model.MediaBlock,
+        placement: com.sideroca.shinian.core.model.MediaPlacement,
+        contentWidth: Float,
+        minTextWidth: Float,
+        mediaGap: Float
+    ): Boolean {
+        if (article.blocks.containsKey(media.id)) return false
+        if (placement.width <= 0f || placement.height <= 0f) return false
+        pushUndo()
+        val pos = caret
+        val bid = pos?.blockId
+        val block = bid?.let { article.blocks[it] as? TextBlock }
+        if (pos == null || block == null) {
+            val newBlocks = LinkedHashMap(article.blocks)
+            newBlocks[media.id] = media
+            val newPlacements = LinkedHashMap(article.mediaPlacements)
+            newPlacements[media.id] = placement
+            val newOrder = article.logicalOrder + media.id
+            article = article.copy(
+                blocks = newBlocks,
+                mediaPlacements = newPlacements,
+                logicalOrder = newOrder
+            )
+            selectedMedia = media.id
+            selectionAnchor = null
+            return true
+        }
+
+        val stream = article.streams.firstOrNull { it.id == pos.streamId }
+            ?: article.streams.firstOrNull { bid in it.blockIds } ?: run {
+                undoStack.removeLastOrNull()
+                return false
+            }
+        val at = pos.offsetInBlock.coerceIn(0, block.text.length)
+        val prefix = TextStyleOps.clipPrefix(block, at)
+        val suffix = TextStyleOps.clipSuffix(block, at)
+        val newBlocks = LinkedHashMap(article.blocks)
+        newBlocks[block.id] = prefix
+        newBlocks[media.id] = media
+        val newPlacements = LinkedHashMap(article.mediaPlacements)
+        newPlacements[media.id] = placement
+        val order = article.logicalOrder.toMutableList()
+        val ai = order.indexOf(block.id)
+        if (ai < 0) {
+            undoStack.removeLastOrNull()
+            return false
+        }
+
+        val newStreams = ArrayList(article.streams)
+        var suffixId: BlockId? = null
+        if (suffix.text.isNotEmpty()) {
+            val sid = nextBlockId("t")
+            suffixId = sid
+            newBlocks[sid] = suffix
+            order.add(ai + 1, media.id)
+            order.add(ai + 2, sid)
+            val rightStart = placement.x + placement.width + mediaGap
+            val rightWidth = contentWidth - rightStart
+            val anchor = if (rightWidth >= minTextWidth) {
+                com.sideroca.shinian.core.model.StreamAnchor(
+                    contentWidth - 1f,
+                    maxOf(1f, placement.y + 1f)
+                )
+            } else {
+                com.sideroca.shinian.core.model.StreamAnchor(
+                    1f,
+                    placement.y + placement.height + mediaGap + 1f
+                )
+            }
+            val newStreamId = nextStreamId()
+            newStreams.add(
+                TextStream(
+                    id = newStreamId,
+                    pageIndex = stream.pageIndex,
+                    anchor = anchor,
+                    blockIds = listOf(sid)
+                )
+            )
+        } else {
+            order.add(ai + 1, media.id)
+        }
+
+        article = article.copy(
+            blocks = newBlocks,
+            logicalOrder = order,
+            streams = newStreams,
+            mediaPlacements = newPlacements
+        )
+        selectionAnchor = null
+        selectedMedia = null
+        caret = if (suffixId != null) {
+            CaretPosition(
+                pageIndex = pageIndex,
+                streamId = newStreams.last().id,
+                blockId = suffixId,
+                offsetInBlock = 0,
+                affinity = CaretAffinity.UPSTREAM,
+                rowHint = -1
+            )
+        } else {
+            pos.copy(offsetInBlock = prefix.text.length, rowHint = -1, affinity = CaretAffinity.DOWNSTREAM)
+        }
+        return true
+    }
+
+    private fun nextStreamId(): StreamId {
+        while (true) {
+            val id = StreamId("s_${idCounter++}")
+            if (article.streams.none { it.id == id }) return id
+        }
+    }
+
     /** 内部删除选区（不自己入栈，由公开入口统一 pushUndo）。 */
     private fun deleteSelectionInternal(): Boolean {
         val anchor = selectionAnchor ?: return false
