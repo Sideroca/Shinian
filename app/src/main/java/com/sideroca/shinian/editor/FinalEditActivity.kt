@@ -68,6 +68,7 @@ class FinalEditActivity : AppCompatActivity() {
     private var dirty = false
     private var legacyBackedUp = false
     private var mediaCache: EditorMediaCache? = null
+    private var formulaCache: EditorFormulaCache? = null
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) insertPickedImage(uri)
     }
@@ -169,8 +170,12 @@ class FinalEditActivity : AppCompatActivity() {
             overScrollMode = View.OVER_SCROLL_NEVER
         }
         mediaCache = EditorMediaCache()
+        formulaCache = EditorFormulaCache(this)
         editor = ShinianEditorView(this).apply {
             mediaBitmapProvider = { block, pl -> mediaCache?.bitmapFor(block, pl) }
+            inlineObjectBitmapProvider = { obj, color, size ->
+                formulaCache?.bitmapFor(obj, color, size) { editor.postInvalidateOnAnimation() }
+            }
             setPadding(dp(20f), dp(10f), dp(20f), dp(160f))
             setOnFocusChangeListener { _, _ -> }
             onArticleChanged = {
@@ -598,6 +603,8 @@ class FinalEditActivity : AppCompatActivity() {
         pendingSave?.let { saveHandler.removeCallbacks(it) }
         pendingSave = null
         flushSave()
+        formulaCache?.destroy()
+        formulaCache = null
         super.onDestroy()
     }
 }

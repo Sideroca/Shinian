@@ -28,6 +28,7 @@ import com.sideroca.shinian.core.layout.StreamLayoutConfig
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaPlacement
 import kotlin.math.max
 
@@ -61,6 +62,7 @@ class ShinianEditorView @JvmOverloads constructor(
     var onSelectionChanged: (() -> Unit)? = null
     /** 图片/视频帧提供者；由页面层注入缓存，渲染器本身不碰文件/解码。 */
     var mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null
+    var inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null
 
     private val density = resources.displayMetrics.density
     private val basePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -243,7 +245,8 @@ class ShinianEditorView @JvmOverloads constructor(
             composingText = composingText,
             caretVisible = caretVisible,
             isFocused = isFocused,
-            mediaBitmapProvider = mediaBitmapProvider
+            mediaBitmapProvider = mediaBitmapProvider,
+            inlineObjectBitmapProvider = inlineObjectBitmapProvider
         )
         canvas.restore()
     }

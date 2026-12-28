@@ -18,6 +18,7 @@ import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
+import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.TextBlock
@@ -53,7 +54,8 @@ class EditorPageRenderer {
         composingText: String,
         caretVisible: Boolean,
         isFocused: Boolean,
-        mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null
+        mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null,
+        inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null
     ) {
         val d = theme.density
         // 选区背景先画（在文字下方）
@@ -80,7 +82,7 @@ class EditorPageRenderer {
         // 引用竖条与文字
         for (stream in page.streams) {
             drawQuoteBars(canvas, article, stream, theme)
-            for (line in stream.lines) drawLine(canvas, article, line, theme)
+            for (line in stream.lines) drawLine(canvas, article, line, theme, inlineObjectBitmapProvider)
         }
 
         // 光标 / 输入法组合文字
@@ -168,7 +170,13 @@ class EditorPageRenderer {
         }
     }
 
-    private fun drawLine(canvas: Canvas, article: Article, line: LineBox, theme: EditorRenderTheme) {
+    private fun drawLine(
+        canvas: Canvas,
+        article: Article,
+        line: LineBox,
+        theme: EditorRenderTheme,
+        inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null
+    ) {
         val block = article.blocks[line.blockId] as? TextBlock ?: return
         val d = theme.density
         for (g in line.glyphs) {
@@ -185,6 +193,13 @@ class EditorPageRenderer {
                     )
                     continue
                 }
+                if (obj != null && obj.kind == "math") {
+                    val bmp = inlineObjectBitmapProvider?.invoke(obj, theme.textColor, theme.baseFontPx)
+                    if (bmp != null) {
+                        drawBitmapCenterFit(canvas, bmp, r)
+                        continue
+                    }
+                }
                 if (obj != null) {
                     textPaint.typeface = theme.baseTypeface
                     textPaint.textSize = theme.baseFontPx
@@ -193,9 +208,11 @@ class EditorPageRenderer {
                     textPaint.strokeWidth = 0f
                     textPaint.clearShadowLayer()
                     textPaint.color = theme.accentColor
-                    val label = obj.payload["title"]?.takeIf { it.isNotEmpty() } ?: when (obj.kind) {
-                        "fold" -> "折叠"; "math" -> "公式"; "link" -> "跳转"; "audio" -> "语音"; else -> "对象"
-                    }
+                    val label = obj.payload["title"]?.takeIf { it.isNotEmpty() }
+                        ?: obj.payload["label"]?.takeIf { it.isNotEmpty() }
+                        ?: when (obj.kind) {
+                            "fold" -> "折叠"; "math" -> "公式"; "link" -> "跳转"; "audio" -> "语音"; else -> "对象"
+                        }
                     val fm = textPaint.fontMetrics
                     canvas.drawText(label, r.left + 6f * d, r.centerY() - (fm.ascent + fm.descent) / 2f, textPaint)
                 }
@@ -317,6 +334,18 @@ class EditorPageRenderer {
         canvas.drawText(kindLabel, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
         textPaint.textAlign = Paint.Align.LEFT
         canvas.restore()
+    }
+
+    private fun drawBitmapCenterFit(canvas: Canvas, bmp: Bitmap, dst: RectF) {
+        val bw = bmp.width.toFloat()
+        val bh = bmp.height.toFloat()
+        if (bw <= 0f || bh <= 0f) return
+        val scale = minOf(dst.width() / bw, dst.height() / bh)
+        val w = bw * scale
+        val h = bh * scale
+        val left = dst.left + (dst.width() - w) / 2f
+        val top = dst.top + (dst.height() - h) / 2f
+        canvas.drawBitmap(bmp, null, RectF(left, top, left + w, top + h), bitmapPaint)
     }
 
     /** 按形状裁切后等比填满，不拉伸画面。 */
