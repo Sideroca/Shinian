@@ -57,6 +57,7 @@ import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.InlineObject
+import com.sideroca.shinian.editor.ai.AiChatDialog
 import com.sideroca.shinian.editor.panel.EditorPanelController
 import com.sideroca.shinian.editor.panel.EditorToolPanel
 import java.io.File
@@ -85,6 +86,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var themeAccent: Int = 0xFF9C7A54.toInt()
     private var themeCard: Int = 0xFFF7F4EC.toInt()
     private var bgImageView: ImageView? = null
+    private var aiChatDialog: AiChatDialog? = null
     private var bgScrimView: View? = null
     private val d by lazy { resources.displayMetrics.density }
     private val saveHandler = Handler(Looper.getMainLooper())
@@ -577,6 +579,23 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     updatePageIndicator()
                     android.widget.Toast.makeText(this, "已新建第 ${p + 1} 页", android.widget.Toast.LENGTH_SHORT).show()
                 }
+            }
+            "ai" -> {
+                val d = AiChatDialog(
+                    activity = this,
+                    noteContextProvider = {
+                        val article = editor.currentArticle()
+                        val title = if (::titleEdit.isInitialized) titleEdit.text?.toString().orEmpty() else ""
+                        val body = article?.let { ArticlePlainText.plain(it) }.orEmpty()
+                        "标题：$title\n正文：\n$body"
+                    },
+                    onInsertReply = { text ->
+                        editor.insertPlainText(text)
+                        android.widget.Toast.makeText(this, "AI 回复已插入光标处", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                )
+                aiChatDialog = d
+                d.show()
             }
             else -> android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show()
         }
