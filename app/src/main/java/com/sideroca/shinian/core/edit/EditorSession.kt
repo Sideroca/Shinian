@@ -366,8 +366,8 @@ class EditorSession(
             }
         }
 
-        // 块首：合并同流上一个文字块
-        val stream = article.streams.firstOrNull { it.id == pos.streamId } ?: return false
+        // 块首：合并同流上一个文字块（按块真正所属的流，避免 caret 暂时落在回退流）
+        val stream = article.streams.firstOrNull { bid in it.blockIds } ?: return false
         val idx = stream.blockIds.indexOf(bid)
         if (idx <= 0) return false
         val prevId = stream.blockIds[idx - 1]
@@ -435,7 +435,7 @@ class EditorSession(
                 return deleteMediaBlock(nextLogical.id)
             }
         }
-        val stream = article.streams.firstOrNull { it.id == pos.streamId } ?: return false
+        val stream = article.streams.firstOrNull { bid in it.blockIds } ?: return false
         val idx = stream.blockIds.indexOf(bid)
         if (idx < 0 || idx + 1 >= stream.blockIds.size) return false
         val nextId = stream.blockIds[idx + 1]

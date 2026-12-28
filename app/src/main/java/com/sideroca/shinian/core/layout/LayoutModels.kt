@@ -147,11 +147,15 @@ class PageLayoutResult(
 
     fun stream(id: StreamId): StreamLayoutResult? = streams.firstOrNull { it.streamId == id }
 
-    /** 某文字流/字符位置的所有视觉光标槽（可能多个：自动换行边界等）。 */
+    /**
+     * 某文字块/字符位置的所有视觉光标槽（可能多个：自动换行边界等）。
+     * 注意：文字块可能因软越界/回退流被排到另一条流（例如左流→媒体下方整行流），
+     * 所以按 blockId 在全页所有流里找行，而不是只查 CaretPosition 原来的 streamId。
+     */
     fun caretSlots(streamId: StreamId, blockId: BlockId, offset: Int): List<CaretGeometry> {
-        val s = stream(streamId) ?: return emptyList()
         val out = ArrayList<CaretGeometry>()
-        for (line in s.lines) {
+        val candidateStreams = streams
+        for (s in candidateStreams) for (line in s.lines) {
             if (line.blockId != blockId) continue
             if (offset < line.startOffset || offset > line.endOffset) continue
             var x: Float
@@ -197,7 +201,7 @@ class PageLayoutResult(
             out.add(
                 CaretGeometry(
                     pageIndex = pageIndex,
-                    streamId = streamId,
+                    streamId = line.streamId,
                     x = x,
                     top = top,
                     bottom = bottom,
