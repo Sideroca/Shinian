@@ -136,7 +136,7 @@ class InfiniteCanvasActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         if (now - lastOpenAt < 500L) return
         lastOpenAt = now
-        startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", b.noteId))
+        startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", b.noteId))
     }
 
     private fun themeColor(attr: Int, fallback: Int): Int {

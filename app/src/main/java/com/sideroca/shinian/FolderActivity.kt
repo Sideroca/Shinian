@@ -95,7 +95,7 @@ class FolderActivity : AppCompatActivity() {
         topOffset = (resources.displayMetrics.heightPixels * 0.08f).toInt()
         findViewById<TextView>(R.id.fabAddNote).setOnClickListener {
             val id = Repo.create(folder)
-            startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", id))
+            startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", id))
         }
         Touch.press(findViewById(R.id.fabAddNote), 0.92f)
 
@@ -593,7 +593,7 @@ class FolderActivity : AppCompatActivity() {
     }
 
     private fun openEditor(n: Note) {
-        startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", n.id))
+        startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", n.id))
     }
 
     private var lastLookTap = 0L

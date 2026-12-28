@@ -1863,7 +1863,7 @@ class MainActivity : AppCompatActivity() {
                 openBackNotePrototype(n)
             } else {
                 // B 方案正式入口：笔记卡片直接进 Flow 新编辑器；背景视频由 FlowEditActivity 自己建 flowbg 会话
-                startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", n.id))
+                startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", n.id))
             }
         }
         block.setFaceAlpha((Settings.cardOpacity(curPageTarget()) * 255 / 100).coerceIn(26, 255))
@@ -2393,7 +2393,7 @@ class MainActivity : AppCompatActivity() {
                             .filter { it.deletedAt == 0L }
                             .maxByOrNull { it.updatedAt }
                         if (note == null) android.widget.Toast.makeText(this, "还没有笔记", android.widget.Toast.LENGTH_SHORT).show()
-                        else startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", note.id))
+                        else startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", note.id))
                     }
                 }
             }
@@ -3347,7 +3347,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(14f), dp(11f), dp(14f), dp(11f))
                 isClickable = true
                 setOnClickListener {
-                    startActivity(Intent(this@MainActivity, FlowEditActivity::class.java).putExtra("id", n.id))
+                    startActivity(Intent(this@MainActivity, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", n.id))
                 }
             }
             val title = TextView(this).apply {
@@ -3532,7 +3532,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 dlg.dismiss()
                 fillRows()
-                startActivity(Intent(this, FlowEditActivity::class.java).putExtra("id", id))
+                startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", id))
             }
         }
     }

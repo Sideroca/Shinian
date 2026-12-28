@@ -220,7 +220,7 @@ object AiApiServer {
                     val n = if (id > 0) Repo.byId(id) else Repo.allNotes()
                         .firstOrNull { it.deletedAt == 0L && it.title == title }
                     if (n == null) return@onMain JSONObject().put("ok", false).put("error", "note_not_found")
-                    val it = Intent(app, FlowEditActivity::class.java)
+                    val it = Intent(app, com.sideroca.shinian.editor.FinalEditActivity::class.java)
                         .putExtra("id", n.id)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     app.startActivity(it)
