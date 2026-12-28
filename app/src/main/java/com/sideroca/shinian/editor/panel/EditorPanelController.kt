@@ -20,7 +20,8 @@ class EditorPanelController(
     private val getSession: () -> EditorSession?,
     private val registry: EditorActionRegistry = BuiltInActions.registry,
     private val onChanged: () -> Unit,
-    private val onCustomTool: (String) -> Unit = {}
+    private val onCustomTool: (String) -> Unit = {},
+    private val onCustomLongTool: (String) -> Unit = onCustomTool
 ) {
     private var tools: List<PanelToolSpec> = orderedTools()
 
@@ -95,7 +96,7 @@ class EditorPanelController(
     private fun handleLongPress(spec: PanelToolSpec) {
         val actionId = spec.actionId
         if (actionId == null) {
-            onCustomTool(spec.id)
+            onCustomLongTool(spec.id)
             return
         }
         val action = registry.get(actionId) ?: return

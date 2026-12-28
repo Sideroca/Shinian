@@ -2,7 +2,9 @@ package com.sideroca.shinian.editor
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -35,6 +37,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -58,6 +61,7 @@ import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.editor.ai.AiChatDialog
+import com.sideroca.shinian.editor.audio.AudioRecorder
 import com.sideroca.shinian.editor.panel.EditorPanelController
 import com.sideroca.shinian.editor.panel.EditorToolPanel
 import java.io.File
@@ -87,6 +91,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var themeCard: Int = 0xFFF7F4EC.toInt()
     private var bgImageView: ImageView? = null
     private var aiChatDialog: AiChatDialog? = null
+    private var audioRecorder: AudioRecorder? = null
     private var bgScrimView: View? = null
     private val d by lazy { resources.displayMetrics.density }
     private val saveHandler = Handler(Looper.getMainLooper())
@@ -103,6 +108,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
     private val audioPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) insertPickedAudio(uri)
+    }
+    private val recordAudioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) beginRecording() else android.widget.Toast.makeText(this, "需要录音权限", android.widget.Toast.LENGTH_SHORT).show()
     }
     private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) setWallpaperFromUri(uri)
@@ -328,7 +336,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             panel = panel,
             getSession = { editor.currentSession() },
             onChanged = { editor.notifyDocumentMutated() },
-            onCustomTool = { id -> handleCustomTool(id) }
+            onCustomTool = { id -> handleCustomTool(id) },
+            onCustomLongTool = { id -> handleCustomLongTool(id) }
         )
 
         selectionBar?.visibility = View.GONE
@@ -562,7 +571,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         when (id) {
             "image" -> imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             "video" -> videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-            "audio" -> audioPicker.launch("audio/*")
+            "audio" -> {
+                if (audioRecorder?.isRecording == true) finishRecordingAndInsert()
+                else audioPicker.launch("audio/*")
+            }
             "formula" -> showFormulaDialog()
             "fold" -> showFoldDialog()
             "link" -> showLinkDialog()
@@ -757,6 +769,59 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
         } catch (t: Throwable) {
             android.widget.Toast.makeText(this, "视频插入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun handleCustomLongTool(id: String) {
+        when (id) {
+            "audio" -> {
+                if (audioRecorder?.isRecording == true) {
+                    finishRecordingAndInsert()
+                } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    beginRecording()
+                } else {
+                    recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+            else -> handleCustomTool(id)
+        }
+    }
+
+    private fun beginRecording() {
+        if (audioRecorder?.isRecording == true) return
+        val rec = AudioRecorder(this)
+        if (rec.start()) {
+            audioRecorder = rec
+            android.widget.Toast.makeText(this, "开始录音：再长按音频按钮结束", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            android.widget.Toast.makeText(this, "录音启动失败（检查麦克风权限）", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun finishRecordingAndInsert() {
+        val rec = audioRecorder ?: return
+        audioRecorder = null
+        val res = rec.stop()
+        if (res == null) {
+            android.widget.Toast.makeText(this, "录音失败或无内容", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val b = editor.baseFontPx
+        val ok = editor.insertInlineObjectAtCaret(
+            kind = "audio",
+            payload = mapOf(
+                "path" to res.path,
+                "title" to res.title,
+                "durationMs" to res.durationMs.toString()
+            ),
+            width = 170f * d,
+            ascent = -b * 1.4f,
+            descent = b * 0.4f,
+            placeholder = '\uE004'
+        )
+        if (ok) {
+            AudioNotePlayer.onStateChanged = { editor.postInvalidateOnAnimation() }
+            android.widget.Toast.makeText(this, "录音已保存并插入（${res.durationMs / 1000}秒）", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1375,6 +1440,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     override fun onPause() {
         AiApiBridge.detach(this)
+        if (audioRecorder?.isRecording == true) finishRecordingAndInsert()
         flushSave()
         AudioNotePlayer.stop()
         videoLayer?.onPause()
