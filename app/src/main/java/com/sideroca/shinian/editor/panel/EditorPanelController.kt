@@ -10,6 +10,7 @@ import com.sideroca.shinian.core.action.EditorActionRegistry
 import com.sideroca.shinian.core.action.EditorActionState
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.Settings
+import com.sideroca.shinian.editor.ui.EditorUiKit
 
 /**
  * 面板控制器：把 ToolPanel 的点击/长按接到统一动作层。
@@ -107,6 +108,112 @@ class EditorPanelController(
 
     private fun showParamDialog(spec: PanelToolSpec, initial: String) {
         val ctx = panel.context
+        val act = ctx as? android.app.Activity
+        val actionId = spec.actionId ?: return
+        val s = getSession()
+        // 旧版颜色盘 / 纸底长按参数卡
+        if (act != null && s != null) {
+            when (actionId) {
+                EditorActionIds.COLOR -> {
+                    EditorUiKit.showColorPalette(act, "字色") { c ->
+                        if (c == 0) applyActionById(EditorActionIds.CLEAR_COLOR, null)
+                        else execute(spec, c.toString())
+                    }
+                    return
+                }
+                EditorActionIds.PAPER -> {
+                    showPaperCard(act, 0xFFFFE8A3.toInt(), 35)
+                    return
+                }
+                EditorActionIds.BOLD -> {
+                    val cur = s.styleAtSelectionStart().bold
+                    val init = ((if (cur > 0f) cur else Settings.boldWeight().coerceAtLeast(0.1f)) * 100f).toInt().coerceIn(10, 160)
+                    showSliderCard(act, "加粗力度", 10, 160, init, { String.format("%.2f", it / 100f) }) { v ->
+                        execute(spec, (v / 100f).toString())
+                    }
+                    return
+                }
+                EditorActionIds.ITALIC -> {
+                    val cur = s.styleAtSelectionStart().italicSkew
+                    val init = ((if (cur > 0f) cur else 0.28f) * 100f).toInt().coerceIn(5, 80)
+                    showSliderCard(act, "斜体倾斜", 5, 80, init, { String.format("%.2f", it / 100f) }) { v ->
+                        execute(spec, (v / 100f).toString())
+                    }
+                    return
+                }
+                EditorActionIds.ALPHA -> {
+                    val init = s.styleAtSelectionStart().alpha.coerceIn(0, 255)
+                    showSliderCard(act, "文字透明度", 0, 255, init, { "$it / 255" }) { v ->
+                        execute(spec, v.toString())
+                    }
+                    return
+                }
+                EditorActionIds.QUOTE -> {
+                    val cur = s.styleAtSelectionStart().quoteIndent
+                    val init = (if (cur > 0f) cur else 16f).toInt().coerceIn(4, 200)
+                    showSliderCard(act, "引用缩进", 4, 200, init, { "$it px" }) { v ->
+                        execute(spec, v.toString())
+                    }
+                    return
+                }
+                EditorActionIds.PARA_GAP -> {
+                    val cur = s.styleAtSelectionStart().paragraphGapPx.toInt().coerceIn(-60, 120)
+                    showSliderCard(act, "段距额外像素", -60, 120, cur, { "$it px" }) { v ->
+                        execute(spec, v.toString())
+                    }
+                    return
+                }
+                EditorActionIds.SIZE_DOWN -> {
+                    showSliderCard(act, "缩小比例", 50, 99, 90, { String.format("×%.2f", it / 100f) }) { v ->
+                        execute(spec, (v / 100f).toString())
+                    }
+                    return
+                }
+                EditorActionIds.SIZE_UP -> {
+                    showSliderCard(act, "放大比例", 101, 200, 112, { String.format("×%.2f", it / 100f) }) { v ->
+                        execute(spec, (v / 100f).toString())
+                    }
+                    return
+                }
+            }
+        }
+        if (act != null) {
+            val box = EditorUiKit.box(act)
+            box.addView(EditorUiKit.title(act, spec.label))
+            if (!spec.paramHint.isNullOrBlank()) box.addView(EditorUiKit.hint(act, spec.paramHint ?: ""))
+            val input = EditorUiKit.field(act, initial, spec.paramHint ?: "参数")
+            box.addView(input, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = EditorUiKit.dp(act, 6f) })
+            var popup: android.widget.PopupWindow? = null
+            val row = android.widget.LinearLayout(act).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.END
+                setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
+            }
+            row.addView(EditorUiKit.chip(act, "取消") { popup?.dismiss() })
+            row.addView(EditorUiKit.chip(act, "确定", selected = true) {
+                val raw = input.text?.toString() ?: ""
+                val normalized = normalizeArg(actionId, raw)
+                if (normalized == null) {
+                    android.widget.Toast.makeText(ctx, "参数格式不对", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    execute(spec, normalized)
+                    popup?.dismiss()
+                }
+            }, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = EditorUiKit.dp(act, 8f) })
+            box.addView(row, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            popup = EditorUiKit.showCard(act, panel, box, focusable = true)
+            return
+        }
+        // 非 Activity 上下文兜底
         val input = EditText(ctx).apply {
             setText(initial)
             hint = spec.paramHint ?: "参数"
@@ -119,15 +226,94 @@ class EditorPanelController(
             .setView(input)
             .setPositiveButton("确定") { _, _ ->
                 val raw = input.text?.toString() ?: ""
-                val normalized = normalizeArg(spec.actionId ?: "", raw)
-                if (normalized == null) {
-                    Toast.makeText(ctx, "参数格式不对", Toast.LENGTH_SHORT).show()
-                } else {
-                    execute(spec, normalized)
-                }
+                val normalized = normalizeArg(actionId, raw)
+                if (normalized == null) Toast.makeText(ctx, "参数格式不对", Toast.LENGTH_SHORT).show()
+                else execute(spec, normalized)
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun showSliderCard(
+        act: android.app.Activity,
+        title: String,
+        min: Int,
+        max: Int,
+        initial: Int,
+        fmt: (Int) -> String,
+        onApply: (Int) -> Unit
+    ) {
+        var chosen = initial
+        val box = EditorUiKit.box(act)
+        box.addView(EditorUiKit.title(act, title))
+        box.addView(EditorUiKit.sliderRow(act, title, min, max, initial, fmt) { chosen = it })
+        var popup: android.widget.PopupWindow? = null
+        val row = android.widget.LinearLayout(act).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END
+            setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(act, "取消") { popup?.dismiss() })
+        row.addView(EditorUiKit.chip(act, "应用", selected = true) {
+            onApply(chosen)
+            popup?.dismiss()
+        }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = EditorUiKit.dp(act, 8f) })
+        box.addView(row)
+        popup = EditorUiKit.showCard(act, panel, box)
+    }
+
+    private fun showPaperCard(act: android.app.Activity, initialColor: Int, initialHeight: Int) {
+        val s = getSession() ?: return
+        val st = s.styleAtSelectionStart()
+        var chosenColor = st.paperColor ?: initialColor
+        var chosenHeight = st.paperHeightPct.coerceIn(10, 100)
+        val spec = tools.firstOrNull { it.actionId == EditorActionIds.PAPER } ?: return
+        val box = EditorUiKit.box(act)
+        box.addView(EditorUiKit.title(act, "纸底"))
+        box.addView(EditorUiKit.sliderRow(act, "纸底高度", 10, 100, chosenHeight, { "$it%" }) { chosenHeight = it })
+        val colorLabel = EditorUiKit.chip(act, "纸底颜色：点击选择") {
+            EditorUiKit.showColorPalette(act, "纸底颜色") { c ->
+                chosenColor = if (c == 0) Settings.paperColor("note") else c
+            }
+        }
+        box.addView(colorLabel, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = EditorUiKit.dp(act, 6f) })
+        var popup: android.widget.PopupWindow? = null
+        val row = android.widget.LinearLayout(act).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END
+            setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(act, "清除") {
+            applyActionById(EditorActionIds.CLEAR_PAPER, null)
+            popup?.dismiss()
+        })
+        row.addView(EditorUiKit.chip(act, "取消") { popup?.dismiss() }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = EditorUiKit.dp(act, 8f) })
+        row.addView(EditorUiKit.chip(act, "应用", selected = true) {
+            execute(spec, "$chosenColor,$chosenHeight")
+            popup?.dismiss()
+        }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = EditorUiKit.dp(act, 8f) })
+        box.addView(row)
+        popup = EditorUiKit.showCard(act, panel, box)
+    }
+
+    private fun applyActionById(actionId: String, arg: String?) {
+        val s = getSession() ?: return
+        if (registry.execute(actionId, s, arg)) {
+            onChanged()
+        }
+        refresh()
     }
 
     private fun execute(spec: PanelToolSpec, arg: String?) {

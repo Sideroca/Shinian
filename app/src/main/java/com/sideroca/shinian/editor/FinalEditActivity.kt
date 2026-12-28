@@ -65,6 +65,7 @@ import com.sideroca.shinian.editor.ai.AiChatDialog
 import com.sideroca.shinian.editor.audio.AudioRecorder
 import com.sideroca.shinian.editor.panel.EditorPanelController
 import com.sideroca.shinian.editor.scene.FinalSceneActivity
+import com.sideroca.shinian.editor.ui.EditorUiKit
 import com.sideroca.shinian.editor.panel.EditorToolPanel
 import java.io.File
 import java.io.FileOutputStream
@@ -84,7 +85,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var redoBtn: ImageView? = null
     private var pageIndicator: TextView? = null
     private var panelController: EditorPanelController? = null
-    private var selectionBar: HorizontalScrollView? = null
+    private var selectionBar: View? = null
+    private var panelView: EditorToolPanel? = null
     private var videoLayer: EditorVideoLayer? = null
     private var themeBg: Int = 0xFFFBF8F0.toInt()
     private var themeInk: Int = 0xFF26231F.toInt()
@@ -246,7 +248,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             textSize = 13f
             setTextColor(themeSub)
             setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
-            setOnClickListener { showWallpaperMenu() }
+            setOnClickListener { showWallpaperMenu(this) }
         }
         top.addView(wallBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val canvasBtn = TextView(this).apply {
@@ -341,33 +343,39 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val selRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+            setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
             setBackgroundColor(themeCard)
         }
         fun selButton(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
             text = label
-            textSize = 13f
+            textSize = 14.5f
             gravity = Gravity.CENTER
-            setTextColor(0xFF3A342B.toInt())
-            setPadding(dp(10f), dp(9f), dp(10f), dp(9f))
-            isFocusable = false
-            isFocusableInTouchMode = false
+            minHeight = dp(46f)
+            setTextColor(themeInk)
+            background = ContextCompat.getDrawable(this@FinalEditActivity, R.drawable.bg_btn_line)
+            setPadding(dp(4f), dp(11f), dp(4f), dp(11f))
+            isClickable = true
             setOnClickListener { onClick() }
+            com.sideroca.shinian.Touch.press(this, 0.96f)
         }
-        selRow.addView(selButton("全选") { editor.selectAllNow() })
-        selRow.addView(selButton("复制") { copySelection() })
-        selRow.addView(selButton("剪切") { copySelection(); editor.deleteSelectionNow() })
-        selRow.addView(selButton("粘贴") { pasteFromClipboard() })
-        selRow.addView(selButton("删除") { editor.deleteSelectionNow() })
-        selRow.addView(selButton("分享") { shareSelection() })
-        selectionBar = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            visibility = View.GONE
-            addView(selRow)
+        listOf<Pair<String, () -> Unit>>(
+            "全选" to { editor.selectAllNow() },
+            "复制" to { copySelection() },
+            "剪切" to { copySelection(); editor.deleteSelectionNow() },
+            "粘贴" to { pasteFromClipboard() },
+            "删除" to { editor.deleteSelectionNow() },
+            "分享" to { shareSelection() }
+        ).forEachIndexed { i, (label, action) ->
+            val b = selButton(label, action)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (i > 0) lp.marginStart = dp(4f)
+            selRow.addView(b, lp)
         }
+        selectionBar = selRow
         root.addView(selectionBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val panel = EditorToolPanel(this)
+        panelView = panel
         val cardPct = try { Settings.cardOpacity("note").coerceIn(0, 100) } catch (_: Throwable) { 100 }
         panel.applyTheme(withAlphaPct(themeCard, cardPct), themeInk, themeAccent)
         val panelLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -489,23 +497,23 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         editor.drawPaperBackground = false
     }
 
-    private fun showWallpaperMenu() {
-        val items = arrayOf("选择图片作为壁纸（手动取景）", "选择动态图/GIF 壁纸", "选择视频壁纸", "恢复默认背景")
-        AlertDialog.Builder(this)
-            .setTitle("笔记壁纸")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> wallpaperPicker.launch("image/*")
-                    1 -> dynamicGifPicker.launch("image/gif")
-                    2 -> dynamicVideoPicker.launch("video/*")
-                    3 -> {
-                        note?.wall = ""
-                        scheduleSave()
-                        applyNoteWallpaper()
-                    }
-                }
-            }
-            .show()
+    private fun showWallpaperMenu(anchor: View) {
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "笔记壁纸"))
+        var popup: android.widget.PopupWindow? = null
+        fun act(label: String, run: () -> Unit) {
+            box.addView(EditorUiKit.actionButton(this, label) { popup?.dismiss(); run() },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        }
+        act("选择图片作为壁纸（手动取景）") { wallpaperPicker.launch("image/*") }
+        act("选择动态图/GIF 壁纸") { dynamicGifPicker.launch("image/gif") }
+        act("选择视频壁纸") { dynamicVideoPicker.launch("video/*") }
+        act("恢复默认背景") {
+            note?.wall = ""
+            scheduleSave()
+            applyNoteWallpaper()
+        }
+        popup = EditorUiKit.showCard(this, anchor, box)
     }
 
     private fun setDynamicWallpaperFromUri(uri: Uri, kind: String) {
@@ -642,44 +650,54 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
     }
 
+    private fun showOldFormCard(title: String, fields: LinearLayout, confirmLabel: String, onConfirm: () -> Boolean) {
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, title))
+        box.addView(fields)
+        var popup: android.widget.PopupWindow? = null
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(10f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(this, "取消") { popup?.dismiss() })
+        row.addView(EditorUiKit.chip(this, confirmLabel, selected = true) {
+            if (onConfirm()) popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
+        box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box, focusable = true)
+    }
+
+    private fun fieldLp(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) }
+
     private fun showEditFormulaDialog(blockId: BlockId, obj: InlineObject) {
         val s = editor.currentSession() ?: return
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18f), dp(8f), dp(18f), 0)
-        }
-        val input = EditText(this).apply {
-            setText(obj.payload["latex"].orEmpty())
-            hint = "LaTeX"
-            textSize = 15f
-        }
+        val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val input = EditorUiKit.field(this, obj.payload["latex"].orEmpty(), "LaTeX")
         val display = CheckBox(this).apply {
             text = "独立公式"
             isChecked = obj.payload["display"] == "1"
+            setTextColor(themeInk)
         }
-        box.addView(input); box.addView(display)
-        AlertDialog.Builder(this)
-            .setTitle("编辑公式")
-            .setView(box)
-            .setPositiveButton("保存") { _, _ ->
-                val latex = input.text?.toString()?.trim().orEmpty()
-                if (latex.isEmpty()) return@setPositiveButton
-                val isDisplay = display.isChecked
-                val b = editor.baseFontPx
-                val cw = editor.contentWidthForMedia()
-                val width = if (isDisplay) maxOf(80f * d, cw * 0.58f)
-                else maxOf(36f * d, latex.length * b * 0.55f)
-                if (s.updateInlineObject(blockId, obj.id) {
-                        it.copy(
-                            width = width,
-                            payload = it.payload + mapOf("latex" to latex, "display" to if (isDisplay) "1" else "0")
-                        )
-                    }) {
-                    editor.notifyDocumentMutated()
-                }
+        fields.addView(input, fieldLp()); fields.addView(display)
+        showOldFormCard("编辑公式", fields, "保存") {
+            val latex = input.text?.toString()?.trim().orEmpty()
+            if (latex.isEmpty()) return@showOldFormCard false
+            val isDisplay = display.isChecked
+            val b = editor.baseFontPx
+            val cw = editor.contentWidthForMedia()
+            val width = if (isDisplay) maxOf(80f * d, cw * 0.58f)
+            else maxOf(36f * d, latex.length * b * 0.55f)
+            val ok = s.updateInlineObject(blockId, obj.id) {
+                it.copy(
+                    width = width,
+                    payload = it.payload + mapOf("latex" to latex, "display" to if (isDisplay) "1" else "0")
+                )
             }
-            .setNegativeButton("取消", null)
-            .show()
+            if (ok) editor.notifyDocumentMutated()
+            ok
+        }
     }
 
     private fun handleCustomTool(id: String) {
@@ -731,19 +749,23 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun showCleanupDialog() {
         val labels = arrayOf("整理空格（行尾 + 连续空格）", "删除零宽/格式控制字符", "删除所有半角空格")
         val modes = arrayOf(TextCleanupMode.TIDY_SPACES, TextCleanupMode.REMOVE_ZERO_WIDTH, TextCleanupMode.REMOVE_HALF_SPACES)
-        AlertDialog.Builder(this)
-            .setTitle("清理")
-            .setItems(labels) { _, which ->
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "清理"))
+        var popup: android.widget.PopupWindow? = null
+        for (i in labels.indices) {
+            box.addView(EditorUiKit.actionButton(this, labels[i]) {
                 val s = editor.currentSession()
-                val ok = s?.applyTextCleanup(modes[which]) == true
+                val ok = s?.applyTextCleanup(modes[i]) == true
                 if (ok) {
                     editor.notifyDocumentMutated()
                     android.widget.Toast.makeText(this, "已清理", android.widget.Toast.LENGTH_SHORT).show()
                 } else {
                     android.widget.Toast.makeText(this, "没有可清理内容", android.widget.Toast.LENGTH_SHORT).show()
                 }
-            }
-            .show()
+                popup?.dismiss()
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        }
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
     }
 
     private fun insertDivider() {
@@ -761,36 +783,29 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
 
     private fun showFormulaDialog() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18f), dp(8f), dp(18f), 0)
+        val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val input = EditorUiKit.field(this, "", "LaTeX，如 x^2 + y^2")
+        val display = CheckBox(this).apply { text = "独立公式"; textSize = 14f; setTextColor(themeInk) }
+        fields.addView(input, fieldLp()); fields.addView(display)
+        showOldFormCard("插入公式", fields, "插入") {
+            val latex = input.text?.toString()?.trim().orEmpty()
+            if (latex.isEmpty()) return@showOldFormCard false
+            val isDisplay = display.isChecked
+            val b = editor.baseFontPx
+            val cw = editor.contentWidthForMedia()
+            val width = if (isDisplay) maxOf(80f * d, cw * 0.58f)
+            else maxOf(36f * d, latex.length * b * 0.55f)
+            val ok = editor.insertInlineObjectAtCaret(
+                kind = "math",
+                payload = mapOf("latex" to latex, "display" to if (isDisplay) "1" else "0"),
+                width = width,
+                ascent = -b * 1.35f,
+                descent = b * 0.38f,
+                placeholder = '\uE001'
+            )
+            if (ok) android.widget.Toast.makeText(this, "已插入公式", android.widget.Toast.LENGTH_SHORT).show()
+            ok
         }
-        val input = EditText(this).apply { hint = "LaTeX，如 x^2 + y^2"; textSize = 15f }
-        val display = CheckBox(this).apply { text = "独立公式"; textSize = 14f }
-        box.addView(input); box.addView(display)
-        AlertDialog.Builder(this)
-            .setTitle("插入公式")
-            .setView(box)
-            .setPositiveButton("插入") { _, _ ->
-                val latex = input.text?.toString()?.trim().orEmpty()
-                if (latex.isEmpty()) return@setPositiveButton
-                val isDisplay = display.isChecked
-                val b = editor.baseFontPx
-                val cw = editor.contentWidthForMedia()
-                val width = if (isDisplay) maxOf(80f * d, cw * 0.58f)
-                else maxOf(36f * d, latex.length * b * 0.55f)
-                val ok = editor.insertInlineObjectAtCaret(
-                    kind = "math",
-                    payload = mapOf("latex" to latex, "display" to if (isDisplay) "1" else "0"),
-                    width = width,
-                    ascent = -b * 1.35f,
-                    descent = b * 0.38f,
-                    placeholder = '\uE001'
-                )
-                if (ok) android.widget.Toast.makeText(this, "已插入公式", android.widget.Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("取消", null)
-            .show()
     }
 
     private fun showFoldDialog() {
@@ -800,55 +815,43 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             android.widget.Toast.makeText(this, "请先选中同一段内的文字", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        val input = EditText(this).apply { hint = "折叠标题（可留空）"; textSize = 15f }
-        AlertDialog.Builder(this)
-            .setTitle("折叠选中文字")
-            .setView(input)
-            .setPositiveButton("折叠") { _, _ ->
-                val title = input.text?.toString().orEmpty()
-                val b = editor.baseFontPx
-                val labelLen = if (title.isNotEmpty()) title.length else 4
-                val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
-                if (editor.foldSelectionAtCaret(title, width, -b * 1.25f, b * 0.35f)) {
-                    android.widget.Toast.makeText(this, "已折叠", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val input = EditorUiKit.field(this, "", "折叠标题（可留空）")
+        fields.addView(input, fieldLp())
+        showOldFormCard("折叠选中文字", fields, "折叠") {
+            val title = input.text?.toString().orEmpty()
+            val b = editor.baseFontPx
+            val labelLen = if (title.isNotEmpty()) title.length else 4
+            val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
+            val ok = editor.foldSelectionAtCaret(title, width, -b * 1.25f, b * 0.35f)
+            if (ok) android.widget.Toast.makeText(this, "已折叠", android.widget.Toast.LENGTH_SHORT).show()
+            ok
+        }
     }
 
     private fun showLinkDialog() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18f), dp(8f), dp(18f), 0)
+        val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val idInput = EditorUiKit.field(this, "", "目标笔记编号（数字 id）")
+        idInput.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        val labelInput = EditorUiKit.field(this, "", "显示文字（默认：跳转笔记）")
+        fields.addView(idInput, fieldLp()); fields.addView(labelInput, fieldLp())
+        showOldFormCard("插入笔记跳转", fields, "插入") {
+            val target = idInput.text?.toString()?.trim()?.toLongOrNull() ?: 0L
+            if (target <= 0L) return@showOldFormCard false
+            val label = labelInput.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "跳转笔记"
+            val b = editor.baseFontPx
+            val width = maxOf(56f * d, label.length * b + 26f * d)
+            val ok = editor.insertInlineObjectAtCaret(
+                kind = "link",
+                payload = mapOf("targetId" to target.toString(), "label" to label),
+                width = width,
+                ascent = -b * 1.2f,
+                descent = b * 0.35f,
+                placeholder = '\uE002'
+            )
+            if (ok) android.widget.Toast.makeText(this, "已插入跳转", android.widget.Toast.LENGTH_SHORT).show()
+            ok
         }
-        val idInput = EditText(this).apply {
-            hint = "目标笔记编号（数字 id）"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-        }
-        val labelInput = EditText(this).apply { hint = "显示文字（默认：跳转笔记）" }
-        box.addView(idInput); box.addView(labelInput)
-        AlertDialog.Builder(this)
-            .setTitle("插入笔记跳转")
-            .setView(box)
-            .setPositiveButton("插入") { _, _ ->
-                val target = idInput.text?.toString()?.trim()?.toLongOrNull() ?: 0L
-                if (target <= 0L) return@setPositiveButton
-                val label = labelInput.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "跳转笔记"
-                val b = editor.baseFontPx
-                val width = maxOf(56f * d, label.length * b + 26f * d)
-                val ok = editor.insertInlineObjectAtCaret(
-                    kind = "link",
-                    payload = mapOf("targetId" to target.toString(), "label" to label),
-                    width = width,
-                    ascent = -b * 1.2f,
-                    descent = b * 0.35f,
-                    placeholder = '\uE002'
-                )
-                if (ok) android.widget.Toast.makeText(this, "已插入跳转", android.widget.Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("取消", null)
-            .show()
     }
 
     private fun insertPickedVideo(uri: Uri) {
@@ -1033,47 +1036,70 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         items.add("删除" to {
             if (s.deleteMediaBlock(blockId)) editor.notifyDocumentMutated()
         })
-        AlertDialog.Builder(this)
-            .setTitle(if (media.kind == MediaKind.VIDEO) "视频" else "图片")
-            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
-            .show()
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, if (media.kind == MediaKind.VIDEO) "视频" else "图片"))
+        var popup: android.widget.PopupWindow? = null
+        for ((label, action) in items) {
+            box.addView(EditorUiKit.actionButton(this, label) {
+                popup?.dismiss()
+                action()
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        }
+        popup = EditorUiKit.showCard(this, editor, box)
     }
 
     private fun showResizeMediaDialog(blockId: BlockId) {
         val s = editor.currentSession() ?: return
-        val pl = s.article.mediaPlacements[blockId] ?: return
+        val initialPl = s.article.mediaPlacements[blockId] ?: return
         val cw = editor.contentWidthForMedia().coerceAtLeast(1f)
-        val initialPct = ((pl.width / cw) * 100f).toInt().coerceIn(20, 100)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18f), dp(8f), dp(18f), 0)
+        val initialPct = ((initialPl.width / cw) * 100f).toInt().coerceIn(1, 100)
+        // 最小面积按旧版规则：保持比例缩到“高度约一行正文”（且宽度至少 10dp），不再写死 20%。
+        val lineH = editor.baseFontPx * 1.25f
+        val minWidthByLine = lineH * initialPl.width / initialPl.height.coerceAtLeast(1f)
+        val minWidth = maxOf(minWidthByLine, dp(10f).toFloat())
+        val minPct = kotlin.math.ceil((minWidth / cw * 100f).toDouble()).toInt().coerceIn(1, 99)
+        val startPct = initialPct.coerceAtLeast(minPct)
+        if (!s.beginMediaEdit(blockId)) return
+        var finalized = false
+        fun cancelPreview() {
+            if (finalized) return
+            finalized = true
+            s.cancelMediaEdit()
+            editor.previewMediaGeometryChanged()
         }
-        val label = TextView(this).apply { text = "宽度 ${initialPct}%"; textSize = 14f }
-        val bar = SeekBar(this).apply {
-            max = 80
-            progress = initialPct - 20
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    label.text = "宽度 ${progress + 20}%"
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-            })
+        fun applyPreview() {
+            if (finalized) return
+            finalized = true
+            if (s.endMediaEdit()) editor.notifyDocumentMutated()
+            else editor.previewMediaGeometryChanged()
         }
-        box.addView(label); box.addView(bar)
-        AlertDialog.Builder(this)
-            .setTitle("媒体面积（保持比例，位置不动）")
-            .setView(box)
-            .setPositiveButton("确定") { _, _ ->
-                val pct = (bar.progress + 20) / 100f
-                val newW = cw * pct
-                val newH = newW * pl.height / pl.width
-                if (s.updateMediaPlacement(blockId) { it.copy(width = newW, height = newH) }) {
-                    editor.notifyDocumentMutated()
-                }
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "媒体面积（保持比例，位置不动）"))
+        box.addView(EditorUiKit.sliderRow(this, "面积调整", minPct, 100, startPct, { "$it%" }) { v ->
+            if (finalized) return@sliderRow
+            val newW = cw * v / 100f
+            val newH = newW * initialPl.height / initialPl.width
+            if (s.updateMediaPlacementDuringGesture(blockId) { it.copy(width = newW, height = newH) }) {
+                editor.previewMediaGeometryChanged()
             }
-            .setNegativeButton("取消", null)
-            .show()
+        })
+        box.addView(EditorUiKit.hint(this, "最小可缩到约一行正文高度（宽度不低于 10dp）；滑动时实时预览"))
+        var popup: android.widget.PopupWindow? = null
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(10f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(this, "取消") {
+            cancelPreview()
+            popup?.dismiss()
+        })
+        row.addView(EditorUiKit.chip(this, "应用", selected = true) {
+            applyPreview()
+            popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
+        box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        popup = EditorUiKit.showCard(this, editor, box, onDismiss = { cancelPreview() })
     }
 
     private fun updatePageIndicator() {
@@ -1085,6 +1111,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun refreshSelectionBar() {
         val has = editor.currentSession()?.hasSelection() == true
         selectionBar?.visibility = if (has) View.VISIBLE else View.GONE
+        panelView?.visibility = if (has) View.GONE else View.VISIBLE
     }
 
     private fun copySelection() {
