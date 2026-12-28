@@ -45,12 +45,29 @@
 - `editor/MediaFullscreenDialog.kt`：全屏图片/视频单击关闭、双击 2.5×/复位、双指缩放 1–8×、平移。
 - `editor/scene/`：`SceneCanvasView.kt`（多文章按相机/块变换绘制；单指平移、双指缩放旋转、长按文章块拖动、命中、阈值才进编辑）、`FinalSceneActivity.kt`（读取真实笔记，编辑页顶部“画布”可进）、`SceneStore.kt`（保存文章块变换+相机状态到 filesDir/final_scene.json；拖动保存、相机防抖保存、onPause 保存）。
 
-## 当前已可用功能（B32）
+## 上下文压缩后先读（核心代码，防“两眼一抹黑”）
+- `core/model/Article.kt`：Article / BlockId / ContentBlock(TextBlock/MediaBlock/PageBreakBlock) / MediaShape / MediaPlacement(x,y,width,height,shape,cornerRadius,rotationDeg) / TextStream(anchor, blockIds 只引用) / TextStyle / InlineObject。
+- `core/layout/TextRegions.kt`：媒体矩形切左/中/右/下方整行区（上下带合并、最小文字宽度、pad/verticalPad）。
+- `core/layout/ArticleLayout.kt`：按页组装 media/regions/streams；满宽媒体强制 x=0；流锚点→区域；自动回退关系与拓扑序；无主区域生成 `__empty_*` 合成空流；`PageLayoutResult`。
+- `core/layout/StreamLayoutEngine.kt` / `LayoutModels.kt`：单流独立排版、换行/软越界/pending 交接、行内对象测量、段落 gap；`PageLayoutResult.hitTest/resolveCaret/caretSlots`（空区虚拟行、x 归左边界）。
+- `core/edit/EditorSession.kt`：唯一可变会话；undo/redo 快照(pageIndex)、插入文字物化空流/虚拟前导空行、跨流/跨媒体选区删除、光标删媒体（逻辑相邻媒体）、插入媒体切后缀流、`MediaFit` 在调用方、内联对象/折叠、媒体拖动事务(gesture→end一次入栈)、`rebalanceStreamsForMedia`（媒体改几何后重锚/合并流）、`normalizeAfterMediaRemoved`（无媒体合流）、pendingStyle。
+- `core/edit/TextStyleOps.kt` / `SelectionMath.kt`：区间样式规范化/裁剪/拼接；按逻辑顺序解析跨流选区/媒体。
+- `core/action/EditorAction.kt`：动作注册表（面板/AI/快捷键共用，arg 传参数）。
+- `core/data/ArticleCodec.kt`：v2 JSON（formatVersion=2；blocks/streams/media 分开）。
+- `core/space/SpaceMath.kt` + `CameraTracks.kt` + `core/scene/Scene.kt`：文章本地→块→世界→相机→屏幕统一仿射与逆变换；相机多通道/贝塞尔/弧线；ZoomEditPolicy 低缩放禁编辑。
+- Android 入口：`editor/FinalEditActivity.kt`（协调/面板/设置/保存/导入导出，很大）、`editor/ShinianEditorView.kt`（触摸/IME/选区/媒体手势/轻量预览）、`EditorPageRenderer.kt`、`EditorVideoLayer.kt`（TextureView 覆盖层+声音热区）、`EditorGifLayer.kt`、`EditorMediaCache.kt`、`editor/panel/*`、`editor/scene/*`、`editor/ui/{EditorUiKit,SkinStore}.kt`、`editor/audio/AmbientAudio.kt`；根层 `Settings.kt / Themes.kt / Backup.kt / BackNoteStore.kt / ThemeMixActivity.kt / MainActivity.kt`。
+
+## 当前已可用功能（B35）
 - 主入口终局编辑页：打开旧笔记/新 v2；旧笔记首次保存备份；正文纯文本/富样式；自动保存 v2；标题；撤销/重做；页码/新页/边缘翻页；返回先取消选区/退出。
 - 编辑交互：原生 IME 自组输入桥；点击空白落区域最左并保留点击行；点已有文字精确；长按选词；可拖手柄；跨文字流/跨媒体选区；复制/剪切/粘贴/删除/分享/全选；返回取消选区。
 - 格式与工具：B/I/U/删除线/阴影/字色/透明/字号±/引用/段距/纸底/清格式/撤销重做；缩进；清理（整理空格/零宽/半角空格）；分割线；公式（离线 KaTeX 真实渲染、点按编辑）；折叠选择文字（折叠胶囊、点按展开纯文本/改标题）；跳转对象（点按打开目标笔记）；图片/视频/音频插入；媒体卡片（全屏、静音、移动、旋转90°、形状切换、面积、删除）；音频选文件/长按录音/点按播放/删除/离开停；视频实时层、全屏手势；壁纸静态（取景裁剪）/GIF动态/视频静音循环；主题色、字号/行距/标题色/正文透明/底栏边距/卡片浓度；笔记 AI 配置+对话+插入回复；应用内 AI HTTP 客户端核心。
 - 无限画布初版：编辑页“画布”入口→FinalSceneActivity 加载真实笔记；相机平移缩放旋转；文章块长按拖动；屏幕点击逆变换命中；相机/块变换持久化；低于有效缩放阈值（默认 0.55）不进入编辑；点击可编辑文章进入 FinalEditActivity。
 - 测试：`core.language.*`、`core.edit.*`、`core.action.*`、`core.data.*`、`core.space.*`、`core.scene.*`、`core.ai.*`、`editor.*` 单测（不含环境失败的 SmokeTest）；B31/B32 assembleDebug 成功。
+
+### B33–B35 新增（2026-12-28～29）
+- **B33（2.4.0）**：64 套主题补齐 11 语义色槽/shape/effects；`SkinStore`+设置页「主题混搭」色槽覆盖与工具按钮图片覆盖；背面笔记独立 Article 存储/编辑（`BackNoteStore`）；笔记与首页独立氛围音乐（`AmbientAudio`，不占正文块）；GIF 正文实时层/壁纸/全屏；首页单击壁纸滑条+声音按钮（A4/m2/m3 三图标+自定义动图+中央淡灰╳静音，停留时间 0.1s～任意）；视频同时播放/同时有声上限设置（默认 4/1，手动取消静音可抢占，自动静音在媒体卡标识）；相机多通道轨道/贝塞尔/弧线（`CameraTracks.kt`）。
+- **B34（2.5.0）**：崩溃弹窗消费式一次性（启动取出即清，含 `lastLog`，清崩溃也清两者，崩溃头带版本）；编辑页光标/键盘/媒体层同步/视频透明首帧/长按/全屏居中/待用样式；画布只按当前文章+成员持久化、空白处按世界坐标新建文章；操作按钮恒实心不透明；文案统一「外观」；`Backup` v6 支持 `files/` 子目录并纳入 media/backnotes/ambient/skin_components/dyn_*/dynnote_*/video_*/audio_* 等；长按媒体卡去掉全屏项。
+- **B35（2.5.1）**：笔记内视频 44dp 隐形声音热区（默认右下，四角可选；图标可自定义/透明度 0；点热区只切声音不触发全屏）；全屏视频准备前先按真实比例算好居中尺寸防跳变；氛围音乐状态持久化+「每次打开自动播放」选项；插入媒体用 `MediaFit.fit` 避让已有媒体并等比缩小，否则下移；媒体拖动/缩放改成轻量预览（拖动中不重排全文，仅改 placement + overlay，结束时重排一次；拖视频隐藏静态帧防双影；`ShinianEditorView.begin/update/endMediaGesturePreview`）；首页声音图标位置可自由偏移（默认左上 15dp）；CI/Codespaces 构建链见 `docs/` 与 `/workspace/工作区信息/02-工具与构建.md`。
 
 ## 已知风险 / 还没做完
 1. **B32 真机闪退是否完全解决待用户确认**：B31 的 `EditorVideoLayer.applyShape` TextureView background 崩溃已修（B32）；若 B32 仍崩需 logcat。
