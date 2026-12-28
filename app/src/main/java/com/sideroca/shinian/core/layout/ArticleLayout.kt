@@ -26,7 +26,11 @@ object ArticleLayout {
         val orderIndex = article.logicalOrder.withIndex().associate { it.value to it.index }
         val pageMedia = article.mediaPlacements
             .filterValues { it.pageIndex == pageIndex }
-            .map { (bid, pl) -> PageMedia(bid, pl) }
+            .map { (bid, rawPl) ->
+                // 满宽媒体强制整行铺满 x=0，不能在左边留下可写缝隙（仅影响本次布局的有效几何）。
+                val pl = if (rawPl.width >= config.contentWidth - 0.5f) rawPl.copy(x = 0f) else rawPl
+                PageMedia(bid, pl)
+            }
             .sortedBy { orderIndex[it.blockId] ?: Int.MAX_VALUE }
 
         val mediaRects = pageMedia.map {

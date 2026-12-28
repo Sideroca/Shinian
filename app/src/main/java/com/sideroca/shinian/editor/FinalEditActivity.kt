@@ -28,6 +28,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.HorizontalScrollView
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -111,6 +112,20 @@ class FinalEditActivity : AppCompatActivity() {
         loadThemeColors()
         buildUi()
         loadArticle(n)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val s = editor.currentSession()
+                if (s != null && (s.hasSelection() || s.selectedMedia != null)) {
+                    editor.clearSelectionNow()
+                    editor.cancelMediaMoveMode()
+                    panelController?.refresh()
+                    refreshSelectionBar()
+                } else {
+                    flushSave()
+                    finish()
+                }
+            }
+        })
     }
 
     private fun loadThemeColors() {
