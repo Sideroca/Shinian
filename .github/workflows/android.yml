@@ -32,7 +32,7 @@ jobs:
       - name: Accept Android licenses and install SDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" > /dev/null
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --console=plain --stacktrace

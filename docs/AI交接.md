@@ -1,8 +1,9 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-28 B32）
+# 拾念 · AI 交接（当前状态 / 2026-12-29 B35）
 
-> 仓库 `/workspace/Shinian`；当前 HEAD `b3b0641`（B32 / 2.3.1，versionCode 196）。未用户明确要求不 push GitHub。
-> 最新 APK：`/workspace/拾念-B32.apk`（21,571,916 bytes）。分发：`cd /workspace && python3 serve_dl_once.py 8787 3600 180`，链接 `http://127.0.0.1:8787/拾念-B32.apk`（服务可能下载一次后退出）。
-> 构建：Gradle `/workspace/.tools/gradle-8.9/bin/gradle`，JDK21，SDK `/workspace/.tools/android`；用 `tools/check.sh` 落日志；不要带 `--no-daemon`；当前主仓可用，不要和子代理同时构建同一目录。`SmokeTest` 全量会因环境 aarch64 SQLite 报错，非业务断言失败。
+> 仓库 `/workspace/Shinian`；B35 / 2.5.1，versionCode 199。已获用户授权 push 到公开仓库 `git@github.com:Sideroca/Shinian.git`（main）。
+> 最新 APK：`/workspace/拾念-B35.apk`；本地下载服务 `http://127.0.0.1:8787/拾念-B35.apk`（serve_dl_once 进程常驻，不主动退）。
+> 构建：本地 Gradle `/workspace/.tools/gradle-8.9/bin/gradle`，JDK21，SDK `/workspace/.tools/android`；用 `tools/check.sh` 落日志；不要带 `--no-daemon`；不要并发 Gradle；`SmokeTest` 全量环境 aarch64 SQLite 报错非业务失败。
+> 云端：GitHub Actions `.github/workflows/android.yml` 自动打 debug APK（artifact `shinian-debug-apk`；4 核 Xeon 6975P-C/15GiB，缓存后 Build 步 ~14s）。Codespaces `.devcontainer/`（4 核 16GB，Debian bookworm + JDK17 + Android SDK35 + build-tools 34/35 + Gradle8.9 + sshd feature）：冷依赖构建 ~2m14s，无 build cache 的 clean 构建 53s，有缓存 clean 4s；用 `gh codespace ssh` 进入 `/workspaces/Shinian` 跑 `gradle :app:assembleDebug --console=plain`。注意 AGP 默认需要 build-tools 34.0.0，别只装 35。
 > **子代理规则（用户最新要求）**：AI 助手只可 `stop` 子代理，**不许 `rm`/delete 子代理会话**，删除只能由用户操作。`/workspace/工作区信息/05-子代理与消息总线.md` 与 `/workspace/rikkahub-子代理/README.md` 已按此修改（这两个文件不在 git）。
 
 ## 先读哪些文档

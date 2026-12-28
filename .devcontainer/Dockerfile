@@ -21,7 +21,8 @@ RUN mkdir -p ${ANDROID_SDK_ROOT}/cmdline-tools \
 ENV PATH=${PATH}:${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin:${ANDROID_SDK_ROOT}/platform-tools
 
 RUN yes | sdkmanager --licenses > /dev/null || true
-RUN sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+RUN sdkmanager "platform-tools" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" \
+    && chown -R vscode:vscode ${ANDROID_SDK_ROOT}
 
 RUN wget -q "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -O /tmp/gradle.zip \
     && unzip -q /tmp/gradle.zip -d /opt \
