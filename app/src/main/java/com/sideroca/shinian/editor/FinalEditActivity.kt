@@ -546,13 +546,14 @@ class FinalEditActivity : AppCompatActivity() {
         val s = editor.currentSession() ?: return
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
         val pl = s.article.mediaPlacements[blockId] ?: return
-        val actions = arrayOf("删除", "旋转 90°", "切换形状（矩形/圆角/圆形）", "调整大小（面积）")
+        val actions = arrayOf("移动（拖动）", "旋转 90°", "切换形状（矩形/圆角/圆形）", "调整大小（面积）", "删除")
         AlertDialog.Builder(this)
             .setTitle(if (media.kind == MediaKind.VIDEO) "视频" else "图片")
             .setItems(actions) { _, which ->
                 when (which) {
                     0 -> {
-                        if (s.deleteMediaBlock(blockId)) editor.notifyDocumentMutated()
+                        editor.startMediaMove(blockId)
+                        android.widget.Toast.makeText(this, "按住媒体拖动改位置，点空白结束", android.widget.Toast.LENGTH_SHORT).show()
                     }
                     1 -> {
                         if (s.updateMediaPlacement(blockId) { it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) }) {
@@ -574,6 +575,9 @@ class FinalEditActivity : AppCompatActivity() {
                         }
                     }
                     3 -> showResizeMediaDialog(blockId)
+                    4 -> {
+                        if (s.deleteMediaBlock(blockId)) editor.notifyDocumentMutated()
+                    }
                 }
             }
             .show()

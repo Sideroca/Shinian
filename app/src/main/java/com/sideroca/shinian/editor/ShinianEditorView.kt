@@ -87,6 +87,10 @@ class ShinianEditorView @JvmOverloads constructor(
     private var draggingHandle = 0
     private var fixedSelectionCaret: CaretPosition? = null
     private var longPressAnchor: CaretPosition? = null
+    private var movingMediaBlock: BlockId? = null
+    private var draggingMedia: BlockId? = null
+    private var mediaDragStartX = 0f
+    private var mediaDragStartY = 0f
     private val longPressHandler = Handler(Looper.getMainLooper())
     private var longPressRunnable: Runnable? = null
 
@@ -252,6 +256,23 @@ class ShinianEditorView @JvmOverloads constructor(
         canvas.restore()
     }
 
+    /** 进入媒体移动模式：下一次按住该媒体拖动可自由改位置（一次拖动一次撤销）。 */
+    fun startMediaMove(blockId: BlockId) {
+        val s = editorSession ?: return
+        if (!s.article.mediaPlacements.containsKey(blockId)) return
+        movingMediaBlock = blockId
+        s.selectMedia(blockId)
+        invalidate()
+        onSelectionChanged?.invoke()
+    }
+
+    fun cancelMediaMoveMode() {
+        if (movingMediaBlock != null) {
+            movingMediaBlock = null
+            invalidate()
+        }
+    }
+
     /** 插入媒体时取光标当前所在页/高度；虚拟光标按虚拟行顶。 */
     fun insertionY(): Float {
         val p = buildPageIfNeeded()
@@ -390,6 +411,20 @@ class ShinianEditorView @JvmOverloads constructor(
                 if (p != null && s != null) {
                     val lx = localX(event.x)
                     val ly = localY(event.y)
+                    val moveId = movingMediaBlock
+                    if (moveId != null) {
+                        val hit0 = p.hitTest(lx, ly)
+                        if (hit0 is PageHit.Media && hit0.blockId == moveId) {
+                            val pl = s.article.mediaPlacements[moveId]
+                            if (pl != null && s.beginMediaEdit(moveId)) {
+                                draggingMedia = moveId
+                                mediaDragStartX = pl.x
+                                mediaDragStartY = pl.y
+                                parent?.requestDisallowInterceptTouchEvent(true)
+                                return true
+                            }
+                        }
+                    }
                     val handles = SelectionHandles.resolve(s.article, p, s.selectionAnchor, s.caret)
                     if (handles != null) {
                         val radius = 26f * density
@@ -419,6 +454,20 @@ class ShinianEditorView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                val dm = draggingMedia
+                if (dm != null) {
+                    val s = editorSession
+                    val pl = s?.article?.mediaPlacements?.get(dm)
+                    if (s != null && pl != null) {
+                        val cw = contentWidthPx()
+                        val maxX = (cw - pl.width).coerceAtLeast(0f)
+                        val nx = (mediaDragStartX + (event.x - downX)).coerceIn(0f, maxX)
+                        val ny = (mediaDragStartY + (event.y - downY)).coerceAtLeast(0f)
+                        s.updateMediaPlacementDuringGesture(dm) { it.copy(x = nx, y = ny) }
+                        invalidate()
+                    }
+                    return true
+                }
                 val p = buildPageIfNeeded()
                 val s = editorSession
                 if (p != null && s != null) {
@@ -454,6 +503,24 @@ class ShinianEditorView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 cancelSelectionLongPress()
+                val dmUp = draggingMedia
+                if (dmUp != null) {
+                    draggingMedia = null
+                    movingMediaBlock = null
+                    val s = editorSession
+                    val changed = s?.endMediaEdit() == true
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    if (changed && s != null) {
+                        invalidatePageCache()
+                        invalidate()
+                        onArticleChanged?.invoke(s.article)
+                        onCaretChanged?.invoke(s.caret)
+                        onSelectionChanged?.invoke()
+                    } else {
+                        invalidate()
+                    }
+                    return true
+                }
                 if (draggingHandle != 0 || longPressSelecting) {
                     draggingHandle = 0
                     longPressSelecting = false
@@ -469,6 +536,7 @@ class ShinianEditorView @JvmOverloads constructor(
                 if (dx * dx + dy * dy <= touchSlop * touchSlop) {
                     val p = buildPageIfNeeded() ?: return true
                     val s = editorSession ?: return true
+                    if (movingMediaBlock != null) movingMediaBlock = null
                     val hit = s.placeCaretAt(p, localX(event.x), localY(event.y))
                     when (hit) {
                         is PageHit.Caret -> {
@@ -505,6 +573,12 @@ class ShinianEditorView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_CANCEL -> {
                 cancelSelectionLongPress()
+                if (draggingMedia != null) {
+                    editorSession?.cancelMediaEdit()
+                    draggingMedia = null
+                    movingMediaBlock = null
+                    invalidate()
+                }
                 longPressSelecting = false
                 draggingHandle = 0
                 fixedSelectionCaret = null

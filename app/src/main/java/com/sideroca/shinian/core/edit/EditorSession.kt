@@ -50,6 +50,8 @@ class EditorSession(
     private val redoStack = ArrayDeque<Snapshot>()
     private var restoring = false
     private var idCounter = 0
+    private var mediaGestureSnapshot: Snapshot? = null
+    private var mediaGestureBlock: BlockId? = null
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
@@ -111,6 +113,12 @@ class EditorSession(
             PageHit.None -> Unit
         }
         return hit
+    }
+
+    fun selectMedia(blockId: BlockId) {
+        if (!article.mediaPlacements.containsKey(blockId)) return
+        selectedMedia = blockId
+        selectionAnchor = null
     }
 
     fun clearSelection() {
@@ -900,6 +908,55 @@ class EditorSession(
         )
         selectionAnchor = if (caret?.streamId != null) null else selectionAnchor
         return true
+    }
+
+    /** 开始一次媒体拖动事务（只在结束时进一次撤销栈）。 */
+    fun beginMediaEdit(blockId: BlockId): Boolean {
+        if (!article.mediaPlacements.containsKey(blockId)) return false
+        mediaGestureSnapshot = Snapshot(article, caret, selectionAnchor, selectedMedia)
+        mediaGestureBlock = blockId
+        return true
+    }
+
+    /** 拖动过程中的实时更新：不入撤销栈，不改其他数据。 */
+    fun updateMediaPlacementDuringGesture(
+        blockId: BlockId,
+        transform: (com.sideroca.shinian.core.model.MediaPlacement) -> com.sideroca.shinian.core.model.MediaPlacement
+    ): Boolean {
+        if (mediaGestureBlock != blockId) return false
+        val old = article.mediaPlacements[blockId] ?: return false
+        val next = transform(old)
+        if (next.width <= 0f || next.height <= 0f || next == old) return false
+        val map = LinkedHashMap(article.mediaPlacements)
+        map[blockId] = next
+        article = article.copy(mediaPlacements = map)
+        return true
+    }
+
+    /** 结束媒体拖动事务：有实际变化才入撤销栈并返回 true。 */
+    fun endMediaEdit(): Boolean {
+        val snap = mediaGestureSnapshot ?: return false
+        val changed = snap.article != article
+        mediaGestureSnapshot = null
+        mediaGestureBlock = null
+        if (!changed) return false
+        undoStack.addLast(snap)
+        while (undoStack.size > 100) undoStack.removeFirst()
+        redoStack.clear()
+        return true
+    }
+
+    /** 取消媒体拖动事务：恢复到开始前状态，不入栈。 */
+    fun cancelMediaEdit() {
+        val snap = mediaGestureSnapshot ?: return
+        mediaGestureSnapshot = null
+        mediaGestureBlock = null
+        restoring = true
+        article = snap.article
+        caret = snap.caret
+        selectionAnchor = snap.selectionAnchor
+        selectedMedia = snap.selectedMedia
+        restoring = false
     }
 
     /** 修改媒体空间数据（移动/缩放/旋转/形状）；保持编号与逻辑顺序不变，撤销可恢复。 */
