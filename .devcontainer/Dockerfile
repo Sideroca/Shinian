@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/devcontainers/java:1-17-bookworm
+FROM mcr.microsoft.com/devcontainers/base:bookworm
 
 ARG ANDROID_SDK_ROOT=/opt/android-sdk
 ARG ANDROID_CMDLINE_TOOLS=commandlinetools-linux-11076708_latest.zip
@@ -7,8 +7,9 @@ ARG GRADLE_VERSION=8.9
 ENV ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}
 ENV ANDROID_HOME=${ANDROID_SDK_ROOT}
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends wget unzip \
+RUN rm -f /etc/apt/sources.list.d/yarn* /etc/apt/sources.list.d/nodesource* || true \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends openjdk-17-jdk-headless wget unzip ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p ${ANDROID_SDK_ROOT}/cmdline-tools \
