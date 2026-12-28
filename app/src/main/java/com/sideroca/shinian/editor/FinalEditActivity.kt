@@ -876,51 +876,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun showMediaFullscreen(blockId: BlockId) {
         val s = editor.currentSession() ?: return
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
-        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        var vv: VideoView? = null
-        if (media.kind == MediaKind.VIDEO) {
-            val video = VideoView(this)
-            vv = video
-            root.addView(video, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            video.setOnPreparedListener { mp: MediaPlayer ->
-                mp.isLooping = true
-                mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-                video.start()
-            }
-            video.setOnErrorListener { _, _, _ ->
-                dialog.dismiss()
-                true
-            }
-            video.setOnClickListener { dialog.dismiss() }
-            try { video.setVideoPath(media.source) } catch (_: Throwable) { dialog.dismiss(); return }
-        } else {
-            val iv = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setBackgroundColor(Color.BLACK)
-                setOnClickListener { dialog.dismiss() }
-            }
-            try {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
-                val bmp = BitmapFactory.decodeFile(media.source, opts)
-                if (bmp != null) iv.setImageBitmap(bmp)
-            } catch (_: Throwable) {
-            }
-            root.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
-        dialog.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        dialog.setOnShowListener {
-            try {
-                dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            } catch (_: Throwable) {
-            }
-        }
-        dialog.setOnDismissListener {
-            try { vv?.stopPlayback() } catch (_: Throwable) {}
-            videoLayer?.onResume()
-        }
         videoLayer?.onPause()
-        dialog.show()
+        MediaFullscreenDialog.show(this, media) { videoLayer?.onResume() }
     }
 
     private fun showMediaCard(blockId: BlockId) {
