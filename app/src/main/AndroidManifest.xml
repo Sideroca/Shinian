@@ -116,6 +116,11 @@
             android:exported="false" />
 
 
+        <!-- ∞ 盒子阵列 P2 原型（外观页入口，无桌面图标） -->
+        <activity
+            android:name=".infinity.InfinityProtoActivity"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.sideroca.shinian.files"
