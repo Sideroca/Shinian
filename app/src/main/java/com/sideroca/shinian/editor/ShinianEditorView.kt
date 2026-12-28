@@ -470,16 +470,28 @@ class ShinianEditorView @JvmOverloads constructor(
         return 0f
     }
 
+    data class MediaInsertPlacement(
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float
+    )
+
     /**
-     * 计算新插入媒体的 (x, y)：
-     * - 光标在当前文字块末尾时，优先放在光标右侧、与当前行顶部对齐（“在文字右边插入”），
-     *   不再一律丢到下一行下面导致偏下；
-     * - 右侧放不下（或光标在文字中间/空流）才回退到当前行下方，空笔记则默认居中。
+     * 计算新插入媒体的位置与尺寸（遵循交互规则 §5）：
+     * - 光标在当前文字块末尾时，优先插到光标右侧、与当前行顶部对齐；
+     * - 右侧空间不足时，先按原宽高比缩小新媒体到恰好能放进右侧剩余空间
+     *   （“新来的先缩小以适应剩余空位，原有媒体不动”），而不是直接丢到下一行；
+     * - 只有右侧连最小宽度都放不下、或光标在文字中间时，才回退到当前行下方；
+     * - 空笔记默认居中。
      */
-    fun mediaInsertionXY(mediaWidth: Float, mediaHeight: Float): Pair<Float, Float> {
+    fun mediaInsertionPlacement(mediaWidth: Float, mediaHeight: Float): MediaInsertPlacement {
         val cw = contentWidthForMedia()
         val safeW = mediaWidth.coerceAtLeast(1f)
+        val safeH = mediaHeight.coerceAtLeast(1f)
         val centerX = ((cw - safeW) / 2f).coerceAtLeast(0f)
+        val gap = 3f * density
+        val minW = (10f * density).coerceAtMost(cw.coerceAtLeast(1f))
         val p = buildPageIfNeeded()
         val s = editorSession
         val pos = s?.caret
@@ -489,23 +501,42 @@ class ShinianEditorView @JvmOverloads constructor(
                 val block = geo.blockId?.let { s?.article?.blocks?.get(it) as? com.sideroca.shinian.core.model.TextBlock }
                 if (block != null && block.text.isNotEmpty() && !geo.isVirtual) {
                     val atEnd = pos.offsetInBlock >= block.text.length
-                    val gap = 3f * density
-                    val rightX = geo.x + gap
-                    if (atEnd && rightX + safeW <= cw + 0.5f) {
-                        return rightX.coerceAtLeast(0f) to geo.top.coerceAtLeast(0f)
+                    val rightX = (geo.x + gap).coerceAtLeast(0f)
+                    val avail = cw - rightX
+                    if (atEnd && avail >= minW) {
+                        // 空间小就把新视频/图片等比缩小到能插进右侧为止
+                        val nw = minOf(safeW, avail)
+                        val nh = safeH * (nw / safeW)
+                        return MediaInsertPlacement(rightX, geo.top.coerceAtLeast(0f), nw, nh)
                     }
-                    return centerX to (geo.bottom + lineSpacingExtraPx).coerceAtLeast(0f)
+                    return MediaInsertPlacement(
+                        centerX,
+                        (geo.bottom + lineSpacingExtraPx).coerceAtLeast(0f),
+                        safeW,
+                        safeH
+                    )
                 }
                 if (geo.isVirtual) {
-                    val x = geo.x.coerceIn(0f, (cw - safeW).coerceAtLeast(0f))
-                    return x to geo.top.coerceAtLeast(0f)
+                    val x = geo.x.coerceIn(0f, (cw - minW).coerceAtLeast(0f))
+                    val avail = cw - x
+                    if (avail >= minW) {
+                        val nw = minOf(safeW, avail)
+                        val nh = safeH * (nw / safeW)
+                        return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), nw, nh)
+                    }
+                    return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), safeW, safeH)
                 }
             }
         }
-        return centerX to insertionY()
+        return MediaInsertPlacement(centerX, insertionY(), safeW, safeH)
     }
 
-    /** 兼容旧调用：仅返回媒体插入的 y（新代码优先用 mediaInsertionXY）。 */
+    fun mediaInsertionXY(mediaWidth: Float, mediaHeight: Float): Pair<Float, Float> {
+        val p = mediaInsertionPlacement(mediaWidth, mediaHeight)
+        return p.x to p.y
+    }
+
+    /** 兼容旧调用：仅返回媒体插入的 y（新代码优先用 mediaInsertionPlacement）。 */
     fun insertionYForMedia(): Float {
         val p = buildPageIfNeeded() ?: return insertionY()
         val s = editorSession

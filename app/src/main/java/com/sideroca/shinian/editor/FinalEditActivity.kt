@@ -1212,10 +1212,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val cw = editor.contentWidthForMedia()
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * bh.toFloat() / bw.toFloat()
-            val (x, y) = editor.mediaInsertionXY(width, height)
+            val slot = editor.mediaInsertionPlacement(width, height)
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, if (isGif) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
-            val pl = MediaPlacement(0, x, y, width, height)
+            val pl = MediaPlacement(0, slot.x, slot.y, slot.width, slot.height)
             if (editor.insertMediaAtCaret(media, pl)) {
                 android.widget.Toast.makeText(this, if (isGif) "已插入动态图" else "已插入图片", android.widget.Toast.LENGTH_SHORT).show()
             } else {
@@ -1536,10 +1536,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val cw = editor.contentWidthForMedia()
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * dh.toFloat() / dw.toFloat()
-            val (x, y) = editor.mediaInsertionXY(width, height)
+            val slot = editor.mediaInsertionPlacement(width, height)
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, MediaKind.VIDEO, srcPath, rotationOffsetDeg = 0, baseRotationDeg = rot)
-            val pl = MediaPlacement(0, x, y, width, height)
+            val pl = MediaPlacement(0, slot.x, slot.y, slot.width, slot.height)
             if (editor.insertMediaAtCaret(media, pl)) {
                 android.widget.Toast.makeText(this, "已插入视频（暂显示代表帧）", android.widget.Toast.LENGTH_SHORT).show()
             }
@@ -2128,14 +2128,19 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             if (mw <= 0f) mw = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             mh = mw * bh / bw
         }
-        val xy = if (args.has("x") && args.has("y")) {
-            args.optDouble("x", 0.0).toFloat().coerceAtLeast(0f) to args.optDouble("y", 0.0).toFloat().coerceAtLeast(0f)
-        } else editor.mediaInsertionXY(mw, mh)
-        val x = xy.first
-        val y = xy.second
+        val pl = if (args.has("x") && args.has("y")) {
+            MediaPlacement(
+                0,
+                args.optDouble("x", 0.0).toFloat().coerceAtLeast(0f),
+                args.optDouble("y", 0.0).toFloat().coerceAtLeast(0f),
+                mw, mh
+            )
+        } else {
+            val slot = editor.mediaInsertionPlacement(mw, mh)
+            MediaPlacement(0, slot.x, slot.y, slot.width, slot.height)
+        }
         val id = BlockId("m_${System.nanoTime()}")
         val media = MediaBlock(id, kind, path)
-        val pl = MediaPlacement(0, x, y, mw, mh)
         return editor.insertMediaAtCaret(media, pl)
     }
 
