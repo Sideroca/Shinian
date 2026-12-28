@@ -26,6 +26,8 @@ class VideoCropActivity : AppCompatActivity() {
     private var image: ImageView? = null
     private var bmp: Bitmap? = null
     private var targetAspect = 1440f / 3200f
+    private var targetShape = "roundrect"
+    private var targetRadiusPx = 0f
     private var zoom = 1f
     private var focusX = 0.5f
     private var focusY = 0.5f
@@ -44,6 +46,8 @@ class VideoCropActivity : AppCompatActivity() {
 
         val path = intent.getStringExtra("video") ?: ""
         targetAspect = intent.getFloatExtra("aspect", 1440f / 3200f).coerceIn(0.3f, 2.5f)
+        targetShape = intent.getStringExtra("shape") ?: "roundrect"
+        targetRadiusPx = intent.getFloatExtra("radiusDp", 12f).coerceAtLeast(0f) * density
         zoom = intent.getFloatExtra("zoom", 1f).coerceIn(1f, 3.5f)
         focusX = intent.getFloatExtra("focusX", 0.5f).coerceIn(0f, 1f)
         focusY = intent.getFloatExtra("focusY", 0.5f).coerceIn(0f, 1f)
@@ -89,10 +93,11 @@ class VideoCropActivity : AppCompatActivity() {
         root.addView(host, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        val preview = FrameLayout(this).apply {
+        val preview = ShapePreviewLayout(this).apply {
+            shape = targetShape
+            radiusPx = targetRadiusPx
             clipChildren = true
             clipToPadding = true
-            setBackgroundColor(0xFF000000.toInt())
         }
         val img = ImageView(this).apply {
             scaleType = ImageView.ScaleType.MATRIX

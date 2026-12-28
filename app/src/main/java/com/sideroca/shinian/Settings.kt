@@ -341,6 +341,23 @@ object Settings {
     fun noteDynCropY(id: Long): Float = cropY("note_dyn_$id")
     fun noteDynCropZ(id: Long): Float = cropZ("note_dyn_$id")
     fun setNoteDynCrop(id: Long, x: Float, y: Float, z: Float) = putCrop("note_dyn_$id", x, y, z)
+
+    /** 首页卡片封面（跟随笔记内部视频时）的独立取景；未单独设置时沿用笔记背景视频取景。 */
+    private fun hasCrop(k: String): Boolean = sp.contains("${k}_crop_x")
+    fun noteCardVideoCropX(id: Long): Float {
+        val k = "note_cardvideo_$id"
+        return if (hasCrop(k)) cropX(k) else noteDynCropX(id)
+    }
+    fun noteCardVideoCropY(id: Long): Float {
+        val k = "note_cardvideo_$id"
+        return if (hasCrop(k)) cropY(k) else noteDynCropY(id)
+    }
+    fun noteCardVideoCropZ(id: Long): Float {
+        val k = "note_cardvideo_$id"
+        return if (hasCrop(k)) cropZ(k) else noteDynCropZ(id)
+    }
+    fun setNoteCardVideoCrop(id: Long, x: Float, y: Float, z: Float) = putCrop("note_cardvideo_$id", x, y, z)
+    fun hasNoteCardVideoCrop(id: Long): Boolean = hasCrop("note_cardvideo_$id")
     fun noteCoverCropX(id: Long): Float = cropX("note_cover_$id")
     fun noteCoverCropY(id: Long): Float = cropY("note_cover_$id")
     fun noteCoverCropZ(id: Long): Float = cropZ("note_cover_$id")

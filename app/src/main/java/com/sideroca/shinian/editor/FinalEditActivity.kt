@@ -195,6 +195,18 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             android.widget.Toast.makeText(this, "已设置独立封面视频（含取景）", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+    private val cardVideoCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val i = res.data
+            Settings.setNoteCardVideoCrop(
+                noteId,
+                i?.getFloatExtra("focusX", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("focusY", 0.5f) ?: 0.5f,
+                i?.getFloatExtra("zoom", 1f) ?: 1f
+            )
+            android.widget.Toast.makeText(this, "已更新封面取景", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private fun dp(v: Float): Int = (v * d).toInt()
 
@@ -762,7 +774,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         ), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6f)
         })
-
         fun navRow(glyph: String, title: String, desc: String, active: Boolean, onClick: () -> Unit): LinearLayout =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -801,12 +812,17 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 })
             }
 
+        if (wallKind == "video") {
+            box.addView(navRow("▣", "背景视频取景", noteBgCropSummaryText(), false) { launchNoteBgVideoCrop() },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        }
+
         box.addView(smallSection("首页封面"))
         val coverW = Settings.noteCoverWall(noteId)
         val coverF = DynamicWall.coverFile(filesDir, coverW, noteId)
         val hasIndependentCover = DynamicWall.kind(coverW).isNotEmpty() && coverF.exists() && coverF.length() > 0
         box.addView(navRow("▤", "封面视频", coverSummaryText(), hasIndependentCover) { showCoverVideoDialog(anchor) })
-        box.addView(navRow("⌖", "视频取景位置", activeVideoCropSummary(), false) { launchActiveVideoCrop() },
+        box.addView(navRow("⌖", "封面取景位置", coverCropSummaryText(), false) { launchCoverVideoCrop() },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
 
         box.addView(smallSection("声音"))
@@ -832,7 +848,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         coverVideoCropResult.launch(
             Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
                 .putExtra("video", dest.absolutePath)
-                .putExtra("aspect", 150f / 138f)
+                .putExtra("aspect", com.sideroca.shinian.HomeCardSpec.ASPECT)
+                .putExtra("shape", com.sideroca.shinian.HomeCardSpec.SHAPE)
+                .putExtra("radiusDp", com.sideroca.shinian.HomeCardSpec.RADIUS_DP)
                 .putExtra("focusX", Settings.noteCoverCropX(noteId))
                 .putExtra("focusY", Settings.noteCoverCropY(noteId))
                 .putExtra("zoom", Settings.noteCoverCropZ(noteId))
@@ -849,24 +867,33 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
     }
 
-    private fun activeVideoCropSummary(): String {
+    private fun coverCropSummaryText(): String {
         val c = Settings.noteCoverWall(noteId)
         val cf = DynamicWall.coverFile(filesDir, c, noteId)
-        if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) return "当前调整：独立封面视频"
+        if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) return "当前调整：独立封面视频（卡片形状）"
         val wall = note?.wall ?: ""
         val nf = DynamicWall.noteFile(filesDir, wall, noteId)
-        if (DynamicWall.kind(wall) == "video" && nf.exists() && nf.length() > 0) return "当前调整：笔记背景视频"
-        return "当前没有可调整的视频"
+        if (DynamicWall.kind(wall) == "video" && nf.exists() && nf.length() > 0) return "当前调整：笔记内部视频封面（卡片形状）"
+        return "当前没有封面视频"
     }
 
-    private fun launchActiveVideoCrop() {
+    private fun noteBgCropSummaryText(): String {
+        val wall = note?.wall ?: ""
+        val nf = DynamicWall.noteFile(filesDir, wall, noteId)
+        return if (DynamicWall.kind(wall) == "video" && nf.exists() && nf.length() > 0)
+            "当前调整：笔记背景视频（全屏）" else "当前没有笔记视频背景"
+    }
+
+    private fun launchCoverVideoCrop() {
         val c = Settings.noteCoverWall(noteId)
         val cf = DynamicWall.coverFile(filesDir, c, noteId)
         if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) {
             coverVideoCropResult.launch(
                 Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
                     .putExtra("video", cf.absolutePath)
-                    .putExtra("aspect", 150f / 138f)
+                    .putExtra("aspect", com.sideroca.shinian.HomeCardSpec.ASPECT)
+                    .putExtra("shape", com.sideroca.shinian.HomeCardSpec.SHAPE)
+                    .putExtra("radiusDp", com.sideroca.shinian.HomeCardSpec.RADIUS_DP)
                     .putExtra("focusX", Settings.noteCoverCropX(noteId))
                     .putExtra("focusY", Settings.noteCoverCropY(noteId))
                     .putExtra("zoom", Settings.noteCoverCropZ(noteId))
@@ -876,17 +903,38 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val wall = note?.wall ?: ""
         val nf = DynamicWall.noteFile(filesDir, wall, noteId)
         if (DynamicWall.kind(wall) == "video" && nf.exists() && nf.length() > 0) {
+            cardVideoCropResult.launch(
+                Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
+                    .putExtra("video", nf.absolutePath)
+                    .putExtra("aspect", com.sideroca.shinian.HomeCardSpec.ASPECT)
+                    .putExtra("shape", com.sideroca.shinian.HomeCardSpec.SHAPE)
+                    .putExtra("radiusDp", com.sideroca.shinian.HomeCardSpec.RADIUS_DP)
+                    .putExtra("focusX", Settings.noteCardVideoCropX(noteId))
+                    .putExtra("focusY", Settings.noteCardVideoCropY(noteId))
+                    .putExtra("zoom", Settings.noteCardVideoCropZ(noteId))
+            )
+            return
+        }
+        android.widget.Toast.makeText(this, "当前没有封面视频可调整", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun launchNoteBgVideoCrop() {
+        val wall = note?.wall ?: ""
+        val nf = DynamicWall.noteFile(filesDir, wall, noteId)
+        if (DynamicWall.kind(wall) == "video" && nf.exists() && nf.length() > 0) {
             noteVideoCropResult.launch(
                 Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
                     .putExtra("video", nf.absolutePath)
                     .putExtra("aspect", DynamicWall.windowAspect(this))
+                    .putExtra("shape", "rect")
+                    .putExtra("radiusDp", 0f)
                     .putExtra("focusX", Settings.noteDynCropX(noteId))
                     .putExtra("focusY", Settings.noteDynCropY(noteId))
                     .putExtra("zoom", Settings.noteDynCropZ(noteId))
             )
             return
         }
-        android.widget.Toast.makeText(this, "当前没有视频背景或封面视频", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, "当前没有笔记视频背景可调整", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun showCoverVideoDialog(anchor: View) {
@@ -906,6 +954,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         act("选择独立封面视频…") { coverVideoPicker.launch("video/*") }
         val c = Settings.noteCoverWall(noteId)
         val cf = DynamicWall.coverFile(filesDir, c, noteId)
+        val hasIndependentVideo = DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0
+        val wall = note?.wall ?: ""
+        val hasInternalVideo = DynamicWall.kind(wall) == "video" &&
+            DynamicWall.noteFile(filesDir, wall, noteId).let { it.exists() && it.length() > 0 }
+        if (hasIndependentVideo) {
+            act("调整封面取景（卡片形状）…") { launchCoverVideoCrop() }
+        } else if (hasInternalVideo) {
+            act("调整封面取景（笔记内部视频·卡片形状）…") { launchCoverVideoCrop() }
+        }
         if (DynamicWall.kind(c).isNotEmpty() && cf.exists() && cf.length() > 0) {
             act("清除独立封面，恢复跟随") {
                 Settings.setNoteCoverWall(noteId, "")
@@ -929,6 +986,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     Intent(this, com.sideroca.shinian.VideoCropActivity::class.java)
                         .putExtra("video", dest.absolutePath)
                         .putExtra("aspect", DynamicWall.windowAspect(this))
+                        .putExtra("shape", "rect")
+                        .putExtra("radiusDp", 0f)
                         .putExtra("focusX", Settings.noteDynCropX(noteId))
                         .putExtra("focusY", Settings.noteDynCropY(noteId))
                         .putExtra("zoom", Settings.noteDynCropZ(noteId))

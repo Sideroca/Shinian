@@ -196,13 +196,20 @@ class MainActivity : AppCompatActivity() {
             val fx = i?.getFloatExtra("focusX", 0.5f) ?: 0.5f
             val fy = i?.getFloatExtra("focusY", 0.5f) ?: 0.5f
             val z = i?.getFloatExtra("zoom", 1f) ?: 1f
-            if (kind == "cover") {
-                Settings.setNoteCoverCrop(id, fx, fy, z)
-                Settings.setNoteCoverWall(id, DynamicWall.PAGE_VIDEO)
-                Toast.makeText(this, "已设置独立封面视频（含取景）", Toast.LENGTH_SHORT).show()
-            } else {
-                Settings.setNoteDynCrop(id, fx, fy, z)
-                Toast.makeText(this, "已更新笔记视频取景", Toast.LENGTH_SHORT).show()
+            when (kind) {
+                "cover" -> {
+                    Settings.setNoteCoverCrop(id, fx, fy, z)
+                    Settings.setNoteCoverWall(id, DynamicWall.PAGE_VIDEO)
+                    Toast.makeText(this, "已设置独立封面视频（含取景）", Toast.LENGTH_SHORT).show()
+                }
+                "card" -> {
+                    Settings.setNoteCardVideoCrop(id, fx, fy, z)
+                    Toast.makeText(this, "已更新封面取景", Toast.LENGTH_SHORT).show()
+                }
+                else -> {
+                    Settings.setNoteDynCrop(id, fx, fy, z)
+                    Toast.makeText(this, "已更新笔记视频取景", Toast.LENGTH_SHORT).show()
+                }
             }
             refreshHomeAfterCardEdit()
         }
@@ -2014,9 +2021,9 @@ class MainActivity : AppCompatActivity() {
             val coverW = Settings.noteCoverWall(n.id)
             val useCover = DynamicWall.kind(coverW).isNotEmpty() &&
                 DynamicWall.coverFile(filesDir, coverW, n.id).let { it.exists() && it.length() > 0 }
-            holder.cropX = if (useCover) Settings.noteCoverCropX(n.id) else Settings.noteDynCropX(n.id)
-            holder.cropY = if (useCover) Settings.noteCoverCropY(n.id) else Settings.noteDynCropY(n.id)
-            holder.cropZ = if (useCover) Settings.noteCoverCropZ(n.id) else Settings.noteDynCropZ(n.id)
+            holder.cropX = if (useCover) Settings.noteCoverCropX(n.id) else Settings.noteCardVideoCropX(n.id)
+            holder.cropY = if (useCover) Settings.noteCoverCropY(n.id) else Settings.noteCardVideoCropY(n.id)
+            holder.cropZ = if (useCover) Settings.noteCoverCropZ(n.id) else Settings.noteCardVideoCropZ(n.id)
             cardVideos[n.id] = holder
             if (mk == "video") {
                 val tv = android.view.TextureView(this)
@@ -2214,6 +2221,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun launchHomeVideoCrop(noteId: Long, kind: String) {
         val cover = kind == "cover"
+        val card = kind == "card"
         val wall = Repo.byId(noteId)?.wall ?: ""
         val file = if (cover) DynamicWall.coverFile(filesDir, DynamicWall.PAGE_VIDEO, noteId)
                    else DynamicWall.noteFile(filesDir, wall, noteId)
@@ -2227,13 +2235,28 @@ class MainActivity : AppCompatActivity() {
         }
         pendingVideoCropNoteId = noteId
         pendingVideoCropKind = kind
-        val focusX = if (cover) Settings.noteCoverCropX(noteId) else Settings.noteDynCropX(noteId)
-        val focusY = if (cover) Settings.noteCoverCropY(noteId) else Settings.noteDynCropY(noteId)
-        val zoom = if (cover) Settings.noteCoverCropZ(noteId) else Settings.noteDynCropZ(noteId)
+        val focusX = when {
+            cover -> Settings.noteCoverCropX(noteId)
+            card -> Settings.noteCardVideoCropX(noteId)
+            else -> Settings.noteDynCropX(noteId)
+        }
+        val focusY = when {
+            cover -> Settings.noteCoverCropY(noteId)
+            card -> Settings.noteCardVideoCropY(noteId)
+            else -> Settings.noteDynCropY(noteId)
+        }
+        val zoom = when {
+            cover -> Settings.noteCoverCropZ(noteId)
+            card -> Settings.noteCardVideoCropZ(noteId)
+            else -> Settings.noteDynCropZ(noteId)
+        }
+        val cardShape = cover || card
         homeVideoCropResult.launch(
             Intent(this, VideoCropActivity::class.java)
                 .putExtra("video", file.absolutePath)
-                .putExtra("aspect", if (cover) 150f / 138f else DynamicWall.windowAspect(this))
+                .putExtra("aspect", if (cardShape) HomeCardSpec.ASPECT else DynamicWall.windowAspect(this))
+                .putExtra("shape", if (cardShape) HomeCardSpec.SHAPE else "rect")
+                .putExtra("radiusDp", if (cardShape) HomeCardSpec.RADIUS_DP else 0f)
                 .putExtra("focusX", focusX)
                 .putExtra("focusY", focusY)
                 .putExtra("zoom", zoom)
@@ -2250,13 +2273,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun homeVideoCropSummary(note: Note): String {
+    private fun homeCoverCropSummary(note: Note): String {
         val c = Settings.noteCoverWall(note.id)
         val cf = DynamicWall.coverFile(filesDir, c, note.id)
-        if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) return "当前调整：独立封面视频"
+        if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) return "当前调整：独立封面视频（卡片形状）"
         val nf = DynamicWall.noteFile(filesDir, note.wall, note.id)
-        if (DynamicWall.kind(note.wall) == "video" && nf.exists() && nf.length() > 0) return "当前调整：笔记视频背景"
-        return "当前没有可调整的视频"
+        if (DynamicWall.kind(note.wall) == "video" && nf.exists() && nf.length() > 0) return "当前调整：笔记内部视频封面（卡片形状）"
+        return "当前没有封面视频"
+    }
+
+    private fun homeNoteBgCropSummary(note: Note): String {
+        val nf = DynamicWall.noteFile(filesDir, note.wall, note.id)
+        return if (DynamicWall.kind(note.wall) == "video" && nf.exists() && nf.length() > 0) "当前调整：笔记背景视频（全屏）" else "当前没有笔记视频背景"
     }
 
     private fun showHomeCoverDialog(note: Note, anchor: View) {
@@ -2280,6 +2308,14 @@ class MainActivity : AppCompatActivity() {
         }
         val c = Settings.noteCoverWall(note.id)
         val cf = DynamicWall.coverFile(filesDir, c, note.id)
+        val hasIndependentVideo = DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0
+        val hasInternalVideo = DynamicWall.kind(note.wall) == "video" &&
+            DynamicWall.noteFile(filesDir, note.wall, note.id).let { it.exists() && it.length() > 0 }
+        if (hasIndependentVideo) {
+            act("调整封面取景（卡片形状）…") { launchHomeVideoCrop(note.id, "cover") }
+        } else if (hasInternalVideo) {
+            act("调整封面取景（笔记内部视频·卡片形状）…") { launchHomeVideoCrop(note.id, "card") }
+        }
         if (DynamicWall.kind(c).isNotEmpty() && cf.exists() && cf.length() > 0) {
             act("清除独立封面，恢复跟随") {
                 Settings.setNoteCoverWall(note.id, "")
@@ -2438,15 +2474,23 @@ class MainActivity : AppCompatActivity() {
         val coverF = DynamicWall.coverFile(filesDir, coverW, note.id)
         val hasCover = DynamicWall.kind(coverW).isNotEmpty() && coverF.exists() && coverF.length() > 0
         box.addView(navRow("▤", "封面视频", homeCoverSummary(note), hasCover) { showHomeCoverDialog(note, anchor) })
-        box.addView(navRow("⌖", "视频取景位置", homeVideoCropSummary(note), false) {
+        box.addView(navRow("⌖", "封面取景位置", homeCoverCropSummary(note), false) {
             val c = Settings.noteCoverWall(note.id)
             val cf = DynamicWall.coverFile(filesDir, c, note.id)
             if (DynamicWall.kind(c) == "video" && cf.exists() && cf.length() > 0) launchHomeVideoCrop(note.id, "cover")
-            else if (DynamicWall.kind(note.wall) == "video") launchHomeVideoCrop(note.id, "note")
-            else Toast.makeText(this, "当前没有视频背景或封面视频", Toast.LENGTH_SHORT).show()
+            else if (DynamicWall.kind(note.wall) == "video" &&
+                DynamicWall.noteFile(filesDir, note.wall, note.id).let { it.exists() && it.length() > 0 }) launchHomeVideoCrop(note.id, "card")
+            else Toast.makeText(this, "当前没有封面视频可调整", Toast.LENGTH_SHORT).show()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6f)
         })
+        if (DynamicWall.kind(note.wall) == "video") {
+            box.addView(navRow("▣", "背景视频取景", homeNoteBgCropSummary(note), false) {
+                launchHomeVideoCrop(note.id, "note")
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6f)
+            })
+        }
         popup = com.sideroca.shinian.editor.ui.EditorUiKit.showCard(this, anchor, box)
     }
 
