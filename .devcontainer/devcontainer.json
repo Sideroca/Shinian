@@ -17,5 +17,8 @@
       ]
     }
   },
-  "postCreateCommand": "gradle --version >/dev/null && echo 'Run: gradle :app:assembleDebug --console=plain'"
+  "postCreateCommand": "gradle --version >/dev/null && echo 'Run: gradle :app:assembleDebug --console=plain'",
+  "features": {
+    "ghcr.io/devcontainers/features/sshd:1": {}
+  }
 }
