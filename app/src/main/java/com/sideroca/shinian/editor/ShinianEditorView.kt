@@ -546,8 +546,10 @@ class ShinianEditorView @JvmOverloads constructor(
                     }
                     val hit = p.hitTest(lx, ly)
                     if (hit is PageHit.Caret && hit.position.blockId != null) {
+                        val lxDown = downX
+                        val lyDown = downY
                         val r = Runnable {
-                            if (draggingHandle == 0) startLongPressSelection(event.x, event.y)
+                            if (draggingHandle == 0) startLongPressSelection(lxDown, lyDown)
                         }
                         longPressRunnable = r
                         // 长按选词约 300ms（与交互规则一致）
@@ -620,7 +622,8 @@ class ShinianEditorView @JvmOverloads constructor(
                         return true
                     }
                 }
-                if (kotlin.math.abs(event.x - downX) > touchSlop || kotlin.math.abs(event.y - downY) > touchSlop) {
+                val longPressSlop = 16f * density
+                if (kotlin.math.abs(event.x - downX) > longPressSlop || kotlin.math.abs(event.y - downY) > longPressSlop) {
                     cancelSelectionLongPress()
                     pressedMediaId = null
                     parent?.requestDisallowInterceptTouchEvent(false)
