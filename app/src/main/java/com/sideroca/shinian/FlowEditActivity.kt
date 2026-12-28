@@ -3488,6 +3488,17 @@ class FlowEditActivity : AppCompatActivity() {
                 val end = t.getSpanEnd(fold)
                 if (start >= 0 && end > start) {
                     val hidden = android.text.SpannableStringBuilder(fold.hidden)
+                    // 中间窄区折叠：展开后内容高度不能超过所在横向区域高度
+                    val reg = try { editor.regionAtOffset(start) } catch (_: Throwable) { null }
+                    val cw = editor.contentWidthForMedia()
+                    if (reg != null && reg.x0 > 0.5f && reg.x1 < cw - 0.5f && reg.height < Float.MAX_VALUE / 2f) {
+                        val hNeed = editor.measureContentHeight(hidden, reg.width)
+                        if (hNeed > reg.height + 0.5f) {
+                            Toast.makeText(this, "中间窄区放不下展开内容；请把折叠移到左右区，或改用跳转按钮", Toast.LENGTH_LONG).show()
+                            dlg.dismiss()
+                            return@setOnClickListener
+                        }
+                    }
                     t.removeSpan(fold)
                     t.replace(start, end, hidden)
                     editor.refreshFlowLayout()

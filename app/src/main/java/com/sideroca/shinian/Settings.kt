@@ -691,6 +691,10 @@ object Settings {
     fun flowLineSpacingExtraDp(): Int = sp.getInt("flow_line_spacing_extra_dp", 6).coerceIn(0, 24)
     fun setFlowLineSpacingExtraDp(v: Int) { sp.edit().putInt("flow_line_spacing_extra_dp", v.coerceIn(0, 24)).apply() }
 
+    // ===== Flow 底部操作栏按钮顺序（逗号分隔 id；空=默认顺序） =====
+    fun flowToolOrder(): List<String> = sp.getString("flow_tool_order", "")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+    fun setFlowToolOrder(ids: List<String>) { sp.edit().putString("flow_tool_order", ids.joinToString(",")).apply() }
+
     // ===== 正文视频右下角声音按钮 =====
     /** 视频声音按钮图标透明度 0..100（默认 85；0=完全隐形但方块仍可点击）。 */
     fun videoSoundButtonAlpha(): Int = sp.getInt("video_sound_btn_alpha", 85).coerceIn(0, 100)

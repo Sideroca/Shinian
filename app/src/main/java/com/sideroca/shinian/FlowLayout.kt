@@ -53,6 +53,9 @@ interface FlowElementSpan {
  */
 class FlowLayout(private val measurer: FlowMeasurer) {
 
+    /** 当前页显式媒体切出的文字区域（由 seedExplicit 按页刷新）。 */
+    private var explicitRegions: List<FlowRegions.Region> = emptyList()
+
     /** 预留分页符；与旧讨论里的 \u000C 一致。绘制/编辑层应把它当作不可见的页边界。 */
     companion object {
         const val PAGE_BREAK: Char = '\u000C'
@@ -374,7 +377,18 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 }
             }
             if (page.rows.isEmpty()) return Hit.Text(page.startOffset, 0, 0)
-            val ri = page.rows.indexOfFirst { y >= it.y && y < it.y + it.height }
+            val candidates = page.rows.indices.filter { y >= page.rows[it].y && y < page.rows[it].y + page.rows[it].height }
+            val ri = if (candidates.isEmpty()) -1 else candidates.minByOrNull { idx ->
+                val r = page.rows[idx]
+                val iv = r.intervals.firstOrNull()
+                val dist = when {
+                    iv == null -> 1e9f
+                    x < iv.x0 -> iv.x0 - x
+                    x > iv.x1 -> x - iv.x1
+                    else -> 0f
+                }
+                dist
+            }!!
             if (ri < 0) {
                 val lastRow = page.rows.last()
                 val maxFloatBottom = page.placements.maxOfOrNull { it.y + it.height } ?: 0f
@@ -485,6 +499,13 @@ class FlowLayout(private val measurer: FlowMeasurer) {
     }
 
     fun layout(text: Spanned, cfg: Config): Result {
+        val explicitAll = try {
+            text.getSpans(0, text.length, FlowElementSpan::class.java)
+                .filter { it.flowHasExplicitPlacement() && text.getSpanStart(it) >= 0 }
+        } catch (_: Throwable) { emptyList() }
+        if (explicitAll.isNotEmpty()) {
+            try { return layoutExplicitPages(text, cfg, explicitAll) } catch (_: Throwable) { /* 回退旧排版，绝不打开成空 */ }
+        }
         val baseMetrics = measurer.base()
         val pages = ArrayList<Page>()
         var rows = ArrayList<Row>()
@@ -512,7 +533,9 @@ class FlowLayout(private val measurer: FlowMeasurer) {
         }
         fun seedExplicit(pg: Int) {
             live.clear()
+            explicitRegions = emptyList()
             val list = explicitByPage[pg] ?: return
+            val rects = ArrayList<FlowRegions.Rect>()
             for (e in list) {
                 val start = text.getSpanStart(e)
                 val w = e.flowWidthPx().coerceAtLeast(1f)
@@ -522,7 +545,13 @@ class FlowLayout(private val measurer: FlowMeasurer) {
                 val h = e.flowHeightPx().coerceAtLeast(1f)
                 live.add(LiveFloat(start, x, x + w, y0, y0 + h, e.flowMode(), e.flowKind(), e, explicit = true))
                 placements.add(Placement(start, x, y0, w, h, e.flowMode(), e.flowKind(), e))
+                rects.add(FlowRegions.Rect(x, y0, x + w, y0 + h))
             }
+            explicitRegions = FlowRegions.compute(
+                rects, cfg.contentWidth,
+                (cfg.baseFontPx * 0.7f).coerceAtLeast(1f),
+                cfg.textMediaGapPx, cfg.lineSpacingExtra
+            )
         }
 
         fun closePage(endOffset: Int) {
@@ -638,19 +667,83 @@ class FlowLayout(private val measurer: FlowMeasurer) {
     }
 
     /**
+     * 新区域排版入口（有显式媒体时）：按页用 FlowRegionLayout 给每块左/中/右区域独立往下写，
+     * 输出转成现有 Row/Page 供画布、光标、选区、点击继续使用。
+     */
+    private fun layoutExplicitPages(text: Spanned, cfg: Config, explicitAll: List<FlowElementSpan>): Result {
+        val pages = ArrayList<Page>()
+        val baseMetrics = measurer.base()
+        var pageIndex = 0
+        var pageStart = 0
+        var guard = 0
+        while (guard++ < 5000) {
+            var pb = pageStart
+            while (pb < text.length && text[pb] != cfg.pageBreakChar) pb++
+            val pageEnd = pb.coerceAtMost(text.length)
+            val pageSpans = explicitAll.filter {
+                val st = text.getSpanStart(it)
+                st >= pageStart && st < pageEnd
+            }.sortedBy { text.getSpanStart(it) }
+            val rects = ArrayList<FlowRegions.Rect>()
+            val placements = ArrayList<Placement>()
+            for (e in pageSpans) {
+                val st = text.getSpanStart(e)
+                val w = e.flowWidthPx().coerceAtLeast(1f)
+                val x = if (w >= cfg.contentWidth - 0.5f) 0f else e.flowX()
+                val y0 = e.flowY()
+                val h = e.flowHeightPx().coerceAtLeast(1f)
+                placements.add(Placement(st, x, y0, w, h, e.flowMode(), e.flowKind(), e))
+                rects.add(FlowRegions.Rect(x, y0, x + w, y0 + h))
+            }
+            val regions = FlowRegions.compute(
+                rects, cfg.contentWidth,
+                (cfg.baseFontPx * 0.7f).coerceAtLeast(1f), cfg.textMediaGapPx, cfg.lineSpacingExtra
+            )
+            val planner = FlowRegionLayout(text, cfg, regions, placements, measurer, pageStart, pageEnd)
+            val res = planner.layout()
+            val rows = ArrayList<Row>()
+            for (l in res.lines) {
+                val glyphs = l.glyphs
+                val pieces: List<Piece> = if (glyphs.isEmpty()) emptyList() else {
+                    val first = glyphs.first(); val last = glyphs.last()
+                    listOf(Piece(first.x, last.x + last.width - first.x, first.from, last.to, glyphs))
+                }
+                rows.add(Row(
+                    l.y, l.height, l.baseline, pieces, glyphs,
+                    listOf(Interval(l.x0, l.x1)), l.startOffset, l.endOffset, l.quoteIndent
+                ))
+            }
+            rows.sortWith(compareBy({ it.y }, { it.intervals.firstOrNull()?.x0 ?: 0f }))
+            var pageH = rows.maxOfOrNull { it.y + it.height } ?: 0f
+            for (pl in placements) pageH = maxOf(pageH, pl.y + pl.height)
+            if (rows.isEmpty() && placements.isEmpty()) pageH = ((baseMetrics.descent - baseMetrics.ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra).coerceAtLeast(1f)
+            val endOff = if (pb < text.length) (pb + 1).coerceAtMost(text.length) else pageEnd
+            pages.add(Page(pageIndex, rows, placements, pageH, pageStart, endOff))
+            pageIndex++
+            if (pb >= text.length) break
+            pageStart = pb + 1
+            if (pageStart > text.length) break
+        }
+        return Result(text, cfg, pages, baseMetrics.ascent, baseMetrics.descent)
+    }
+
+    /**
      * 行 [y, y+rowH) 与浮动媒体相交时的安全起点：
      *  · 已在行上方开始、底边落在行内的浮动 → 移到它底边（行不能跨过媒体下沿）
      *  · 顶边落在行内的浮动（换行到下方的浮动可能不在行网格上）→ 移到它顶边
      */
     private fun rowBoundaryY(y: Float, rowH: Float, live: List<LiveFloat>, cfg: Config): Float? {
         val vg = mediaVSpace(cfg)
-        // 行不能跨过媒体下沿；媒体下方额外留出与上方相同的行距空档
-        val bottomBoundary = live.filter {
+        val hasExplicit = live.any { it.explicit }
+        // 新区域模型（显式媒体）：横向区域高度是软边界——文字行允许从侧区开始并向下“越界”一部分，
+        // 占用下一横向带；不再为了整行塞下把行硬推到媒体下沿之外。
+        // 只有“行顶在媒体上方、行身会压进媒体顶边”时才必须下移（顶边上沿硬边界）。
+        val bottomBoundary = if (hasExplicit) null else live.filter {
             it.y0 <= y + 0.001f && it.y1 > y + 0.001f &&
                 it.y1 < y + rowH - 0.5f
         }.minOfOrNull { it.y1 + vg }
-        // 已贴在媒体下沿的行（或刚掉进下方空档的行）：推到空档下方
-        val gapBoundary = live.filter {
+        // 已贴在媒体下沿的行（或刚掉进下方空档的行）：推到空档下方（旧自动浮动兼容）
+        val gapBoundary = if (hasExplicit) null else live.filter {
             it.y0 <= y + 0.001f && it.y1 <= y + 0.5f &&
                 y < it.y1 + vg - 0.5f
         }.minOfOrNull { it.y1 + vg }
@@ -913,6 +1006,13 @@ class FlowLayout(private val measurer: FlowMeasurer) {
     private fun intervalsFor(
         y: Float, live: List<LiveFloat>, cfg: Config
     ): List<Interval> {
+        // 有显式媒体：文字区域统一由「媒体几何 → 左/中/右区域」算出（不再按行临时猜 + 对齐死带）
+        val explicitBottom = live.filter { it.explicit }.maxOfOrNull { it.y1 } ?: -1f
+        if (explicitRegions.isNotEmpty() || explicitBottom >= 0f) {
+            if (y >= explicitBottom - 0.5f) return listOf(Interval(0f, cfg.contentWidth))
+            val at = FlowRegions.regionsAt(explicitRegions, y)
+            return at.map { Interval(it.x0, it.x1) }.sortedBy { it.x0 }
+        }
         val active = live.filter { it.y0 <= y + 0.001f && it.y1 > y + 0.001f }
         if (active.isEmpty()) return listOf(Interval(0f, cfg.contentWidth))
 

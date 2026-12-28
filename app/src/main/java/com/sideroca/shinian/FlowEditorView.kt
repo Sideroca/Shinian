@@ -384,14 +384,23 @@ class FlowEditorView @JvmOverloads constructor(
 
     fun contentWidthForMedia(): Float = contentWidthPx().toFloat()
 
+    /**
+     * 光标 offset 所属的排版行。
+     * 关键：offset 落在行边界时（例如在行尾按了回车，光标位于下一行开头，上一行 endOffset 也等于该 offset），
+     * 必须取靠后的那一行（新行/ghost 行），不能取上一行——否则新插入的媒体会放到上一行 y，
+     * 占掉上一行文字的位置并把文字挤开（用户反馈的恶性 bug）。
+     */
+    private fun insertionRowAt(pg: FlowLayout.Page, o: Int): FlowLayout.Row? {
+        return pg.rows.lastOrNull { o >= it.startOffset && o <= it.endOffset }
+    }
+
     /** 光标所在文字行 top（用于把新插入的媒体放到同一横向区域）。 */
     fun insertionRowY(offset: Int): Float {
         val res = buildLayout() ?: return 0f
         val pg = res.pages.getOrNull(currentPageIndex(res)) ?: return 0f
         val o = offset.coerceIn(0, (text?.length ?: 0))
-        pg.rows.firstOrNull { o >= it.startOffset && o <= it.endOffset }?.let { return it.y }
-        pg.rows.minByOrNull { kotlin.math.abs(it.y - 0f) }?.let { return pg.rows.lastOrNull()?.y ?: it.y }
-        return 0f
+        insertionRowAt(pg, o)?.let { return it.y }
+        return pg.rows.lastOrNull()?.y ?: 0f
     }
 
     /** 当前光标所在文字行的下沿（右侧实在没空间时，新媒体换到下一行而不是回到行首压字）。 */
@@ -399,11 +408,55 @@ class FlowEditorView @JvmOverloads constructor(
         val res = buildLayout() ?: return baseFontPx * 1.4f
         val pg = res.pages.getOrNull(currentPageIndex(res)) ?: return baseFontPx * 1.4f
         val o = offset.coerceIn(0, (text?.length ?: 0))
-        pg.rows.firstOrNull { o >= it.startOffset && o <= it.endOffset }?.let { return it.y + it.height }
+        insertionRowAt(pg, o)?.let { return it.y + it.height }
         return (pg.rows.lastOrNull()?.let { it.y + it.height } ?: 0f)
     }
 
     /** 光标所在横向位置（用于新媒体插在已输入文字右侧，而不是跳到最左把文字挤到右边）。 */
+    /** 当前排版行（按 offset 找含该字/占位符的行）。 */
+    private fun rowAtOffset(offset: Int): FlowLayout.Row? {
+        val res = buildLayout() ?: return null
+        val pg = res.pages.getOrNull(currentPageIndex(res)) ?: res.pages.firstOrNull() ?: return null
+        return pg.rows.firstOrNull { r -> r.glyphs.any { offset >= it.from && offset < it.to } }
+            ?: pg.rows.firstOrNull { offset >= it.startOffset && offset <= it.endOffset }
+    }
+
+    /** 给 offset 计算它所在的文字区域（来自当前媒体几何，供中间区折叠限高/插入判断用）。 */
+    fun regionAtOffset(offset: Int): FlowRegions.Region? {
+        val res = buildLayout() ?: return null
+        val pg = res.pages.getOrNull(currentPageIndex(res)) ?: res.pages.firstOrNull() ?: return null
+        val row = rowAtOffset(offset) ?: return null
+        val rects = pg.placements.map { FlowRegions.Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
+        val gapPx = try { Settings.mediaTextGapDp() * resources.displayMetrics.density } catch (_: Throwable) { baseFontPx * 0.25f }
+        val regions = FlowRegions.compute(rects, contentWidthPx().toFloat(), (baseFontPx * 0.7f).coerceAtLeast(1f), gapPx, flowLineSpacingExtra)
+        val iv = row.intervals.firstOrNull() ?: return null
+        return FlowRegions.regionsAt(regions, row.y + 1f).minByOrNull { r ->
+            when {
+                iv.x1 <= r.x0 -> r.x0 - iv.x1
+                iv.x0 >= r.x1 -> iv.x0 - r.x1
+                else -> 0f
+            }
+        }
+    }
+
+    /** 量一段独立内容在给定宽度下的排版高度（折叠展开前检查中间窄区放不放得下）。 */
+    fun measureContentHeight(content: CharSequence, maxWidth: Float): Float {
+        try {
+            val sp = if (content is Spanned) content else android.text.SpannableStringBuilder(content)
+            val cfgW = maxWidth.coerceAtLeast(1f)
+            val gapPx = try { Settings.mediaTextGapDp() * resources.displayMetrics.density } catch (_: Throwable) { baseFontPx * 0.25f }
+            val cfg = FlowLayout.Config(
+                contentWidth = cfgW,
+                baseFontPx = baseFontPx,
+                lineSpacingMultiplier = flowLineSpacing,
+                lineSpacingExtra = flowLineSpacingExtra,
+                textMediaGapPx = gapPx
+            )
+            val res = FlowLayout(AndroidFlowMeasurer(basePaint, baseFontPx)).layout(sp, cfg)
+            return res.pages.maxOfOrNull { it.height } ?: 0f
+        } catch (_: Throwable) { return 0f }
+    }
+
     fun insertionAnchorX(offset: Int): Float {
         val res = buildLayout() ?: return 0f
         val o = offset.coerceIn(0, (text?.length ?: 0))

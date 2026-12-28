@@ -90,6 +90,10 @@ class FlowFormatPanel @JvmOverloads constructor(
     private var gripStartH = 0
     private var gripDownY = 0f
     private var drawerTargetH = 0
+    private var dragToolId: String? = null
+    private var dragTargetId: String? = null
+    private var dragDownRawX = 0f
+    private var dragDownRawY = 0f
 
     private companion object {
         const val FIRST_PAGE_SIZE = 20
@@ -256,7 +260,23 @@ class FlowFormatPanel @JvmOverloads constructor(
     /** 提供全部工具（顺序即单行顺序；前 20 个进第一页 4×5，其余进第二页）。 */
     fun setTools(list: List<Tool>) {
         tools.clear()
-        tools.addAll(list)
+        val saved = try { Settings.flowToolOrder() } catch (_: Throwable) { emptyList() }
+        if (saved.isEmpty()) {
+            tools.addAll(list)
+        } else {
+            val savedIdx = HashMap<String, Int>()
+            saved.forEachIndexed { i, id -> if (!savedIdx.containsKey(id)) savedIdx[id] = i }
+            val originalIdx = HashMap<String, Int>()
+            list.forEachIndexed { i, t -> if (!originalIdx.containsKey(t.id)) originalIdx[t.id] = i }
+            tools.addAll(list.sortedWith(compareBy(
+                { savedIdx[it.id] ?: (10000 + (originalIdx[it.id] ?: 0)) },
+                { originalIdx[it.id] ?: 0 }
+            )))
+        }
+        rebuildUi()
+    }
+
+    private fun rebuildUi() {
         buttonsById.clear()
         pages.clear()
         dots.clear()
@@ -293,6 +313,88 @@ class FlowFormatPanel @JvmOverloads constructor(
             }
         }
         refreshStates()
+    }
+
+    private fun enableDragOverflow(v: View) {
+        try {
+            if (v is android.view.ViewGroup) {
+                v.clipChildren = false
+                v.clipToPadding = false
+                for (i in 0 until v.childCount) enableDragOverflow(v.getChildAt(i))
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun startToolDrag(id: String, v: View, e: MotionEvent) {
+        dragToolId = id
+        dragTargetId = null
+        dragDownRawX = e.rawX
+        dragDownRawY = e.rawY
+        enableDragOverflow(this)
+        v.parent?.requestDisallowInterceptTouchEvent(true)
+        try {
+            v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(80).start()
+            v.translationZ = dp(10f).toFloat()
+        } catch (_: Throwable) {}
+    }
+
+    private fun findToolTarget(rawX: Float, rawY: Float, excludeId: String): String? {
+        var best: String? = null
+        var bestDist = Float.MAX_VALUE
+        val pad = dp(6f)
+        for ((id, list) in buttonsById) {
+            if (id == excludeId) continue
+            for (b in list) {
+                if (!b.isShown) continue
+                val loc = IntArray(2)
+                b.getLocationOnScreen(loc)
+                val l = loc[0] - pad; val t = loc[1] - pad
+                val r = loc[0] + b.width + pad; val bt = loc[1] + b.height + pad
+                if (rawX < l || rawX > r || rawY < t || rawY > bt) continue
+                val cx = loc[0] + b.width / 2f
+                val cy = loc[1] + b.height / 2f
+                val dist = (rawX - cx) * (rawX - cx) + (rawY - cy) * (rawY - cy)
+                if (dist < bestDist) { bestDist = dist; best = id }
+            }
+        }
+        return best
+    }
+
+    private fun moveToolDrag(id: String, v: View, e: MotionEvent) {
+        v.translationX = e.rawX - dragDownRawX
+        v.translationY = e.rawY - dragDownRawY
+        val target = findToolTarget(e.rawX, e.rawY, id)
+        if (target != dragTargetId) {
+            dragTargetId = target
+            refreshStates()
+            if (target != null) {
+                buttonsById[target]?.forEach { if (it.isShown) it.alpha = 0.45f }
+            }
+        }
+    }
+
+    private fun endToolDrag(id: String, v: View, e: MotionEvent, cancelled: Boolean) {
+        val target = dragTargetId
+        dragToolId = null
+        dragTargetId = null
+        v.translationX = 0f
+        v.translationY = 0f
+        v.translationZ = 0f
+        v.parent?.requestDisallowInterceptTouchEvent(false)
+        if (!cancelled && target != null && target != id) {
+            val ia = tools.indexOfFirst { it.id == id }
+            val ib = tools.indexOfFirst { it.id == target }
+            if (ia >= 0 && ib >= 0 && ia != ib) {
+                post {
+                    val a = tools[ia]; tools[ia] = tools[ib]; tools[ib] = a
+                    try { Settings.setFlowToolOrder(tools.map { it.id }) } catch (_: Throwable) {}
+                    rebuildUi()
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                }
+            }
+        } else {
+            refreshStates()
+        }
     }
 
     fun refreshStates() {
@@ -511,22 +613,23 @@ class FlowFormatPanel @JvmOverloads constructor(
                 post { refreshStates() }
             }
         }
-        if (t.onLongClick != null) {
-            Touch.press(
-                b,
-                0.95f,
-                onDown = { onAnyDown?.invoke() },
-                holdMs = t.longPressMs,
-                onHold = {
+        Touch.press(
+            b,
+            0.95f,
+            onDown = { onAnyDown?.invoke() },
+            holdMs = t.longPressMs,
+            onHold = if (t.onLongClick != null) {
+                {
                     if (t.isEnabled?.invoke() != false) {
                         t.onLongClick.invoke(b)
                         post { refreshStates() }
                     }
                 }
-            )
-        } else {
-            Touch.press(b, 0.95f, onDown = { onAnyDown?.invoke() })
-        }
+            } else null,
+            onDragStart = { v, e -> startToolDrag(t.id, v, e) },
+            onDrag = { v, e -> moveToolDrag(t.id, v, e) },
+            onDragEnd = { v, e, cancelled -> endToolDrag(t.id, v, e, cancelled) }
+        )
         // 单行栏条/网格尺寸由 addPage / singleRow 决定；这里只设置单个字符的方形约束
         if (!grid) {
             val h = singleButtonHeight()

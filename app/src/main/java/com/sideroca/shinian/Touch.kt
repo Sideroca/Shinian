@@ -21,10 +21,14 @@ object Touch {
         scale: Float = 0.96f,
         onDown: (() -> Unit)? = null,
         holdMs: Long = 0L,
+        onDragStart: ((View, MotionEvent) -> Unit)? = null,
+        onDrag: ((View, MotionEvent) -> Unit)? = null,
+        onDragEnd: ((View, MotionEvent, Boolean) -> Unit)? = null,
         onHold: (() -> Unit)? = null
     ) {
         var holdRun: Runnable? = null
         var held = false
+        var dragging = false
         var downX = 0f
         var downY = 0f
         // 允许 16dp 以内的手指抖动（低于抽屉上滑的 26dp 阈值），长按卡片更稳
@@ -34,6 +38,7 @@ object Touch {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     held = false
+                    dragging = false
                     downX = e.rawX
                     downY = e.rawY
                     // 在按钮真正吃掉焦点/系统收掉选区之前，先把当前选区记下来
@@ -43,7 +48,7 @@ object Touch {
                         .setDuration(90)
                         .setInterpolator(DecelerateInterpolator())
                         .start()
-                    if (onHold != null && holdMs > 0L) {
+                    if ((onHold != null || onDragStart != null) && holdMs > 0L) {
                         // 只标记“够久了”；面板等手指抬起再弹。
                         // 否则 PopupWindow 会在按住期间抢焦点，手指一抬就被当成“点外面”收掉。
                         val r = Runnable {
@@ -56,18 +61,40 @@ object Touch {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val r = holdRun
-                    if (!held && r != null &&
-                        (kotlin.math.abs(e.rawX - downX) > slop ||
-                            kotlin.math.abs(e.rawY - downY) > slop)
-                    ) {
+                    val movedFar = kotlin.math.abs(e.rawX - downX) > slop ||
+                        kotlin.math.abs(e.rawY - downY) > slop
+                    if (!held && r != null && movedFar) {
                         v.removeCallbacks(r)
                         holdRun = null
+                    }
+                    if (held && onDragStart != null) {
+                        if (!dragging && movedFar) {
+                            dragging = true
+                            onDragStart.invoke(v, e)
+                        }
+                        if (dragging) {
+                            onDrag?.invoke(v, e)
+                            return@setOnTouchListener true
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val wasCancel = e.actionMasked == MotionEvent.ACTION_CANCEL
                     holdRun?.let { v.removeCallbacks(it) }
                     holdRun = null
+                    if (dragging) {
+                        dragging = false
+                        held = false
+                        v.isPressed = false
+                        onDragEnd?.invoke(v, e, wasCancel)
+                        v.animate()
+                            .translationX(0f).translationY(0f)
+                            .scaleX(1f).scaleY(1f)
+                            .setDuration(160)
+                            .setInterpolator(DecelerateInterpolator())
+                            .start()
+                        return@setOnTouchListener true
+                    }
                     v.animate()
                         .scaleX(1f).scaleY(1f)
                         .setDuration(230)
