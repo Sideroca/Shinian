@@ -706,6 +706,14 @@ object Settings {
 
     fun videoSoundIconFile(c: Context): File = File(c.filesDir, "video_sound_icon.png")
 
+    /** 单篇笔记同时播放的视频路数上限（1–8，默认 4）。 */
+    fun videoPlayLimit(): Int = sp.getInt("video_play_limit", 4).coerceIn(1, 8)
+    fun setVideoPlayLimit(v: Int) = sp.edit().putInt("video_play_limit", v.coerceIn(1, 8)).apply()
+
+    /** 单篇笔记同时有声播放的视频路数上限（0–8，默认 1；0 = 全部静音）。 */
+    fun videoSoundLimit(): Int = sp.getInt("video_sound_limit", 1).coerceIn(0, 8)
+    fun setVideoSoundLimit(v: Int) = sp.edit().putInt("video_sound_limit", v.coerceIn(0, 8)).apply()
+
     // ===== 首页笔记卡片翻转惯性 =====
     /** 卡片翻转甩动惯性：默认开启；关闭后恢复旧行为（只按 0.5 阈值吸附，不甩多圈）。 */
     fun cardFlipInertia(): Boolean = sp.getBoolean("card_flip_inertia", true)

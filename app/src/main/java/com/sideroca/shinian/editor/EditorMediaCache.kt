@@ -25,14 +25,14 @@ class EditorMediaCache(private val maxBytes: Int = 24 * 1024 * 1024) {
         if (block.kind == MediaKind.AUDIO) return null
         val source = block.source
         if (source.isBlank() || !File(source).exists()) return null
-        val targetW = placement.width.coerceIn(16f, 4096f).toInt()
-        val key = "${block.kind.name}|$source|$targetW|${placement.rotationDeg.toInt()}"
+        // 媒体拖动/缩放滑条会频繁重绘：缓存只按文件源存一份，不在每次滑条变化时重新解码大图/视频帧。
+        val key = "${block.kind.name}|$source"
         cache.get(key)?.let { return it }
         if (key in failed) return null
         val bmp = try {
             when (block.kind) {
-                MediaKind.VIDEO -> loadVideoFrame(source, targetW)
-                MediaKind.IMAGE, MediaKind.GIF -> loadImage(source, targetW)
+                MediaKind.VIDEO -> loadVideoFrame(source, MAX_DECODE_WIDTH)
+                MediaKind.IMAGE, MediaKind.GIF -> loadImage(source, MAX_DECODE_WIDTH)
                 MediaKind.AUDIO -> null
             }
         } catch (_: Throwable) {
@@ -45,6 +45,11 @@ class EditorMediaCache(private val maxBytes: Int = 24 * 1024 * 1024) {
         }
         cache.put(key, bmp)
         return bmp
+    }
+
+    companion object {
+        /** 屏幕显示足够清晰即可；画面缩放由 Canvas 绘制阶段完成，避免滑条每次变动都重新解码。 */
+        private const val MAX_DECODE_WIDTH = 1280
     }
 
     private fun loadImage(path: String, targetW: Int): Bitmap? {

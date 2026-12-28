@@ -175,6 +175,16 @@ class ShinianEditorView @JvmOverloads constructor(
         afterDocumentChanged()
     }
 
+    /** 滑条/拖动实时预览媒体几何变化：只重排重绘，不写文章、不触发自动保存。 */
+    fun previewMediaGeometryChanged() {
+        invalidatePageCache()
+        requestLayout()
+        invalidate()
+        // 立即让实时视频层跟随新几何，再补一次布局后的同步，避免视频层停在旧位置/旧大小。
+        postLayoutChanged()
+        post { postLayoutChanged() }
+    }
+
     /** 外观改变（字号、字体、颜色、行距）后重建。 */
     fun refreshStyle() {
         basePaint.typeface = baseTypeface

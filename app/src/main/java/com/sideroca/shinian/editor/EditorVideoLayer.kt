@@ -8,6 +8,7 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
+import com.sideroca.shinian.Settings
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
@@ -36,24 +37,26 @@ class EditorVideoLayer(
         var wantPlaying = true
         var released = false
         var muteFlag = false
+        var audibleFlag = true
         private var appliedShape: MediaShape? = null
         private var appliedRadius = -1f
 
         fun apply(spec: MediaOverlaySpec) {
             val pl = spec.placement
-            val lp = container.layoutParams as? FrameLayout.LayoutParams
-                ?: FrameLayout.LayoutParams(1, 1)
+            val oldLp = container.layoutParams as? FrameLayout.LayoutParams
             val w = spec.rect.width().toInt().coerceAtLeast(1)
             val h = spec.rect.height().toInt().coerceAtLeast(1)
             val lm = spec.rect.left.toInt()
             val tm = spec.rect.top.toInt()
-            if (lp.width != w || lp.height != h || lp.leftMargin != lm || lp.topMargin != tm || container.layoutParams == null) {
-                lp.width = w
-                lp.height = h
-                lp.leftMargin = lm
-                lp.topMargin = tm
-                lp.gravity = Gravity.TOP or Gravity.START
+            if (oldLp == null || oldLp.width != w || oldLp.height != h || oldLp.leftMargin != lm || oldLp.topMargin != tm) {
+                val lp = FrameLayout.LayoutParams(w, h).apply {
+                    leftMargin = lm
+                    topMargin = tm
+                    gravity = Gravity.TOP or Gravity.START
+                }
                 container.layoutParams = lp
+                container.requestLayout()
+                view.requestLayout()
             }
             if (container.rotation != pl.rotationDeg) container.rotation = pl.rotationDeg
             if (appliedShape != pl.shape || appliedRadius != pl.cornerRadius) {
@@ -102,7 +105,7 @@ class EditorVideoLayer(
                 mp.setSurface(surface)
                 mp.setOnPreparedListener {
                     prepared = true
-                    try { it.setVolume(if (muteFlag) 0f else 1f, if (muteFlag) 0f else 1f) } catch (_: Throwable) {}
+                    updateVolume(it)
                     if (wantPlaying && !released) {
                         try { it.start() } catch (_: Throwable) {}
                     }
@@ -118,13 +121,22 @@ class EditorVideoLayer(
             }
         }
 
+        private fun updateVolume(mp: MediaPlayer? = player) {
+            val p = mp ?: return
+            try {
+                val v = if (muteFlag || !audibleFlag) 0f else 1f
+                p.setVolume(v, v)
+            } catch (_: Throwable) {}
+        }
+
         fun applyMuted(m: Boolean) {
             muteFlag = m
-            val mp = player ?: return
-            try {
-                val v = if (m) 0f else 1f
-                mp.setVolume(v, v)
-            } catch (_: Throwable) {}
+            updateVolume()
+        }
+
+        fun applyAudible(a: Boolean) {
+            audibleFlag = a
+            updateVolume()
         }
 
         fun setPlaying(play: Boolean) {
@@ -156,6 +168,7 @@ class EditorVideoLayer(
 
     private val holders = LinkedHashMap<BlockId, Holder>()
     private val mutedIds = HashSet<BlockId>()
+    private var order: List<BlockId> = emptyList()
     private var resumed = true
 
     fun isMuted(id: BlockId): Boolean = id in mutedIds
@@ -163,12 +176,35 @@ class EditorVideoLayer(
     fun setMuted(id: BlockId, muted: Boolean) {
         if (muted) mutedIds.add(id) else mutedIds.remove(id)
         holders[id]?.applyMuted(muted)
+        enforceLimits()
+    }
+
+    /** 按设置限制同时播放/同时有声的视频数；默认播放上限 4、有声上限 1。 */
+    private fun enforceLimits() {
+        if (holders.isEmpty()) return
+        val maxPlay = try { Settings.videoPlayLimit() } catch (_: Throwable) { 4 }.coerceAtLeast(1)
+        val maxSound = try { Settings.videoSoundLimit() } catch (_: Throwable) { 1 }.coerceAtLeast(0)
+        val ids = if (order.isNotEmpty()) order.filter { holders.containsKey(it) } + holders.keys.filter { it !in order }
+        else holders.keys.toList()
+        var playing = 0
+        var sounding = 0
+        for (id in ids) {
+            val h = holders[id] ?: continue
+            val canPlay = resumed && playing < maxPlay
+            h.wantPlaying = canPlay
+            h.setPlaying(canPlay)
+            if (canPlay) playing++
+            val canSound = canPlay && !h.muteFlag && maxSound > 0 && sounding < maxSound
+            if (canSound) sounding++
+            h.applyAudible(canSound)
+        }
     }
 
     fun sync() {
         val specs = editor.mediaOverlaySpecs()
             .filter { it.block.kind == MediaKind.VIDEO && File(it.block.source).exists() }
         val wanted = specs.associateBy { it.blockId }
+        order = specs.map { it.blockId }
         val oldIt = holders.keys.toList()
         for (id in oldIt) {
             val h = holders[id] ?: continue
@@ -216,6 +252,7 @@ class EditorVideoLayer(
             host.addView(container, lp)
             holder.apply(spec)
         }
+        enforceLimits()
     }
 
     fun onPause() {
@@ -225,8 +262,8 @@ class EditorVideoLayer(
 
     fun onResume() {
         resumed = true
-        holders.values.forEach { it.setPlaying(true) }
         sync()
+        enforceLimits()
     }
 
     fun release() {

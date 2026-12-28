@@ -1161,6 +1161,50 @@ class CustomStyleActivity : AppCompatActivity() {
             setPadding(0, dp(4f), 0, dp(10f))
         }
         body.addView(hint)
+        // 单篇笔记视频同时播放 / 同时有声上限
+        val playLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            text = "同时播放上限 · ${Settings.videoPlayLimit()} 个视频"
+            setPadding(0, dp(10f), 0, dp(2f))
+        }
+        val playBar = android.widget.SeekBar(this).apply {
+            max = 7
+            progress = Settings.videoPlayLimit() - 1
+        }
+        playBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                Settings.setVideoPlayLimit(progress + 1)
+                playLabel.text = "同时播放上限 · ${progress + 1} 个视频"
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        body.addView(playLabel)
+        body.addView(playBar)
+        val soundLimitLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            text = "同时有声上限 · ${Settings.videoSoundLimit()} 个视频（0 = 全部静音）"
+            setPadding(0, dp(10f), 0, dp(2f))
+        }
+        val soundLimitBar = android.widget.SeekBar(this).apply {
+            max = 8
+            progress = Settings.videoSoundLimit()
+        }
+        soundLimitBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                Settings.setVideoSoundLimit(progress)
+                soundLimitLabel.text = "同时有声上限 · $progress 个视频（0 = 全部静音）"
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        body.addView(soundLimitLabel)
+        body.addView(soundLimitBar)
+        body.addView(hint("同一篇笔记里视频超过播放上限时，排在后面的视频显示静态帧不播放；超过有声上限的视频照常播放但自动静音。默认同时播放 4 个、同时有声 1 个。"))
         updateVideoSoundState()
     }
 
