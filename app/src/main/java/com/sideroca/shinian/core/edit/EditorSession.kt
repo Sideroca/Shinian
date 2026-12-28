@@ -204,6 +204,15 @@ class EditorSession(
             return true
         }
 
+        // 块首：如果逻辑顺序前一个是媒体，光标退格先删媒体（保留用户要求的“光标可删除媒体”）。
+        val orderIdx = article.logicalOrder.indexOf(bid)
+        if (orderIdx > 0) {
+            val prevLogical = article.blocks[article.logicalOrder[orderIdx - 1]]
+            if (prevLogical is com.sideroca.shinian.core.model.MediaBlock) {
+                return deleteMediaBlock(prevLogical.id)
+            }
+        }
+
         // 块首：合并同流上一个文字块
         val stream = article.streams.firstOrNull { it.id == pos.streamId } ?: return false
         val idx = stream.blockIds.indexOf(bid)
@@ -264,6 +273,14 @@ class EditorSession(
             )
             return true
         }
+        // 块尾：如果逻辑顺序后一个是媒体，向前删除先删媒体。
+        val orderIdx = article.logicalOrder.indexOf(bid)
+        if (orderIdx >= 0 && orderIdx + 1 < article.logicalOrder.size) {
+            val nextLogical = article.blocks[article.logicalOrder[orderIdx + 1]]
+            if (nextLogical is com.sideroca.shinian.core.model.MediaBlock) {
+                return deleteMediaBlock(nextLogical.id)
+            }
+        }
         val stream = article.streams.firstOrNull { it.id == pos.streamId } ?: return false
         val idx = stream.blockIds.indexOf(bid)
         if (idx < 0 || idx + 1 >= stream.blockIds.size) return false
@@ -288,6 +305,24 @@ class EditorSession(
         val newOrder = article.logicalOrder.filter { it != nextId }
         article = article.copy(blocks = newBlocks, streams = newStreams, logicalOrder = newOrder)
         caret = pos.copy(offsetInBlock = block.text.length, rowHint = -1)
+        return true
+    }
+
+    /** 删除媒体块及其空间位置；内容块编号从逻辑顺序移除；可撤销。 */
+    fun deleteMediaBlock(blockId: BlockId): Boolean {
+        val block = article.blocks[blockId] as? com.sideroca.shinian.core.model.MediaBlock ?: return false
+        pushUndo()
+        val newBlocks = LinkedHashMap(article.blocks)
+        newBlocks.remove(blockId)
+        val newPlacements = LinkedHashMap(article.mediaPlacements)
+        newPlacements.remove(blockId)
+        val newOrder = article.logicalOrder.filter { it != blockId }
+        article = article.copy(
+            blocks = newBlocks,
+            mediaPlacements = newPlacements,
+            logicalOrder = newOrder
+        )
+        if (selectedMedia == blockId) selectedMedia = null
         return true
     }
 

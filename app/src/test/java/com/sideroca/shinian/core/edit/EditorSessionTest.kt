@@ -122,4 +122,36 @@ class EditorSessionTest {
         assertEquals(3, session.caret!!.offsetInBlock)
         assertTrue(session.article.validate().isEmpty())
     }
+
+    @Test
+    fun backspaceAtStartOfRightBlockDeletesAdjacentMediaBeforeMergingText() {
+        val lId = BlockId("l"); val mId = BlockId("m"); val rId = BlockId("r")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(
+                lId to TextBlock(lId, "left"),
+                mId to MediaBlock(mId, MediaKind.VIDEO),
+                rId to TextBlock(rId, "right")
+            ),
+            logicalOrder = listOf(lId, mId, rId),
+            streams = listOf(
+                TextStream(leftId, 0, StreamAnchor(1f, 1f), listOf(lId)),
+                TextStream(rightId, 0, StreamAnchor(299f, 1f), listOf(rId))
+            ),
+            mediaPlacements = mapOf(mId to MediaPlacement(0, 100f, 0f, 100f, 80f))
+        )
+        val session = EditorSession(
+            article,
+            com.sideroca.shinian.core.layout.CaretPosition(0, rightId, rId, 0, CaretAffinity.UPSTREAM)
+        )
+        assertTrue(session.deleteBackward())
+        assertFalse(session.article.blocks.containsKey(mId))
+        assertFalse(session.article.mediaPlacements.containsKey(mId))
+        assertEquals(listOf(lId, rId), session.article.logicalOrder)
+        assertTrue(session.article.validate().isEmpty())
+        assertTrue(session.undo())
+        assertTrue(session.article.blocks.containsKey(mId))
+        assertTrue(session.article.mediaPlacements.containsKey(mId))
+    }
+
 }
