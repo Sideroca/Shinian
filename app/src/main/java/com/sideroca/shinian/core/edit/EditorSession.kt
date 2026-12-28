@@ -641,9 +641,13 @@ class EditorSession(
             streams = newStreams,
             mediaPlacements = newPlacements
         )
+        article = normalizeAfterMediaRemoved(article)
+        val finalStream = article.streams.firstOrNull { ab in it.blockIds }
+            ?: article.streams.firstOrNull { it.pageIndex == pageIndex }
+            ?: startStream
         caret = CaretPosition(
             pageIndex = pageIndex,
-            streamId = startStream.id,
+            streamId = finalStream.id,
             blockId = ab,
             offsetInBlock = prefix.text.length,
             affinity = CaretAffinity.DOWNSTREAM,
@@ -989,6 +993,7 @@ class EditorSession(
             mediaPlacements = newPlacements,
             logicalOrder = newOrder
         )
+        article = normalizeAfterMediaRemoved(article)
         if (selectedMedia == blockId) selectedMedia = null
         return true
     }
@@ -1018,6 +1023,45 @@ class EditorSession(
         val newBlocks = LinkedHashMap(article.blocks)
         newBlocks[newBlock.id] = newBlock
         article = article.copy(blocks = newBlocks)
+    }
+
+    /** 某页已经没有媒体时，把该页的多条文字流合并回一条（按逻辑顺序），避免失去区域后多流重叠。 */
+    private fun normalizeStreamsWithoutMedia(src: Article): Article {
+        val pagesWithMedia = src.mediaPlacements.values.map { it.pageIndex }.toSet()
+        val byPage = src.streams.groupBy { it.pageIndex }
+        if (byPage.none { (page, list) -> page !in pagesWithMedia && list.size > 1 }) return src
+        val emittedPages = HashSet<Int>()
+        val out = ArrayList<TextStream>()
+        for (st in src.streams) {
+            if (st.pageIndex in pagesWithMedia) {
+                out.add(st)
+                continue
+            }
+            val list = byPage[st.pageIndex].orEmpty()
+            if (list.size <= 1) {
+                out.add(st)
+                continue
+            }
+            if (!emittedPages.add(st.pageIndex)) continue
+            val blockSet = list.flatMap { it.blockIds }.toSet()
+            val ordered = src.logicalOrder.filter { it in blockSet }
+            val extra = list.flatMap { it.blockIds }.filter { it !in ordered }
+            out.add(list.first().copy(blockIds = ordered + extra))
+        }
+        return src.copy(streams = out)
+    }
+
+    private fun normalizeAfterMediaRemoved(src: Article): Article {
+        val result = normalizeStreamsWithoutMedia(src)
+        val c = caret
+        if (c != null && result.streams.none { it.id == c.streamId }) {
+            val target = result.streams.firstOrNull { c.blockId != null && c.blockId in it.blockIds }
+                ?: result.streams.firstOrNull { it.pageIndex == c.pageIndex }
+            if (target != null) {
+                caret = c.copy(streamId = target.id, rowHint = -1)
+            }
+        }
+        return result
     }
 
     private fun nextBlockId(prefix: String): BlockId {
