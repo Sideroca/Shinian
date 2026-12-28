@@ -73,6 +73,8 @@ class ShinianEditorView @JvmOverloads constructor(
     var onInlineObjectTap: ((BlockId, InlineObject) -> Unit)? = null
     /** 页面/媒体几何变化（含媒体拖动、字体/宽度变化）时通知外部媒体覆盖层重排。 */
     var onLayoutChanged: (() -> Unit)? = null
+    /** true=下一页，false=上一页（边缘横滑） */
+    var onPageTurn: ((Boolean) -> Unit)? = null
     /** 选区/光标变化后给面板刷新状态用。 */
     var onSelectionChanged: (() -> Unit)? = null
     /** 图片/视频帧提供者；由页面层注入缓存，渲染器本身不碰文件/解码。 */
@@ -107,6 +109,8 @@ class ShinianEditorView @JvmOverloads constructor(
     private var mediaDragStartY = 0f
     private var pressedMediaId: BlockId? = null
     private var mediaLongFired = false
+    private var pageSwipeNext: Boolean? = null
+    private var pageSwipeFired = false
     private val longPressHandler = Handler(Looper.getMainLooper())
     private var longPressRunnable: Runnable? = null
 
@@ -291,6 +295,38 @@ class ShinianEditorView @JvmOverloads constructor(
         }
     }
 
+    fun currentPage(): Int = editorSession?.pageIndex ?: 0
+    fun pageCount(): Int = editorSession?.pageCount() ?: 1
+
+    fun goToPage(index: Int): Boolean {
+        val s = editorSession ?: return false
+        if (!s.goToPage(index)) return false
+        clearComposition()
+        invalidatePageCache()
+        resetBlink()
+        requestLayout()
+        invalidate()
+        onCaretChanged?.invoke(s.caret)
+        onSelectionChanged?.invoke()
+        post { postLayoutChanged() }
+        return true
+    }
+
+    fun newPageAndSwitch(): Int? {
+        val s = editorSession ?: return null
+        val p = s.newPage() ?: return null
+        clearComposition()
+        invalidatePageCache()
+        resetBlink()
+        requestLayout()
+        invalidate()
+        onArticleChanged?.invoke(s.article)
+        onCaretChanged?.invoke(s.caret)
+        onSelectionChanged?.invoke()
+        post { postLayoutChanged() }
+        return p
+    }
+
     /** 取当前所有媒体的视图坐标规格（含编辑器自身 padding；外层 ScrollView 滚动自动一起走）。 */
     fun mediaOverlaySpecs(): List<MediaOverlaySpec> {
         val p = buildPageIfNeeded() ?: return emptyList()
@@ -449,6 +485,15 @@ class ShinianEditorView @JvmOverloads constructor(
                 fixedSelectionCaret = null
                 longPressAnchor = null
                 cancelSelectionLongPress()
+                if (pageCount() > 1) {
+                    val edge = 28f * density
+                    if (event.x >= width - edge) pageSwipeNext = true
+                    else if (event.x <= edge) pageSwipeNext = false
+                    if (pageSwipeNext != null) {
+                        requestFocus()
+                        return true
+                    }
+                }
                 val p = buildPageIfNeeded()
                 val s = editorSession
                 if (p != null && s != null) {
@@ -512,6 +557,27 @@ class ShinianEditorView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                val pdir = pageSwipeNext
+                if (pdir != null) {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    if (!pageSwipeFired) {
+                        val trigger = 34f * density
+                        if (pdir && dx <= -trigger && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.15f) {
+                            pageSwipeFired = true
+                            onPageTurn?.invoke(true)
+                            invalidate()
+                        } else if (!pdir && dx >= trigger && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.15f) {
+                            pageSwipeFired = true
+                            onPageTurn?.invoke(false)
+                            invalidate()
+                        } else if (kotlin.math.abs(dy) > touchSlop * 2 && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.2f) {
+                            pageSwipeNext = null
+                            parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                    }
+                    return true
+                }
                 val dm = draggingMedia
                 if (dm != null) {
                     val s = editorSession
@@ -563,6 +629,12 @@ class ShinianEditorView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 cancelSelectionLongPress()
+                if (pageSwipeNext != null || pageSwipeFired) {
+                    pageSwipeNext = null
+                    pageSwipeFired = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
                 if (mediaLongFired) {
                     mediaLongFired = false
                     pressedMediaId = null
@@ -650,6 +722,8 @@ class ShinianEditorView @JvmOverloads constructor(
                 longPressSelecting = false
                 pressedMediaId = null
                 mediaLongFired = false
+                pageSwipeNext = null
+                pageSwipeFired = false
                 draggingHandle = 0
                 fixedSelectionCaret = null
                 longPressAnchor = null

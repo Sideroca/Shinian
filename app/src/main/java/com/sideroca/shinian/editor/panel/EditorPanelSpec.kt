@@ -42,6 +42,7 @@ object EditorPanelSpecs {
         PanelToolSpec("divider", "分割线", secondary = true),
         PanelToolSpec("indent", "缩进", secondary = true),
         PanelToolSpec("cleanup", "清理", secondary = true),
+        PanelToolSpec("new_page", "新页", secondary = true),
         PanelToolSpec("undo", "↶", EditorActionIds.UNDO),
         PanelToolSpec("redo", "↷", EditorActionIds.REDO)
     )

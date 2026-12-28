@@ -75,6 +75,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private lateinit var titleEdit: EditText
     private var undoBtn: ImageView? = null
     private var redoBtn: ImageView? = null
+    private var pageIndicator: TextView? = null
     private var panelController: EditorPanelController? = null
     private var selectionBar: HorizontalScrollView? = null
     private var videoLayer: EditorVideoLayer? = null
@@ -203,6 +204,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         top.addView(back, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         top.addView(titleEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        pageIndicator = TextView(this).apply {
+            text = "1/1"
+            textSize = 12f
+            setTextColor(themeSub)
+            setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
+        }
+        top.addView(pageIndicator, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val wallBtn = TextView(this).apply {
             text = "壁纸"
@@ -259,8 +267,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 updateUndoButtons()
                 panelController?.refresh()
                 refreshSelectionBar()
+                updatePageIndicator()
             }
-            onCaretChanged = { panelController?.refresh() }
+            onCaretChanged = { panelController?.refresh(); updatePageIndicator() }
+            onPageTurn = { next ->
+                val target = editor.currentPage() + (if (next) 1 else -1)
+                if (editor.goToPage(target)) updatePageIndicator()
+            }
             onSelectionChanged = {
                 panelController?.refresh()
                 refreshSelectionBar()
@@ -558,6 +571,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 else android.widget.Toast.makeText(this, "没有需要缩进的段落", android.widget.Toast.LENGTH_SHORT).show()
             }
             "cleanup" -> showCleanupDialog()
+            "new_page" -> {
+                val p = editor.newPageAndSwitch()
+                if (p != null) {
+                    updatePageIndicator()
+                    android.widget.Toast.makeText(this, "已新建第 ${p + 1} 页", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
             else -> android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -898,6 +918,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             .show()
     }
 
+    private fun updatePageIndicator() {
+        val ind = pageIndicator ?: return
+        if (!::editor.isInitialized) return
+        ind.text = "${editor.currentPage() + 1}/${editor.pageCount()}"
+    }
+
     private fun refreshSelectionBar() {
         val has = editor.currentSession()?.hasSelection() == true
         selectionBar?.visibility = if (has) View.VISIBLE else View.GONE
@@ -942,6 +968,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         editor.setArticle(article)
         updateUndoButtons()
         panelController?.refresh()
+        updatePageIndicator()
         editor.post { videoLayer?.sync() }
     }
 
@@ -1000,7 +1027,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 .put("title", if (::titleEdit.isInitialized) titleEdit.text.toString() else note?.title.orEmpty())
                 .put("text", article?.let { ArticlePlainText.plain(it) } ?: "")
                 .put("formatVersion", ArticleCodec.FORMAT_VERSION)
-                .put("pageCount", 1)
+                .put("pageCount", editor.pageCount())
+                .put("currentPage", editor.currentPage())
                 .put("engine", "final")
             if (s != null) {
                 out.put("undoDepth", s.undoDepth).put("redoDepth", s.redoDepth)
@@ -1165,6 +1193,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     val ok = panelController?.invokeTool(id, arg) == true
                     return out.put("ok", ok).put("tool", id).also { if (!ok) it.put("error", "unknown_or_disabled_tool") }
                 }
+                "new_page" -> {
+                    val p = editor.newPageAndSwitch()
+                    updatePageIndicator()
+                    return if (p != null) out.put("ok", true).put("page", p) else out.put("ok", false).put("error", "new_page_failed")
+                }
                 "undo" -> return out.put("ok", editor.undo())
                 "redo" -> return out.put("ok", editor.redo())
                 "save" -> { flushSave(); return out.put("ok", true) }
@@ -1189,6 +1222,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     )
                     editor.setArticle(a)
                     panelController?.refresh()
+                    updatePageIndicator()
                     scheduleSave()
                     return out.put("ok", true).put("chars", txt.length)
                 }

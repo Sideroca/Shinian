@@ -33,6 +33,8 @@ class FinalSceneActivity : AppCompatActivity() {
     private val articles = HashMap<String, Article>()
     private val d by lazy { resources.displayMetrics.density }
     private var loadedOnce = false
+    private var cameraSaveRunnable: Runnable? = null
+    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var mediaCache: EditorMediaCache? = null
     private var formulaCache: EditorFormulaCache? = null
 
@@ -57,6 +59,13 @@ class FinalSceneActivity : AppCompatActivity() {
                     startActivity(Intent(this@FinalSceneActivity, FinalEditActivity::class.java).putExtra("id", nid))
                 }
             }
+        }
+        sceneView.onBlockMoved = { _, _ -> saveSceneNow() }
+        sceneView.onCameraChanged = { cam ->
+            cameraSaveRunnable?.let { uiHandler.removeCallbacks(it) }
+            val r = Runnable { SceneStore.save(this, sceneView.scene.blocks, cam) }
+            cameraSaveRunnable = r
+            uiHandler.postDelayed(r, 500L)
         }
         mediaCache = EditorMediaCache()
         formulaCache = EditorFormulaCache(this)
@@ -113,22 +122,24 @@ class FinalSceneActivity : AppCompatActivity() {
         val cols = 3
         val stepX = localWidth * 1.12f
         val stepY = localWidth * 1.85f
+        val saved = SceneStore.load(this)
         notes.forEachIndexed { i, n ->
             val id = n.id.toString()
             val article = NoteArticleLoader.load(this, n, localWidth, baseFont, d)
             articles[id] = article
             val col = i % cols
             val row = i / cols
+            val defaultTransform = com.sideroca.shinian.core.space.ArticleBlockTransform(
+                x = col * stepX,
+                y = row * stepY,
+                scaleX = 1f,
+                scaleY = 1f,
+                rotationDeg = 0f
+            )
             blocks.add(
                 SceneArticleBlock(
                     articleId = id,
-                    transform = com.sideroca.shinian.core.space.ArticleBlockTransform(
-                        x = col * stepX,
-                        y = row * stepY,
-                        scaleX = 1f,
-                        scaleY = 1f,
-                        rotationDeg = 0f
-                    ),
+                    transform = saved.transforms[id] ?: defaultTransform,
                     width = localWidth,
                     height = localWidth * 1.4f,
                     zIndex = i
@@ -137,7 +148,7 @@ class FinalSceneActivity : AppCompatActivity() {
         }
         sceneView.setContent(blocks, articles)
         if (first) {
-            val c = if (blocks.isEmpty()) CameraState() else {
+            val c = saved.camera ?: if (blocks.isEmpty()) CameraState() else {
                 val minX = blocks.minOf { it.transform.x }
                 val maxX = blocks.maxOf { it.transform.x + it.width }
                 val minY = blocks.minOf { it.transform.y }
@@ -152,6 +163,20 @@ class FinalSceneActivity : AppCompatActivity() {
             sceneView.setCamera(c)
         }
         loadedOnce = true
+    }
+
+    override fun onPause() {
+        saveSceneNow()
+        super.onPause()
+    }
+
+    private fun saveSceneNow() {
+        cameraSaveRunnable?.let { uiHandler.removeCallbacks(it) }
+        cameraSaveRunnable = null
+        try {
+            if (::sceneView.isInitialized) SceneStore.save(this, sceneView.scene.blocks, sceneView.scene.camera)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onDestroy() {

@@ -29,8 +29,10 @@ import com.sideroca.shinian.core.model.TextStyle
 class EditorSession(
     initialArticle: Article,
     initialCaret: CaretPosition? = null,
-    val pageIndex: Int = 0
+    initialPageIndex: Int = 0
 ) {
+    var pageIndex: Int = initialPageIndex
+        private set
     var article: Article = initialArticle
         private set
     var caret: CaretPosition? = initialCaret
@@ -45,7 +47,8 @@ class EditorSession(
         val article: Article,
         val caret: CaretPosition?,
         val selectionAnchor: CaretPosition?,
-        val selectedMedia: BlockId?
+        val selectedMedia: BlockId?,
+        val pageIndex: Int = 0
     )
 
     private val undoStack = ArrayDeque<Snapshot>()
@@ -61,6 +64,61 @@ class EditorSession(
     val undoDepth: Int get() = undoStack.size
     val redoDepth: Int get() = redoStack.size
 
+    fun pageCount(): Int {
+        val fromStreams = article.streams.maxOfOrNull { it.pageIndex + 1 } ?: 0
+        return fromStreams.coerceAtLeast(1)
+    }
+
+    /** 切换当前编辑页；光标放到该页第一条文字流开头，没有文字流时留空。 */
+    fun goToPage(index: Int): Boolean {
+        if (index < 0 || index >= pageCount()) return false
+        pageIndex = index
+        selectionAnchor = null
+        selectedMedia = null
+        val stream = article.streams.firstOrNull { it.pageIndex == index }
+        caret = if (stream != null) {
+            val firstBlock = stream.blockIds.firstOrNull()
+            if (firstBlock != null && article.blocks[firstBlock] is TextBlock) {
+                CaretPosition(pageIndex, stream.id, firstBlock, 0, CaretAffinity.UPSTREAM)
+            } else {
+                CaretPosition(pageIndex, stream.id, null, 0, CaretAffinity.DOWNSTREAM, virtualY = stream.anchor.y, virtualRowIndex = 0)
+            }
+        } else null
+        return true
+    }
+
+    /**
+     * 新建一页：在当前最大页之后追加分页块、新的空文字流与空文字块，并切到新页。
+     * 返回新页号；失败返回 null。进撤销栈。
+     */
+    fun newPage(): Int? {
+        val newPage = pageCount()
+        val newBlockId = nextBlockId("t")
+        val newPageBreakId = nextBlockId("pb")
+        val streamId = nextStreamId()
+        pushUndo()
+        val newBlocks = LinkedHashMap(article.blocks)
+        newBlocks[newPageBreakId] = com.sideroca.shinian.core.model.PageBreakBlock(newPageBreakId)
+        newBlocks[newBlockId] = TextBlock(newBlockId, "")
+        val newOrder = article.logicalOrder + newPageBreakId + newBlockId
+        val newStream = TextStream(
+            id = streamId,
+            pageIndex = newPage,
+            anchor = com.sideroca.shinian.core.model.StreamAnchor(1f, 1f),
+            blockIds = listOf(newBlockId)
+        )
+        article = article.copy(
+            blocks = newBlocks,
+            logicalOrder = newOrder,
+            streams = article.streams + newStream
+        )
+        pageIndex = newPage
+        caret = CaretPosition(newPage, streamId, newBlockId, 0, CaretAffinity.DOWNSTREAM)
+        selectionAnchor = null
+        selectedMedia = null
+        return newPage
+    }
+
     fun layout(
         config: StreamLayoutConfig,
         measurer: TextMeasurer,
@@ -72,7 +130,7 @@ class EditorSession(
 
     private fun pushUndo() {
         if (restoring) return
-        undoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia))
+        undoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia, pageIndex))
         while (undoStack.size > 100) undoStack.removeFirst()
         redoStack.clear()
     }
@@ -83,24 +141,26 @@ class EditorSession(
 
     fun undo(): Boolean {
         val snap = undoStack.removeLastOrNull() ?: return false
-        redoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia))
+        redoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia, pageIndex))
         restoring = true
         article = snap.article
         caret = snap.caret
         selectionAnchor = snap.selectionAnchor
         selectedMedia = snap.selectedMedia
+        pageIndex = snap.pageIndex
         restoring = false
         return true
     }
 
     fun redo(): Boolean {
         val snap = redoStack.removeLastOrNull() ?: return false
-        undoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia))
+        undoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia, pageIndex))
         restoring = true
         article = snap.article
         caret = snap.caret
         selectionAnchor = snap.selectionAnchor
         selectedMedia = snap.selectedMedia
+        pageIndex = snap.pageIndex
         restoring = false
         return true
     }
@@ -942,7 +1002,7 @@ class EditorSession(
     /** 开始一次媒体拖动事务（只在结束时进一次撤销栈）。 */
     fun beginMediaEdit(blockId: BlockId): Boolean {
         if (!article.mediaPlacements.containsKey(blockId)) return false
-        mediaGestureSnapshot = Snapshot(article, caret, selectionAnchor, selectedMedia)
+        mediaGestureSnapshot = Snapshot(article, caret, selectionAnchor, selectedMedia, pageIndex)
         mediaGestureBlock = blockId
         return true
     }
@@ -986,6 +1046,7 @@ class EditorSession(
         caret = snap.caret
         selectionAnchor = snap.selectionAnchor
         selectedMedia = snap.selectedMedia
+        pageIndex = snap.pageIndex
         restoring = false
     }
 

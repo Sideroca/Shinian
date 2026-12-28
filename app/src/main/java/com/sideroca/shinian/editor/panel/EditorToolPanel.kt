@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.GridLayout
@@ -59,6 +60,8 @@ class EditorToolPanel @JvmOverloads constructor(
     private var accentColor: Int = 0xFF9C7A54.toInt()
     private var onTap: ((PanelToolSpec) -> Unit)? = null
     private var onLong: ((PanelToolSpec) -> Unit)? = null
+    private var onReorder: ((String, String) -> Unit)? = null
+    private val allButtons = ArrayList<TextView>()
 
     val isDrawerOpen: Boolean get() = drawer.visibility == View.VISIBLE
 
@@ -80,14 +83,17 @@ class EditorToolPanel @JvmOverloads constructor(
     fun bind(
         tools: List<PanelToolSpec>,
         onTap: (PanelToolSpec) -> Unit,
-        onLong: (PanelToolSpec) -> Unit
+        onLong: (PanelToolSpec) -> Unit,
+        onReorder: ((String, String) -> Unit)? = null
     ) {
         this.specs = tools
         this.onTap = onTap
         this.onLong = onLong
+        this.onReorder = onReorder
         bar.removeAllViews()
         drawer.removeAllViews()
         buttons.clear()
+        allButtons.clear()
         for (spec in tools) {
             val compact = makeButton(spec)
             bar.addView(compact, LinearLayout.LayoutParams(dp(44f), dp(42f)).apply {
@@ -107,23 +113,117 @@ class EditorToolPanel @JvmOverloads constructor(
         }
     }
 
-    private fun makeButton(spec: PanelToolSpec): TextView = TextView(context).apply {
-        text = spec.label
-        gravity = Gravity.CENTER
-        textSize = 13f
-        setTextColor(inkColor)
-        isFocusable = false
-        isFocusableInTouchMode = false
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 9f * d
-            setColor(0x00000000)
+    private fun makeButton(spec: PanelToolSpec): TextView {
+        val v = TextView(context).apply {
+            text = spec.label
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(inkColor)
+            isFocusable = false
+            isFocusableInTouchMode = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 9f * d
+                setColor(0x00000000)
+            }
         }
-        setOnClickListener { onTap?.invoke(spec) }
-        setOnLongClickListener {
-            onLong?.invoke(spec)
-            true
-        }
+        allButtons.add(v)
+        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        v.setOnTouchListener(object : View.OnTouchListener {
+            private var downRawX = 0f
+            private var downRawY = 0f
+            private var moved = false
+            private var dragging = false
+            private var targetId: String? = null
+            private var targetView: TextView? = null
+            private var longRunnable: Runnable? = null
+            private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+            private fun clearTarget() {
+                targetView?.let { tv ->
+                    (tv.background as? GradientDrawable)?.setColor(Color.TRANSPARENT)
+                    tv.setTextColor(inkColor)
+                }
+                targetView = null
+            }
+
+            private fun findTarget(rawX: Float, rawY: Float): Pair<String, TextView>? {
+                val loc = IntArray(2)
+                for (tv in allButtons) {
+                    val s = tv.tag as? String ?: continue
+                    if (s == spec.id || tv.visibility != View.VISIBLE) continue
+                    tv.getLocationOnScreen(loc)
+                    if (rawX >= loc[0] && rawX <= loc[0] + tv.width && rawY >= loc[1] && rawY <= loc[1] + tv.height) {
+                        return s to tv
+                    }
+                }
+                return null
+            }
+
+            override fun onTouch(view: View, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = e.rawX; downRawY = e.rawY
+                        moved = false; dragging = false; targetId = null
+                        val r = Runnable {
+                            if (!moved && !dragging) {
+                                dragging = true
+                                view.alpha = 0.55f
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            }
+                        }
+                        longRunnable = r
+                        handler.postDelayed(r, 340L)
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = e.rawX - downRawX
+                        val dy = e.rawY - downRawY
+                        if (!dragging && kotlin.math.hypot(dx.toDouble(), dy.toDouble()) > slop) {
+                            moved = true
+                            longRunnable?.let { handler.removeCallbacks(it) }
+                            longRunnable = null
+                        }
+                        if (dragging) {
+                            val hit = findTarget(e.rawX, e.rawY)
+                            if (hit?.first != targetId) {
+                                clearTarget()
+                                targetId = hit?.first
+                                if (hit != null) {
+                                    val tv = hit.second
+                                    targetView = tv
+                                    (tv.background as? GradientDrawable)?.setColor(accentColor)
+                                    tv.setTextColor(Color.WHITE)
+                                }
+                            }
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        longRunnable?.let { handler.removeCallbacks(it) }
+                        longRunnable = null
+                        val wasDragging = dragging
+                        val tgt = targetId
+                        dragging = false
+                        view.alpha = 1f
+                        clearTarget()
+                        if (e.actionMasked == MotionEvent.ACTION_UP) {
+                            if (wasDragging) {
+                                if (tgt != null) onReorder?.invoke(spec.id, tgt)
+                                else onLong?.invoke(spec)
+                            } else if (!moved) {
+                                onTap?.invoke(spec)
+                            }
+                        }
+                        targetId = null
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        v.tag = spec.id
+        return v
     }
 
     fun setDrawerOpen(open: Boolean) {

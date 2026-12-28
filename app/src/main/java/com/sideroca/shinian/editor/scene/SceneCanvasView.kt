@@ -80,6 +80,7 @@ class SceneCanvasView @JvmOverloads constructor(
     var onRequestEditArticle: ((String) -> Unit)? = null
     var onSelectedArticleChanged: ((String?) -> Unit)? = null
     var onBlockMoved: ((String, com.sideroca.shinian.core.space.ArticleBlockTransform) -> Unit)? = null
+    var onCameraChanged: ((CameraState) -> Unit)? = null
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
@@ -294,6 +295,7 @@ class SceneCanvasView @JvmOverloads constructor(
                         while (da < -180f) da += 360f
                         scene = scene.copy(camera = scene.camera.copy(zoom = zoom, rotationDeg = scene.camera.rotationDeg - da))
                         moved = true
+                        onCameraChanged?.invoke(scene.camera)
                         invalidate()
                     }
                     lastPinchDist = dist
@@ -319,6 +321,7 @@ class SceneCanvasView @JvmOverloads constructor(
                             centerX = scene.camera.centerX - wd.x,
                             centerY = scene.camera.centerY - wd.y
                         ))
+                        onCameraChanged?.invoke(scene.camera)
                         invalidate()
                     }
                     lastX = event.x; lastY = event.y

@@ -9,6 +9,7 @@ import com.sideroca.shinian.core.action.EditorActionIds
 import com.sideroca.shinian.core.action.EditorActionRegistry
 import com.sideroca.shinian.core.action.EditorActionState
 import com.sideroca.shinian.core.edit.EditorSession
+import com.sideroca.shinian.Settings
 
 /**
  * 面板控制器：把 ToolPanel 的点击/长按接到统一动作层。
@@ -21,10 +22,39 @@ class EditorPanelController(
     private val onChanged: () -> Unit,
     private val onCustomTool: (String) -> Unit = {}
 ) {
-    private val tools = EditorPanelSpecs.defaultTools()
+    private var tools: List<PanelToolSpec> = orderedTools()
+
+    private fun orderedTools(): List<PanelToolSpec> {
+        val base = EditorPanelSpecs.defaultTools()
+        val byId = base.associateBy { it.id }
+        val saved = try { Settings.flowToolOrder() } catch (_: Throwable) { emptyList() }
+        val ordered = ArrayList<PanelToolSpec>()
+        for (id in saved) {
+            val sp = byId[id] ?: continue
+            if (ordered.none { it.id == sp.id }) ordered.add(sp)
+        }
+        for (sp in base) if (ordered.none { it.id == sp.id }) ordered.add(sp)
+        return ordered
+    }
 
     init {
-        panel.bind(tools, ::handleTap, ::handleLongPress)
+        bindTools()
+    }
+
+    private fun bindTools() {
+        panel.bind(tools, ::handleTap, ::handleLongPress, ::handleReorder)
+    }
+
+    private fun handleReorder(fromId: String, toId: String) {
+        val a = tools.indexOfFirst { it.id == fromId }
+        val b = tools.indexOfFirst { it.id == toId }
+        if (a < 0 || b < 0 || a == b) return
+        val m = tools.toMutableList()
+        val tmp = m[a]; m[a] = m[b]; m[b] = tmp
+        tools = m
+        try { Settings.setFlowToolOrder(m.map { it.id }) } catch (_: Throwable) {}
+        bindTools()
+        refresh()
     }
 
     fun refresh() {
