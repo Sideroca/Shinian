@@ -53,6 +53,8 @@ class FlowEditorView @JvmOverloads constructor(
         onMediaMoveModeChanged?.invoke(on)
     }
     var onReplacementTap: ((android.text.style.ReplacementSpan) -> Unit)? = null
+    /** 点折叠胶囊右侧箭头：直接展开折叠（专属 44dp 热区）。 */
+    var onReplacementArrowTap: ((android.text.style.ReplacementSpan) -> Unit)? = null
     /** 长按选词/拖动选区把手松手后回调（Activity 弹复制/分享/改尺寸菜单）。 */
     var onSelectionSettled: (() -> Unit)? = null
     /** 选区变化回调（用于收起旧菜单/刷新状态）。 */
@@ -148,6 +150,7 @@ class FlowEditorView @JvmOverloads constructor(
     private var caretBiasX: Float? = null
     private var caretBiasOffset: Int = -1
     private var pressedReplacement: android.text.style.ReplacementSpan? = null
+    private var pressedReplacementArrow = false
     private var elementPressOffset = -1
     private var pageSwipeNext: Boolean? = null
     private var pageSwipeFired = false
@@ -1049,10 +1052,10 @@ class FlowEditorView @JvmOverloads constructor(
         return (hitAtView(x, y) as? FlowLayout.Result.Hit.Media)?.element
     }
 
-    private fun replacementAtView(x: Float, y: Float): android.text.style.ReplacementSpan? {
+    private fun replacementAtView(x: Float, y: Float): Pair<android.text.style.ReplacementSpan, Boolean>? {
         val res = buildLayout() ?: return null
         val idx = currentPageIndex(res)
-        val page = res.pages[idx]
+        val page = res.pages.getOrNull(idx) ?: return null
         val px = x - paddingLeft
         val py = y - paddingTop
         if (px < -dp(8f) || py < -dp(8f) || px > contentWidthPx() + dp(8f) || py > page.height + dp(8f)) return null
@@ -1063,7 +1066,12 @@ class FlowEditorView @JvmOverloads constructor(
                 val top = row.baseline + g.ascent
                 val bottom = row.baseline + g.descent
                 if (px >= g.x - pad && px <= g.x + g.width + pad &&
-                    py >= top - pad && py <= bottom + pad) return rep
+                    py >= top - pad && py <= bottom + pad) {
+                    // 折叠胶囊右侧 44dp 为箭头专属热区（直接展开）；胶囊其他位置仍打开折叠卡片
+                    val arrowZone = g.x + g.width - dp(44f)
+                    val isArrow = rep is FoldSpan && px >= arrowZone
+                    return rep to isArrow
+                }
             }
         }
         return null
@@ -1202,9 +1210,10 @@ class FlowEditorView @JvmOverloads constructor(
                     longPressHandler.postDelayed(r, 420L)
                     return true
                 }
-                val rep = replacementAtView(event.x, event.y)
-                pressedReplacement = rep
-                if (rep != null) return true
+                val repHit = replacementAtView(event.x, event.y)
+                pressedReplacement = repHit?.first
+                pressedReplacementArrow = repHit?.second == true
+                if (repHit != null) return true
                 selectedElement = null
                 val startOffset = offsetAtView(event.x, event.y)
                 val r = Runnable {
@@ -1370,11 +1379,14 @@ class FlowEditorView @JvmOverloads constructor(
                     return true
                 }
                 val rep = pressedReplacement
+                val repArrow = pressedReplacementArrow
                 pressedReplacement = null
+                pressedReplacementArrow = false
                 if (rep != null) {
                     if (kotlin.math.abs(event.x - downX) <= touchSlop &&
                         kotlin.math.abs(event.y - downY) <= touchSlop) {
-                        onReplacementTap?.invoke(rep)
+                        if (repArrow && onReplacementArrowTap != null) onReplacementArrowTap?.invoke(rep)
+                        else onReplacementTap?.invoke(rep)
                     }
                     return true
                 }
@@ -1438,6 +1450,7 @@ class FlowEditorView @JvmOverloads constructor(
                 pressedElement = null
                 elementLongPressed = false
                 pressedReplacement = null
+                pressedReplacementArrow = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }

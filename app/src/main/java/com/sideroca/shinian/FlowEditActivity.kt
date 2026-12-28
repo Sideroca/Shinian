@@ -390,6 +390,7 @@ class FlowEditActivity : AppCompatActivity() {
                 if (!restoring) takeSnapshot()?.let { pushUndo(it) }
             }
             onReplacementTap = { handleReplacementTap(it) }
+            onReplacementArrowTap = { sp -> if (sp is FoldSpan) expandFold(sp) }
             onPageTurn = { next -> turnPage(next) }
             AudioNotePlayer.onStateChanged = {
                 runOnUiThread { try { if (::editor.isInitialized) editor.invalidate() } catch (_: Throwable) {} }
@@ -3462,6 +3463,32 @@ class FlowEditActivity : AppCompatActivity() {
         }
     }
 
+    /** 展开折叠（含中间窄区限高检查）。 */
+    private fun expandFold(fold: FoldSpan) {
+        val t = editor.text ?: return
+        val start = t.getSpanStart(fold)
+        val end = t.getSpanEnd(fold)
+        if (start < 0 || end <= start) return
+        val hidden = android.text.SpannableStringBuilder(fold.hidden)
+        // 中间窄区折叠：展开后内容高度不能超过所在横向区域高度
+        val reg = try { editor.regionAtOffset(start) } catch (_: Throwable) { null }
+        val cw = editor.contentWidthForMedia()
+        if (reg != null && reg.x0 > 0.5f && reg.x1 < cw - 0.5f && reg.height < Float.MAX_VALUE / 2f) {
+            val hNeed = editor.measureContentHeight(hidden, reg.width)
+            if (hNeed > reg.height + 0.5f) {
+                Toast.makeText(this, "中间窄区放不下展开内容；请把折叠移到左右区，或改用跳转按钮", Toast.LENGTH_LONG).show()
+                return
+            }
+        }
+        val snap = takeSnapshot()
+        t.removeSpan(fold)
+        t.replace(start, end, hidden)
+        if (snap != null) pushUndo(snap)
+        editor.refreshFlowLayout()
+        rebuildFolds()
+        scheduleSave()
+    }
+
     private fun showFoldDialog(fold: FoldSpan) {
         val input = android.widget.EditText(this).apply {
             hint = "折叠标题（可留空）"
@@ -3483,28 +3510,7 @@ class FlowEditActivity : AppCompatActivity() {
             .create()
         dlg.setOnShowListener {
             dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val t = editor.text ?: return@setOnClickListener
-                val start = t.getSpanStart(fold)
-                val end = t.getSpanEnd(fold)
-                if (start >= 0 && end > start) {
-                    val hidden = android.text.SpannableStringBuilder(fold.hidden)
-                    // 中间窄区折叠：展开后内容高度不能超过所在横向区域高度
-                    val reg = try { editor.regionAtOffset(start) } catch (_: Throwable) { null }
-                    val cw = editor.contentWidthForMedia()
-                    if (reg != null && reg.x0 > 0.5f && reg.x1 < cw - 0.5f && reg.height < Float.MAX_VALUE / 2f) {
-                        val hNeed = editor.measureContentHeight(hidden, reg.width)
-                        if (hNeed > reg.height + 0.5f) {
-                            Toast.makeText(this, "中间窄区放不下展开内容；请把折叠移到左右区，或改用跳转按钮", Toast.LENGTH_LONG).show()
-                            dlg.dismiss()
-                            return@setOnClickListener
-                        }
-                    }
-                    t.removeSpan(fold)
-                    t.replace(start, end, hidden)
-                    editor.refreshFlowLayout()
-                    rebuildFolds()
-                    scheduleSave()
-                }
+                expandFold(fold)
                 dlg.dismiss()
             }
         }
