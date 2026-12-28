@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val cardVideos = HashMap<Long, CardVideoHolder>()
+    private val ghostFrameCache = HashMap<String, android.graphics.Bitmap?>()
     private var homeAmbientConfig: AmbientConfig = AmbientConfig()
     private var homeAmbientKey: String = ""
     private var homeAmbientSig: String = ""
@@ -1889,7 +1890,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeNoteBlock(n: Note): FrameLayout {
+    private fun makeNoteBlock(n: Note, registerVideo: Boolean = true): FrameLayout {
         val wall = n.wall
         val wallIdx = wall.toIntOrNull()
         val customWall = File(filesDir, "wallnote_" + n.id + ".jpg")
@@ -1991,6 +1992,23 @@ class MainActivity : AppCompatActivity() {
         // 视频/GIF 封面层：放在内容文字下面，随卡片圆角裁切
         if (cardMedia != null) {
             val (mf, mk) = cardMedia
+            if (!registerVideo) {
+                // 拖拽幽灵只显示静态首帧，绝不能再往全局 cardVideos 注册/替换原卡片的视频会话
+                val iv = ImageView(this)
+                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                try {
+                    val key = mf.absolutePath + "|" + mk
+                    val bmp = if (ghostFrameCache.containsKey(key)) ghostFrameCache[key] else {
+                        val b = try { DynamicWall.firstFrame(mf, mk) } catch (_: Throwable) { null }
+                        ghostFrameCache[key] = b
+                        b
+                    }
+                    if (bmp != null) iv.setImageBitmap(bmp) else iv.setBackgroundColor(0xFF3A342B.toInt())
+                } catch (_: Throwable) {}
+                block.front.addView(iv, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+            } else {
             cardVideos.remove(n.id)?.let { releaseCardVideo(it) }
             val holder = CardVideoHolder(n.id, block, mf, mk)
             val coverW = Settings.noteCoverWall(n.id)
@@ -2041,6 +2059,7 @@ class MainActivity : AppCompatActivity() {
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                 ))
             }
+            } // end registerVideo
             // 视频卡不再整张压暗，也不加渐变暗角：视频保持 100% 原亮度
             // 文字可读性只靠紧贴字形的细阴影（见下方 setShadowLayer），不形成灰色“纸底”
         }
@@ -2667,7 +2686,7 @@ class MainActivity : AppCompatActivity() {
         dragOriginal = view
         dragNote = note
 
-        val ghost = makeNoteBlock(note)
+        val ghost = makeNoteBlock(note, registerVideo = false)
         ghost.tag = "drag_ghost"
         // 拖拽幽灵保持原卡片当前面（背面卡片被拖起时也显示背面）
         if (ghost is CardFlipView && view is CardFlipView) {
@@ -3734,6 +3753,7 @@ class MainActivity : AppCompatActivity() {
         if (cancel) {
             orig.visibility = View.VISIBLE
             hideTempHole()
+            canvasView.post { refreshCardVideos() }
             return
         }
         if (droppedOnTrash) {
@@ -3789,6 +3809,7 @@ class MainActivity : AppCompatActivity() {
             Repo.setFolderXY(folder.name, nx, ny)
         }
         hideTempHole()
+        canvasView.post { refreshCardVideos() }
     }
 
     // ===== 首页内搜索（不切页）=====
