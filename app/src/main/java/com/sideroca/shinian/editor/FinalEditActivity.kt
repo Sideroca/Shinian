@@ -64,6 +64,7 @@ import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.editor.ai.AiChatDialog
 import com.sideroca.shinian.editor.audio.AudioRecorder
 import com.sideroca.shinian.editor.panel.EditorPanelController
+import com.sideroca.shinian.editor.scene.FinalSceneActivity
 import com.sideroca.shinian.editor.panel.EditorToolPanel
 import java.io.File
 import java.io.FileOutputStream
@@ -248,6 +249,17 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             setOnClickListener { showWallpaperMenu() }
         }
         top.addView(wallBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val canvasBtn = TextView(this).apply {
+            text = "画布"
+            textSize = 13f
+            setTextColor(themeSub)
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            setOnClickListener {
+                flushSave()
+                startActivity(Intent(this@FinalEditActivity, FinalSceneActivity::class.java))
+            }
+        }
+        top.addView(canvasBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         undoBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_undo)
