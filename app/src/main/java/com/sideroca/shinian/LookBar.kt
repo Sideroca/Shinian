@@ -91,7 +91,7 @@ class LookBar(
         val bg = ImageView(activity).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageDrawable(
-                Settings.drawableFor(activity, wallGet(), customProvider(), scrimTarget)
+                Settings.drawableFor(activity, wallGet(), customProvider(), scrimTarget, maxDim = 1200)
             )
         }
         box.addView(bg, FrameLayout.LayoutParams(mp, mp))

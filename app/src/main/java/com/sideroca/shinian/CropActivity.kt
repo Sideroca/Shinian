@@ -33,6 +33,7 @@ class CropActivity : AppCompatActivity() {
     private var zoomSeek: android.widget.SeekBar? = null
     private var zoomSyncing = false
     private var bmp: Bitmap? = null
+    private var confirming = false
     private var target = "page"
     private var srcPath = ""
     /** rect = 现有矩形取景；circle = 1:1 + 圆形遮罩（黑洞自定义图片） */
@@ -275,95 +276,105 @@ class CropActivity : AppCompatActivity() {
 
     private fun confirm() {
         val b = bmp ?: return
-        var focusX = 0.5f
-        var focusY = 0.5f
-        val cropped: Bitmap
-        val baked: Bitmap
-        if (target == "page" && cropShape == "rect") {
-            // ★ 首页壁纸不裁掉图片：保存完整原图（长边最多 4096），
-            //   只把这次取景框在整图上的位置换算成初始 wallPanX/focusY。
-            //   这样首页滑条拖到最左/最右才能真的看到整张图的最左/最右，
-            //   之前先按取景框裁成小图，图片两侧在保存时就被永久删掉了。
-            val dispW = b.width * s
-            val dispH = b.height * s
-            focusX = if (dispW > fw + 1f) ((fx - tx) / (dispW - fw)).coerceIn(0f, 1f) else 0.5f
-            focusY = if (dispH > fh + 1f) ((fy - ty) / (dispH - fh)).coerceIn(0f, 1f) else 0.5f
-            val maxLong = 4096
-            val longSide = maxOf(b.width, b.height)
-            baked = if (longSide > maxLong) {
-                val ratio = maxLong.toFloat() / longSide
-                Bitmap.createScaledBitmap(
-                    b, max(1, (b.width * ratio).toInt()), max(1, (b.height * ratio).toInt()), true
-                )
-            } else b
+        if (confirming) return
+        confirming = true
+        val doneBtn = findViewById<TextView?>(R.id.tvDoneC)
+        doneBtn?.isEnabled = false
+        Toast.makeText(this, "保存中…", Toast.LENGTH_SHORT).show()
+
+        val localTarget = target
+        val localShape = cropShape
+        val localSrcPath = srcPath
+        val localFx = fx; val localFy = fy; val localFw = fw; val localFh = fh
+        val localS = s; val localTx = tx; val localTy = ty
+        val outPathExtra = intent.getStringExtra("outPath")
+        val deleteSrc = intent.getBooleanExtra("deleteSrc", true)
+        val dm = resources.displayMetrics
+        val screenLong = maxOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1080)
+        val appCtx = applicationContext
+
+        Thread {
+            var ok = false
+            var err: String? = null
+            var outFocusX = 0.5f
+            var outFocusY = 0.5f
             try {
-                val outFile = intent.getStringExtra("outPath")?.let { File(it) }
-                    ?: Settings.customFile(this, target)
-                outFile.parentFile?.mkdirs()
-                outFile.outputStream().use { out ->
-                    baked.compress(Bitmap.CompressFormat.PNG, 100, out)
+                val cropped: Bitmap
+                val baked: Bitmap
+                if (localTarget == "page" && localShape == "rect") {
+                    // 首页壁纸不裁掉图片：保存完整原图（长边最多 4096），只记录取景框在整图上的位置。
+                    val dispW = b.width * localS
+                    val dispH = b.height * localS
+                    outFocusX = if (dispW > localFw + 1f) ((localFx - localTx) / (dispW - localFw)).coerceIn(0f, 1f) else 0.5f
+                    outFocusY = if (dispH > localFh + 1f) ((localFy - localTy) / (dispH - localFh)).coerceIn(0f, 1f) else 0.5f
+                    val maxLong = 4096
+                    val longSide = maxOf(b.width, b.height)
+                    baked = if (longSide > maxLong) {
+                        val ratio = maxLong.toFloat() / longSide
+                        Bitmap.createScaledBitmap(
+                            b, max(1, (b.width * ratio).toInt()), max(1, (b.height * ratio).toInt()), true
+                        )
+                    } else b
+                    val outFile = outPathExtra?.let { File(it) } ?: Settings.customFile(appCtx, localTarget)
+                    outFile.parentFile?.mkdirs()
+                    java.io.FileOutputStream(outFile).use { out ->
+                        baked.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    if (deleteSrc) File(localSrcPath).delete()
+                    ok = true
+                } else {
+                    val ix = ((localFx - localTx) / localS).toInt().coerceIn(0, b.width - 1)
+                    val iy = ((localFy - localTy) / localS).toInt().coerceIn(0, b.height - 1)
+                    val iw = (localFw / localS).toInt().coerceIn(1, b.width - ix)
+                    val ih = (localFh / localS).toInt().coerceIn(1, b.height - iy)
+                    cropped = Bitmap.createBitmap(b, ix, iy, iw, ih)
+                    if (localShape == "circle") {
+                        val side = minOf(iw, ih).coerceAtLeast(1)
+                        val targetSize = minOf(side, 2048)
+                        val scaled = if (targetSize < side) {
+                            Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true).also {
+                                if (it !== cropped) cropped.recycle()
+                            }
+                        } else cropped
+                        baked = circleMask(scaled)
+                        if (baked !== scaled) scaled.recycle()
+                    } else {
+                        val longSide = maxOf(iw, ih)
+                        if (longSide > screenLong) {
+                            val ratio = screenLong.toFloat() / longSide
+                            val outW = max(1, (iw * ratio).toInt())
+                            val outH = max(1, (ih * ratio).toInt())
+                            val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
+                            if (scaled !== cropped) cropped.recycle()
+                            baked = scaled
+                        } else {
+                            baked = cropped
+                        }
+                    }
+                    val outFile = outPathExtra?.let { File(it) } ?: Settings.customFile(appCtx, localTarget)
+                    outFile.parentFile?.mkdirs()
+                    java.io.FileOutputStream(outFile).use { out ->
+                        baked.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    if (deleteSrc) File(localSrcPath).delete()
+                    ok = true
                 }
-                if (intent.getBooleanExtra("deleteSrc", true)) File(srcPath).delete()
-                setResult(RESULT_OK, Intent()
-                    .putExtra("focusX", focusX)
-                    .putExtra("focusY", focusY))
-                finish()
             } catch (e: Exception) {
-                Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show()
+                err = e.message
             }
-            return
-        }
-        val ix = ((fx - tx) / s).toInt().coerceIn(0, b.width - 1)
-        val iy = ((fy - ty) / s).toInt().coerceIn(0, b.height - 1)
-        val iw = (fw / s).toInt().coerceIn(1, b.width - ix)
-        val ih = (fh / s).toInt().coerceIn(1, b.height - iy)
-        cropped = Bitmap.createBitmap(b, ix, iy, iw, ih)
-        if (cropShape == "circle") {
-            // 黑洞自定义图：保留到 2048（内置皮肤本来就是 2048），输出带透明羽化 PNG
-            val side = minOf(iw, ih).coerceAtLeast(1)
-            val target = minOf(side, 2048)
-            val scaled = if (target < side) {
-                Bitmap.createScaledBitmap(cropped, target, target, true).also {
-                    if (it !== cropped) cropped.recycle()
+            runOnUiThread {
+                confirming = false
+                doneBtn?.isEnabled = true
+                if (ok) {
+                    setResult(RESULT_OK, Intent()
+                        .putExtra("focusX", outFocusX)
+                        .putExtra("focusY", outFocusY))
+                    finish()
+                } else {
+                    Toast.makeText(this, "保存失败" + (if (err != null) "：$err" else ""), Toast.LENGTH_SHORT).show()
                 }
-            } else cropped
-            baked = circleMask(scaled)
-            if (baked !== scaled) scaled.recycle()
-        } else {
-            // 壁纸：不再固定压到 1080 宽；保留裁剪原尺寸，最多到本机屏幕长边
-            val maxLong = maxOf(
-                resources.displayMetrics.widthPixels,
-                resources.displayMetrics.heightPixels
-            ).coerceAtLeast(1080)
-            val longSide = maxOf(iw, ih)
-            if (longSide > maxLong) {
-                val ratio = maxLong.toFloat() / longSide
-                val outW = max(1, (iw * ratio).toInt())
-                val outH = max(1, (ih * ratio).toInt())
-                val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
-                if (scaled !== cropped) cropped.recycle()
-                baked = scaled
-            } else {
-                baked = cropped
             }
-        }
-        try {
-            val outFile = intent.getStringExtra("outPath")?.let { File(it) }
-                ?: Settings.customFile(this, target)
-            outFile.parentFile?.mkdirs()
-            // 统一无损 PNG（后缀沿用原文件名，BitmapFactory 按文件头识别）
-            outFile.outputStream().use { out ->
-                baked.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            // 黑洞自定义图：原图要留着以后重裁，不能在这里删掉
-            if (intent.getBooleanExtra("deleteSrc", true)) File(srcPath).delete()
-            setResult(RESULT_OK, Intent()
-                .putExtra("focusX", focusX)
-                .putExtra("focusY", focusY))
-            finish()
-        } catch (e: Exception) {
-            Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show()
-        }
+        }.start()
     }
 
     /** 圆形遮罩 + 边缘羽化：自定义黑洞不会露出方形底图 */

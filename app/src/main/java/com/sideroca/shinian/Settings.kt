@@ -69,11 +69,11 @@ object Settings {
 
     fun paperColor(target: String): Int = baseColor(target)
 
-    fun drawableFor(c: Context, w: String, custom: File?, target: String): Drawable {
+    fun drawableFor(c: Context, w: String, custom: File?, target: String, maxDim: Int = 4096): Drawable {
         val oi = openIndex(w)
         return when {
             w == "custom" && custom != null && custom.exists() ->
-                decode(custom.absolutePath)?.let { WallDrawable(it) } ?: presetDrawable(0, target)
+                decode(custom.absolutePath, maxDim)?.let { WallDrawable(it) } ?: presetDrawable(0, target)
             oi >= 0 ->
                 assetBitmap(c, oi)?.let { WallDrawable(it) } ?: presetDrawable(0, target)
             else -> presetDrawable(w.toIntOrNull() ?: 0, target)
@@ -970,7 +970,15 @@ object Settings {
      * 解码图片。采样时保证结果长边尽量 >= maxDim（旧的 2 倍幂上取整会把 1440x3200 直接压到 180x400）。
      * 默认 4096：覆盖本机 1440x3200 屏幕与常见手机原图，不主动丢分辨率。
      */
+    private val decodeCache = object : LinkedHashMap<String, Bitmap>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 2
+    }
+
     fun decode(path: String, maxDim: Int = 4096): Bitmap? {
+        val f = File(path)
+        if (!f.exists()) return null
+        val cacheKey = "$path|$maxDim|${f.length()}|${f.lastModified()}"
+        synchronized(decodeCache) { decodeCache[cacheKey]?.let { return it } }
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, o)
         if (o.outWidth <= 0 || o.outHeight <= 0) return null
@@ -978,7 +986,11 @@ object Settings {
         var s = 1
         while (s < 64 && longSide / s > maxDim) s *= 2
         val o2 = BitmapFactory.Options().apply { inSampleSize = s }
-        return BitmapFactory.decodeFile(path, o2)
+        val bmp = BitmapFactory.decodeFile(path, o2)
+        if (bmp != null) {
+            synchronized(decodeCache) { decodeCache[cacheKey] = bmp }
+        }
+        return bmp
     }
 
     /** 正文插图用：按实际显示宽度解码，先尽量保留 ≥ 需要宽度的像素，再缩到需要的宽度 */
