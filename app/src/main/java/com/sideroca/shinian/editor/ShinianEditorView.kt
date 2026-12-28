@@ -58,6 +58,7 @@ class ShinianEditorView @JvmOverloads constructor(
     var onArticleChanged: ((Article) -> Unit)? = null
     var onCaretChanged: ((com.sideroca.shinian.core.layout.CaretPosition?) -> Unit)? = null
     var onMediaTap: ((BlockId, MediaPlacement) -> Unit)? = null
+    var onInlineObjectTap: ((BlockId, InlineObject) -> Unit)? = null
     /** 选区/光标变化后给面板刷新状态用。 */
     var onSelectionChanged: (() -> Unit)? = null
     /** 图片/视频帧提供者；由页面层注入缓存，渲染器本身不碰文件/解码。 */
@@ -473,12 +474,22 @@ class ShinianEditorView @JvmOverloads constructor(
                         is PageHit.Caret -> {
                             clearComposition()
                             requestFocus()
-                            showKeyboard()
+                            val pos = hit.position
+                            val bid = pos.blockId
+                            val obj = if (bid != null) {
+                                (s.article.blocks[bid] as? com.sideroca.shinian.core.model.TextBlock)
+                                    ?.objects?.firstOrNull { pos.offsetInBlock >= it.start && pos.offsetInBlock <= it.end }
+                            } else null
                             resetBlink()
                             invalidate()
                             onCaretChanged?.invoke(s.caret)
                             onSelectionChanged?.invoke()
-                            post { bringCaretIntoView() }
+                            if (obj != null && bid != null) {
+                                onInlineObjectTap?.invoke(bid, obj)
+                            } else {
+                                showKeyboard()
+                                post { bringCaretIntoView() }
+                            }
                         }
                         is PageHit.Media -> {
                             requestFocus()

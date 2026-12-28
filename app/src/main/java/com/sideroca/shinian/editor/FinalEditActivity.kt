@@ -43,6 +43,7 @@ import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.editor.panel.EditorPanelController
 import com.sideroca.shinian.editor.panel.EditorToolPanel
 import java.io.File
@@ -191,6 +192,7 @@ class FinalEditActivity : AppCompatActivity() {
                 refreshSelectionBar()
             }
             onMediaTap = { id, _ -> showMediaCard(id) }
+            onInlineObjectTap = { bid, obj -> handleInlineObjectTap(bid, obj) }
         }
         scroll.addView(editor, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -270,6 +272,97 @@ class FinalEditActivity : AppCompatActivity() {
         } catch (t: Throwable) {
             android.widget.Toast.makeText(this, "图片插入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun handleInlineObjectTap(blockId: BlockId, obj: InlineObject) {
+        val s = editor.currentSession() ?: return
+        when (obj.kind) {
+            "fold" -> {
+                val title = obj.payload["title"].orEmpty()
+                AlertDialog.Builder(this)
+                    .setTitle(if (title.isNotEmpty()) "折叠：$title" else "折叠")
+                    .setItems(arrayOf("展开内容", "修改标题")) { _, which ->
+                        when (which) {
+                            0 -> {
+                                if (s.expandFold(blockId, obj.id)) editor.notifyDocumentMutated()
+                            }
+                            1 -> {
+                                val input = EditText(this).apply { setText(title); hint = "折叠标题" }
+                                AlertDialog.Builder(this)
+                                    .setTitle("修改折叠标题")
+                                    .setView(input)
+                                    .setPositiveButton("确定") { _, _ ->
+                                        val nt = input.text?.toString().orEmpty()
+                                        val b = editor.baseFontPx
+                                        val labelLen = if (nt.isNotEmpty()) nt.length else 4
+                                        val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
+                                        if (s.updateInlineObject(blockId, obj.id) {
+                                                it.copy(payload = it.payload + ("title" to nt), width = width)
+                                            }) {
+                                            editor.notifyDocumentMutated()
+                                        }
+                                    }
+                                    .setNegativeButton("取消", null)
+                                    .show()
+                            }
+                        }
+                    }
+                    .show()
+            }
+            "math" -> showEditFormulaDialog(blockId, obj)
+            "link" -> {
+                val target = obj.payload["targetId"]?.toLongOrNull() ?: -1L
+                if (target <= 0L || Repo.byId(target) == null) {
+                    android.widget.Toast.makeText(this, "目标笔记不存在", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    flushSave()
+                    startActivity(Intent(this, FinalEditActivity::class.java).putExtra("id", target))
+                }
+            }
+            "audio" -> {
+                android.widget.Toast.makeText(this, "音频播放层迁入中", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showEditFormulaDialog(blockId: BlockId, obj: InlineObject) {
+        val s = editor.currentSession() ?: return
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(8f), dp(18f), 0)
+        }
+        val input = EditText(this).apply {
+            setText(obj.payload["latex"].orEmpty())
+            hint = "LaTeX"
+            textSize = 15f
+        }
+        val display = CheckBox(this).apply {
+            text = "独立公式"
+            isChecked = obj.payload["display"] == "1"
+        }
+        box.addView(input); box.addView(display)
+        AlertDialog.Builder(this)
+            .setTitle("编辑公式")
+            .setView(box)
+            .setPositiveButton("保存") { _, _ ->
+                val latex = input.text?.toString()?.trim().orEmpty()
+                if (latex.isEmpty()) return@setPositiveButton
+                val isDisplay = display.isChecked
+                val b = editor.baseFontPx
+                val cw = editor.contentWidthForMedia()
+                val width = if (isDisplay) maxOf(80f * d, cw * 0.58f)
+                else maxOf(36f * d, latex.length * b * 0.55f)
+                if (s.updateInlineObject(blockId, obj.id) {
+                        it.copy(
+                            width = width,
+                            payload = it.payload + mapOf("latex" to latex, "display" to if (isDisplay) "1" else "0")
+                        )
+                    }) {
+                    editor.notifyDocumentMutated()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun handleCustomTool(id: String) {

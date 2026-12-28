@@ -200,6 +200,27 @@ class EditorPageRenderer {
                         continue
                     }
                 }
+                if (obj != null && obj.kind == "fold") {
+                    objectPaint.color = withAlpha(theme.accentColor, 34)
+                    canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, objectPaint)
+                    mediaEdgePaint.color = withAlpha(theme.accentColor, 130)
+                    mediaEdgePaint.strokeWidth = d
+                    canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, mediaEdgePaint)
+                    textPaint.typeface = theme.baseTypeface
+                    textPaint.textSize = theme.baseFontPx * 0.82f
+                    textPaint.textSkewX = 0f
+                    textPaint.style = Paint.Style.FILL
+                    textPaint.strokeWidth = 0f
+                    textPaint.clearShadowLayer()
+                    textPaint.color = theme.textColor
+                    val fm = textPaint.fontMetrics
+                    val baseline = r.centerY() - (fm.ascent + fm.descent) / 2f
+                    val title = obj.payload["title"].orEmpty()
+                    canvas.drawText(title, r.left + 10f * d, baseline, textPaint)
+                    textPaint.color = theme.accentColor
+                    canvas.drawText("▾", r.right - 14f * d, baseline, textPaint)
+                    continue
+                }
                 if (obj != null) {
                     textPaint.typeface = theme.baseTypeface
                     textPaint.textSize = theme.baseFontPx

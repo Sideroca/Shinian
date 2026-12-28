@@ -832,6 +832,76 @@ class EditorSession(
         return true
     }
 
+    /** 修改行内对象（公式 LaTeX/折叠标题/跳转文字等）；保留占位与位置，撤销可恢复。 */
+    fun updateInlineObject(
+        blockId: BlockId,
+        objectId: BlockId,
+        transform: (InlineObject) -> InlineObject
+    ): Boolean {
+        val block = article.blocks[blockId] as? TextBlock ?: return false
+        val idx = block.objects.indexOfFirst { it.id == objectId }
+        if (idx < 0) return false
+        val old = block.objects[idx]
+        val next = transform(old)
+        if (next.width <= 0f || next.start < 0 || next.end > block.text.length || next.end <= next.start) return false
+        if (next == old) return false
+        pushUndo()
+        val objects = block.objects.toMutableList()
+        objects[idx] = next
+        replaceBlock(block.copy(objects = objects.sortedBy { it.start }))
+        return true
+    }
+
+    /** 展开折叠对象：把隐藏文字放回占位符位置并移除折叠对象；撤销可折叠回去。 */
+    fun expandFold(blockId: BlockId, objectId: BlockId): Boolean {
+        val block = article.blocks[blockId] as? TextBlock ?: return false
+        val obj = block.objects.firstOrNull { it.id == objectId && it.kind == "fold" } ?: return false
+        var hidden = obj.payload["hidden"].orEmpty()
+        if (hidden.trimStart().startsWith("{")) {
+            hidden = try {
+                org.json.JSONObject(hidden).optString("t", hidden)
+            } catch (_: Throwable) {
+                hidden
+            }
+        }
+        val s = obj.start.coerceIn(0, block.text.length)
+        val e = obj.end.coerceIn(s, block.text.length)
+        if (e <= s) return false
+        val delta = hidden.length - (e - s)
+        val newText = block.text.substring(0, s) + hidden + block.text.substring(e)
+        val newSpans = block.spans.mapNotNull { sp ->
+            val ns: Int
+            val ne: Int
+            when {
+                sp.end <= s -> { ns = sp.start; ne = sp.end }
+                sp.start >= e -> { ns = sp.start + delta; ne = sp.end + delta }
+                else -> {
+                    ns = if (sp.start >= s) sp.start else sp.start
+                    ne = if (sp.end >= e) sp.end + delta else s
+                }
+            }
+            if (ne > ns) sp.copy(start = ns.coerceAtLeast(0), end = ne.coerceAtLeast(0)) else null
+        }
+        val newObjects = block.objects.mapNotNull { o ->
+            if (o.id == obj.id) null
+            else if (o.start >= e) o.copy(start = o.start + delta, end = o.end + delta)
+            else if (o.end <= s) o
+            else o
+        }
+        pushUndo()
+        replaceBlock(block.copy(text = newText, spans = newSpans, objects = newObjects.sortedBy { it.start }))
+        caret = CaretPosition(
+            pageIndex = pageIndex,
+            streamId = caret?.streamId ?: article.streams.firstOrNull { blockId in it.blockIds }?.id ?: caret?.streamId ?: StreamId("main"),
+            blockId = blockId,
+            offsetInBlock = s + hidden.length,
+            affinity = CaretAffinity.DOWNSTREAM,
+            rowHint = -1
+        )
+        selectionAnchor = if (caret?.streamId != null) null else selectionAnchor
+        return true
+    }
+
     /** 修改媒体空间数据（移动/缩放/旋转/形状）；保持编号与逻辑顺序不变，撤销可恢复。 */
     fun updateMediaPlacement(
         blockId: BlockId,
