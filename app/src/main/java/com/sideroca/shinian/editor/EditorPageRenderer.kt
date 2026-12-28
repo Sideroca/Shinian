@@ -56,13 +56,15 @@ class EditorPageRenderer {
         caretVisible: Boolean,
         isFocused: Boolean,
         mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null,
-        inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null
+        inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null,
+        skipMediaIds: Set<BlockId> = emptySet()
     ) {
         val d = theme.density
         // 选区背景先画（在文字下方）
         drawSelection(canvas, article, page, session, theme)
         // 媒体固定空间对象
         for (pm in page.media) {
+            if (pm.blockId in skipMediaIds) continue
             val mediaBlock = article.blocks[pm.blockId] as? MediaBlock
             val bmp = mediaBlock?.let { m -> mediaBitmapProvider?.invoke(m, pm.placement) }
             drawMedia(canvas, article, pm.blockId, pm.placement, theme, bmp)

@@ -1167,18 +1167,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val minPct = kotlin.math.ceil((minWidth / cw * 100f).toDouble()).toInt().coerceIn(1, 99)
         val startPct = initialPct.coerceAtLeast(minPct)
         if (!s.beginMediaEdit(blockId)) return
+        editor.beginMediaGesturePreview(blockId)
         var finalized = false
         fun cancelPreview() {
             if (finalized) return
             finalized = true
             s.cancelMediaEdit()
-            editor.previewMediaGeometryChanged()
+            editor.endMediaGesturePreview()
         }
         fun applyPreview() {
             if (finalized) return
             finalized = true
-            if (s.endMediaEdit()) editor.notifyDocumentMutated()
-            else editor.previewMediaGeometryChanged()
+            val okEnd = s.endMediaEdit()
+            editor.endMediaGesturePreview()
+            if (okEnd) editor.notifyDocumentMutated()
         }
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "媒体面积（保持比例，位置不动）"))
@@ -1187,7 +1189,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val newW = cw * v / 100f
             val newH = newW * initialPl.height / initialPl.width
             if (s.updateMediaPlacementDuringGesture(blockId) { it.copy(width = newW, height = newH) }) {
-                editor.previewMediaGeometryChanged()
+                editor.updateMediaGesturePreview(blockId)
             }
         })
         box.addView(EditorUiKit.hint(this, "最小可缩到约一行正文高度（宽度不低于 10dp）；滑动时实时预览"))

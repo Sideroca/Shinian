@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -1197,6 +1198,43 @@ class CustomStyleActivity : AppCompatActivity() {
             updateHomeAudioState()
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         body.addView(row2)
+        // 位置自由度：左右/上下偏移（dp，负数向左/上）
+        val offsetWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10f), 0, 0)
+        }
+        fun offsetEdit(label: String, value: Int, setter: (Int) -> Unit): LinearLayout {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            box.addView(TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+                setPadding(0, 0, dp(4f), 0)
+            })
+            val ed = EditText(this).apply {
+                setText(value.toString())
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+                textSize = 14f
+                setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+                setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+            }
+            ed.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val v = s?.toString()?.trim()?.toIntOrNull() ?: return
+                    setter(v)
+                }
+            })
+            box.addView(ed, LinearLayout.LayoutParams(dp(70f), LinearLayout.LayoutParams.WRAP_CONTENT))
+            return box
+        }
+        offsetWrap.addView(offsetEdit("左右偏移 ", Settings.homeAudioIconOffsetXDp()) { Settings.setHomeAudioIconOffsetXDp(it) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(14f) })
+        offsetWrap.addView(offsetEdit("上下偏移 ", Settings.homeAudioIconOffsetYDp()) { Settings.setHomeAudioIconOffsetYDp(it) })
+        body.addView(offsetWrap)
+        body.addView(hint("位置偏移单位 dp：负数向左/向上，正数向右/向下。默认左右 -15、上下 -15（比原来左、上各 15）。无硬性小范围限制。"))
         body.addView(hint("首页单击屏幕后右侧出现的声音按钮使用这个图标；A4/m2/m3 为内置可选，自定义支持 PNG/JPG/GIF/动态 WebP/APNG。已抠掉原图圆圈底，保留音波。"))
         refreshHomeAudioChips()
         updateHomeAudioState()

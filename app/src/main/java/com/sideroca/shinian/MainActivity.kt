@@ -888,6 +888,7 @@ class MainActivity : AppCompatActivity() {
         val hasAudio = cardVideos.values.any { it.kind == "video" && it.visible } || hasHomeAmbient()
         if (!hasPan && !hasAudio) return
         cancelWallSliderHide()
+        updateWallPanSliderPos()
         if (hasPan) showWallPanSlider()
         if (hasAudio) {
             updateWallAudioButton()
@@ -1093,8 +1094,12 @@ class MainActivity : AppCompatActivity() {
         if (ab != null) {
             val alp = ab.layoutParams as? FrameLayout.LayoutParams
             if (alp != null) {
-                val wantBottom = nb + dp(8f)
-                if (alp.bottomMargin != wantBottom) {
+                val offX = Settings.homeAudioIconOffsetXDp()
+                val offY = Settings.homeAudioIconOffsetYDp()
+                val wantRight = dp(14f - offX)
+                val wantBottom = nb + dp(8f - offY)
+                if (alp.rightMargin != wantRight || alp.bottomMargin != wantBottom) {
+                    alp.rightMargin = wantRight
                     alp.bottomMargin = wantBottom
                     ab.layoutParams = alp
                 }

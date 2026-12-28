@@ -29,6 +29,7 @@ import com.sideroca.shinian.core.layout.StreamLayoutConfig
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaPlacement
 import kotlin.math.max
@@ -115,6 +116,8 @@ class ShinianEditorView @JvmOverloads constructor(
     private var longPressRunnable: Runnable? = null
     private var layoutChangedScheduled = false
     private var previewLayoutScheduled = false
+    private var previewMediaId: BlockId? = null
+    private var previewMediaPlacement: MediaPlacement? = null
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -226,7 +229,23 @@ class ShinianEditorView @JvmOverloads constructor(
         val w = contentWidthPx()
         if (w <= 1f) return null
         val cur = page
-        if (cur != null && layoutWidth == w.toInt() && layoutArticle === s.article) return cur
+        if (cur != null && layoutWidth == w.toInt()) {
+            if (layoutArticle === s.article) return cur
+            val pvId = previewMediaId
+            val pv = previewMediaPlacement
+            if (pvId != null && pv != null) {
+                // 拖动/缩放媒体时先只移动媒体矩形和实时层，文字排版等松手后再重排，避免每帧全篇重排卡顿与拖影。
+                return com.sideroca.shinian.core.layout.PageLayoutResult(
+                    pageIndex = cur.pageIndex,
+                    config = cur.config,
+                    regions = cur.regions,
+                    streams = cur.streams,
+                    media = cur.media.map { if (it.blockId == pvId) it.copy(placement = pv) else it },
+                    issues = cur.issues,
+                    baseMetrics = cur.baseMetrics
+                )
+            }
+        }
         val p = s.layout(configFor(w), measurer)
         page = p
         layoutWidth = w.toInt()
@@ -289,7 +308,14 @@ class ShinianEditorView @JvmOverloads constructor(
             caretVisible = caretVisible,
             isFocused = isFocused,
             mediaBitmapProvider = mediaBitmapProvider,
-            inlineObjectBitmapProvider = inlineObjectBitmapProvider
+            inlineObjectBitmapProvider = inlineObjectBitmapProvider,
+            skipMediaIds = run {
+                val id = previewMediaId
+                if (id != null) {
+                    val blk = s.article.blocks[id]
+                    if (blk is MediaBlock && (blk.kind == MediaKind.VIDEO || blk.kind == MediaKind.GIF)) setOf(id) else emptySet()
+                } else emptySet()
+            }
         )
         canvas.restore()
     }
@@ -482,6 +508,32 @@ class ShinianEditorView @JvmOverloads constructor(
         return ok
     }
 
+    /** 媒体拖动/缩放事务的轻量预览：只更新媒体几何，不每帧重排全篇文字。 */
+    fun beginMediaGesturePreview(blockId: BlockId) {
+        val s = editorSession ?: return
+        previewMediaId = blockId
+        previewMediaPlacement = s.article.mediaPlacements[blockId]
+    }
+
+    fun updateMediaGesturePreview(blockId: BlockId) {
+        val s = editorSession ?: return
+        if (previewMediaId != blockId) return
+        val pl = s.article.mediaPlacements[blockId] ?: return
+        previewMediaPlacement = pl
+        // 触摸事件中直接同步覆盖层，实时视频与静态帧在同一位置，不出现拖影。
+        onLayoutChanged?.invoke()
+        invalidate()
+    }
+
+    fun endMediaGesturePreview() {
+        previewMediaId = null
+        previewMediaPlacement = null
+        invalidatePageCache()
+        requestLayout()
+        invalidate()
+        postLayoutChanged()
+    }
+
     private fun cancelSelectionLongPress() {
         longPressRunnable?.let { longPressHandler.removeCallbacks(it) }
         longPressRunnable = null
@@ -546,6 +598,7 @@ class ShinianEditorView @JvmOverloads constructor(
                             val pl = s.article.mediaPlacements[moveId]
                             if (pl != null && s.beginMediaEdit(moveId)) {
                                 draggingMedia = moveId
+                                beginMediaGesturePreview(moveId)
                                 mediaDragStartX = pl.x
                                 mediaDragStartY = pl.y
                                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -630,8 +683,7 @@ class ShinianEditorView @JvmOverloads constructor(
                         val nx = (mediaDragStartX + (event.x - downX)).coerceIn(0f, maxX)
                         val ny = (mediaDragStartY + (event.y - downY)).coerceAtLeast(0f)
                         s.updateMediaPlacementDuringGesture(dm) { it.copy(x = nx, y = ny) }
-                        postLayoutChanged()
-                        invalidate()
+                        updateMediaGesturePreview(dm)
                     }
                     return true
                 }
@@ -689,6 +741,7 @@ class ShinianEditorView @JvmOverloads constructor(
                 if (dmUp != null) {
                     draggingMedia = null
                     movingMediaBlock = null
+                    endMediaGesturePreview()
                     val s = editorSession
                     val changed = s?.endMediaEdit() == true
                     parent?.requestDisallowInterceptTouchEvent(false)
@@ -760,7 +813,7 @@ class ShinianEditorView @JvmOverloads constructor(
                     editorSession?.cancelMediaEdit()
                     draggingMedia = null
                     movingMediaBlock = null
-                    invalidate()
+                    endMediaGesturePreview()
                 }
                 longPressSelecting = false
                 pressedMediaId = null

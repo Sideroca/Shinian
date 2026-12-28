@@ -712,6 +712,11 @@ object Settings {
     fun homeAudioIconPath(): String = sp.getString("home_audio_icon_path", "") ?: ""
     fun setHomeAudioIconPath(v: String) = sp.edit().putString("home_audio_icon_path", v).apply()
     fun homeAudioIconFile(c: Context): File = File(c.filesDir, "home_audio_icon.img")
+    /** 首页声音按钮相对默认位置的偏移（dp；负数=向左/向上）。默认左、上各 15。 */
+    fun homeAudioIconOffsetXDp(): Int = sp.getInt("home_audio_offset_x_dp", -15)
+    fun setHomeAudioIconOffsetXDp(v: Int) = sp.edit().putInt("home_audio_offset_x_dp", v).apply()
+    fun homeAudioIconOffsetYDp(): Int = sp.getInt("home_audio_offset_y_dp", -15)
+    fun setHomeAudioIconOffsetYDp(v: Int) = sp.edit().putInt("home_audio_offset_y_dp", v).apply()
 
     /** 单篇笔记同时播放的视频路数上限（1–8，默认 4）。 */
     fun videoPlayLimit(): Int = sp.getInt("video_play_limit", 4).coerceIn(1, 8)
