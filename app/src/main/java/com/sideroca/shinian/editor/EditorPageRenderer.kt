@@ -44,6 +44,7 @@ class EditorPageRenderer {
     private val quoteBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     fun draw(
         canvas: Canvas,
@@ -242,6 +243,13 @@ class EditorPageRenderer {
             val text = block.text.substring(g.from.coerceIn(0, block.text.length), g.to.coerceIn(g.from, block.text.length))
             if (text.isEmpty()) continue
             val st = TextStyleOps.styleAt(block, g.from)
+            val paper = st.paperColor
+            if (paper != null) {
+                val pct = st.paperHeightPct.coerceIn(0, 100) / 100f
+                val top = line.bottom - line.height * pct
+                paperPaint.color = paper
+                canvas.drawRect(g.x, top, g.x + g.width, line.bottom, paperPaint)
+            }
             applyTextStyle(st, theme)
             canvas.drawText(text, g.x, line.baseline, textPaint)
             if (st.underline || st.strike) {

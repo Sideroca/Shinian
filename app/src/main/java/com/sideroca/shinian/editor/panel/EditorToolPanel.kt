@@ -54,6 +54,9 @@ class EditorToolPanel @JvmOverloads constructor(
     private data class ButtonPair(val compact: TextView, val drawer: TextView?)
     private val buttons = HashMap<String, MutableList<ButtonPair>>() // toolId -> button pairs (bar/drawer)
     private var specs: List<PanelToolSpec> = emptyList()
+    private var surfaceColor: Int = 0xFFF7F4EC.toInt()
+    private var inkColor: Int = 0xFF3A342B.toInt()
+    private var accentColor: Int = 0xFF9C7A54.toInt()
     private var onTap: ((PanelToolSpec) -> Unit)? = null
     private var onLong: ((PanelToolSpec) -> Unit)? = null
 
@@ -63,7 +66,7 @@ class EditorToolPanel @JvmOverloads constructor(
         orientation = VERTICAL
         isFocusable = false
         isFocusableInTouchMode = false
-        setBackgroundColor(0xFFF7F4EC.toInt())
+        setBackgroundColor(surfaceColor)
         addView(drawer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -108,7 +111,7 @@ class EditorToolPanel @JvmOverloads constructor(
         text = spec.label
         gravity = Gravity.CENTER
         textSize = 13f
-        setTextColor(0xFF3A342B.toInt())
+        setTextColor(inkColor)
         isFocusable = false
         isFocusableInTouchMode = false
         background = GradientDrawable().apply {
@@ -129,6 +132,22 @@ class EditorToolPanel @JvmOverloads constructor(
         toggle.rotation = if (open) 0f else 0f
     }
 
+    fun applyTheme(surface: Int, ink: Int, accent: Int) {
+        surfaceColor = surface
+        inkColor = ink
+        accentColor = accent
+        setBackgroundColor(surfaceColor)
+        toggle.setTextColor(inkColor)
+        for (pairs in buttons.values) {
+            for (pair in pairs) {
+                for (v in listOfNotNull(pair.compact, pair.drawer)) {
+                    v.setTextColor(inkColor)
+                    (v.background as? GradientDrawable)?.setColor(Color.TRANSPARENT)
+                }
+            }
+        }
+    }
+
     fun refreshStates(states: Map<String, EditorActionState?>) {
         for (spec in specs) {
             val st = if (spec.actionId != null) states[spec.actionId] else null
@@ -138,9 +157,9 @@ class EditorToolPanel @JvmOverloads constructor(
                 for (v in listOfNotNull(pair.compact, pair.drawer)) {
                     v.isEnabled = enabled
                     v.alpha = if (enabled) 1f else 0.35f
-                    v.setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFF3A342B.toInt())
+                    v.setTextColor(if (selected) 0xFFFFFFFF.toInt() else inkColor)
                     (v.background as? GradientDrawable)?.setColor(
-                        if (selected) 0xFF9C7A54.toInt() else Color.TRANSPARENT
+                        if (selected) accentColor else Color.TRANSPARENT
                     )
                 }
             }

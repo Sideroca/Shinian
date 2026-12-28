@@ -35,6 +35,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.sideroca.shinian.Note
 import com.sideroca.shinian.R
 import com.sideroca.shinian.Repo
+import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.data.ArticleCodec
 import com.sideroca.shinian.core.data.LegacyRichTextMigration
 import com.sideroca.shinian.core.edit.TextCleanupMode
@@ -64,6 +65,11 @@ class FinalEditActivity : AppCompatActivity() {
     private var redoBtn: ImageView? = null
     private var panelController: EditorPanelController? = null
     private var selectionBar: HorizontalScrollView? = null
+    private var themeBg: Int = 0xFFFBF8F0.toInt()
+    private var themeInk: Int = 0xFF26231F.toInt()
+    private var themeSub: Int = 0xFF6F675C.toInt()
+    private var themeAccent: Int = 0xFF9C7A54.toInt()
+    private var themeCard: Int = 0xFFF7F4EC.toInt()
     private val d by lazy { resources.displayMetrics.density }
     private val saveHandler = Handler(Looper.getMainLooper())
     private var pendingSave: Runnable? = null
@@ -92,14 +98,24 @@ class FinalEditActivity : AppCompatActivity() {
             return
         }
         note = n
+        loadThemeColors()
         buildUi()
         loadArticle(n)
+    }
+
+    private fun loadThemeColors() {
+        fun c(attr: Int, fallback: Int): Int = try { Themes.color(this, attr) } catch (_: Throwable) { fallback }
+        themeBg = c(R.attr.cBg, 0xFFFBF8F0.toInt())
+        themeInk = c(R.attr.cInk, 0xFF26231F.toInt())
+        themeSub = c(R.attr.cSub, 0xFF6F675C.toInt())
+        themeAccent = c(R.attr.cAccent, 0xFF9C7A54.toInt())
+        themeCard = c(R.attr.cCard, 0xFFF7F4EC.toInt())
     }
 
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFFFBF8F0.toInt())
+            setBackgroundColor(themeBg)
             fitsSystemWindows = false
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -117,7 +133,7 @@ class FinalEditActivity : AppCompatActivity() {
         val back = TextView(this).apply {
             text = "返回"
             textSize = 14f
-            setTextColor(0xFF5C554A.toInt())
+            setTextColor(themeSub)
             setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             setOnClickListener {
                 flushSave()
@@ -127,8 +143,8 @@ class FinalEditActivity : AppCompatActivity() {
         titleEdit = EditText(this).apply {
             hint = "标题"
             textSize = 17f
-            setTextColor(0xFF26231F.toInt())
-            setHintTextColor(0xFF9C968C.toInt())
+            setTextColor(themeInk)
+            setHintTextColor(themeSub)
             setBackgroundColor(Color.TRANSPARENT)
             isSingleLine = true
             setPadding(dp(4f), 0, dp(4f), 0)
@@ -147,7 +163,7 @@ class FinalEditActivity : AppCompatActivity() {
 
         undoBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_undo)
-            setColorFilter(0xFF5C554A.toInt())
+            setColorFilter(themeInk)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
             setOnClickListener {
@@ -156,7 +172,7 @@ class FinalEditActivity : AppCompatActivity() {
         }
         redoBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_redo)
-            setColorFilter(0xFF5C554A.toInt())
+            setColorFilter(themeInk)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
             setOnClickListener {
@@ -174,6 +190,11 @@ class FinalEditActivity : AppCompatActivity() {
         mediaCache = EditorMediaCache()
         formulaCache = EditorFormulaCache(this)
         editor = ShinianEditorView(this).apply {
+            paperColor = themeBg
+            textColor = themeInk
+            accentColor = themeAccent
+            caretColor = themeAccent
+            mediaPlaceholderColor = themeCard
             mediaBitmapProvider = { block, pl -> mediaCache?.bitmapFor(block, pl) }
             inlineObjectBitmapProvider = { obj, color, size ->
                 formulaCache?.bitmapFor(obj, color, size) { editor.postInvalidateOnAnimation() }
@@ -201,7 +222,7 @@ class FinalEditActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
-            setBackgroundColor(0xFFEFEAE0.toInt())
+            setBackgroundColor(themeCard)
         }
         fun selButton(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
             text = label
@@ -227,6 +248,7 @@ class FinalEditActivity : AppCompatActivity() {
         root.addView(selectionBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val panel = EditorToolPanel(this)
+        panel.applyTheme(themeCard, themeInk, themeAccent)
         root.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         panelController = EditorPanelController(
             panel = panel,
