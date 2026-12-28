@@ -101,25 +101,25 @@ class ArticleLayoutTest {
     ): PageLayoutResult = ArticleLayout.layout(article, 0, cfg, measurer, fallback)
 
     @Test
-    fun blankClickInRightRegionKeepsClickedRowAndSnapsToRegionLeft() {
+    fun blankClickInEmptyRightRegionGoesToRegionFirstLineLeft() {
         val article = articleWithMiddleMedia()
         assertTrue(article.validate().toString(), article.validate().isEmpty())
         val page = layout(article)
 
-        // 右区 x=205..300，行高 13；点击右区第 3 行内部（y=35），横坐标手指在 250。
+        // 右侧区域没有文字：点该区域任意高度（y=35），光标都落到区域第 1 行最左边
         val hit = page.hitTest(250f, 35f)
         assertTrue(hit is PageHit.Caret)
         val pos = (hit as PageHit.Caret).position
         assertEquals(rightId, pos.streamId)
         assertEquals(null, pos.blockId)
         assertTrue(pos.isVirtual)
-        assertEquals(2, pos.virtualRowIndex)
+        assertEquals(0, pos.virtualRowIndex)
         assertNotNull(pos.virtualY)
 
         val geo = page.resolveCaret(pos)!!
         assertTrue(geo.isVirtual)
-        assertEquals(205f, geo.x, 0.01f)   // 归到右区最左，不是手指 x=250
-        assertEquals(26f, geo.top, 0.01f)  // 第 3 行（0,13,26），不是第 1 行 0
+        assertEquals(205f, geo.x, 0.01f)   // 区域最左
+        assertEquals(0f, geo.top, 0.01f)   // 第 1 行顶，不是点击高度
         assertEquals(13f, (geo.bottom - geo.top), 0.01f)
     }
 
@@ -198,7 +198,7 @@ class ArticleLayoutTest {
     }
 
     @Test
-    fun clickBelowExistingTextInStreamKeepsRelativeRowNotTop() {
+    fun clickBelowExistingTextJumpsToEndOfRegionText() {
         val b = BlockId("t")
         val article = Article(
             id = "plain",
@@ -208,14 +208,15 @@ class ArticleLayoutTest {
             mediaPlacements = emptyMap()
         )
         val page = layout(article)
-        // 文本一行 y=0..13；点 y=35 → 距内容底 22，floor(22/13)=1 → 虚拟行顶 13+13=26。
+        // 点已有文字下方空白：光标回到区域文字末尾（"abc" 后），不是按点击高度补空行
         val pos = page.caretForClick(120f, 35f)!!
-        assertTrue(pos.isVirtual)
+        assertFalse(pos.isVirtual)
         assertEquals(StreamId("main"), pos.streamId)
+        assertEquals(b, pos.blockId)
+        assertEquals(3, pos.offsetInBlock)
         val geo = page.resolveCaret(pos)!!
-        assertEquals(0f, geo.x, 0.01f)
-        assertEquals(26f, geo.top, 0.01f)
-        assertEquals(2, pos.virtualRowIndex)
+        assertEquals(30f, geo.x, 0.01f)
+        assertEquals(0f, geo.top, 0.01f)
     }
 
     @Test

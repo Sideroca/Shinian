@@ -48,7 +48,7 @@ class EmptyRegionStreamTest {
         assertEquals(null, pos.blockId)
         val geo0 = page0.resolveCaret(pos)!!
         assertEquals(205f, geo0.x, 0.01f)   // 右区最左
-        assertEquals(26f, geo0.top, 0.01f)  // 第 3 行
+        assertEquals(0f, geo0.top, 0.01f)  // 空区域第 1 行
 
         assertTrue(session.insertText("hi", page0))
         assertTrue(session.article.validate().toString(), session.article.validate().isEmpty())
@@ -58,6 +58,6 @@ class EmptyRegionStreamTest {
         val page1 = session.layout(cfg, M())
         val geo1 = page1.resolveCaret(session.caret!!)!!
         assertEquals(225f, geo1.x, 0.01f) // 光标在 "hi" 末尾
-        assertEquals(26f, geo1.top, 0.01f)
+        assertEquals(0f, geo1.top, 0.01f)
     }
 }

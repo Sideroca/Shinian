@@ -99,6 +99,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var selectionBar: View? = null
     private var panelView: EditorToolPanel? = null
     private var lastImeBottomInset = 0
+    private var lastImeOpen = false
     private var lastBarsBottomInset = 0
     private var videoLayer: EditorVideoLayer? = null
     private var themeBg: Int = 0xFFFBF8F0.toInt()
@@ -289,6 +290,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         themeCard = c(R.attr.cCard, 0xFFF7F4EC.toInt())
     }
 
+    /** 只有键盘出现后，光标与底部操作按钮才“亮起来”；键盘收起时隐藏光标并置灰禁用操作栏。 */
+    private fun updateEditingChrome(imeOpen: Boolean) {
+        try { if (::editor.isInitialized) editor.setImeVisible(imeOpen) } catch (_: Throwable) {}
+        try { panelView?.setInputActive(imeOpen) } catch (_: Throwable) {}
+    }
+
     /** 键盘弹出时底部操作栏 bottomMargin=0 紧贴键盘；键盘收起时才使用设置里的离底边距离。 */
     private fun applyPanelBottomMargin() {
         val panel = panelView ?: return
@@ -315,6 +322,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
             // 键盘弹出时操作栏必须紧贴键盘上沿，不能保留底栏离底边的空隙
             applyPanelBottomMargin()
+            val imeOpen = ime.bottom > bars.bottom + 1
+            if (imeOpen != lastImeOpen) {
+                lastImeOpen = imeOpen
+                updateEditingChrome(imeOpen)
+            }
             insets
         }
 
@@ -560,6 +572,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         )
 
         selectionBar?.visibility = View.GONE
+        updateEditingChrome(lastImeOpen)
 
         val outer = FrameLayout(this).apply { setBackgroundColor(themeBg) }
         val bgVideo = TextureView(this).apply {
@@ -717,7 +730,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             bgVideoPlayer = mp
             mp.setDataSource(path)
             mp.isLooping = true
-            mp.setVolume(0f, 0f)
+            mp.setVolume(1f, 1f)
             mp.setSurface(sf)
             mp.setOnVideoSizeChangedListener { _, w, h ->
                 bgVideoW = w

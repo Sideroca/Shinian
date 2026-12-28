@@ -649,6 +649,20 @@ class EditorToolPanel @JvmOverloads constructor(
         v.tag = spec.id
     }
 
+    private var inputActive = true
+
+    /** 键盘出现后才点亮/启用底部操作按钮；键盘收起时变暗且不响应点击。 */
+    fun setInputActive(active: Boolean) {
+        if (inputActive == active) return
+        inputActive = active
+        alpha = if (active) 1f else 0.38f
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (!inputActive) return false
+        return super.dispatchTouchEvent(ev)
+    }
+
     fun applyTheme(surface: Int, ink: Int, accent: Int) {
         surfaceColor = surface
         inkColor = ink

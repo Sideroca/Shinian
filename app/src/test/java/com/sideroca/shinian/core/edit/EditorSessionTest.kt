@@ -55,25 +55,24 @@ class EditorSessionTest {
         val hit = session.placeCaretAt(page, 250f, 35f)
         assertTrue(hit is PageHit.Caret)
         assertEquals(rightId, session.caret!!.streamId)
-        assertEquals(2, session.caret!!.virtualRowIndex)
+        assertEquals(0, session.caret!!.virtualRowIndex)
 
         assertTrue(session.insertText("hello", page))
         assertTrue("文章结构必须完整：${session.article.validate()}", session.article.validate().isEmpty())
         val stream = session.article.streams.first { it.id == rightId }
         assertEquals(1, stream.blockIds.size)
         val block = session.article.blocks[stream.blockIds[0]] as TextBlock
-        // 两行前导空段落 + 文字；文字落在虚拟第 3 行（y=26）。
-        assertEquals(2, block.text.count { it == '\n' })
-        assertEquals("hello", block.text.substringAfterLast('\n'))
+        // 空区域点空白：光标在区域第 1 行最左，输入后直接写在第 1 行，不补空行
+        assertEquals(0, block.text.count { it == '\n' })
+        assertEquals("hello", block.text)
         page = session.layout(cfg, m)
         val right = page.stream(rightId)!!
-        assertEquals(3, right.lines.size)
-        assertEquals("", right.lines[0].glyphs.joinToString("") { block.text.substring(it.from, it.to) })
-        assertEquals(26f, right.lines[2].y, 0.01f)
-        assertEquals(205f, right.lines[2].x0, 0.01f)
+        assertEquals(1, right.lines.size)
+        assertEquals(0f, right.lines[0].y, 0.01f)
+        assertEquals(205f, right.lines[0].x0, 0.01f)
         val geo = page.resolveCaret(session.caret!!)!!
         assertEquals(205f + 50f, geo.x, 0.01f)
-        assertEquals(26f, geo.top, 0.01f)
+        assertEquals(0f, geo.top, 0.01f)
     }
 
     @Test

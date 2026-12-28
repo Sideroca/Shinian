@@ -100,6 +100,7 @@ class ShinianEditorView @JvmOverloads constructor(
     private var layoutArticle: Article? = null
     private var composingText = ""
     private var caretVisible = true
+    private var imeVisible = false
     private var inputConnection: EditorInputConnection? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
@@ -130,7 +131,7 @@ class ShinianEditorView @JvmOverloads constructor(
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
-            if (!isFocused) return
+            if (!isFocused || !imeVisible) return
             caretVisible = !caretVisible
             invalidate()
             postDelayed(this, 520L)
@@ -335,7 +336,7 @@ class ShinianEditorView @JvmOverloads constructor(
                         session = s,
                         theme = theme(),
                         composingText = composingText,
-                        caretVisible = caretVisible,
+                        caretVisible = caretVisible && imeVisible,
                         isFocused = isFocused,
                         mediaBitmapProvider = mediaBitmapProvider,
                         inlineObjectBitmapProvider = inlineObjectBitmapProvider,
@@ -366,7 +367,7 @@ class ShinianEditorView @JvmOverloads constructor(
             session = s,
             theme = theme(),
             composingText = composingText,
-            caretVisible = caretVisible,
+            caretVisible = caretVisible && imeVisible,
             isFocused = isFocused,
             mediaBitmapProvider = mediaBitmapProvider,
             inlineObjectBitmapProvider = inlineObjectBitmapProvider,
@@ -1064,6 +1065,19 @@ class ShinianEditorView @JvmOverloads constructor(
             scroll.smoothScrollTo(0, (bottom - scroll.height + (24f * density).toInt()).toInt().coerceAtLeast(0))
         } else if (top < visTop) {
             scroll.smoothScrollTo(0, (top - (12f * density).toInt()).toInt().coerceAtLeast(0))
+        }
+    }
+
+    /** 键盘可见时才显示光标；键盘收起后光标隐藏，操作栏由页面置灰禁用。 */
+    fun setImeVisible(visible: Boolean) {
+        if (imeVisible == visible) return
+        imeVisible = visible
+        removeCallbacks(blinkRunnable)
+        if (visible && isFocused) {
+            resetBlink()
+        } else {
+            caretVisible = false
+            invalidate()
         }
     }
 

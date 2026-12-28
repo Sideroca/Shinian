@@ -307,11 +307,27 @@ class PageLayoutResult(
             )
         }
 
-        // 空白行：保留点击所在的纵向行（虚拟行），横坐标归到区域左边界。
-        val contentBottom = target.contentBottom
-        val raw = y - contentBottom
-        val n = if (raw <= 0f) 0 else floor(raw / baseLineHeight).toInt().coerceAtLeast(0)
-        val virtualTop = contentBottom + n * baseLineHeight
+        // 点击区域空白处（非已有文字行）：按传统笔记习惯，把光标召唤到该区域文字末尾；
+        // 区域里完全没文字时，落到该区域第 1 行最左边（不再保留点击的纵向行高）。
+        val regionStreams = streams.filter { it.region == target.region }
+        val lastTextLine = regionStreams
+            .flatMap { st -> st.lines.map { st to it } }
+            .filter { it.second.glyphs.isNotEmpty() }
+            .maxByOrNull { it.second.y + it.second.height }
+        if (lastTextLine != null) {
+            val (st, line) = lastTextLine
+            val endOff = line.endOffset.coerceAtLeast(0)
+            return PageHit.Caret(
+                CaretPosition(
+                    pageIndex = pageIndex,
+                    streamId = st.streamId,
+                    blockId = line.blockId,
+                    offsetInBlock = endOff,
+                    affinity = CaretAffinity.DOWNSTREAM,
+                    rowHint = line.rowIndex
+                )
+            )
+        }
         return PageHit.Caret(
             CaretPosition(
                 pageIndex = pageIndex,
@@ -320,8 +336,8 @@ class PageLayoutResult(
                 offsetInBlock = 0,
                 affinity = CaretAffinity.DOWNSTREAM,
                 rowHint = -1,
-                virtualY = virtualTop,
-                virtualRowIndex = target.lines.size + n
+                virtualY = target.region.y0.coerceAtLeast(0f),
+                virtualRowIndex = 0
             )
         )
     }
