@@ -1,58 +1,80 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-28）
+# 拾念 · AI 交接（当前状态 / 2026-12-28 B32）
 
-> 仓库 `/workspace/Shinian`｜当前代码版本 **B30**，HEAD `650bcf7`（未提交的只有 `docs/` 文档）。
-> 未用户明确要求不 push GitHub。
-> 构建环境：Gradle 8.9 `/workspace/.tools/gradle-8.9/bin/gradle`、SDK `/workspace/.tools/android`、JDK21；验证 worktree `/workspace/Shinian-build-check`；`gradle.properties` 已开 daemon/并行/缓存/Kapt 增量（构建 2–3 分钟级；别再随手 `--no-daemon` 冷编译）。最近 APK：`/workspace/拾念-B30.apk`；分发临时服务 `python3 /workspace/serve_dl_once.py 8787 1800 180`。
+> 仓库 `/workspace/Shinian`；当前 HEAD `b3b0641`（B32 / 2.3.1，versionCode 196）。未用户明确要求不 push GitHub。
+> 最新 APK：`/workspace/拾念-B32.apk`（21,571,916 bytes）。分发：`cd /workspace && python3 serve_dl_once.py 8787 3600 180`，链接 `http://127.0.0.1:8787/拾念-B32.apk`（服务可能下载一次后退出）。
+> 构建：Gradle `/workspace/.tools/gradle-8.9/bin/gradle`，JDK21，SDK `/workspace/.tools/android`；用 `tools/check.sh` 落日志；不要带 `--no-daemon`；当前主仓可用，不要和子代理同时构建同一目录。`SmokeTest` 全量会因环境 aarch64 SQLite 报错，非业务断言失败。
+> **子代理规则（用户最新要求）**：AI 助手只可 `stop` 子代理，**不许 `rm`/delete 子代理会话**，删除只能由用户操作。`/workspace/工作区信息/05-子代理与消息总线.md` 与 `/workspace/rikkahub-子代理/README.md` 已按此修改（这两个文件不在 git）。
 
-## 先读这些文档（其余旧文档已清理）
-1. `docs/架构讨论纪要-终局.md` —— **终局架构与多轮讨论结论**。接手前必读，不要按传统“单文字流记事本”设计。
-2. `docs/交互规则/拾念-交互规则总表.md` —— 用户口述的全部现行交互/区域/媒体/底部面板/光标/标点/镜头规则。
-3. `docs/待办需求清单-2026-12-28.md` —— 用户 43 条补充需求及当前完成状态。
-4. `docs/终局与镜头系统.md` —— 镜头脚本草案（亦收录在架构纪要中）。
-5. `docs/AI助手接口约定.md` —— 本机 8791 的 AI 接口约定（部分动作已实现，部分设计中）。
+## 先读哪些文档
+1. `docs/架构讨论纪要-终局.md`：终局架构、文字流/区域/媒体/逻辑稿/坐标链最终结论。不要按传统“整篇一条文字流”设计。
+2. `docs/交互规则/拾念-交互规则总表.md`：现行交互规则；第 3 节回车/区域流转已按用户澄清更新为“自动换行/回车都留在当前激活文字流；右边区域靠点击进入，不自动跳”。
+3. `docs/待办需求清单-2026-12-28.md`：用户 43 条补充需求（完成状态基准为 B30，部分已被 B31/B32 继续推进，需以代码为准）。
+4. `docs/终局与镜头系统.md`：镜头脚本草案。
+5. `docs/AI助手接口约定.md`：本机 8791 AI 控制台（部分已实现，部分仍是计划）。
 
-## 当前版本 B30 已落地（概览）
-- 本地 AI 控制台 `127.0.0.1:8791`（仅本机，Manifest INTERNET 本地用）：capabilities / notes?q= / state / snapshot / palettes / assets(+upload/file) / action / media upload；动作含 invoke_tool、文字/选区改色、set_theme、measure_text、insert_image/video/audio/formula/fold/link、newspaper_row、create_note、set_media_rect/shape 等。**未做**：鉴权开关、完整渲染图/试排接口、镜头接口、多数 UI 对话框参数化。
-- 新区域几何：`FlowRegions.kt` + `FlowRegionLayout.kt`（左/中/右区域、软越界行、媒体下方留白、引用缩进）；但实际调度仍是单条连续文字流顺序经过区域，**尚未实现真正的“一区域一条独立文字流/空区域写作位置”**；`FlowLayout` 仍有旧行表/新区域双路径并静默回退旧排版（终局删除）。
-- 光标/选区：FlowEditorView 仍以 text offset 为主，`caretSlots/caretAt/pickCaretSlot/hitAt` 各自处理，缺统一完整光标位置（文字流/区域/行/视觉坐标/倾向）。
-- 底部面板：旧式单行格式栏 + 4×5 抽屉；长按工具默认 350ms；长按拖拽交换按钮并保存顺序（无挤压动画）；默认底边距 50dp 可调 0–160；卡片浓度/行距可调；选区固定大号按钮条（复制/剪切/分享/全选/删除/改尺寸）；长按选词约 300ms；返回先取消选区。
-- 媒体/显示：显式媒体 x/y/宽高/形状；视频实时层仍是独立 GL 层（靠滚动同步）；媒体上下留白、满宽媒体 x=0 禁左缝；改面积位置不动、拖面积卡片透明；删除音视频停声/清理；视频方向问题仍未最终真机确认（B21–B23 有原始帧考官/缓存/快速路径）。
-- 其它：笔记页 edge-to-edge 铺满状态栏/导航栏、键盘弹出壁纸不动；笔记静态壁纸走取景页（拖动/双指/100–400% 滑条/框外压暗/重置适配）；跳转选择器紧凑+搜索标题/正文；撤销/重做顶栏 A3 箭头图标；长按黑洞参数卡；音频条跟主题；清理支持 Cf 零宽+整理半角空格；非选区字色=后续输入字色。
-- 测试：FlowRegionLayoutTest / MediaLayoutTest / FlowEditorViewTest / FlowLayoutTest / EditorBehaviorTest / FlowFormatPanelTest / VideoMatrixTest / VideoOrientationOracleTest 等通过；全量单测 `SmokeTest` 因构建环境 aarch64 SQLite 问题失败（非应用逻辑）。
+## 当前主入口与编辑器
+- **主入口已切换**：MainActivity / FolderActivity / LayoutPreviewActivity / InfiniteCanvasActivity / AI `open_note` 均跳 `.editor.FinalEditActivity`（提交 `3681e42`）。
+- 旧 `FlowEditActivity / FlowEditorView / FlowLayout / FlowRegionLayout / FlowFormatPanel / AndroidFlowMeasurer / FlowTextPainter` **仍在仓库但已不在主路径**；暂留作核对旧功能，待功能对照后统一删除。旧 Manifest 条目仍在。
+- 本机 AI `/v1/state`、`/v1/snapshot`、`/v1/action` 通过 `AiEditorHost` 接口既可操作旧编辑器也可操作 `FinalEditActivity`；新编辑器实现 `aiState/aiSnapshotPng/aiAction`。
+- B32 修了启动闪退：`EditorVideoLayer` 不再给 `TextureView` 设 background，改用外层 `FrameLayout` 做背景/圆角/圆形裁切；位置、旋转也在外层容器。
+
+## 当前代码模块（终局架构）
+### core（纯 Kotlin，可单测，不依赖 Android UI）
+- `core/model/Article.kt`：文章、稳定编号 BlockId、逻辑顺序、文字块/媒体块/分页块、TextStream、MediaPlacement、TextStyle（粗/斜/下划线/删除线/阴影/色/透明/字号/引用/段距/纸底/段字号提示）、InlineObject（payload 存折叠/公式/跳转/音频）。
+- `core/layout/TextRegions.kt`：媒体切左/中/右/下方区域。
+- `core/layout/LayoutModels.kt` / `StreamLayoutEngine.kt` / `ArticleLayout.kt`：多流独立排版、软越界、自动回退下方流、完整 CaretPosition 与点击命中、跨回退流行解析光标；空区域生成合成空流（无预存右流时点空白也能落光标，首次输入才建真实 TextStream）。
+- `core/edit/EditorSession.kt`：编辑会话；输入/换行/退格/向前删/跨流跨媒体选区/复制文本/样式动作/撤销重做（快照含 pageIndex）/空区物化/插入媒体切流/媒体拖动事务/媒体几何变化后锚点重排与碰撞流合并/删除最后媒体后合流/新页 `newPage()/goToPage()` / inline object 插入/折叠展开/编辑；页数、撤销深度。
+- `core/edit/SelectionMath.kt`、`TextStyleOps.kt`、`TextCleanup.kt`、`WordSelection.kt`、`SelectionHandles.kt`。
+- `core/action/EditorAction.kt`：动作层/注册表（面板、AI、快捷键共用；bold/italic/underline/strike/shadow/color/alpha/size/quote/para_gap/paper/clear_format/undo/redo 等）。
+- `core/data/ArticleCodec.kt`：v2 保存格式（内容/布局分开、版本号）。
+- `core/data/LegacyRichTextMigration.kt`：旧 RichText JSON→Article；未知/坏数据保底原文；旧内容备份在 `FinalEditActivity` 首次保存前写到 `filesDir/legacy_note_backup/note_<id>.json`。
+- `core/data/ArticlePlainText.kt`：v2 摘要/搜索/分享纯文本，`RichText.plain/rawText` 已兼容 v2。
+- `core/core` 其他：`core/space/SpaceMath.kt`（文章本地→块→世界→相机→屏幕仿射及逆变换）、`core/space/CameraTimeline.kt`（关键帧/缓动/镜头插值）、`core/scene/Scene.kt`（场景块、相机、命中、有效缩放、ZoomEditPolicy：太低禁止光标与输入）。
+- `core/ai/`（子代理产出，22 个测试通过）：`ProviderPresets.kt`、`AiProviderConfig.kt`、`AiRequestBuilder.kt`、`AiStreamParser.kt`、`AiHttpClient.kt`；厂商规则按闪译 Providers.kt/TranslateEngine.kt 对齐（qwen/deepseek/doubao/glm/kimi/openai/custom，思考参数映射、max_tokens/max_completion_tokens、stream_options 支持与400退让、SSE/NDJSON/整包解析）。
+
+### editor（终局 Android 编辑页模块）
+- `FinalEditActivity.kt`：真实笔记加载/迁移/保存 v2、自动保存、标题、撤销重做、页码/翻页、壁纸条目、选区和底部面板、AI 宿主实现、大量工具对话框。仍偏大，后续可继续拆分。
+- `ShinianEditorView.kt`：状态/触摸/焦点/输入法桥/布局缓存/页面边缘横滑；长按选词、选区手柄拖动、媒体移动模式、内联对象点击；不直接做复杂绘制（委托 renderer）。
+- `EditorPageRenderer.kt`：绘制选区、媒体（真实位图/视频帧/形状裁切/旋转）、文字富样式、引用条、纸底、折叠胶囊、公式位图、光标与选区手柄；媒体 bitmap / formula bitmap 通过 provider 注入。
+- `EditorInputConnection.kt`、`EditorRenderTheme.kt`、`AndroidTextMeasurer.kt`、`EditorMediaCache.kt`（图片/GIF/视频首帧缓存，视频帧按 rotation metadata 旋转）、`EditorFormulaCache.kt`（离线 KaTeX 缓存）、`EditorVideoLayer.kt`（TextureView+MediaPlayer 实时视频覆盖层，与文字同滚动容器/同本地坐标；静音/粘贴；B32 外层容器裁切修复）、`EditorVideoCache`。
+- `NoteArticleLoader.kt`、`AndroidLegacyMediaSize.kt`。
+- `editor/panel/`：`EditorPanelSpec.kt`（工具定义）、`EditorToolPanel.kt`（单行栏+更多抽屉；长按 340ms 拖到另一个按钮交换，顺序写 `Settings.flowToolOrder()`）、`EditorPanelController.kt`（接动作层/参数对话框/自定义工具 AI 等）。
+- `editor/ai/`：`AiSettingsStore.kt`（本地 SharedPreferences 存配置）、`AiProviderSettingsDialog.kt`（多厂商选择/参数/测试连接）、`AiChatDialog.kt`（笔记上下文、历史、流式回复、停止、插入光标）。
+- `editor/audio/AudioRecorder.kt`：MediaRecorder 录音（m4a/AAC）；长按音频按钮开始，再长按停止并插入；Manifest 已加 RECORD_AUDIO。
+- `editor/MediaFullscreenDialog.kt`：全屏图片/视频单击关闭、双击 2.5×/复位、双指缩放 1–8×、平移。
+- `editor/scene/`：`SceneCanvasView.kt`（多文章按相机/块变换绘制；单指平移、双指缩放旋转、长按文章块拖动、命中、阈值才进编辑）、`FinalSceneActivity.kt`（读取真实笔记，编辑页顶部“画布”可进）、`SceneStore.kt`（保存文章块变换+相机状态到 filesDir/final_scene.json；拖动保存、相机防抖保存、onPause 保存）。
+
+## 当前已可用功能（B32）
+- 主入口终局编辑页：打开旧笔记/新 v2；旧笔记首次保存备份；正文纯文本/富样式；自动保存 v2；标题；撤销/重做；页码/新页/边缘翻页；返回先取消选区/退出。
+- 编辑交互：原生 IME 自组输入桥；点击空白落区域最左并保留点击行；点已有文字精确；长按选词；可拖手柄；跨文字流/跨媒体选区；复制/剪切/粘贴/删除/分享/全选；返回取消选区。
+- 格式与工具：B/I/U/删除线/阴影/字色/透明/字号±/引用/段距/纸底/清格式/撤销重做；缩进；清理（整理空格/零宽/半角空格）；分割线；公式（离线 KaTeX 真实渲染、点按编辑）；折叠选择文字（折叠胶囊、点按展开纯文本/改标题）；跳转对象（点按打开目标笔记）；图片/视频/音频插入；媒体卡片（全屏、静音、移动、旋转90°、形状切换、面积、删除）；音频选文件/长按录音/点按播放/删除/离开停；视频实时层、全屏手势；壁纸静态（取景裁剪）/GIF动态/视频静音循环；主题色、字号/行距/标题色/正文透明/底栏边距/卡片浓度；笔记 AI 配置+对话+插入回复；应用内 AI HTTP 客户端核心。
+- 无限画布初版：编辑页“画布”入口→FinalSceneActivity 加载真实笔记；相机平移缩放旋转；文章块长按拖动；屏幕点击逆变换命中；相机/块变换持久化；低于有效缩放阈值（默认 0.55）不进入编辑；点击可编辑文章进入 FinalEditActivity。
+- 测试：`core.language.*`、`core.edit.*`、`core.action.*`、`core.data.*`、`core.space.*`、`core.scene.*`、`core.ai.*`、`editor.*` 单测（不含环境失败的 SmokeTest）；B31/B32 assembleDebug 成功。
+
+## 已知风险 / 还没做完
+1. **B32 真机闪退是否完全解决待用户确认**：B31 的 `EditorVideoLayer.applyShape` TextureView background 崩溃已修（B32）；若 B32 仍崩需 logcat。
+2. **旧编辑器尚未删**：主入口已切走，但旧 FlowEditActivity/View/Layout/FormatPanel 仍在仓库；删除前需做功能对照并真机回归。旧 `FlowEditActivity` 仍实现 `AiEditorHost`，保留无碍但最终删除。
+3. **折叠富内容**：展开目前只恢复纯文本（旧折叠内富样式/媒体未完整恢复），不能正常折回（只能撤销）；旧 `FoldSpan` 富内容在迁移 payload 中保留，需实现展开/折叠完整。
+4. **公式尺寸**：插入时宽度估算，KaTeX 真实位图回写宽度/基线未做；独立公式块级居中/换行不完善。
+5. **AI 工具调用闭环**：目前应用内 AI 是聊天+插入回复；尚未把动作层做成模型工具调用（模型返回动作→执行/撤销），未传截图/选区/布局观察；`AiProviderConfig` 目前单配置，不是多 profile 列表；旧 AI `measure_text/newspaper_row` 等新宿主未全支持。本地 `/v1` 新编辑器已接，但完整渲染图/试排接口未做。
+6. **无限画布**：媒体覆盖层尚未套文章块+相机总变换（目前视频层只在编辑页滚动容器内）；画布内直接编辑文章/变换后光标/触摸尚未实现（目前点击可编辑块跳编辑页）；LOD、首行定宽、镜头脚本播放/API 未接；`CameraTimeline` 只有纯计算核心。
+7. **分页/翻页**：新页与小页号/边缘翻页已有，但旧笔记中的 `\f` 分页符迁移、段落/媒体自动跨页、翻页动画/魔法报纸视频层未做。
+8. **媒体/音频**：视频方向 overlay 与 metadata 可能仍需真机调；全屏媒体手势已做但旋转/缩放边界/双击测试真机待验；音频条 UI 只是通用对象盒，无进度/波形；录音未移植旧所有行为；动态壁纸视频未做取景缩放（只有默认铺满）。
+9. **特效与外观**：黑洞预览/吞噬、燃烧删除、文字浮现、翻页魔法报纸、面板壁纸、挤压动画、64主题卡片全覆盖、背面笔记、卡片翻转等未迁入；旧 `HoleFx/BurnFx` 仍只服务旧编辑器。
+10. **多流边界**：自动回退下方流已做、空区合成流已做、媒体改尺寸/删除有重排，但多张媒体同排的挤压/重叠规则、媒体移动后文字流精确路由、段落跨流等仍需更多场景测试。
+11. **数据安全验证**：v2 在备份/恢复/回收站/AI `/v1/notes` 摘要的兼容需跑全链路；旧迁移非显式媒体位置/嵌套折叠富内容有损；全量 `SmokeTest` 环境失败未隔离。
+12. **性能**：2000字删除、大笔记、多视频、无限画布 LOD 未测未优化。
+13. **旧代码清理**：待补功能后删除旧编辑器文件、旧 Manifest 条目、旧测试；保留 `RichText` 旧格式读取工具/span 数据类用于迁移和旧数据兼容。
+
+## 下一步顺序
+1. 真机验收 B32：打开旧笔记/测试报告笔记、视频/图片/公式/折叠/音频/录音/AI/动态壁纸/画布；继续修崩溃/交互。
+2. 补折叠完整展开/收起、公式尺寸回写、多流多媒体边界；再跑核心测试。
+3. 旧编辑器功能对照并清理：删除旧 `FlowEditActivity/FlowEditorView/FlowLayout/FlowRegionLayout/FlowFormatPanel/AndroidFlowMeasurer/FlowTextPainter` 及旧测试/Manifest 入口；保留迁移兼容工具。
+4. 无限画布真终局：文章块/相机持久化已做，继续媒体覆盖层总变换、画布内编辑、LOD/首行定宽、镜头时间线播放/脚本 API。
+5. 特效与旧外观缺口、AI 工具调用闭环、备份恢复/性能回归、最终 APK。
 
 ## 用户偏好与纪律
-- 中文；称 AI「小鲸鱼」；用户提效果/需求，技术路线 AI 判断；不用「铁律」。
-- 用户强调：**不要丢原笔记内容**；**不维护新旧两套编辑器**（旧编辑器删除，旧笔记只作数据迁移）；不要反复构建；集中批次构建；少空谈、要按终局判断优先级，不在会被删除的过渡工程上堆功能。
-- 子代理最多同时 2 个、优先复用旧会话；文档只放仓库 docs（不要复制到 `/workspace/工作区信息`）。
-- 最新用户方向：终局是“文章内容块 + 每条文字区域独立文字流 + 多媒体固定空间 + 统一坐标/镜头 + AI 观察/动作台”；光标可删除媒体保留；点空白区域光标落该行最左（保留点击高度，不回第 1 行）；标点用视觉呈现层与原文解耦（原位置仍可写）。
-
-## 终局核心开工进度（C1/C2 初版，尚未替换旧编辑器）
-- 新增纯 Kotlin 终局核心（不依赖 Android，已单测）：
-  - `core/model/Article.kt`：文章/内容块稳定编号/逻辑顺序/文字流引用/媒体空间数据/结构自检；
-  - `core/layout/TextRegions.kt`：媒体切左/中/右/下方区域；
-  - `core/layout/LayoutModels.kt`、`StreamLayoutEngine.kt`、`ArticleLayout.kt`：多文字流独立排版、软边界、越界后片段回退下方流、完整 CaretPosition 与统一点击命中（空白点击保留点击行、横坐标归区域左边界）；
-  - `core/edit/EditorSession.kt`：编辑会话（输入/退格/向前删/换行/空区点击物化块与空行/撤销重做）。
-- 新增终局编辑器视图与模块：`editor/ShinianEditorView.kt`（只做状态/触摸/焦点）、`EditorPageRenderer.kt`（绘制/富样式/选区/媒体占位）、`EditorInputConnection.kt`（原生输入法桥）、`EditorRenderTheme.kt`、`AndroidTextMeasurer.kt`；已不在 View 内堆全部绘制。
-- 富样式与动作层：`core/model/Article.kt` 的 `TextStyle` 已扩到粗体/斜体/下划线/删除线/阴影/字色/透明/字号/引用/段距/纸底/段字号提示；`core/edit/SelectionMath.kt`、`TextStyleOps.kt`、`EditorSession` 支持跨流/跨媒体选区、格式化、删除、输入覆盖选区、撤销；`core/action/EditorAction.kt` 是面板/AI 共用动作注册表（bold/italic/underline/strike/shadow/color/alpha/size/quote/para_gap/paper/clear_format/undo/redo 等）。
-- 保存与迁移：`core/data/ArticleCodec.kt` 新格式 v2（内容/布局分开、版本号、富样式/对象/媒体保留）；`core/data/LegacyRichTextMigration.kt` 旧 RichText JSON 无损读入新 Article（样式/媒体/折叠/公式/链接/音频，坏 JSON 保底原文）。
-- 测试：core/layout、core/edit、core/action、core/data、editor 下测试均通过；旧编辑器/旧 FlowLayout 冻结未动，主入口仍为 FlowEditActivity；真实图片/视频渲染、选区手柄 UI、面板 UI、最终页面替换与删除旧编辑器尚未做。
-- 下一步：新编辑页面（加载旧笔记迁移/保存 v2 到数据库）→ 接真实媒体渲染与选词/手柄/面板 UI → 功能对齐后替换 FlowEditActivity 并删除旧编辑器。
-
-## 下一步优先级
-1. 终局文档模型/文字流结构（每条区域独立流 + 空行写作位置 + 逻辑顺序表），先设计再替换；不再双路径静默回退。
-2. 统一完整光标位置对象：布局/命中/绘制/选区/输入/滚动共用；解决右区/最左/最右/跳转胶囊边缘。
-3. 统一坐标变换链（文章本地坐标→块→画布→镜头→屏幕），实时视频层接入；随后删旧行表/旧编辑器。
-4. 数据格式版本化与无损迁移、全操作撤销；标点呈现层/媒体生命周期/性能（2000字删除）。
-5. 未完成需求见 `待办需求清单-2026-12-28.md`（标点规则、背面笔记、AI 按钮/多厂商、卡片方案/主题、动画/燃烧、面板壁纸、间距整体调整等）。
-
-## 终局编辑页当前已具备（2026-12-28 续）
-- 真实编辑页 `editor/FinalEditActivity`：打开真实笔记（v2 或旧 JSON 迁移）、旧内容备份、自动保存 v2、标题、撤销/重做、边到边 insets。
-- 编辑核心：多文字流独立排版、完整光标、空区点击落行首、输入法桥、长按选词、可拖选区手柄、跨流/跨媒体选区、复制/剪切/粘贴/删除/分享操作条、选区样式动作。
-- 已接工具：B/I/U/删除线/阴影/字色/透明/字号±/引用/段距/纸底/清格式/撤销重做；图片插入 + 真实图片/视频代表帧渲染（形状裁切/旋转/缩放/删除卡片）；视频选取插入（暂静态帧）；公式插入 + 离线 KaTeX 真实渲染；折叠选中文字；跳转对象；分割线；缩进；文本清理。
-- 模块：core/model、core/layout、core/edit、core/action、core/data、editor/（view、renderer、input、theme、media cache、formula cache）、editor/panel（spec、view、controller）。
-- 主入口仍是旧 `FlowEditActivity`，尚未切换；旧编辑器/旧 FlowLayout 冻结。
-
-## 终局编辑页仍缺（下一步）
-- 实时视频播放层/音频录制与播放/媒体拖动移动/折叠展开收合/公式点击编辑/跳转点击跳转/新页与分页。
-- 笔记壁纸/主题/64 配色/卡片浓度接入；黑洞、燃烧特效；面板壁纸/自定义外观。
-- 复制选区含媒体的处理；完整撤销覆盖所有新工具；旧编辑器替换与删除。
+- 中文；称 AI「小鲸鱼」；用户提效果/需求，技术路线 AI 判断；禁用「铁律」。
+- 不要擅自 push；不频繁构建 APK，批次收口；文档只放仓库 `docs/`（历史规则文档已清理过：旧 `AI对话日志.md / 拾念-需求与规则总表.md / Flow内核重构设计.md` 已删）。
+- **子代理只能停止，不能删除**（删除只能用户操作）；子代理 ≤2 同时，优先复用旧会话，别通读全代码，只读关键资料/文件。工作区子代理说明在 `/workspace/工作区信息/05-子代理与消息总线.md`。
+- 用户强调：老笔记原文绝不能丢；不维护新旧两套长期运行编辑器；不要过渡工程上堆功能；大修大改可以，纯自用无运营压力。
