@@ -1,0 +1,355 @@
+package com.sideroca.shinian.core.layout
+
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.StreamId
+import com.sideroca.shinian.core.model.TextStyle
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+
+/** 排版配置（页内本地单位）。Android 层把 dp/px 换算后传入，核心不依赖屏幕。 */
+data class StreamLayoutConfig(
+    val contentWidth: Float,
+    val baseFontPx: Float,
+    val lineSpacingMultiplier: Float = 1f,
+    val lineSpacingExtra: Float = 0f,
+    val textMediaGapPx: Float = baseFontPx * 0.25f,
+    val minTextWidth: Float = baseFontPx * 0.7f,
+    /** 媒体下方整行区与媒体底边的额外留白（默认等于行距额外量）。 */
+    val mediaVerticalPad: Float = lineSpacingExtra
+) {
+    init {
+        require(contentWidth > 0f) { "contentWidth must > 0" }
+        require(baseFontPx > 0f) { "baseFontPx must > 0" }
+    }
+}
+
+data class TextMetrics(val width: Float, val ascent: Float, val descent: Float)
+
+/** 纯文字测量接口；正式 Android 实现放在渲染适配层，核心测试用固定字体测量。 */
+interface TextMeasurer {
+    fun base(fontSizePx: Float): TextMetrics
+    /** codePoint 可能来自代理对；返回宽度与上下行高（ascent 为负）。 */
+    fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle): TextMetrics
+}
+
+data class GlyphBox(
+    val blockId: BlockId,
+    val from: Int,
+    val to: Int,
+    val x: Float,
+    val width: Float,
+    val ascent: Float,
+    val descent: Float,
+    val inlineObjectId: BlockId? = null
+)
+
+/** 一个视觉行。它引用原文块和字符范围，不复制文字。 */
+data class LineBox(
+    val pageIndex: Int,
+    val streamId: StreamId,
+    val rowIndex: Int,
+    val x0: Float,
+    val x1: Float,
+    val y: Float,
+    val height: Float,
+    val baseline: Float,
+    val glyphs: List<GlyphBox>,
+    val blockId: BlockId,
+    val startOffset: Int,
+    val endOffset: Int,
+    val softOverflow: Boolean = false,
+    val quoteIndent: Float = 0f,
+    val isGhost: Boolean = false
+) {
+    val bottom: Float get() = y + height
+}
+
+/** 排版中还没放下的段落片段（已消费到原文中间时保留 from..to）。 */
+data class TextFragment(
+    val blockId: BlockId,
+    val start: Int,
+    val end: Int
+)
+
+data class StreamLayoutResult(
+    val streamId: StreamId,
+    val region: TextRegion,
+    val lines: List<LineBox>,
+    /** 本流当前放不下、已交给回退流的片段；保留用于诊断。 */
+    val pending: List<TextFragment> = emptyList(),
+    val pendingMinY: Float? = null,
+    val notes: List<String> = emptyList()
+) {
+    val contentBottom: Float get() = lines.lastOrNull()?.bottom ?: region.y0
+}
+
+data class PageMedia(
+    val blockId: BlockId,
+    val placement: MediaPlacement
+)
+
+enum class CaretAffinity { UPSTREAM, DOWNSTREAM }
+
+/**
+ * 完整光标位置：不是全局 offset。
+ * 空区域/空行时 blockId=null，virtualY/virtualRowIndex 记下点击出的写作行。
+ */
+data class CaretPosition(
+    val pageIndex: Int,
+    val streamId: StreamId,
+    val blockId: BlockId?,
+    val offsetInBlock: Int,
+    val affinity: CaretAffinity = CaretAffinity.DOWNSTREAM,
+    val rowHint: Int = -1,
+    val virtualY: Float? = null,
+    val virtualRowIndex: Int = -1
+) {
+    val isVirtual: Boolean get() = blockId == null && virtualY != null
+}
+
+data class CaretGeometry(
+    val pageIndex: Int,
+    val streamId: StreamId,
+    val x: Float,
+    val top: Float,
+    val bottom: Float,
+    val rowIndex: Int,
+    val blockId: BlockId?,
+    val offsetInBlock: Int,
+    val isVirtual: Boolean
+)
+
+sealed interface PageHit {
+    data class Caret(val position: CaretPosition) : PageHit
+    data class Media(
+        val blockId: BlockId,
+        val placement: MediaPlacement,
+        val before: Boolean
+    ) : PageHit
+    data object None : PageHit
+}
+
+/** 一页的排版结果（计算结果，不持久化）。 */
+class PageLayoutResult(
+    val pageIndex: Int,
+    val config: StreamLayoutConfig,
+    val regions: List<TextRegion>,
+    val streams: List<StreamLayoutResult>,
+    val media: List<PageMedia>,
+    val issues: List<String>,
+    val baseMetrics: TextMetrics
+) {
+    val baseLineHeight: Float =
+        ((baseMetrics.descent - baseMetrics.ascent) * config.lineSpacingMultiplier + config.lineSpacingExtra)
+            .coerceAtLeast(1f)
+
+    fun stream(id: StreamId): StreamLayoutResult? = streams.firstOrNull { it.streamId == id }
+
+    /** 某文字流/字符位置的所有视觉光标槽（可能多个：自动换行边界等）。 */
+    fun caretSlots(streamId: StreamId, blockId: BlockId, offset: Int): List<CaretGeometry> {
+        val s = stream(streamId) ?: return emptyList()
+        val out = ArrayList<CaretGeometry>()
+        for (line in s.lines) {
+            if (line.blockId != blockId) continue
+            if (offset < line.startOffset || offset > line.endOffset) continue
+            var x: Float
+            var m: TextMetrics
+            val glyphs = line.glyphs
+            if (glyphs.isEmpty()) {
+                x = line.x0
+                m = baseMetrics
+            } else {
+                var found = false
+                x = glyphs.last().x + glyphs.last().width
+                m = TextMetrics(0f, glyphs.last().ascent, glyphs.last().descent)
+                for (g in glyphs) {
+                    if (offset < g.from) {
+                        x = g.x
+                        m = TextMetrics(0f, g.ascent, g.descent)
+                        found = true
+                        break
+                    }
+                    if (offset >= g.from && offset <= g.to) {
+                        x = when {
+                            offset <= g.from -> g.x
+                            offset >= g.to -> g.x + g.width
+                            g.to - g.from <= 1 -> if (offset == g.from) g.x else g.x + g.width
+                            else -> g.x + g.width * (offset - g.from) / (g.to - g.from).toFloat()
+                        }
+                        m = TextMetrics(0f, g.ascent, g.descent)
+                        found = true
+                        break
+                    }
+                }
+                if (!found) {
+                    val last = glyphs.last()
+                    x = last.x + last.width
+                    m = TextMetrics(0f, last.ascent, last.descent)
+                }
+            }
+            var top = line.baseline + m.ascent
+            var bottom = line.baseline + m.descent
+            if (top < line.y) top = line.y
+            if (bottom > line.bottom) bottom = line.bottom
+            if (bottom <= top) bottom = top + 1f
+            out.add(
+                CaretGeometry(
+                    pageIndex = pageIndex,
+                    streamId = streamId,
+                    x = x,
+                    top = top,
+                    bottom = bottom,
+                    rowIndex = line.rowIndex,
+                    blockId = blockId,
+                    offsetInBlock = offset,
+                    isVirtual = false
+                )
+            )
+        }
+        return out
+    }
+
+    /**
+     * 把完整光标位置解析成视觉几何。
+     * 同一字符位置多槽时按 rowHint 选；没有行提示时按前后倾向选最前/最后槽，不再靠横坐标猜。
+     */
+    fun resolveCaret(position: CaretPosition): CaretGeometry? {
+        if (position.pageIndex != pageIndex) return null
+        val s = stream(position.streamId) ?: return null
+        if (position.blockId == null) {
+            val vy = position.virtualY ?: return null
+            val top = max(vy, s.region.y0)
+            return CaretGeometry(
+                pageIndex = pageIndex,
+                streamId = position.streamId,
+                x = s.region.x0,
+                top = top,
+                bottom = top + baseLineHeight,
+                rowIndex = position.virtualRowIndex,
+                blockId = null,
+                offsetInBlock = 0,
+                isVirtual = true
+            )
+        }
+        val slots = caretSlots(position.streamId, position.blockId, position.offsetInBlock)
+        if (slots.isEmpty()) return null
+        if (position.rowHint >= 0) {
+            slots.firstOrNull { it.rowIndex == position.rowHint }?.let { return it }
+        }
+        val sorted = slots.sortedBy { it.rowIndex }
+        return if (position.affinity == CaretAffinity.UPSTREAM) sorted.first() else sorted.last()
+    }
+
+    /**
+     * 统一点击命中：
+     * 1) 媒体矩形优先；
+     * 2) 已有文字行：精确到字间；空白行/空流：保持点击高度，x 归到该流左边界；
+     * 3) 返回完整光标位置或媒体命中，绝不只返回一个 offset。
+     */
+    fun hitTest(x: Float, y: Float): PageHit {
+        for (m in media) {
+            val pl = m.placement
+            if (x >= pl.x - 0.01f && x <= pl.x + pl.width + 0.01f &&
+                y >= pl.y - 0.01f && y <= pl.y + pl.height + 0.01f
+            ) {
+                return PageHit.Media(m.blockId, pl, x < pl.x + pl.width / 2f)
+            }
+        }
+        if (streams.isEmpty()) return PageHit.None
+
+        val inBand = streams.filter { it.region.coversY(y) }
+        val target = inBand.minByOrNull { horizontalDistance(x, it.region) }
+            ?: streams.minByOrNull { rectDistanceSq(x, y, it.region) }
+            ?: return PageHit.None
+
+        val line = target.lines.firstOrNull { y >= it.y - 0.01f && y < it.bottom }
+        if (line != null) {
+            if (line.glyphs.isEmpty()) {
+                return PageHit.Caret(
+                    CaretPosition(
+                        pageIndex = pageIndex,
+                        streamId = target.streamId,
+                        blockId = line.blockId,
+                        offsetInBlock = line.startOffset,
+                        affinity = CaretAffinity.UPSTREAM,
+                        rowHint = line.rowIndex
+                    )
+                )
+            }
+            val (off, aff) = offsetAtX(line, x)
+            return PageHit.Caret(
+                CaretPosition(
+                    pageIndex = pageIndex,
+                    streamId = target.streamId,
+                    blockId = line.blockId,
+                    offsetInBlock = off,
+                    affinity = aff,
+                    rowHint = line.rowIndex
+                )
+            )
+        }
+
+        // 空白行：保留点击所在的纵向行（虚拟行），横坐标归到区域左边界。
+        val contentBottom = target.contentBottom
+        val raw = y - contentBottom
+        val n = if (raw <= 0f) 0 else floor(raw / baseLineHeight).toInt().coerceAtLeast(0)
+        val virtualTop = contentBottom + n * baseLineHeight
+        return PageHit.Caret(
+            CaretPosition(
+                pageIndex = pageIndex,
+                streamId = target.streamId,
+                blockId = null,
+                offsetInBlock = 0,
+                affinity = CaretAffinity.DOWNSTREAM,
+                rowHint = -1,
+                virtualY = virtualTop,
+                virtualRowIndex = target.lines.size + n
+            )
+        )
+    }
+
+    fun caretForClick(x: Float, y: Float): CaretPosition? =
+        (hitTest(x, y) as? PageHit.Caret)?.position
+
+    private fun offsetAtX(line: LineBox, x: Float): Pair<Int, CaretAffinity> {
+        val gs = line.glyphs
+        if (gs.isEmpty()) return line.startOffset to CaretAffinity.UPSTREAM
+        if (x <= gs.first().x) return gs.first().from to CaretAffinity.UPSTREAM
+        val last = gs.last()
+        if (x >= last.x + last.width) return last.to to CaretAffinity.DOWNSTREAM
+        for (i in gs.indices) {
+            val g = gs[i]
+            if (x >= g.x && x <= g.x + g.width) {
+                return if (x < g.x + g.width / 2f) g.from to CaretAffinity.UPSTREAM
+                else g.to to CaretAffinity.DOWNSTREAM
+            }
+            if (i + 1 < gs.size) {
+                val n = gs[i + 1]
+                if (x > g.x + g.width && x < n.x) return g.to to CaretAffinity.DOWNSTREAM
+            }
+        }
+        return last.to to CaretAffinity.DOWNSTREAM
+    }
+
+    private fun horizontalDistance(x: Float, r: TextRegion): Float = when {
+        x < r.x0 -> r.x0 - x
+        x > r.x1 -> x - r.x1
+        else -> 0f
+    }
+
+    private fun rectDistanceSq(x: Float, y: Float, r: TextRegion): Float {
+        val dx = when {
+            x < r.x0 -> r.x0 - x
+            x > r.x1 -> x - r.x1
+            else -> 0f
+        }
+        val dy = when {
+            y < r.y0 -> r.y0 - y
+            y > r.y1 -> y - r.y1
+            else -> 0f
+        }
+        return dx * dx + dy * dy
+    }
+}

@@ -1,0 +1,178 @@
+package com.sideroca.shinian.core.layout
+
+import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.StreamId
+import com.sideroca.shinian.core.model.TextBlock
+import com.sideroca.shinian.core.model.TextStream
+import kotlin.math.max
+
+/**
+ * 多文字流文章排版入口。
+ * 每条流独立排版；某流放不下的片段通过 [fallback] 交给另一条流（如左流→媒体下方整行流），
+ * 回退流从“自身区域顶边”和“来源越界行底边”中较晚的位置继续。
+ */
+object ArticleLayout {
+
+    fun layout(
+        article: Article,
+        pageIndex: Int,
+        config: StreamLayoutConfig,
+        measurer: TextMeasurer,
+        fallback: Map<StreamId, StreamId> = emptyMap()
+    ): PageLayoutResult {
+        val issues = ArrayList<String>()
+        val orderIndex = article.logicalOrder.withIndex().associate { it.value to it.index }
+        val pageMedia = article.mediaPlacements
+            .filterValues { it.pageIndex == pageIndex }
+            .map { (bid, pl) -> PageMedia(bid, pl) }
+            .sortedBy { orderIndex[it.blockId] ?: Int.MAX_VALUE }
+
+        val mediaRects = pageMedia.map {
+            val pl = it.placement
+            MediaRect(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+        }
+        val regions = TextRegions.compute(
+            media = mediaRects,
+            contentWidth = config.contentWidth,
+            minTextWidth = config.minTextWidth,
+            pad = config.textMediaGapPx,
+            verticalPad = config.mediaVerticalPad
+        )
+
+        val streamsForPage = article.streams.filter { it.pageIndex == pageIndex }
+        val streamById = streamsForPage.associateBy { it.id }
+        val docIndex = streamsForPage.withIndex().associate { it.value.id to it.index }
+
+        val regionByStream = HashMap<StreamId, TextRegion>()
+        for (stream in streamsForPage) {
+            val region = TextRegions.pickRegion(regions, stream.anchor)
+            if (region == null) {
+                issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
+            } else {
+                regionByStream[stream.id] = region
+            }
+        }
+
+        // 回退关系按拓扑序处理，保证上游先把片段交给下游再排下游。
+        val fallbackInPage = HashMap<StreamId, StreamId>()
+        for ((src, dst) in fallback) {
+            if (src in streamById && dst in streamById && src != dst) fallbackInPage[src] = dst
+        }
+        val indegree = HashMap<StreamId, Int>()
+        for (s in streamsForPage) indegree[s.id] = 0
+        for ((_, dst) in fallbackInPage) indegree[dst] = (indegree[dst] ?: 0) + 1
+        val queue = streamsForPage.map { it.id }.filter { (indegree[it] ?: 0) == 0 }
+            .sortedBy { docIndex[it] ?: 0 }.toMutableList()
+        val topo = ArrayList<StreamId>()
+        while (queue.isNotEmpty()) {
+            val id = queue.removeAt(0)
+            topo.add(id)
+            val dst = fallbackInPage[id]
+            if (dst != null) {
+                val d = (indegree[dst] ?: 0) - 1
+                indegree[dst] = d
+                if (d == 0) {
+                    queue.add(dst)
+                    queue.sortBy { docIndex[it] ?: 0 }
+                }
+            }
+        }
+        if (topo.size < streamsForPage.size) {
+            issues.add("文字流回退关系存在环，剩余流按文档顺序处理")
+            for (s in streamsForPage) if (s.id !in topo) topo.add(s.id)
+        }
+
+        val incoming = HashMap<StreamId, MutableList<TextFragment>>()
+        val incomingMinY = HashMap<StreamId, Float>()
+        val results = LinkedHashMap<StreamId, StreamLayoutResult>()
+
+        for (id in topo) {
+            val stream = streamById[id] ?: continue
+            val region = regionByStream[id]
+            if (region == null) continue
+            val own = ArrayList<TextFragment>()
+            for (bid in stream.blockIds) {
+                val block = article.blocks[bid]
+                if (block !is TextBlock) {
+                    issues.add("文字流 ${id.value} 里的块不是文字块：${bid.value}")
+                    continue
+                }
+                own.addAll(paragraphFragments(block))
+            }
+            val all = incoming[id].orEmpty() + own
+            val res = StreamLayoutEngine.layout(
+                article = article,
+                streamId = id,
+                region = region,
+                fragments = all,
+                initialMinY = incomingMinY[id],
+                cfg = config,
+                measurer = measurer
+            )
+            results[id] = res
+            if (res.pending.isNotEmpty()) {
+                val dst = fallbackInPage[id]
+                if (dst != null) {
+                    incoming.getOrPut(dst) { ArrayList() }.addAll(res.pending)
+                    val py = res.pendingMinY
+                    if (py != null) {
+                        val old = incomingMinY[dst]
+                        incomingMinY[dst] = if (old == null) py else max(old, py)
+                    }
+                } else {
+                    issues.add("文字流 ${id.value} 有 ${res.pending.size} 个片段放不下且没有回退流")
+                }
+            }
+        }
+
+        // 把行所属页补成真实页号（引擎不关心页号）。
+        val ordered = streamsForPage.mapNotNull { results[it.id] }.map { s ->
+            s.copy(lines = s.lines.map { it.copy(pageIndex = pageIndex) })
+        }
+        return PageLayoutResult(
+            pageIndex = pageIndex,
+            config = config,
+            regions = regions,
+            streams = ordered,
+            media = pageMedia,
+            issues = issues,
+            baseMetrics = measurer.base(config.baseFontPx)
+        )
+    }
+
+    /** 把一个文字块按换行拆成段落片段；空文字/末尾换行都会保留一个空段落。 */
+    internal fun paragraphFragments(block: TextBlock): List<TextFragment> {
+        val out = ArrayList<TextFragment>()
+        val text = block.text
+        var start = 0
+        for (i in text.indices) {
+            if (text[i] == '\n') {
+                out.add(TextFragment(block.id, start, i))
+                start = i + 1
+            }
+        }
+        out.add(TextFragment(block.id, start, text.length))
+        return out
+    }
+}
+
+/** 构造简单单文字流文章的小工具（迁移器/测试/命令层可用）。 */
+object ArticleBuilder {
+    fun singleStream(
+        id: String,
+        text: String,
+        title: String = "",
+        streamId: StreamId = StreamId("main")
+    ): Article {
+        val bid = BlockId("b0")
+        return Article(
+            id = id,
+            title = title,
+            blocks = mapOf(bid to TextBlock(bid, text)),
+            logicalOrder = listOf(bid),
+            streams = listOf(TextStream(streamId, 0, com.sideroca.shinian.core.model.StreamAnchor(0f, 0f), listOf(bid))),
+            mediaPlacements = emptyMap()
+        )
+    }
+}
