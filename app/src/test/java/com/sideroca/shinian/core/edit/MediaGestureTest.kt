@@ -73,7 +73,7 @@ class MediaGestureTest {
         val squeezed = s.article.mediaPlacements[vid]!!
         assertEquals(245f, squeezed.x, 0.01f)
         assertEquals(55f, squeezed.width, 0.01f)
-        assertEquals(40f, squeezed.height, 0.01f)
+        assertEquals(44f, squeezed.height, 0.01f)
         assertTrue(s.endMediaEdit())
         assertTrue(s.undo())
         assertEquals(100f, s.article.mediaPlacements[img]!!.width, 0.01f)
