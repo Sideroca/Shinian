@@ -83,6 +83,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var themeSub: Int = 0xFF6F675C.toInt()
     private var themeAccent: Int = 0xFF9C7A54.toInt()
     private var themeCard: Int = 0xFFF7F4EC.toInt()
+    private var bgImageView: ImageView? = null
+    private var bgScrimView: View? = null
     private val d by lazy { resources.displayMetrics.density }
     private val saveHandler = Handler(Looper.getMainLooper())
     private var pendingSave: Runnable? = null
@@ -98,6 +100,17 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
     private val audioPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) insertPickedAudio(uri)
+    }
+    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) setWallpaperFromUri(uri)
+    }
+    private val wallpaperCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            note?.wall = "custom"
+            scheduleSave()
+            applyNoteWallpaper()
+            android.widget.Toast.makeText(this, "壁纸已取景设置", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun dp(v: Float): Int = (v * d).toInt()
@@ -190,6 +203,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         top.addView(back, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         top.addView(titleEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val wallBtn = TextView(this).apply {
+            text = "壁纸"
+            textSize = 13f
+            setTextColor(themeSub)
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            setOnClickListener { showWallpaperMenu() }
+        }
+        top.addView(wallBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         undoBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_undo)
@@ -301,21 +323,26 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.GONE
         }
+        bgImageView = bgImage
         outer.addView(bgImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val scrim = View(this).apply { visibility = View.GONE }
+        bgScrimView = scrim
         outer.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         outer.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        applyNoteWallpaper(bgImage, scrim)
+        applyNoteWallpaper()
         setContentView(outer)
         ViewCompat.requestApplyInsets(root)
     }
 
-    private fun applyNoteWallpaper(bgImage: ImageView, scrim: View) {
-        val n = note ?: return
+    private fun applyNoteWallpaper() {
+        val bgImage = bgImageView ?: return
+        val scrim = bgScrimView ?: return
+        val n = note
+        if (n == null || !::editor.isInitialized) return
         val wall = n.wall
         var drawable: android.graphics.drawable.Drawable? = null
         try {
-            if (DynamicWall.kind(wall).isEmpty()) {
+            if (wall.isNotBlank() && wall != "none" && DynamicWall.kind(wall).isEmpty()) {
                 val custom = File(filesDir, "wallnote_${noteId}.jpg")
                 drawable = Settings.drawableFor(this, wall, custom, "note")
             }
@@ -336,6 +363,54 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         scrim.setBackgroundColor(Color.argb(a, Color.red(themeBg), Color.green(themeBg), Color.blue(themeBg)))
         scrim.visibility = if (a > 0) View.VISIBLE else View.GONE
         editor.drawPaperBackground = false
+    }
+
+    private fun showWallpaperMenu() {
+        val items = arrayOf("选择图片作为本笔记壁纸", "恢复默认背景")
+        AlertDialog.Builder(this)
+            .setTitle("笔记壁纸")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> wallpaperPicker.launch("image/*")
+                    1 -> {
+                        note?.wall = ""
+                        scheduleSave()
+                        applyNoteWallpaper()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun setWallpaperFromUri(uri: Uri) {
+        try {
+            val tmp = File(cacheDir, "final_wall_src.jpg")
+            val input = contentResolver.openInputStream(uri) ?: return
+            input.use { inp -> tmp.outputStream().use { out -> inp.copyTo(out) } }
+            val outFile = File(filesDir, "wallnote_${noteId}.jpg")
+            try {
+                wallpaperCropResult.launch(
+                    Intent(this, com.sideroca.shinian.CropActivity::class.java)
+                        .putExtra("src", tmp.absolutePath)
+                        .putExtra("target", "note")
+                        .putExtra("shape", "rect")
+                        .putExtra("outPath", outFile.absolutePath)
+                        .putExtra("deleteSrc", false)
+                )
+            } catch (_: Throwable) {
+                val bmp = Settings.decodeUpright(tmp.absolutePath, 2560)
+                if (bmp == null) {
+                    android.widget.Toast.makeText(this, "壁纸读取失败", android.widget.Toast.LENGTH_SHORT).show()
+                    return
+                }
+                outFile.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 95, out) }
+                note?.wall = "custom"
+                scheduleSave()
+                applyNoteWallpaper()
+            }
+        } catch (_: Throwable) {
+            android.widget.Toast.makeText(this, "壁纸读取失败", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun insertPickedImage(uri: Uri) {
