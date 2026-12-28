@@ -9,6 +9,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Runner hardware info
+        run: |
+          echo "CPU_CORES=$(nproc)"
+          lscpu | sed -n '1,20p' || true
+          free -h || true
+          df -h /workspace || true
+
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
