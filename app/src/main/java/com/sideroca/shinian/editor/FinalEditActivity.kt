@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.Canvas
 import android.media.MediaMetadataRetriever
 import android.graphics.Color
@@ -93,6 +94,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var aiChatDialog: AiChatDialog? = null
     private var audioRecorder: AudioRecorder? = null
     private var bgScrimView: View? = null
+    private var bgVideoView: VideoView? = null
+    private var bgAnimatedDrawable: AnimatedImageDrawable? = null
     private val d by lazy { resources.displayMetrics.density }
     private val saveHandler = Handler(Looper.getMainLooper())
     private var pendingSave: Runnable? = null
@@ -114,6 +117,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
     private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) setWallpaperFromUri(uri)
+    }
+    private val dynamicGifPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) setDynamicWallpaperFromUri(uri, "gif")
+    }
+    private val dynamicVideoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) setDynamicWallpaperFromUri(uri, "video")
     }
     private val wallpaperCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK) {
@@ -362,6 +371,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         selectionBar?.visibility = View.GONE
 
         val outer = FrameLayout(this).apply { setBackgroundColor(themeBg) }
+        val bgVideo = VideoView(this).apply { visibility = View.GONE }
+        bgVideoView = bgVideo
+        outer.addView(bgVideo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val bgImage = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.GONE
@@ -383,9 +395,68 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val n = note
         if (n == null || !::editor.isInitialized) return
         val wall = n.wall
+        val kind = DynamicWall.kind(wall)
+        bgAnimatedDrawable = null
+        val bgVideo = bgVideoView
+        bgVideo?.setOnPreparedListener(null)
+        try { bgVideo?.stopPlayback() } catch (_: Throwable) {}
+        if (bgVideo != null) bgVideo.visibility = View.GONE
+        bgImage.visibility = View.GONE
+        bgImage.setImageDrawable(null)
+
+        fun showScrim() {
+            val pct = try { Settings.noteScrim(noteId).coerceIn(0, 100) } catch (_: Throwable) { 0 }
+            val a = (pct * 255 / 100).coerceIn(0, 255)
+            scrim.setBackgroundColor(Color.argb(a, Color.red(themeBg), Color.green(themeBg), Color.blue(themeBg)))
+            scrim.visibility = if (a > 0) View.VISIBLE else View.GONE
+        }
+
+        if (kind == "video" && bgVideo != null) {
+            val f = DynamicWall.noteFile(filesDir, wall, noteId)
+            if (!f.exists() || f.length() <= 0) {
+                scrim.visibility = View.GONE
+                editor.drawPaperBackground = true
+                editor.paperColor = themeBg
+                return
+            }
+            bgVideo.visibility = View.VISIBLE
+            bgVideo.setOnPreparedListener { mp ->
+                mp.isLooping = true
+                mp.setVolume(0f, 0f)
+                bgVideo.start()
+            }
+            bgVideo.setOnErrorListener { _, _, _ ->
+                bgVideo.visibility = View.GONE
+                editor.drawPaperBackground = true
+                editor.paperColor = themeBg
+                true
+            }
+            try { bgVideo.setVideoPath(f.absolutePath) } catch (_: Throwable) { bgVideo.visibility = View.GONE }
+            showScrim()
+            editor.drawPaperBackground = false
+            return
+        }
+        if (kind == "gif") {
+            val f = DynamicWall.noteFile(filesDir, wall, noteId)
+            val dr = if (f.exists() && f.length() > 0) DynamicWall.decodeDrawable(f) else null
+            if (dr != null) {
+                bgImage.setImageDrawable(dr)
+                bgImage.visibility = View.VISIBLE
+                if (dr is AnimatedImageDrawable) {
+                    bgAnimatedDrawable = dr
+                    try {
+                        dr.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                        dr.start()
+                    } catch (_: Throwable) {}
+                }
+                showScrim()
+                editor.drawPaperBackground = false
+                return
+            }
+        }
         var drawable: android.graphics.drawable.Drawable? = null
         try {
-            if (wall.isNotBlank() && wall != "none" && DynamicWall.kind(wall).isEmpty()) {
+            if (wall.isNotBlank() && wall != "none" && kind.isEmpty()) {
                 val custom = File(filesDir, "wallnote_${noteId}.jpg")
                 drawable = Settings.drawableFor(this, wall, custom, "note")
             }
@@ -393,7 +464,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             drawable = null
         }
         if (drawable == null) {
-            bgImage.visibility = View.GONE
             scrim.visibility = View.GONE
             editor.drawPaperBackground = true
             editor.paperColor = themeBg
@@ -401,21 +471,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         bgImage.setImageDrawable(drawable)
         bgImage.visibility = View.VISIBLE
-        val pct = try { Settings.noteScrim(noteId).coerceIn(0, 100) } catch (_: Throwable) { 0 }
-        val a = (pct * 255 / 100).coerceIn(0, 255)
-        scrim.setBackgroundColor(Color.argb(a, Color.red(themeBg), Color.green(themeBg), Color.blue(themeBg)))
-        scrim.visibility = if (a > 0) View.VISIBLE else View.GONE
+        showScrim()
         editor.drawPaperBackground = false
     }
 
     private fun showWallpaperMenu() {
-        val items = arrayOf("选择图片作为本笔记壁纸", "恢复默认背景")
+        val items = arrayOf("选择图片作为壁纸（手动取景）", "选择动态图/GIF 壁纸", "选择视频壁纸", "恢复默认背景")
         AlertDialog.Builder(this)
             .setTitle("笔记壁纸")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> wallpaperPicker.launch("image/*")
-                    1 -> {
+                    1 -> dynamicGifPicker.launch("image/gif")
+                    2 -> dynamicVideoPicker.launch("video/*")
+                    3 -> {
                         note?.wall = ""
                         scheduleSave()
                         applyNoteWallpaper()
@@ -423,6 +492,19 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 }
             }
             .show()
+    }
+
+    private fun setDynamicWallpaperFromUri(uri: Uri, kind: String) {
+        val wall = DynamicWall.wallValue(kind)
+        val dest = DynamicWall.noteFile(filesDir, wall, noteId)
+        if (DynamicWall.copyUri(this, uri, dest)) {
+            note?.wall = wall
+            scheduleSave()
+            applyNoteWallpaper()
+            android.widget.Toast.makeText(this, if (kind == "video") "视频壁纸已设置" else "动态图壁纸已设置", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            android.widget.Toast.makeText(this, "壁纸读取失败", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun setWallpaperFromUri(uri: Uri) {
@@ -1417,6 +1499,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     override fun onPause() {
         AiApiBridge.detach(this)
         if (audioRecorder?.isRecording == true) finishRecordingAndInsert()
+        try { bgVideoView?.pause() } catch (_: Throwable) {}
+        try { bgAnimatedDrawable?.stop() } catch (_: Throwable) {}
         flushSave()
         AudioNotePlayer.stop()
         videoLayer?.onPause()
@@ -1426,6 +1510,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     override fun onResume() {
         super.onResume()
         videoLayer?.onResume()
+        try { bgVideoView?.takeIf { it.visibility == View.VISIBLE }?.start() } catch (_: Throwable) {}
+        try { bgAnimatedDrawable?.takeIf { !it.isRunning }?.start() } catch (_: Throwable) {}
         AiApiBridge.attach(this)
     }
 
@@ -1435,6 +1521,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         flushSave()
         formulaCache?.destroy()
         formulaCache = null
+        try { bgVideoView?.stopPlayback() } catch (_: Throwable) {}
+        bgVideoView = null
+        try { bgAnimatedDrawable?.stop() } catch (_: Throwable) {}
+        bgAnimatedDrawable = null
         videoLayer?.release()
         videoLayer = null
         super.onDestroy()
