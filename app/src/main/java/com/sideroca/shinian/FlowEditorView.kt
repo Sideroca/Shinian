@@ -159,6 +159,9 @@ class FlowEditorView @JvmOverloads constructor(
     private var dragStartElX = 0f
     private var dragStartElY = 0f
     private val liveOverlayPaths = HashSet<String>()
+    /** 无选区时选的“后续输入字色”：新输入的字自动挂这个字色。 */
+    var pendingTextColor: Int? = null
+
     var autoPaperEnabled: Boolean = false
         set(v) { field = v; invalidate() }
     var paperWallBmp: android.graphics.Bitmap? = null
@@ -300,6 +303,15 @@ class FlowEditorView @JvmOverloads constructor(
                 }
             }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val pend = pendingTextColor
+                if (pend != null && count > 0 && s is android.text.Spannable) {
+                    try {
+                        s.setSpan(
+                            TextColorSpan(pend), start, (start + count).coerceAtMost(s.length),
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or (0x20 shl 16)
+                        )
+                    } catch (_: Throwable) {}
+                }
                 invalidateLayout()
                 val pb = pendingBurn
                 pendingBurn = null

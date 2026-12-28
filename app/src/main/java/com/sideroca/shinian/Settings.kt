@@ -852,6 +852,12 @@ object Settings {
 
     private fun themeActive(): Boolean = themeId().isNotEmpty()
 
+    /** 读取当前 64 主题的语义色（无主题时用 fallback）。 */
+    fun themeColor(key: String, fallback: Int): Int {
+        if (!themeActive()) return fallback
+        return sp.getInt("theme_" + key, fallback)
+    }
+
     private fun baseColor(target: String): Int {
         if (themeActive()) return sp.getInt("theme_bg", 0xFFF6F2E8.toInt())
         // 笔记默认纸色：用户确认的冷白 #F4F6F9；页面仍为原暖纸色。

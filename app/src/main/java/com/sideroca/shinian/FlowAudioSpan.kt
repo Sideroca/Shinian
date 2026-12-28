@@ -78,19 +78,23 @@ class FlowAudioSpan(
         val right = x + w
         val rad = h / 2f
         rect.set(left, cy - h / 2f, right, cy + h / 2f)
+        val cardC = Settings.themeColor("card", 0xFFF7F4EC.toInt())
+        val inkC = Settings.themeColor("ink", 0xFF23201A.toInt())
+        val accentC = Settings.themeColor("accent", 0xFF2B6FD6.toInt())
+        val lineC = Settings.themeColor("line", 0xFFD8D2C4.toInt())
         p.style = Paint.Style.FILL
-        p.color = 0xE6111111.toInt()
+        p.color = (cardC and 0x00FFFFFF) or (0xE6 shl 24)
         canvas.drawRoundRect(rect, rad, rad, p)
         p.style = Paint.Style.STROKE
         p.strokeWidth = density.coerceAtLeast(1f)
-        p.color = 0x55FFFFFF
+        p.color = (lineC and 0x00FFFFFF) or (0x88 shl 24)
         canvas.drawRoundRect(rect, rad, rad, p)
 
         val playing = AudioNotePlayer.isPlaying(path)
         val ix = left + fs * 0.72f
         val icx = ix + fs * 0.33f
         p.style = Paint.Style.FILL
-        p.color = 0xFFFFFFFF.toInt()
+        p.color = accentC
         if (playing) {
             val bw = fs * 0.13f
             val bh = fs * 0.46f
@@ -109,7 +113,7 @@ class FlowAudioSpan(
         val tx = ix + fs * 0.66f + fs * 0.42f
         tp.typeface = paint.typeface
         tp.textSize = fs * 0.84f
-        tp.color = 0xFFFFFFFF.toInt()
+        tp.color = inkC
         tp.isAntiAlias = true
         val baseline = cy - (tp.descent() + tp.ascent()) / 2f
         canvas.drawText(titleStr, tx, baseline, tp)
@@ -122,7 +126,7 @@ class FlowAudioSpan(
         val totalSec = (dur / 1000L).coerceAtLeast(0L)
         val timeStr = String.format(java.util.Locale.US, "%d:%02d", totalSec / 60L, totalSec % 60L)
         val timeW = tp.measureText("0:00")
-        tp.color = 0xCCFFFFFF.toInt()
+        tp.color = (inkC and 0x00FFFFFF) or (0xB0 shl 24)
         canvas.drawText(timeStr, right - fs * 0.72f - timeW, baseline, tp)
     }
 }

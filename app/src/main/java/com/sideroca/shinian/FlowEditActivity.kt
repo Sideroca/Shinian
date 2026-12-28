@@ -133,6 +133,17 @@ class FlowEditActivity : AppCompatActivity() {
     private val wallPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) setWallpaperFromUri(uri)
     }
+    private val noteWallCropResult = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == RESULT_OK) {
+            noteWall = "custom"
+            applyBackground()
+            saveNow()
+            lookBar?.rebuild()
+            Toast.makeText(this, "本笔记壁纸已取景设置", Toast.LENGTH_SHORT).show()
+        }
+    }
     private val imagePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) insertImage(uri)
     }
@@ -249,22 +260,22 @@ class FlowEditActivity : AppCompatActivity() {
             setOnClickListener { saveNow(); finish() }
         }
         bar.addView(back)
-        val topUndo = TextView(this).apply {
-            text = "↶"
-            textSize = 20f
-            setTextColor(ink)
-            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+        val topUndo = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_undo)
+            setColorFilter(ink)
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            contentDescription = "撤销"
             setOnClickListener { undo(); formatPanel?.refreshStates() }
         }
-        bar.addView(topUndo)
-        val topRedo = TextView(this).apply {
-            text = "↷"
-            textSize = 20f
-            setTextColor(ink)
-            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+        bar.addView(topUndo, LinearLayout.LayoutParams(dp(40f), dp(40f)))
+        val topRedo = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_redo)
+            setColorFilter(ink)
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            contentDescription = "重做"
             setOnClickListener { redo(); formatPanel?.refreshStates() }
         }
-        bar.addView(topRedo)
+        bar.addView(topRedo, LinearLayout.LayoutParams(dp(40f), dp(40f)))
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         val appear = TextView(this).apply {
             text = "外观"
@@ -422,6 +433,7 @@ class FlowEditActivity : AppCompatActivity() {
                     }
                     pendingBeforeSnapshot = null
                     guardFolds()
+                    updateMetaText()
                     scheduleSave()
                     formatPanel?.refreshStates()
                     pageHost.post { if (!pageTurning) updateRestMedia() }
@@ -462,7 +474,9 @@ class FlowEditActivity : AppCompatActivity() {
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 cornerRadius = dp(20f).toFloat()
-                setColor(Themes.color(this@FlowEditActivity, R.attr.cCard))
+                val baseCard = Themes.color(this@FlowEditActivity, R.attr.cCard)
+                val op = try { Settings.cardOpacity(Settings.pageTarget(Settings.currentPage())).coerceIn(0, 100) } catch (_: Throwable) { 100 }
+                setColor((baseCard and 0x00FFFFFF) or (((op * 255 / 100).coerceIn(0, 255)) shl 24))
             }
             visibility = View.GONE
         }
@@ -676,7 +690,7 @@ class FlowEditActivity : AppCompatActivity() {
                     hasSelectedSpan(BoldSpan::class.java) ||
                         hasSelectedLegacyStyle(android.graphics.Typeface.BOLD)
                 },
-                longPressMs = 500L
+                longPressMs = 350L
             ),
             FlowFormatPanel.Tool(
                 "italic", "I",
@@ -726,13 +740,13 @@ class FlowEditActivity : AppCompatActivity() {
                 "size_down", "A-",
                 onClick = { withUndo { editor.scaleSelectionSize(0.9f) }; scheduleSave() },
                 onLongClick = { v -> showDefaultFontDialog(v) },
-                longPressMs = 500L
+                longPressMs = 350L
             ),
             FlowFormatPanel.Tool(
                 "size_up", "A+",
                 onClick = { withUndo { editor.scaleSelectionSize(1.12f) }; scheduleSave() },
                 onLongClick = { v -> showDefaultFontDialog(v) },
-                longPressMs = 500L
+                longPressMs = 350L
             ),
             FlowFormatPanel.Tool(
                 "quote", "引用",
@@ -753,8 +767,11 @@ class FlowEditActivity : AppCompatActivity() {
             FlowFormatPanel.Tool(
                 "indent", "缩进",
                 onClick = {
-                    if (editor.indentParagraphs()) scheduleSave()
-                    else Toast.makeText(this, "没有需要缩进的正文段落", Toast.LENGTH_SHORT).show()
+                    val snap = takeSnapshot()
+                    if (editor.indentParagraphs()) {
+                        if (snap != null) pushUndo(snap)
+                        scheduleSave()
+                    } else Toast.makeText(this, "没有需要缩进的正文段落", Toast.LENGTH_SHORT).show()
                 },
                 onLongClick = { v -> showIndentDialog(v) }
             ),
@@ -776,6 +793,7 @@ class FlowEditActivity : AppCompatActivity() {
             FlowFormatPanel.Tool(
                 "hole_preview", "黑洞",
                 onClick = { toggleHolePreview() },
+                onLongClick = { v -> showHoleOptionCard(v) },
                 isSelected = { holeSummoned }
             ),
             FlowFormatPanel.Tool(
@@ -824,6 +842,24 @@ class FlowEditActivity : AppCompatActivity() {
                 onClick = { showNoteLinkPicker() }
             )
         )
+    }
+
+    private fun showHoleOptionCard(anchor: TextView) {
+        val box = dialogBox()
+        fun action(label: String, run: () -> Unit) {
+            box.addView(TextView(this).apply {
+                text = label
+                textSize = 13.5f
+                setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+                setTextColor(try { Themes.color(this@FlowEditActivity, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK })
+                background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_btn_line)
+                setOnClickListener { run() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6f) })
+        }
+        action(if (holeSummoned) "收起黑洞预览" else "召唤黑洞预览") { toggleHolePreview() }
+        action("吞噬当前选区") { eatSelectionWithHole() }
+        action("黑洞样式 / 配色设置") { startActivity(android.content.Intent(this, CustomStyleActivity::class.java)) }
+        showNonFocusCard(anchor, box)
     }
 
     private fun eatSelectionWithHole() {
@@ -890,6 +926,7 @@ class FlowEditActivity : AppCompatActivity() {
         val small = maxOf(host * 0.050f, dp(18f).toFloat())
         holePreview.showAt(sx, sy, small, editor)
         holeSummoned = true
+        try { formatPanel?.refreshSurfaceColor() } catch (_: Throwable) {}
         formatPanel?.post { formatPanel?.refreshStates() }
     }
 
@@ -1033,21 +1070,31 @@ class FlowEditActivity : AppCompatActivity() {
 
     private fun setWallpaperFromUri(uri: Uri) {
         try {
-            val bmp = contentResolver.openInputStream(uri)?.use { input ->
-                val tmp = java.io.File(cacheDir, "flow_wall_src.jpg")
+            val tmp = java.io.File(cacheDir, "flow_wall_src.jpg")
+            contentResolver.openInputStream(uri)?.use { input ->
                 tmp.outputStream().use { out -> input.copyTo(out) }
-                Settings.decodeUpright(tmp.absolutePath, 2560)
-            }
-            if (bmp == null) {
+            } ?: run {
                 Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show()
                 return
             }
-            val file = java.io.File(filesDir, "wallnote_$noteId.jpg")
-            file.outputStream().use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out) }
-            noteWall = "custom"
-            applyBackground()
-            saveNow()
-            lookBar?.rebuild()
+            val outFile = java.io.File(filesDir, "wallnote_$noteId.jpg")
+            // 静态壁纸先进入取景页（拖动/双指/滑条缩放 + 框外压暗 + 重置适配），确认后才保存
+            try {
+                noteWallCropResult.launch(
+                    android.content.Intent(this, CropActivity::class.java)
+                        .putExtra("src", tmp.absolutePath)
+                        .putExtra("target", "note")
+                        .putExtra("shape", "rect")
+                        .putExtra("outPath", outFile.absolutePath)
+                        .putExtra("deleteSrc", false)
+                )
+            } catch (_: Throwable) {
+                // 兜底：旧直接保存
+                val bmp = Settings.decodeUpright(tmp.absolutePath, 2560)
+                if (bmp == null) { Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show(); return }
+                outFile.outputStream().use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out) }
+                noteWall = "custom"; applyBackground(); saveNow(); lookBar?.rebuild()
+            }
         } catch (e: Throwable) {
             Logs.e("FlowEditActivity", e, "设置笔记壁纸失败")
             Toast.makeText(this, "壁纸读取失败", Toast.LENGTH_SHORT).show()
@@ -2909,9 +2956,18 @@ class FlowEditActivity : AppCompatActivity() {
         try {
             t.getSpans(s, e, FlowGifSpan::class.java).forEach { it.stop() }
         } catch (_: Throwable) {}
+        try {
+            t.getSpans(s, e, FlowAudioSpan::class.java).forEach { au ->
+                if (AudioNotePlayer.isPlaying(au.path)) AudioNotePlayer.stop()
+            }
+        } catch (_: Throwable) {}
+        try {
+            if (t.getSpans(s, e, FlowVideoSpan::class.java).isNotEmpty()) InlineVideoSound.stopAll()
+        } catch (_: Throwable) {}
         try { t.delete(s, e) } catch (_: Throwable) {}
         editor.clearElementSelection()
         editor.refreshFlowLayout()
+        try { pageHost.post { if (!pageTurning) updateRestMedia() } } catch (_: Throwable) {}
         scheduleSave()
     }
 
@@ -3219,10 +3275,7 @@ class FlowEditActivity : AppCompatActivity() {
     private fun showColorDialog() {
         val titleMode = ::titleView.isInitialized && titleView.hasFocus()
         val (a, b) = editor.selectedRange()
-        if (!titleMode && a >= b) {
-            Toast.makeText(this, "先选中要改字色的文字", Toast.LENGTH_SHORT).show()
-            return
-        }
+        val noSelectionBody = !titleMode && a >= b
         val box = dialogBox()
         val cLine = try { Themes.color(this, R.attr.cLine) } catch (_: Throwable) { 0xFFCCCCCC.toInt() }
         val dlgRef = arrayOfNulls<android.app.AlertDialog>(1)
@@ -3231,12 +3284,23 @@ class FlowEditActivity : AppCompatActivity() {
                 Settings.setNoteTitleColor(noteId, color)
                 val ink = try { Themes.color(this, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK }
                 titleView.setTextColor(if (color == 0) ink else color)
+            } else if (noSelectionBody) {
+                // 无选区：设为接下来输入文字的默认字色（不改已有文字）
+                editor.pendingTextColor = if (color == 0) null else color
             } else {
                 withUndo { editor.applySelectionColor(color) }
             }
             if (color != 0) try { Settings.addCustomTextColor(color) } catch (_: Throwable) {}
             scheduleSave()
-            Toast.makeText(this, if (titleMode) "标题色：$name" else "字色：$name", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                when {
+                    titleMode -> "标题色：$name"
+                    noSelectionBody -> "后续输入字色：$name"
+                    else -> "字色：$name"
+                },
+                Toast.LENGTH_SHORT
+            ).show()
             dlgRef[0]?.dismiss()
         }
         fun addSwatchRow(colors: List<Pair<String, Int>>) {
@@ -3306,7 +3370,7 @@ class FlowEditActivity : AppCompatActivity() {
         }
         box.addView(custom, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         val dlg = android.app.AlertDialog.Builder(this)
-            .setTitle(if (titleMode) "标题颜色" else "选择字色")
+            .setTitle(if (titleMode) "标题颜色" else if (noSelectionBody) "选择字色（无选区：用于后续输入）" else "选择字色")
             .setView(android.widget.ScrollView(this).apply { addView(box) })
             .setNegativeButton("取消", null)
             .setNeutralButton("恢复默认", null)
@@ -3408,40 +3472,98 @@ class FlowEditActivity : AppCompatActivity() {
     /** 插入一个跳到其他笔记/卡片的按钮（类似知乎回答内跳转条）。 */
     private fun showNoteLinkPicker() {
         try {
-            val notes = Repo.allNotes().filter { it.deletedAt == 0L && it.id != noteId }
+            val all = Repo.allNotes().filter { it.deletedAt == 0L && it.id != noteId }
                 .sortedByDescending { it.updatedAt }
-            if (notes.isEmpty()) {
+            if (all.isEmpty()) {
                 Toast.makeText(this, "没有可跳转的其他笔记", Toast.LENGTH_SHORT).show()
                 return
             }
-            val labels = notes.map { n ->
-                val t = n.title.ifBlank { "（无标题笔记）" }
-                "↗ " + t
-            }.toTypedArray()
-            android.app.AlertDialog.Builder(this)
-                .setTitle("跳转到哪篇笔记？")
-                .setItems(labels) { _, which ->
-                    val target = notes.getOrNull(which) ?: return@setItems
-                    val t = editor.text ?: return@setItems
-                    val a0 = minOf(editor.selectionStart, editor.selectionEnd).coerceIn(0, t.length)
-                    val b0 = maxOf(editor.selectionStart, editor.selectionEnd).coerceIn(0, t.length)
-                    val selected = if (b0 > a0) t.subSequence(a0, b0).toString().trim() else ""
-                    val label = selected.ifEmpty { target.title }.ifBlank { "跳转笔记" }.take(28)
-                    val snap = takeSnapshot()
-                    val ph = Doc.PH.toString()
-                    t.replace(a0, b0, ph)
-                    t.setSpan(
-                        NoteLinkSpan(target.id, label, d),
-                        a0, a0 + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-                    editor.setSelection((a0 + 1).coerceAtMost(t.length))
-                    if (snap != null) pushUndo(snap)
-                    editor.refreshFlowLayout()
-                    scheduleSave()
-                    Toast.makeText(this, "已插入跳转按钮 → ${target.title.ifBlank { "笔记" }}", Toast.LENGTH_SHORT).show()
+            fun insertLinkTo(target: Note) {
+                val t = editor.text ?: return
+                val a0 = minOf(editor.selectionStart, editor.selectionEnd).coerceIn(0, t.length)
+                val b0 = maxOf(editor.selectionStart, editor.selectionEnd).coerceIn(0, t.length)
+                val selected = if (b0 > a0) t.subSequence(a0, b0).toString().trim() else ""
+                val label = selected.ifEmpty { target.title }.ifBlank { "跳转笔记" }.take(28)
+                val snap = takeSnapshot()
+                t.replace(a0, b0, Doc.PH.toString())
+                t.setSpan(NoteLinkSpan(target.id, label, d), a0, a0 + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                editor.setSelection((a0 + 1).coerceAtMost(t.length))
+                if (snap != null) pushUndo(snap)
+                editor.refreshFlowLayout()
+                scheduleSave()
+                Toast.makeText(this, "已插入跳转按钮 → ${target.title.ifBlank { "笔记" }}", Toast.LENGTH_SHORT).show()
+            }
+            val ink = try { Themes.color(this, R.attr.cInk) } catch (_: Throwable) { android.graphics.Color.BLACK }
+            val sub = try { Themes.color(this, R.attr.cSub) } catch (_: Throwable) { android.graphics.Color.GRAY }
+            val search = android.widget.EditText(this).apply {
+                hint = "搜索笔记标题或正文…"
+                textSize = 14f
+                setTextColor(ink)
+                setHintTextColor(sub)
+                setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+                setSingleLine(true)
+            }
+            val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val scroll = android.widget.ScrollView(this).apply {
+                addView(listBox)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320f))
+            }
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16f), dp(8f), dp(16f), dp(4f))
+                addView(search, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
+            }
+            val dlgRef = arrayOfNulls<android.app.AlertDialog>(1)
+            fun rebuildList(q: String) {
+                listBox.removeAllViews()
+                val query = q.trim().lowercase()
+                val filtered = if (query.isEmpty()) all else all.filter { n ->
+                    val title = n.title.lowercase()
+                    var body = ""
+                    if (query !in title) body = try { RichText.plain(n.content).lowercase() } catch (_: Throwable) { "" }
+                    query in title || query in body
                 }
+                if (filtered.isEmpty()) {
+                    listBox.addView(TextView(this@FlowEditActivity).apply {
+                        text = "没有匹配的笔记"
+                        textSize = 13f
+                        setTextColor(sub)
+                        setPadding(dp(8f), dp(14f), dp(8f), dp(14f))
+                        gravity = Gravity.CENTER
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                } else for (n in filtered.take(80)) {
+                    val title = n.title.ifBlank { "（无标题笔记）" }
+                    val date = java.text.SimpleDateFormat("MM-dd", java.util.Locale.CHINA).format(java.util.Date(n.updatedAt))
+                    val row = TextView(this@FlowEditActivity).apply {
+                        text = "↗ $title    $date"
+                        textSize = 14f
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setTextColor(ink)
+                        setPadding(dp(8f), dp(12f), dp(8f), dp(12f))
+                        background = androidx.core.content.ContextCompat.getDrawable(this@FlowEditActivity, R.drawable.bg_btn_line)
+                        setOnClickListener {
+                            dlgRef[0]?.dismiss()
+                            insertLinkTo(n)
+                        }
+                    }
+                    listBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6f) })
+                }
+            }
+            rebuildList("")
+            search.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { rebuildList(s?.toString() ?: "") }
+            })
+            val dlg = android.app.AlertDialog.Builder(this)
+                .setTitle("插入跳转按钮")
+                .setView(root)
                 .setNegativeButton("取消", null)
-                .show()
+                .create()
+            dlgRef[0] = dlg
+            dlg.show()
         } catch (e: Throwable) {
             Logs.e("FlowEditActivity", e, "插入跳转按钮失败")
             Toast.makeText(this, "读取笔记列表失败", Toast.LENGTH_SHORT).show()

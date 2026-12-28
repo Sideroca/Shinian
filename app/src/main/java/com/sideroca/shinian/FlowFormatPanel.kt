@@ -52,7 +52,7 @@ class FlowFormatPanel @JvmOverloads constructor(
         val isEnabled: (() -> Boolean)? = null,
         /** 选中时显示的替代文字（如旧编辑器「纸底✓」）；null = 不变 */
         val selectedLabel: String? = null,
-        val longPressMs: Long = 480L
+        val longPressMs: Long = 350L
     )
 
     var onAnyDown: (() -> Unit)? = null
@@ -101,9 +101,24 @@ class FlowFormatPanel @JvmOverloads constructor(
         const val SECOND_PAGE_COLUMNS = 3
     }
 
+    private fun surfaceColor(): Int {
+        val base = safeColor(R.attr.cCard, 0xFFF7F4EC.toInt())
+        val pct = try {
+            Settings.cardOpacity(Settings.pageTarget(Settings.currentPage())).coerceIn(0, 100)
+        } catch (_: Throwable) { 100 }
+        val a = (pct * 255 / 100).coerceIn(0, 255)
+        return (base and 0x00FFFFFF) or (a shl 24)
+    }
+
+    fun refreshSurfaceColor() {
+        val c = surfaceColor()
+        setBackgroundColor(c)
+        try { drawer.setBackgroundColor(c) } catch (_: Throwable) {}
+    }
+
     init {
         orientation = VERTICAL
-        setBackgroundColor(safeColor(R.attr.cCard, 0xFFF7F4EC.toInt()))
+        setBackgroundColor(surfaceColor())
         isFocusable = false
         isFocusableInTouchMode = false
         buildShell()
@@ -123,7 +138,7 @@ class FlowFormatPanel @JvmOverloads constructor(
             elevation = dp(8f).toFloat()
             background = GD().apply {
                 shape = GD.RECTANGLE
-                setColor(safeColor(R.attr.cCard, 0xFFF7F4EC.toInt()))
+                setColor(surfaceColor())
                 val r = dp(20f).toFloat()
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }

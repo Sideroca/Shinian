@@ -107,7 +107,7 @@ object AiApiServer {
             }
             when {
                 method == "GET" && path == "/v1/capabilities" -> sendJson(c, 200, capabilities())
-                method == "GET" && path == "/v1/notes" -> sendJson(c, 200, onMain { notesList(app) }.first ?: JSONObject().put("ok", false).put("error", "timeout"))
+                method == "GET" && path == "/v1/notes" -> sendJson(c, 200, onMain { notesList(app, query["q"] ?: "") }.first ?: JSONObject().put("ok", false).put("error", "timeout"))
                 method == "GET" && path == "/v1/palettes" -> sendJson(c, 200, onMain { palettesJson(app) }.first ?: JSONObject().put("ok", false).put("error", "timeout"))
                 method == "GET" && path == "/v1/assets" -> sendJson(c, 200, assetsList(app))
                 method == "GET" && path == "/v1/assets/file" -> {
@@ -157,11 +157,17 @@ object AiApiServer {
                 .put("set_media_rect").put("set_media_shape").put("create_note").put("newspaper_row"))
     }
 
-    private fun notesList(app: Application): JSONObject {
+    private fun notesList(app: Application, query: String = ""): JSONObject {
         return try {
             Repo.init(app)
             val arr = JSONArray()
-            for (n in Repo.allNotes().filter { it.deletedAt == 0L }.sortedByDescending { it.updatedAt }) {
+            val q = query.trim().lowercase()
+            val all = Repo.allNotes().filter { it.deletedAt == 0L }.sortedByDescending { it.updatedAt }
+            val filtered = if (q.isEmpty()) all else all.filter { n ->
+                n.title.lowercase().contains(q) || n.folder.lowercase().contains(q) ||
+                    RichText.plain(n.content).lowercase().contains(q)
+            }
+            for (n in filtered) {
                 arr.put(JSONObject().put("id", n.id).put("title", n.title).put("folder", n.folder)
                     .put("updatedAt", n.updatedAt).put("chars", RichText.plain(n.content).length))
             }
