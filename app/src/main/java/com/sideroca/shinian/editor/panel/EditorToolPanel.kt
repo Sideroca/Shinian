@@ -390,7 +390,7 @@ class EditorToolPanel @JvmOverloads constructor(
             for (pair in buttons[spec.id].orEmpty()) {
                 for (v in listOfNotNull(pair.compact, pair.drawer)) {
                     v.isEnabled = enabled
-                    v.alpha = if (enabled) 1f else 0.32f
+                    v.alpha = 1f
                     v.setTextColor(if (selected) accentColor else inkColor)
                     v.background = buttonBg(spec.id, selected, if (selected) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
                 }

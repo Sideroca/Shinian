@@ -154,7 +154,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             note?.wall = "custom"
             scheduleSave()
             applyNoteWallpaper()
-            android.widget.Toast.makeText(this, "壁纸已取景设置", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, "外观背景已设置", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -558,9 +558,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             note?.wall = wall
             scheduleSave()
             applyNoteWallpaper()
-            android.widget.Toast.makeText(this, if (kind == "video") "视频壁纸已设置" else "动态图壁纸已设置", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, if (kind == "video") "视频背景已设置" else "动态图背景已设置", android.widget.Toast.LENGTH_SHORT).show()
         } else {
-            android.widget.Toast.makeText(this, "壁纸读取失败", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, "背景读取失败", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -582,7 +582,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             } catch (_: Throwable) {
                 val bmp = Settings.decodeUpright(tmp.absolutePath, 2560)
                 if (bmp == null) {
-                    android.widget.Toast.makeText(this, "壁纸读取失败", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(this, "背景读取失败", android.widget.Toast.LENGTH_SHORT).show()
                     return
                 }
                 outFile.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 95, out) }
@@ -591,7 +591,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 applyNoteWallpaper()
             }
         } catch (_: Throwable) {
-            android.widget.Toast.makeText(this, "壁纸读取失败", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, "背景读取失败", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
