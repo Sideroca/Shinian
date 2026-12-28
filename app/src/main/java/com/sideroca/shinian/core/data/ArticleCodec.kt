@@ -1,0 +1,271 @@
+package com.sideroca.shinian.core.data
+
+import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.ContentBlock
+import com.sideroca.shinian.core.model.InlineObject
+import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaKind
+import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.MediaShape
+import com.sideroca.shinian.core.model.PageBreakBlock
+import com.sideroca.shinian.core.model.StreamAnchor
+import com.sideroca.shinian.core.model.StreamId
+import com.sideroca.shinian.core.model.TextBlock
+import com.sideroca.shinian.core.model.TextSpan
+import com.sideroca.shinian.core.model.TextStream
+import com.sideroca.shinian.core.model.TextStyle
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 终局保存格式 v2（内容与空间布局分开、对象编号稳定、带格式版本）。
+ * 这是新编辑器唯一保存格式；旧 RichText JSON 由迁移器一次性读入。
+ */
+object ArticleCodec {
+    const val FORMAT_VERSION = 2
+
+    fun encode(article: Article): String {
+        val root = JSONObject()
+        root.put("formatVersion", FORMAT_VERSION)
+        root.put("id", article.id)
+        root.put("title", article.title)
+
+        val order = JSONArray()
+        for (id in article.logicalOrder) order.put(id.value)
+        root.put("order", order)
+
+        val blocks = JSONArray()
+        val seen = HashSet<BlockId>()
+        val blockOrder = ArrayList<BlockId>()
+        blockOrder.addAll(article.logicalOrder)
+        for (id in article.blocks.keys) if (!seen.contains(id)) blockOrder.add(id)
+        for (id in blockOrder) {
+            if (!seen.add(id)) continue
+            val block = article.blocks[id] ?: continue
+            blocks.put(encodeBlock(block))
+        }
+        root.put("blocks", blocks)
+
+        val streams = JSONArray()
+        for (st in article.streams) {
+            val o = JSONObject()
+            o.put("id", st.id.value)
+            o.put("page", st.pageIndex)
+            o.put("anchorX", st.anchor.x.toDouble())
+            o.put("anchorY", st.anchor.y.toDouble())
+            val ids = JSONArray()
+            for (id in st.blockIds) ids.put(id.value)
+            o.put("blocks", ids)
+            streams.put(o)
+        }
+        root.put("streams", streams)
+
+        val media = JSONArray()
+        for ((id, pl) in article.mediaPlacements) {
+            val o = JSONObject()
+            o.put("id", id.value)
+            o.put("page", pl.pageIndex)
+            o.put("x", pl.x.toDouble()); o.put("y", pl.y.toDouble())
+            o.put("width", pl.width.toDouble()); o.put("height", pl.height.toDouble())
+            o.put("shape", pl.shape.name)
+            o.put("cornerRadius", pl.cornerRadius.toDouble())
+            o.put("rotationDeg", pl.rotationDeg.toDouble())
+            media.put(o)
+        }
+        root.put("media", media)
+        return root.toString()
+    }
+
+    fun decode(json: String): Article? {
+        if (json.isBlank()) return null
+        return try {
+            val root = JSONObject(json)
+            if (root.optInt("formatVersion", 0) < FORMAT_VERSION) return null
+            val id = root.optString("id", "")
+            val title = root.optString("title", "")
+
+            val orderArr = root.optJSONArray("order") ?: JSONArray()
+            val order = ArrayList<BlockId>()
+            for (i in 0 until orderArr.length()) order.add(BlockId(orderArr.optString(i)))
+
+            val blocks = LinkedHashMap<BlockId, ContentBlock>()
+            val blockArr = root.optJSONArray("blocks") ?: JSONArray()
+            for (i in 0 until blockArr.length()) {
+                val o = blockArr.optJSONObject(i) ?: continue
+                val b = decodeBlock(o) ?: continue
+                blocks[b.id] = b
+            }
+
+            val streams = ArrayList<TextStream>()
+            val streamArr = root.optJSONArray("streams") ?: JSONArray()
+            for (i in 0 until streamArr.length()) {
+                val o = streamArr.optJSONObject(i) ?: continue
+                val ids = ArrayList<BlockId>()
+                val ba = o.optJSONArray("blocks") ?: JSONArray()
+                for (j in 0 until ba.length()) ids.add(BlockId(ba.optString(j)))
+                streams.add(
+                    TextStream(
+                        id = StreamId(o.optString("id")),
+                        pageIndex = o.optInt("page", 0),
+                        anchor = StreamAnchor(
+                            o.optDouble("anchorX", 0.0).toFloat(),
+                            o.optDouble("anchorY", 0.0).toFloat()
+                        ),
+                        blockIds = ids
+                    )
+                )
+            }
+
+            val placements = LinkedHashMap<BlockId, MediaPlacement>()
+            val mediaArr = root.optJSONArray("media") ?: JSONArray()
+            for (i in 0 until mediaArr.length()) {
+                val o = mediaArr.optJSONObject(i) ?: continue
+                val bid = BlockId(o.optString("id"))
+                placements[bid] = MediaPlacement(
+                    pageIndex = o.optInt("page", 0),
+                    x = o.optDouble("x", 0.0).toFloat(),
+                    y = o.optDouble("y", 0.0).toFloat(),
+                    width = o.optDouble("width", 1.0).toFloat(),
+                    height = o.optDouble("height", 1.0).toFloat(),
+                    shape = runCatching { MediaShape.valueOf(o.optString("shape", "RECT")) }.getOrDefault(MediaShape.RECT),
+                    cornerRadius = o.optDouble("cornerRadius", 0.0).toFloat(),
+                    rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat()
+                )
+            }
+            Article(id, title, blocks, order, streams, placements)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun encodeBlock(block: ContentBlock): JSONObject {
+        val o = JSONObject()
+        o.put("id", block.id.value)
+        when (block) {
+            is TextBlock -> {
+                o.put("type", "text")
+                o.put("text", block.text)
+                val spans = JSONArray()
+                for (sp in block.spans) {
+                    val so = JSONObject()
+                    so.put("start", sp.start); so.put("end", sp.end)
+                    so.put("style", encodeStyle(sp.style))
+                    spans.put(so)
+                }
+                o.put("spans", spans)
+                val objs = JSONArray()
+                for (obj in block.objects) {
+                    val oo = JSONObject()
+                    oo.put("id", obj.id.value)
+                    oo.put("start", obj.start); oo.put("end", obj.end)
+                    oo.put("width", obj.width.toDouble())
+                    oo.put("ascent", obj.ascent.toDouble()); oo.put("descent", obj.descent.toDouble())
+                    oo.put("kind", obj.kind)
+                    val pay = JSONObject()
+                    for ((k, v) in obj.payload) pay.put(k, v)
+                    oo.put("payload", pay)
+                    objs.put(oo)
+                }
+                o.put("objects", objs)
+            }
+            is MediaBlock -> {
+                o.put("type", "media")
+                o.put("kind", block.kind.name)
+                o.put("source", block.source)
+                o.put("rotationOffsetDeg", block.rotationOffsetDeg)
+                o.put("baseRotationDeg", block.baseRotationDeg)
+                o.put("legacyMode", block.legacyMode)
+                o.put("legacyLines", block.legacyLines.toDouble())
+            }
+            is PageBreakBlock -> o.put("type", "pageBreak")
+        }
+        return o
+    }
+
+    private fun decodeBlock(o: JSONObject): ContentBlock? {
+        val id = BlockId(o.optString("id"))
+        if (id.value.isEmpty()) return null
+        return when (o.optString("type")) {
+            "text" -> {
+                val spans = ArrayList<TextSpan>()
+                val sa = o.optJSONArray("spans") ?: JSONArray()
+                for (i in 0 until sa.length()) {
+                    val so = sa.optJSONObject(i) ?: continue
+                    val style = so.optJSONObject("style")?.let { decodeStyle(it) } ?: TextStyle()
+                    spans.add(TextSpan(so.optInt("start"), so.optInt("end"), style))
+                }
+                val objs = ArrayList<InlineObject>()
+                val oa = o.optJSONArray("objects") ?: JSONArray()
+                for (i in 0 until oa.length()) {
+                    val oo = oa.optJSONObject(i) ?: continue
+                    val pay = LinkedHashMap<String, String>()
+                    oo.optJSONObject("payload")?.let { pj ->
+                        val it = pj.keys()
+                        while (it.hasNext()) {
+                            val k = it.next()
+                            pay[k] = pj.optString(k, "")
+                        }
+                    }
+                    objs.add(
+                        InlineObject(
+                            id = BlockId(oo.optString("id")),
+                            start = oo.optInt("start"), end = oo.optInt("end"),
+                            width = oo.optDouble("width", 0.0).toFloat(),
+                            ascent = oo.optDouble("ascent", -1.0).toFloat(),
+                            descent = oo.optDouble("descent", 0.0).toFloat(),
+                            kind = oo.optString("kind", "object"),
+                            payload = pay
+                        )
+                    )
+                }
+                TextBlock(id, o.optString("text"), spans, objs)
+            }
+            "media" -> MediaBlock(
+                id = id,
+                kind = runCatching { MediaKind.valueOf(o.optString("kind", "IMAGE")) }.getOrDefault(MediaKind.IMAGE),
+                source = o.optString("source", ""),
+                rotationOffsetDeg = o.optInt("rotationOffsetDeg", 0),
+                baseRotationDeg = o.optInt("baseRotationDeg", -1),
+                legacyMode = o.optString("legacyMode", ""),
+                legacyLines = o.optDouble("legacyLines", 0.0).toFloat()
+            )
+            "pageBreak" -> PageBreakBlock(id)
+            else -> null
+        }
+    }
+
+    private fun encodeStyle(s: TextStyle): JSONObject = JSONObject().apply {
+        put("fontScale", s.fontScale.toDouble())
+        put("quoteIndent", s.quoteIndent.toDouble())
+        put("bold", s.bold.toDouble())
+        put("italicSkew", s.italicSkew.toDouble())
+        put("underline", s.underline)
+        put("strike", s.strike)
+        put("shadow", s.shadow)
+        if (s.color == null) put("color", JSONObject.NULL) else put("color", s.color)
+        put("alpha", s.alpha)
+        if (s.paragraphSizeHint == null) put("paragraphSizeHint", JSONObject.NULL) else put("paragraphSizeHint", s.paragraphSizeHint.toDouble())
+        if (s.paperColor == null) put("paperColor", JSONObject.NULL) else put("paperColor", s.paperColor)
+        put("paperHeightPct", s.paperHeightPct)
+        put("paperAutoExclude", s.paperAutoExclude)
+        put("paragraphGapPx", s.paragraphGapPx.toDouble())
+    }
+
+    private fun decodeStyle(o: JSONObject): TextStyle = TextStyle(
+        fontScale = o.optDouble("fontScale", 1.0).toFloat(),
+        quoteIndent = o.optDouble("quoteIndent", 0.0).toFloat(),
+        bold = o.optDouble("bold", 0.0).toFloat(),
+        italicSkew = o.optDouble("italicSkew", 0.0).toFloat(),
+        underline = o.optBoolean("underline", false),
+        strike = o.optBoolean("strike", false),
+        shadow = o.optBoolean("shadow", false),
+        color = if (o.has("color") && !o.isNull("color")) o.optLong("color").toInt() else null,
+        alpha = o.optInt("alpha", 255),
+        paragraphSizeHint = if (o.has("paragraphSizeHint") && !o.isNull("paragraphSizeHint")) o.optDouble("paragraphSizeHint").toFloat() else null,
+        paperColor = if (o.has("paperColor") && !o.isNull("paperColor")) o.optLong("paperColor").toInt() else null,
+        paperHeightPct = o.optInt("paperHeightPct", 35),
+        paperAutoExclude = o.optBoolean("paperAutoExclude", false),
+        paragraphGapPx = o.optDouble("paragraphGapPx", 0.0).toFloat()
+    )
+}

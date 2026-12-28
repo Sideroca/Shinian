@@ -1,0 +1,286 @@
+package com.sideroca.shinian.editor
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.text.TextPaint
+import com.sideroca.shinian.core.edit.EditorSession
+import com.sideroca.shinian.core.edit.SelectionMath
+import com.sideroca.shinian.core.edit.TextStyleOps
+import com.sideroca.shinian.core.layout.PageLayoutResult
+import com.sideroca.shinian.core.layout.StreamLayoutResult
+import com.sideroca.shinian.core.layout.LineBox
+import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaKind
+import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.MediaShape
+import com.sideroca.shinian.core.model.TextBlock
+import com.sideroca.shinian.core.model.TextStyle
+import kotlin.math.max
+
+/**
+ * 编辑器绘制器：只负责把 PageLayoutResult 画出来。
+ * 不处理触摸、输入法、撤销；这样外观/媒体/文字绘制可以独立演进。
+ */
+class EditorPageRenderer {
+
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val decorationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private val caretPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val mediaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val mediaEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val selectionEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val objectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val quoteBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    fun draw(
+        canvas: Canvas,
+        article: Article,
+        page: PageLayoutResult,
+        session: EditorSession,
+        theme: EditorRenderTheme,
+        composingText: String,
+        caretVisible: Boolean,
+        isFocused: Boolean
+    ) {
+        val d = theme.density
+        // 选区背景先画（在文字下方）
+        drawSelection(canvas, article, page, session, theme)
+        // 媒体固定空间对象
+        for (pm in page.media) drawMediaPlaceholder(canvas, article, pm.blockId, pm.placement, theme)
+        session.selectedMedia?.let { id ->
+            val pm = page.media.firstOrNull { it.blockId == id }
+            if (pm != null) {
+                val pl = pm.placement
+                canvas.save()
+                canvas.rotate(pl.rotationDeg, pl.x + pl.width / 2f, pl.y + pl.height / 2f)
+                selectionEdgePaint.color = theme.caretColor
+                selectionEdgePaint.strokeWidth = 2f * d
+                canvas.drawRect(pl.x - 2f, pl.y - 2f, pl.x + pl.width + 2f, pl.y + pl.height + 2f, selectionEdgePaint)
+                canvas.restore()
+            }
+        }
+
+        // 引用竖条与文字
+        for (stream in page.streams) {
+            drawQuoteBars(canvas, article, stream, theme)
+            for (line in stream.lines) drawLine(canvas, article, line, theme)
+        }
+
+        // 光标 / 输入法组合文字
+        if (isFocused && !session.hasSelection()) {
+            val caretPos = session.caret
+            if (caretPos != null) {
+                val geo = page.resolveCaret(caretPos)
+                if (geo != null) {
+                    if (composingText.isNotEmpty()) {
+                        drawComposing(canvas, composingText, geo.x, geo.top, theme)
+                    } else if (caretVisible) {
+                        caretPaint.color = theme.caretColor
+                        val x = geo.x + 0.5f * d
+                        canvas.drawRect(
+                            x - 1.1f * d,
+                            geo.top + 1f * d,
+                            x + 1.1f * d,
+                            geo.bottom - 1f * d,
+                            caretPaint
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun drawSelection(
+        canvas: Canvas,
+        article: Article,
+        page: PageLayoutResult,
+        session: EditorSession,
+        theme: EditorRenderTheme
+    ) {
+        if (!session.hasSelection()) return
+        val a = session.selectionAnchor ?: return
+        val f = session.caret ?: return
+        val ranges = SelectionMath.textRanges(article, a, f)
+        if (ranges.isEmpty()) return
+        val d = theme.density
+        selectionPaint.color = (theme.selectionColor and 0x00FFFFFF) or (0x55 shl 24)
+        for (r in ranges) {
+            for (stream in page.streams) {
+                for (line in stream.lines) {
+                    if (line.blockId != r.blockId) continue
+                    for (g in line.glyphs) {
+                        if (g.to <= r.start || g.from >= r.end) continue
+                        val x0 = if (g.from >= r.start) g.x else g.x + g.width * (r.start - g.from) / max(1, g.to - g.from)
+                        val x1 = if (g.to <= r.end) g.x + g.width else g.x + g.width * (r.end - g.from) / max(1, g.to - g.from)
+                        canvas.drawRect(x0, line.y + 1f * d, x1, line.bottom - 0.5f * d, selectionPaint)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun drawQuoteBars(canvas: Canvas, article: Article, stream: StreamLayoutResult, theme: EditorRenderTheme) {
+        val d = theme.density
+        for (line in stream.lines) {
+            val first = line.glyphs.firstOrNull() ?: continue
+            val block = article.blocks[line.blockId] as? TextBlock ?: continue
+            val st = TextStyleOps.styleAt(block, first.from)
+            if (st.quoteIndent <= 0f) continue
+            quoteBarPaint.color = withAlpha(theme.accentColor, 150)
+            val left = max(0f, line.x0 - 8f * d)
+            val w = 3f * d
+            val r = w / 2f
+            canvas.drawRoundRect(
+                RectF(left, line.y + 2f * d, left + w, line.bottom - 2f * d),
+                r, r, quoteBarPaint
+            )
+        }
+    }
+
+    private fun drawLine(canvas: Canvas, article: Article, line: LineBox, theme: EditorRenderTheme) {
+        val block = article.blocks[line.blockId] as? TextBlock ?: return
+        val d = theme.density
+        for (g in line.glyphs) {
+            if (g.inlineObjectId != null) {
+                val r = RectF(g.x, line.baseline + g.ascent, g.x + g.width, line.baseline + g.descent)
+                objectPaint.color = withAlpha(theme.accentColor, 45)
+                canvas.drawRoundRect(r, 6f * d, 6f * d, objectPaint)
+                val obj = block.objects.firstOrNull { it.id == g.inlineObjectId }
+                if (obj != null) {
+                    textPaint.typeface = theme.baseTypeface
+                    textPaint.textSize = theme.baseFontPx
+                    textPaint.textSkewX = 0f
+                    textPaint.style = Paint.Style.FILL
+                    textPaint.strokeWidth = 0f
+                    textPaint.clearShadowLayer()
+                    textPaint.color = theme.accentColor
+                    val label = obj.payload["title"]?.takeIf { it.isNotEmpty() } ?: when (obj.kind) {
+                        "fold" -> "折叠"; "math" -> "公式"; "link" -> "跳转"; "audio" -> "语音"; else -> "对象"
+                    }
+                    val fm = textPaint.fontMetrics
+                    canvas.drawText(label, r.left + 6f * d, r.centerY() - (fm.ascent + fm.descent) / 2f, textPaint)
+                }
+                continue
+            }
+            val text = block.text.substring(g.from.coerceIn(0, block.text.length), g.to.coerceIn(g.from, block.text.length))
+            if (text.isEmpty()) continue
+            val st = TextStyleOps.styleAt(block, g.from)
+            applyTextStyle(st, theme)
+            canvas.drawText(text, g.x, line.baseline, textPaint)
+            if (st.underline || st.strike) {
+                decorationPaint.color = textPaint.color
+                decorationPaint.strokeWidth = max(1f * d, textPaint.textSize * 0.05f)
+                val right = g.x + g.width
+                if (st.underline) {
+                    val y = line.baseline + 2f * d + decorationPaint.strokeWidth / 2f
+                    canvas.drawLine(g.x, y, right, y, decorationPaint)
+                }
+                if (st.strike) {
+                    val y = line.baseline - textPaint.textSize * 0.30f
+                    canvas.drawLine(g.x, y, right, y, decorationPaint)
+                }
+            }
+        }
+    }
+
+    private fun applyTextStyle(st: TextStyle, theme: EditorRenderTheme) {
+        val size = theme.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
+        textPaint.textSize = size
+        textPaint.typeface = theme.baseTypeface
+        textPaint.textSkewX = -st.italicSkew.coerceIn(0f, 0.8f)
+        textPaint.isFakeBoldText = false
+        textPaint.style = Paint.Style.FILL
+        textPaint.strokeWidth = 0f
+        if (st.bold > 0f) {
+            textPaint.style = Paint.Style.FILL_AND_STROKE
+            textPaint.strokeWidth = (size * (0.045f + 0.030f * st.bold.coerceIn(0f, 1.8f))).coerceAtLeast(0.4f)
+        }
+        val base = st.color ?: theme.textColor
+        textPaint.color = withAlpha(base, ((Color.alpha(base) * st.alpha.coerceIn(0, 255)) / 255f).toInt())
+        if (st.shadow) {
+            val d = theme.density
+            textPaint.setShadowLayer(4f * d, 2f * d, 2f * d, 0x66000000)
+        } else {
+            textPaint.clearShadowLayer()
+        }
+    }
+
+    private fun drawMediaPlaceholder(
+        canvas: Canvas,
+        article: Article,
+        blockId: BlockId,
+        pl: MediaPlacement,
+        theme: EditorRenderTheme
+    ) {
+        val d = theme.density
+        val block = article.blocks[blockId]
+        mediaPaint.color = theme.mediaPlaceholderColor
+        mediaEdgePaint.strokeWidth = 1.2f * d
+        mediaEdgePaint.color = withAlpha(theme.accentColor, 65)
+        canvas.save()
+        val cx = pl.x + pl.width / 2f
+        val cy = pl.y + pl.height / 2f
+        canvas.rotate(pl.rotationDeg, cx, cy)
+        when (pl.shape) {
+            MediaShape.CIRCLE -> {
+                val r = minOf(pl.width, pl.height) / 2f
+                canvas.drawCircle(cx, cy, r, mediaPaint)
+                canvas.drawCircle(cx, cy, r, mediaEdgePaint)
+            }
+            MediaShape.ROUND -> {
+                val r = RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+                canvas.drawRoundRect(r, pl.cornerRadius, pl.cornerRadius, mediaPaint)
+                canvas.drawRoundRect(r, pl.cornerRadius, pl.cornerRadius, mediaEdgePaint)
+            }
+            MediaShape.RECT -> {
+                val r = RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+                canvas.drawRect(r, mediaPaint)
+                canvas.drawRect(r, mediaEdgePaint)
+            }
+        }
+        val kindLabel = when ((block as? com.sideroca.shinian.core.model.MediaBlock)?.kind) {
+            MediaKind.VIDEO -> "视频"
+            MediaKind.GIF -> "动态图"
+            MediaKind.AUDIO -> "音频"
+            else -> "图片"
+        }
+        textPaint.typeface = theme.baseTypeface
+        textPaint.textSize = 11f * d
+        textPaint.textSkewX = 0f
+        textPaint.style = Paint.Style.FILL
+        textPaint.strokeWidth = 0f
+        textPaint.clearShadowLayer()
+        textPaint.color = theme.accentColor
+        textPaint.textAlign = Paint.Align.CENTER
+        val fm = textPaint.fontMetrics
+        canvas.drawText(kindLabel, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
+        canvas.restore()
+    }
+
+    private fun drawComposing(canvas: Canvas, composingText: String, x: Float, top: Float, theme: EditorRenderTheme) {
+        val d = theme.density
+        textPaint.typeface = theme.baseTypeface
+        textPaint.textSize = theme.baseFontPx
+        textPaint.textSkewX = 0f
+        textPaint.style = Paint.Style.FILL
+        textPaint.strokeWidth = 0f
+        textPaint.clearShadowLayer()
+        textPaint.color = theme.accentColor
+        val fm = textPaint.fontMetrics
+        val baseline = top - fm.ascent
+        canvas.drawText(composingText, x, baseline, textPaint)
+        val w = textPaint.measureText(composingText)
+        caretPaint.color = theme.caretColor
+        canvas.drawRect(x, baseline + 2f * d, x + w, baseline + 3f * d, caretPaint)
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
+}

@@ -3,17 +3,13 @@ package com.sideroca.shinian.editor
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.InputType
 import android.text.TextPaint
 import android.util.AttributeSet
-import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -22,23 +18,17 @@ import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
-import com.sideroca.shinian.core.layout.StreamLayoutResult
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
-import com.sideroca.shinian.core.model.InlineObject
-import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
-import com.sideroca.shinian.core.model.MediaShape
-import com.sideroca.shinian.core.model.StreamId
-import com.sideroca.shinian.core.model.TextBlock
 import kotlin.math.max
 
 /**
- * 终局编辑器视图（纵向切片）：
- * - 只绘制 ArticleLayout 的 PageLayoutResult，不再用 Editable/TextView 排版；
- * - 光标是完整 CaretPosition；
- * - 通过自定义 InputConnection 接原生输入法，Editable 不再是文档核心；
- * - 媒体先占位，后续接真实图片/视频层。
+ * 终局编辑器视图控制器（只负责状态/触摸/焦点/输入法桥/委托绘制）：
+ * - 文档与编辑：EditorSession（core/edit）
+ * - 排版：ArticleLayout（core/layout）
+ * - 绘制：EditorPageRenderer（独立文件）
+ * - 输入法：EditorInputConnection（独立文件）
  */
 class ShinianEditorView @JvmOverloads constructor(
     context: Context,
@@ -54,53 +44,32 @@ class ShinianEditorView @JvmOverloads constructor(
     var caretColor: Int = 0xFFD65A31.toInt()
     var accentColor: Int = 0xFF9C7A54.toInt()
     var mediaPlaceholderColor: Int = 0xFFE7E1D7.toInt()
+    var baseTypeface: Typeface? = Typeface.DEFAULT
 
-    /** 文章变化（输入/撤销/重做）回调；由页面层负责自动保存。 */
     var onArticleChanged: ((Article) -> Unit)? = null
     var onCaretChanged: ((com.sideroca.shinian.core.layout.CaretPosition?) -> Unit)? = null
     var onMediaTap: ((BlockId, MediaPlacement) -> Unit)? = null
+    /** 选区/光标变化后给面板刷新状态用。 */
+    var onSelectionChanged: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
-    private val sessionHolder = SessionHolder()
     private val basePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.DEFAULT
-        this@ShinianEditorView.baseFontPx.let { textSize = it }
+        typeface = baseTypeface
+        textSize = baseFontPx
     }
-    private val drawPaint = TextPaint(basePaint)
-    private val caretPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = caretColor
-    }
-    private val mediaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = mediaPlaceholderColor
-    }
-    private val mediaEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
-        color = 0x339C7A54
-    }
-    private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * density
-        color = caretColor
-    }
-    private val objectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0x229C7A54
-    }
+    private val measurer = AndroidTextMeasurer(basePaint, baseFontPx)
+    private val pageRenderer = EditorPageRenderer()
 
-    private var measurer: AndroidTextMeasurer? = null
+    private var editorSession: EditorSession? = null
     private var page: PageLayoutResult? = null
     private var layoutWidth = -1
     private var layoutArticle: Article? = null
-    private var composingText: String = ""
+    private var composingText = ""
     private var caretVisible = true
+    private var inputConnection: EditorInputConnection? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
-    private var lastDownId = 0
-    private var inputConnection: EditorInputConnection? = null
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -115,57 +84,65 @@ class ShinianEditorView @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         setWillNotDraw(false)
-        val h = (20f * density).toInt()
-        val top = (14f * density).toInt()
-        val bottom = (120f * density).toInt()
-        setPadding(h, top, h, bottom)
-        rebuildMeasurer()
+        setPadding((20f * density).toInt(), (14f * density).toInt(), (20f * density).toInt(), (120f * density).toInt())
     }
-
-    private class SessionHolder {
-        var session: EditorSession? = null
-    }
-
-    val session: EditorSession? get() = sessionHolder.session
 
     fun setArticle(article: Article) {
-        sessionHolder.session = EditorSession(article)
+        editorSession = EditorSession(article)
         composingText = ""
-        page = null
-        layoutWidth = -1
-        layoutArticle = null
+        invalidatePageCache()
         invalidate()
         requestLayout()
         onCaretChanged?.invoke(null)
+        onSelectionChanged?.invoke()
     }
 
-    fun currentArticle(): Article? = sessionHolder.session?.article
+    /** 供页面层接管/保存当前编辑会话（例如恢复光标、跨配置重建）。 */
+    fun attachSession(session: EditorSession) {
+        editorSession = session
+        composingText = ""
+        invalidatePageCache()
+        invalidate()
+        requestLayout()
+        onCaretChanged?.invoke(session.caret)
+        onSelectionChanged?.invoke()
+    }
+
+    val session: EditorSession? get() = editorSession
+
+    fun currentSession(): EditorSession? = editorSession
+    fun currentArticle(): Article? = editorSession?.article
 
     fun undo(): Boolean {
-        val ok = sessionHolder.session?.undo() ?: false
+        val ok = editorSession?.undo() ?: false
         if (ok) afterDocumentChanged()
         return ok
     }
 
     fun redo(): Boolean {
-        val ok = sessionHolder.session?.redo() ?: false
+        val ok = editorSession?.redo() ?: false
         if (ok) afterDocumentChanged()
         return ok
     }
 
-    private fun rebuildMeasurer() {
+    /** 供面板/动作/AI 执行后主动刷新。 */
+    fun notifyDocumentMutated() {
+        afterDocumentChanged()
+    }
+
+    /** 外观改变（字号、字体、颜色、行距）后重建。 */
+    fun refreshStyle() {
+        basePaint.typeface = baseTypeface
         basePaint.textSize = baseFontPx
-        measurer = AndroidTextMeasurer(basePaint, baseFontPx)
+        invalidatePageCache()
+        invalidate()
+        requestLayout()
+    }
+
+    private fun invalidatePageCache() {
         page = null
         layoutWidth = -1
         layoutArticle = null
-    }
-
-    /** 供外部改字号/行距后重建排版。 */
-    fun refreshStyle() {
-        rebuildMeasurer()
-        invalidate()
-        requestLayout()
     }
 
     private fun configFor(width: Float): StreamLayoutConfig {
@@ -185,13 +162,12 @@ class ShinianEditorView @JvmOverloads constructor(
         (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
 
     private fun buildPageIfNeeded(): PageLayoutResult? {
-        val s = sessionHolder.session ?: return null
-        val m = measurer ?: return null
+        val s = editorSession ?: return null
         val w = contentWidthPx()
         if (w <= 1f) return null
         val cur = page
         if (cur != null && layoutWidth == w.toInt() && layoutArticle === s.article) return cur
-        val p = s.layout(configFor(w), m)
+        val p = s.layout(configFor(w), measurer)
         page = p
         layoutWidth = w.toInt()
         layoutArticle = s.article
@@ -202,7 +178,7 @@ class ShinianEditorView @JvmOverloads constructor(
         var bottom = 0f
         for (s in p.streams) {
             for (l in s.lines) if (l.bottom > bottom) bottom = l.bottom
-            if (s.pendingMinY != null) bottom = max(bottom, s.pendingMinY!!)
+            s.pendingMinY?.let { if (it > bottom) bottom = it }
         }
         for (m in p.media) {
             val b = m.placement.y + m.placement.height
@@ -212,159 +188,53 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = MeasureSpec.getSize(widthMeasureSpec)
         val wMode = MeasureSpec.getMode(widthMeasureSpec)
-        val finalW = when (wMode) {
-            MeasureSpec.UNSPECIFIED -> (resources.displayMetrics.widthPixels)
-            else -> w
-        }
+        val finalW = if (wMode == MeasureSpec.UNSPECIFIED) resources.displayMetrics.widthPixels
+        else MeasureSpec.getSize(widthMeasureSpec)
         val p = buildPageIfNeeded()
-        val contentH = if (p != null) pageContentHeight(p) else p?.baseLineHeight ?: baseFontPx * 1.4f
+        val contentH = if (p != null) pageContentHeight(p) else baseFontPx * 1.4f
         val desiredH = (paddingTop + paddingBottom + contentH + 0.5f).toInt().coerceAtLeast(1)
-        val finalH = resolveSizeAndState(desiredH, heightMeasureSpec, 0)
-        setMeasuredDimension(finalW, finalH and 0x00FFFFFF)
+        val finalH = resolveSize(desiredH, heightMeasureSpec)
+        setMeasuredDimension(finalW, finalH)
     }
+
+    private fun theme() = EditorRenderTheme(
+        baseFontPx = baseFontPx,
+        lineSpacingMultiplier = lineSpacingMultiplier,
+        lineSpacingExtraPx = lineSpacingExtraPx,
+        density = density,
+        textColor = textColor,
+        paperColor = paperColor,
+        caretColor = caretColor,
+        accentColor = accentColor,
+        mediaPlaceholderColor = mediaPlaceholderColor,
+        baseTypeface = baseTypeface
+    )
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(paperColor)
         val p = buildPageIfNeeded() ?: return
-        val s = sessionHolder.session ?: return
-        val article = s.article
+        val s = editorSession ?: return
         canvas.save()
         canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
-
-        // 媒体先画（文字区域由媒体切开，本身不重叠；媒体是固定空间对象）。
-        for (pm in p.media) drawMediaPlaceholder(canvas, article, pm.blockId, pm.placement)
-        if (s.selectedMedia != null) {
-            val pm = p.media.firstOrNull { it.blockId == s.selectedMedia }
-            if (pm != null) {
-                val pl = pm.placement
-                canvas.save()
-                canvas.rotate(pl.rotationDeg, pl.x + pl.width / 2f, pl.y + pl.height / 2f)
-                canvas.drawRect(pl.x - 2f, pl.y - 2f, pl.x + pl.width + 2f, pl.y + pl.height + 2f, selectionPaint)
-                canvas.restore()
-            }
-        }
-
-        drawPaint.typeface = basePaint.typeface
-        drawPaint.color = textColor
-        for (stream in p.streams) {
-            for (line in stream.lines) {
-                drawLine(canvas, article, line)
-            }
-        }
-
-        // 光标：完整位置解析；空区域虚拟行也在这里显示。
-        val caretPos = s.caret
-        if (isFocused && caretPos != null) {
-            val geo = p.resolveCaret(caretPos)
-            if (geo != null) {
-                if (composingText.isNotEmpty()) {
-                    drawComposing(canvas, geo.x, geo.top, p)
-                } else if (caretVisible) {
-                    val x = geo.x + 0.5f * density
-                    canvas.drawRect(
-                        x - 1.1f * density,
-                        geo.top + 1f * density,
-                        x + 1.1f * density,
-                        geo.bottom - 1f * density,
-                        caretPaint
-                    )
-                }
-            }
-        }
+        pageRenderer.draw(
+            canvas = canvas,
+            article = s.article,
+            page = p,
+            session = s,
+            theme = theme(),
+            composingText = composingText,
+            caretVisible = caretVisible,
+            isFocused = isFocused
+        )
         canvas.restore()
-    }
-
-    private fun drawLine(canvas: Canvas, article: Article, line: com.sideroca.shinian.core.layout.LineBox) {
-        val block = article.blocks[line.blockId] as? TextBlock ?: return
-        for (g in line.glyphs) {
-            if (g.inlineObjectId != null) {
-                val r = RectF(g.x, line.baseline + g.ascent, g.x + g.width, line.baseline + g.descent)
-                canvas.drawRoundRect(r, 6f * density, 6f * density, objectPaint)
-                val obj = block.objects.firstOrNull { it.id == g.inlineObjectId }
-                if (obj != null) {
-                    drawPaint.color = accentColor
-                    drawPaint.textSize = baseFontPx
-                    val label = when (obj.kind) { "fold" -> "折叠"; "math" -> "公式"; else -> "对象" }
-                    val fm = drawPaint.fontMetrics
-                    val cy = r.centerY() - (fm.ascent + fm.descent) / 2f
-                    canvas.drawText(label, r.left + 6f * density, cy, drawPaint)
-                    drawPaint.color = textColor
-                }
-                continue
-            }
-            val text = block.text.substring(g.from.coerceIn(0, block.text.length), g.to.coerceIn(g.from, block.text.length))
-            if (text.isEmpty()) continue
-            val st = styleAt(block, g.from)
-            drawPaint.textSize = baseFontPx * st.fontScale.coerceAtLeast(0.01f)
-            canvas.drawText(text, g.x, line.baseline, drawPaint)
-        }
-    }
-
-    private fun styleAt(block: TextBlock, off: Int): com.sideroca.shinian.core.model.TextStyle {
-        var st = com.sideroca.shinian.core.model.TextStyle()
-        for (sp in block.spans) if (off >= sp.start && off < sp.end) st = sp.style
-        return st
-    }
-
-    private fun drawMediaPlaceholder(canvas: Canvas, article: Article, blockId: BlockId, pl: MediaPlacement) {
-        val block = article.blocks[blockId]
-        canvas.save()
-        val cx = pl.x + pl.width / 2f
-        val cy = pl.y + pl.height / 2f
-        canvas.rotate(pl.rotationDeg, cx, cy)
-        when (pl.shape) {
-            MediaShape.CIRCLE -> {
-                val r = minOf(pl.width, pl.height) / 2f
-                canvas.drawCircle(cx, cy, r, mediaPaint)
-                canvas.drawCircle(cx, cy, r, mediaEdgePaint)
-            }
-            MediaShape.ROUND -> {
-                val r = RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
-                val rad = pl.cornerRadius.coerceAtLeast(0f)
-                canvas.drawRoundRect(r, rad, rad, mediaPaint)
-                canvas.drawRoundRect(r, rad, rad, mediaEdgePaint)
-            }
-            MediaShape.RECT -> {
-                val r = RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
-                canvas.drawRect(r, mediaPaint)
-                canvas.drawRect(r, mediaEdgePaint)
-            }
-        }
-        val kindLabel = when ((block as? com.sideroca.shinian.core.model.MediaBlock)?.kind) {
-            MediaKind.VIDEO -> "视频"
-            MediaKind.GIF -> "动态图"
-            MediaKind.AUDIO -> "音频"
-            else -> "图片"
-        }
-        drawPaint.color = accentColor
-        drawPaint.textSize = 11f * density
-        drawPaint.textAlign = Paint.Align.CENTER
-        val fm = drawPaint.fontMetrics
-        canvas.drawText(kindLabel, cx, cy - (fm.ascent + fm.descent) / 2f, drawPaint)
-        drawPaint.textAlign = Paint.Align.LEFT
-        drawPaint.color = textColor
-        canvas.restore()
-    }
-
-    private fun drawComposing(canvas: Canvas, x: Float, top: Float, p: PageLayoutResult) {
-        drawPaint.textSize = baseFontPx
-        drawPaint.color = accentColor
-        val fm = drawPaint.fontMetrics
-        val baseline = top - fm.ascent
-        canvas.drawText(composingText, x, baseline, drawPaint)
-        val w = drawPaint.measureText(composingText)
-        canvas.drawLine(x, baseline + 2f * density, x + w, baseline + 2f * density, caretPaint)
-        drawPaint.color = textColor
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y
-                lastDownId = event.getPointerId(0)
                 return true
             }
             MotionEvent.ACTION_UP -> {
@@ -372,24 +242,23 @@ class ShinianEditorView @JvmOverloads constructor(
                 val dy = event.y - downY
                 if (dx * dx + dy * dy <= touchSlop * touchSlop) {
                     val p = buildPageIfNeeded() ?: return true
-                    val s = sessionHolder.session ?: return true
-                    val lx = event.x - paddingLeft
-                    val ly = event.y - paddingTop
-                    val hit = s.placeCaretAt(p, lx, ly)
+                    val s = editorSession ?: return true
+                    val hit = s.placeCaretAt(p, event.x - paddingLeft, event.y - paddingTop)
                     when (hit) {
                         is PageHit.Caret -> {
                             clearComposition()
                             requestFocus()
                             showKeyboard()
                             resetBlink()
-                            page = p
                             invalidate()
                             onCaretChanged?.invoke(s.caret)
+                            onSelectionChanged?.invoke()
                             post { bringCaretIntoView() }
                         }
                         is PageHit.Media -> {
                             requestFocus()
                             invalidate()
+                            onSelectionChanged?.invoke()
                             onMediaTap?.invoke(hit.blockId, hit.placement)
                         }
                         PageHit.None -> Unit
@@ -403,16 +272,19 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     private fun bringCaretIntoView() {
-        val p = page ?: return
-        val s = sessionHolder.session ?: return
+        val p = buildPageIfNeeded() ?: return
+        val s = editorSession ?: return
         val geo = s.caret?.let { p.resolveCaret(it) } ?: return
         val scroll = parent as? ScrollView ?: return
         val top = paddingTop + geo.top
         val bottom = paddingTop + geo.bottom
         val visTop = scroll.scrollY.toFloat()
         val visBottom = visTop + scroll.height.toFloat()
-        if (bottom > visBottom) scroll.smoothScrollTo(0, (bottom - scroll.height + (24f * density).toInt()).toInt().coerceAtLeast(0))
-        else if (top < visTop) scroll.smoothScrollTo(0, (top - (12f * density).toInt()).toInt().coerceAtLeast(0))
+        if (bottom > visBottom) {
+            scroll.smoothScrollTo(0, (bottom - scroll.height + (24f * density).toInt()).toInt().coerceAtLeast(0))
+        } else if (top < visTop) {
+            scroll.smoothScrollTo(0, (top - (12f * density).toInt()).toInt().coerceAtLeast(0))
+        }
     }
 
     private fun showKeyboard() {
@@ -426,11 +298,11 @@ class ShinianEditorView @JvmOverloads constructor(
     override fun onFocusChanged(gainedFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainedFocus, direction, previouslyFocusedRect)
         removeCallbacks(blinkRunnable)
-        if (gainedFocus && sessionHolder.session?.caret != null) {
+        if (gainedFocus && editorSession?.caret != null) {
             resetBlink()
-            inputConnection?.let { restartInput() }
-        } else {
-            inputConnection?.let { restartInput() }
+            restartInput()
+        } else if (inputConnection != null) {
+            restartInput()
         }
         invalidate()
     }
@@ -466,11 +338,11 @@ class ShinianEditorView @JvmOverloads constructor(
         return ic
     }
 
-    // ─────────────── 输入法桥（视图内部） ───────────────
+    // ─────────────── 输入法桥回调（internal，仅 EditorInputConnection 用） ───────────────
 
     internal fun imeCommit(text: String) {
         clearComposition()
-        val s = sessionHolder.session ?: return
+        val s = editorSession ?: return
         val p = buildPageIfNeeded()
         if (s.insertText(text, p)) afterDocumentChanged()
     }
@@ -485,7 +357,7 @@ class ShinianEditorView @JvmOverloads constructor(
         if (composingText.isNotEmpty()) {
             val text = composingText
             composingText = ""
-            val s = sessionHolder.session ?: return
+            val s = editorSession ?: return
             val p = buildPageIfNeeded()
             if (s.insertText(text, p)) afterDocumentChanged()
         } else {
@@ -494,7 +366,7 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     internal fun imeDelete(before: Int, after: Int) {
-        val s = sessionHolder.session ?: return
+        val s = editorSession ?: return
         if (composingText.isNotEmpty() && before > 0) {
             composingText = if (before >= composingText.length) "" else composingText.dropLast(before)
             invalidate()
@@ -508,88 +380,27 @@ class ShinianEditorView @JvmOverloads constructor(
 
     internal fun imeNewline() {
         clearComposition()
-        val s = sessionHolder.session ?: return
+        val s = editorSession ?: return
         val p = buildPageIfNeeded()
         if (s.insertNewline(p)) afterDocumentChanged()
-        page = p // invalidated inside
     }
 
-    internal fun imeTextBefore(max: Int): CharSequence =
-        sessionHolder.session?.textBeforeCursor(max) ?: ""
-
-    internal fun imeTextAfter(max: Int): CharSequence =
-        sessionHolder.session?.textAfterCursor(max) ?: ""
+    internal fun imeTextBefore(max: Int): CharSequence = editorSession?.textBeforeCursor(max) ?: ""
+    internal fun imeTextAfter(max: Int): CharSequence = editorSession?.textAfterCursor(max) ?: ""
 
     private fun clearComposition() {
         if (composingText.isNotEmpty()) composingText = ""
     }
 
     private fun afterDocumentChanged() {
-        val s = sessionHolder.session ?: return
-        page = null
-        layoutArticle = null
-        layoutWidth = -1
+        val s = editorSession ?: return
+        invalidatePageCache()
         resetBlink()
         requestLayout()
         invalidate()
         onArticleChanged?.invoke(s.article)
         onCaretChanged?.invoke(s.caret)
+        onSelectionChanged?.invoke()
         post { bringCaretIntoView() }
-    }
-
-    private class EditorInputConnection(private val view: ShinianEditorView) :
-        BaseInputConnection(view, false) {
-
-        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-            view.imeCommit(text?.toString() ?: "")
-            return true
-        }
-
-        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
-            view.imeSetComposing(text?.toString() ?: "")
-            return true
-        }
-
-        override fun finishComposingText(): Boolean {
-            view.imeFinishComposing()
-            return true
-        }
-
-        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-            view.imeDelete(beforeLength, afterLength)
-            return true
-        }
-
-        override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
-            view.imeDelete(beforeLength, afterLength)
-            return true
-        }
-
-        override fun sendKeyEvent(event: KeyEvent?): Boolean {
-            if (event == null) return false
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DEL -> view.imeDelete(1, 0)
-                    KeyEvent.KEYCODE_FORWARD_DEL -> view.imeDelete(0, 1)
-                    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> view.imeNewline()
-                    else -> return false
-                }
-            }
-            return true
-        }
-
-        override fun getTextBeforeCursor(length: Int, flags: Int): CharSequence =
-            view.imeTextBefore(length)
-
-        override fun getTextAfterCursor(length: Int, flags: Int): CharSequence =
-            view.imeTextAfter(length)
-
-        override fun getSelectedText(flags: Int): CharSequence? = null
-
-        override fun setSelection(start: Int, end: Int): Boolean = true
-
-        override fun getCursorCapsMode(reqModes: Int): Int = 0
-
-        override fun performEditorAction(actionCode: Int): Boolean = false
     }
 }

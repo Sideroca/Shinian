@@ -6,11 +6,52 @@ data class BlockId(val value: String)
 /** 文字流编号（一条文字区域/写作流）。 */
 data class StreamId(val value: String)
 
-/** 文字样式（后续可扩展颜色/字体等；排版必须用的只有字号比例和引用缩进）。 */
+/**
+ * 文字样式。所有格式都只是这一份区间数据的字段（不再依赖 Android Span 当文档真相）。
+ * 排版必须用到的：fontScale、quoteIndent、paragraphGapPx；其余供渲染/迁移/AI 使用。
+ */
 data class TextStyle(
     val fontScale: Float = 1f,
-    val quoteIndent: Float = 0f
-)
+    val quoteIndent: Float = 0f,
+    /** 笔画加粗力度；0=不加粗，1=旧版 BoldSpan 默认。 */
+    val bold: Float = 0f,
+    /** 斜体歪斜量；0=正常，0.28=旧版 ItalicSpan 默认。 */
+    val italicSkew: Float = 0f,
+    val underline: Boolean = false,
+    val strike: Boolean = false,
+    val shadow: Boolean = false,
+    val color: Int? = null,
+    val alpha: Int = 255,
+    val paragraphSizeHint: Float? = null,
+    val paperColor: Int? = null,
+    val paperHeightPct: Int = 35,
+    val paperAutoExclude: Boolean = false,
+    val paragraphGapPx: Float = 0f
+) {
+    val isDefault: Boolean
+        get() = fontScale == 1f && quoteIndent == 0f && bold == 0f && italicSkew == 0f &&
+            !underline && !strike && !shadow && color == null && alpha == 255 &&
+            paragraphSizeHint == null && paperColor == null && paperHeightPct == 35 &&
+            !paperAutoExclude && paragraphGapPx == 0f
+
+    /** 叠加一层样式：只覆盖该层明确设置的非默认字段（类似旧版多 Span 叠加）。 */
+    fun merged(overlay: TextStyle): TextStyle = TextStyle(
+        fontScale = if (overlay.fontScale != 1f) overlay.fontScale else fontScale,
+        quoteIndent = if (overlay.quoteIndent != 0f) overlay.quoteIndent else quoteIndent,
+        bold = if (overlay.bold != 0f) overlay.bold else bold,
+        italicSkew = if (overlay.italicSkew != 0f) overlay.italicSkew else italicSkew,
+        underline = underline || overlay.underline,
+        strike = strike || overlay.strike,
+        shadow = shadow || overlay.shadow,
+        color = overlay.color ?: color,
+        alpha = if (overlay.alpha != 255) overlay.alpha else alpha,
+        paragraphSizeHint = overlay.paragraphSizeHint ?: paragraphSizeHint,
+        paperColor = overlay.paperColor ?: paperColor,
+        paperHeightPct = if (overlay.paperHeightPct != 35) overlay.paperHeightPct else paperHeightPct,
+        paperAutoExclude = paperAutoExclude || overlay.paperAutoExclude,
+        paragraphGapPx = if (overlay.paragraphGapPx != 0f) overlay.paragraphGapPx else paragraphGapPx
+    )
+}
 
 /** 样式区间：[start,end) 对文字块原文生效。 */
 data class TextSpan(
@@ -30,7 +71,9 @@ data class InlineObject(
     val width: Float,
     val ascent: Float,
     val descent: Float,
-    val kind: String = "object"
+    val kind: String = "object",
+    /** 对象私有数据（折叠隐藏富文本、公式 latex、跳转目标、音频路径等），迁移时不丢。 */
+    val payload: Map<String, String> = emptyMap()
 )
 
 sealed interface ContentBlock {
@@ -51,7 +94,12 @@ enum class MediaKind { IMAGE, GIF, VIDEO, AUDIO }
 data class MediaBlock(
     override val id: BlockId,
     val kind: MediaKind = MediaKind.IMAGE,
-    val source: String = ""
+    val source: String = "",
+    /** 视频方向/旧布局元数据保留字段；新空间尺寸在 MediaPlacement。 */
+    val rotationOffsetDeg: Int = 0,
+    val baseRotationDeg: Int = -1,
+    val legacyMode: String = "",
+    val legacyLines: Float = 0f
 ) : ContentBlock
 
 /** 手动分页占位（后续与多页调度衔接；当前页由 stream/placement 的 pageIndex 指定）。 */

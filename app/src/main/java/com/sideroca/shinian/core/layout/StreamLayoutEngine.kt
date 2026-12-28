@@ -251,9 +251,9 @@ internal object StreamLayoutEngine {
 
     private fun styleAt(block: TextBlock, off: Int): TextStyle {
         var result = TextStyle()
-        // 后写的 span 覆盖前面的；当前只需要字号比例与引用缩进。
+        // 多 span 可重叠（旧笔记里粗体+字号+颜色是分开的条目）；按字段合并。
         for (span in block.spans) {
-            if (off >= span.start && off < span.end) result = span.style
+            if (off >= span.start && off < span.end) result = result.merged(span.style)
         }
         return result
     }

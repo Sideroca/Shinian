@@ -15,6 +15,7 @@ import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextSpan
 import com.sideroca.shinian.core.model.TextStream
+import com.sideroca.shinian.core.model.TextStyle
 
 /**
  * 终局编辑会话（纯模型，不依赖 Android）：
@@ -34,10 +35,14 @@ class EditorSession(
         private set
     var selectedMedia: BlockId? = null
         private set
+    /** 选区另一端；caret 始终是焦点端。null 表示没有选区。 */
+    var selectionAnchor: CaretPosition? = null
+        private set
 
     private data class Snapshot(
         val article: Article,
         val caret: CaretPosition?,
+        val selectionAnchor: CaretPosition?,
         val selectedMedia: BlockId?
     )
 
@@ -57,7 +62,7 @@ class EditorSession(
 
     private fun pushUndo() {
         if (restoring) return
-        undoStack.addLast(Snapshot(article, caret, selectedMedia))
+        undoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia))
         while (undoStack.size > 100) undoStack.removeFirst()
         redoStack.clear()
     }
@@ -68,10 +73,11 @@ class EditorSession(
 
     fun undo(): Boolean {
         val snap = undoStack.removeLastOrNull() ?: return false
-        redoStack.addLast(Snapshot(article, caret, selectedMedia))
+        redoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia))
         restoring = true
         article = snap.article
         caret = snap.caret
+        selectionAnchor = snap.selectionAnchor
         selectedMedia = snap.selectedMedia
         restoring = false
         return true
@@ -79,10 +85,11 @@ class EditorSession(
 
     fun redo(): Boolean {
         val snap = redoStack.removeLastOrNull() ?: return false
-        undoStack.addLast(Snapshot(article, caret, selectedMedia))
+        undoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia))
         restoring = true
         article = snap.article
         caret = snap.caret
+        selectionAnchor = snap.selectionAnchor
         selectedMedia = snap.selectedMedia
         restoring = false
         return true
@@ -94,9 +101,13 @@ class EditorSession(
         when (hit) {
             is PageHit.Caret -> {
                 caret = hit.position
+                selectionAnchor = null
                 selectedMedia = null
             }
-            is PageHit.Media -> selectedMedia = hit.blockId
+            is PageHit.Media -> {
+                selectedMedia = hit.blockId
+                selectionAnchor = null
+            }
             PageHit.None -> Unit
         }
         return hit
@@ -104,10 +115,129 @@ class EditorSession(
 
     fun clearSelection() {
         selectedMedia = null
+        selectionAnchor = null
+    }
+
+    fun hasSelection(): Boolean = SelectionMath.hasSelection(article, selectionAnchor, caret)
+
+    /** 设置选区（anchor 为固定端，focus 为焦点端，可跨文字块/媒体/文字流）。 */
+    fun setSelection(anchor: CaretPosition, focus: CaretPosition) {
+        selectionAnchor = anchor
+        caret = focus
+        selectedMedia = null
+    }
+
+    /** 全选逻辑顺序中的全部文字（跨流可继续用格式动作）。 */
+    fun selectAllText(): Boolean {
+        val ids = article.logicalOrder.filter { article.blocks[it] is TextBlock }
+        if (ids.isEmpty()) return false
+        val firstId = ids.first()
+        val lastId = ids.last()
+        val firstBlock = article.blocks[firstId] as TextBlock
+        val lastBlock = article.blocks[lastId] as TextBlock
+        val firstStream = article.streams.firstOrNull { firstId in it.blockIds } ?: return false
+        val lastStream = article.streams.firstOrNull { lastId in it.blockIds } ?: return false
+        val a = CaretPosition(
+            pageIndex = firstStream.pageIndex,
+            streamId = firstStream.id,
+            blockId = firstId,
+            offsetInBlock = 0,
+            affinity = CaretAffinity.UPSTREAM
+        )
+        val b = CaretPosition(
+            pageIndex = lastStream.pageIndex,
+            streamId = lastStream.id,
+            blockId = lastId,
+            offsetInBlock = lastBlock.text.length,
+            affinity = CaretAffinity.DOWNSTREAM
+        )
+        if (firstId == lastId && firstBlock.text.isEmpty()) return false
+        selectionAnchor = a
+        caret = b
+        selectedMedia = null
+        return true
+    }
+
+    fun selectedTextRanges(): List<com.sideroca.shinian.core.edit.TextSelectionRange> {
+        val a = selectionAnchor ?: return emptyList()
+        val f = caret ?: return emptyList()
+        return SelectionMath.textRanges(article, a, f)
+    }
+
+    fun selectedMediaIds(): List<BlockId> {
+        val a = selectionAnchor ?: return emptyList()
+        val f = caret ?: return emptyList()
+        return SelectionMath.mediaIds(article, a, f)
+    }
+
+    /** 选区起点处合并后的样式（供面板/动作判断是否选中）。 */
+    fun styleAtSelectionStart(): TextStyle {
+        val a = selectionAnchor
+        val f = caret
+        if (a != null && f != null && hasSelection()) {
+            val pos = SelectionMath.ordered(article, a, f)?.first ?: a
+            val bid = pos.blockId
+            if (bid != null) {
+                val block = article.blocks[bid] as? TextBlock
+                if (block != null && block.text.isNotEmpty()) {
+                    val off = pos.offsetInBlock.coerceIn(0, block.text.length - 1)
+                    return TextStyleOps.styleAt(block, off)
+                }
+            }
+        }
+        val pos = caret
+        val bid = pos?.blockId
+        if (bid != null) {
+            val block = article.blocks[bid] as? TextBlock
+            if (block != null && block.text.isNotEmpty()) {
+                val off = pos.offsetInBlock.coerceIn(0, block.text.length - 1)
+                return TextStyleOps.styleAt(block, off)
+            }
+        }
+        return TextStyle()
+    }
+
+    /** 对当前选区应用样式变换（加粗、字号、颜色、引用、纸底等共用入口）。 */
+    fun applyTextStyle(transform: (TextStyle) -> TextStyle): Boolean {
+        val ranges = selectedTextRanges()
+        if (ranges.isEmpty()) return false
+        pushUndo()
+        val newBlocks = LinkedHashMap(article.blocks)
+        for (r in ranges) {
+            val block = newBlocks[r.blockId] as? TextBlock ?: continue
+            newBlocks[r.blockId] = TextStyleOps.applyStyleRange(block, r.start, r.end, transform)
+        }
+        article = article.copy(blocks = newBlocks)
+        return true
+    }
+
+    /** 删除当前选区（文字与中间媒体）；可跨文字流/跨媒体，撤销一次恢复。 */
+    fun deleteSelection(): Boolean {
+        if (!hasSelection()) return false
+        pushUndo()
+        val ok = deleteSelectionInternal()
+        if (!ok) {
+            undoStack.removeLastOrNull()
+            return false
+        }
+        return true
     }
 
     /** 输入文字（含换行符）。空区域/虚拟行会先物化对应文字流里的块和前导空行。 */
     fun insertText(text: String, page: PageLayoutResult? = null): Boolean {
+        if (text.isEmpty()) return false
+        if (hasSelection()) {
+            pushUndo()
+            if (!deleteSelectionInternal()) {
+                undoStack.removeLastOrNull()
+                return false
+            }
+            return insertTextInternal(text, page, push = false)
+        }
+        return insertTextInternal(text, page, push = true)
+    }
+
+    private fun insertTextInternal(text: String, page: PageLayoutResult?, push: Boolean): Boolean {
         if (text.isEmpty()) return false
         if (caret == null) {
             val first = article.streams.firstOrNull { it.pageIndex == pageIndex } ?: return false
@@ -134,7 +264,7 @@ class EditorSession(
             val leadingText = "\n".repeat(leading)
             val blockText = leadingText + text
             val block = TextBlock(newId, blockText)
-            pushUndo()
+            if (push) pushUndo()
             val newBlocks = LinkedHashMap(article.blocks)
             newBlocks[newId] = block
             val newStreams = article.streams.map {
@@ -162,7 +292,7 @@ class EditorSession(
             spans = shiftSpansInsert(block.spans, at, text.length),
             objects = shiftObjectsInsert(block.objects, at, text.length)
         )
-        pushUndo()
+        if (push) pushUndo()
         replaceBlock(newBlock)
         caret = pos.copy(
             offsetInBlock = at + text.length,
@@ -177,6 +307,7 @@ class EditorSession(
 
     /** 退格：删除光标前字符；在文字块开头则与同一文字流的上一个文字块合并。保留光标删媒体的规则，媒体删除由后续命令层处理。 */
     fun deleteBackward(count: Int = 1): Boolean {
+        if (hasSelection()) return deleteSelection()
         val pos = caret ?: return false
         val bid = pos.blockId ?: return false
         val block = article.blocks[bid] as? TextBlock ?: return false
@@ -252,6 +383,7 @@ class EditorSession(
 
     /** 向前删除（Delete 键）：删光标后字符；块尾则吞并同一文字流下一个文字块。 */
     fun deleteForward(count: Int = 1): Boolean {
+        if (hasSelection()) return deleteSelection()
         val pos = caret ?: return false
         val bid = pos.blockId ?: return false
         val block = article.blocks[bid] as? TextBlock ?: return false
@@ -305,6 +437,80 @@ class EditorSession(
         val newOrder = article.logicalOrder.filter { it != nextId }
         article = article.copy(blocks = newBlocks, streams = newStreams, logicalOrder = newOrder)
         caret = pos.copy(offsetInBlock = block.text.length, rowHint = -1)
+        return true
+    }
+
+    /** 内部删除选区（不自己入栈，由公开入口统一 pushUndo）。 */
+    private fun deleteSelectionInternal(): Boolean {
+        val anchor = selectionAnchor ?: return false
+        val focus = caret ?: return false
+        if (!SelectionMath.hasSelection(article, anchor, focus)) return false
+        val ordered = SelectionMath.ordered(article, anchor, focus) ?: return false
+        val (a, b) = ordered
+        val ab = a.blockId ?: return false
+        val bb = b.blockId ?: return false
+        val startBlock = article.blocks[ab] as? TextBlock ?: return false
+        val endBlock = article.blocks[bb] as? TextBlock ?: return false
+        val startOff = a.offsetInBlock.coerceIn(0, startBlock.text.length)
+        val endOff = b.offsetInBlock.coerceIn(0, endBlock.text.length)
+
+        if (ab == bb) {
+            if (endOff <= startOff) return false
+            val newText = startBlock.text.removeRange(startOff, endOff)
+            val newBlock = startBlock.copy(
+                text = newText,
+                spans = shiftSpansDelete(startBlock.spans, startOff, endOff),
+                objects = shiftObjectsDelete(startBlock.objects, startOff, endOff)
+            )
+            replaceBlock(newBlock)
+            caret = CaretPosition(
+                pageIndex = pageIndex,
+                streamId = a.streamId,
+                blockId = ab,
+                offsetInBlock = startOff,
+                affinity = CaretAffinity.DOWNSTREAM,
+                rowHint = -1
+            )
+            selectionAnchor = null
+            selectedMedia = null
+            return true
+        }
+
+        val startStream = article.streams.firstOrNull { ab in it.blockIds } ?: return false
+        val order = article.logicalOrder
+        val ai = order.indexOf(ab)
+        val bi = order.indexOf(bb)
+        if (ai < 0 || bi < 0 || ai >= bi) return false
+        val removeIds = order.subList(ai + 1, bi + 1).toSet()
+
+        val prefix = TextStyleOps.clipPrefix(startBlock, startOff)
+        val suffix = TextStyleOps.clipSuffix(endBlock, endOff)
+        val merged = TextStyleOps.concatWithShift(prefix, suffix)
+        val newBlocks = LinkedHashMap(article.blocks)
+        newBlocks[ab] = merged
+        for (id in removeIds) newBlocks.remove(id)
+        val newPlacements = LinkedHashMap(article.mediaPlacements)
+        for (id in removeIds) newPlacements.remove(id)
+        val newOrder = order.filter { it !in removeIds }
+        val newStreams = article.streams.map { st ->
+            st.copy(blockIds = st.blockIds.filter { id -> id !in removeIds })
+        }
+        article = article.copy(
+            blocks = newBlocks,
+            logicalOrder = newOrder,
+            streams = newStreams,
+            mediaPlacements = newPlacements
+        )
+        caret = CaretPosition(
+            pageIndex = pageIndex,
+            streamId = startStream.id,
+            blockId = ab,
+            offsetInBlock = prefix.text.length,
+            affinity = CaretAffinity.DOWNSTREAM,
+            rowHint = -1
+        )
+        selectionAnchor = null
+        selectedMedia = null
         return true
     }
 
