@@ -264,6 +264,14 @@ class MainActivity : AppCompatActivity() {
     private var wallPanHideRunnable: Runnable? = null
     private var wallSliderDragging = false
     private var updatingWallSlider = false
+    private var audioLinkOverlay: AudioLinkOverlay? = null
+    private var audioBtnGestureActive = false
+    private var audioBtnGestureDragging = false
+    private var audioBtnDownX = 0f
+    private var audioBtnDownY = 0f
+    private var audioBtnGestureTargetId = -1L
+    private var audioBtnAnchorX = 0f
+    private var audioBtnAnchorY = 0f
 
     private fun withAlpha(c: Int, a: Int): Int =
         (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
@@ -672,6 +680,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 首页当前页的氛围音频：全局播放器持续播放；只有切到配置了另一条氛围音乐的页面才切换，当前页没有氛围音乐不打断。 */
     private fun refreshHomeAmbient() {
+        val oldPath = homeAmbientConfig.path
         val key = AmbientAudioStore.homeKey(Settings.currentPage())
         homeAmbientKey = key
         var cfg = AmbientAudioStore.loadKey(this, key)
@@ -682,12 +691,19 @@ class MainActivity : AppCompatActivity() {
             AmbientAudioStore.saveKey(this, key, cfg)
         }
         homeAmbientConfig = cfg
-        if (!exists) return
+        if (!exists) {
+            // 当前页的氛围音乐被移除/文件丢失：把之前那首停掉，不能“移除后还在响”
+            if (oldPath.isNotEmpty()) AmbientAudioController.stopIfPath(oldPath)
+            updateWallAudioButton()
+            return
+        }
         if (!cfg.enabled) {
-            AmbientAudioController.pause()
+            if (AmbientAudioController.currentPath() == cfg.path) AmbientAudioController.pause()
+            updateWallAudioButton()
             return
         }
         AmbientAudioController.play(cfg.path, cfg.volumePct)
+        updateWallAudioButton()
     }
 
     private fun muteCardAudioByBlankTap() {
@@ -715,6 +731,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // 右下角声音按钮：Activity 级直接接管，保证点击/按住拖到卡片都可靠，不被画布代理抢走
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (hitsWallAudioButton(ev.rawX, ev.rawY)) {
+                startAudioButtonGesture(ev.rawX, ev.rawY)
+                return true
+            }
+        }
+        if (audioBtnGestureActive) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> updateAudioButtonGesture(ev.rawX, ev.rawY)
+                MotionEvent.ACTION_UP -> finishAudioButtonGesture(ev.rawX, ev.rawY, cancelled = false)
+                MotionEvent.ACTION_CANCEL -> finishAudioButtonGesture(ev.rawX, ev.rawY, cancelled = true)
+                else -> {}
+            }
+            return true
+        }
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             uiOverlayGesture = hitsUiEditOverlay(ev.rawX, ev.rawY) ||
                 hitsWallPanSlider(ev.rawX, ev.rawY)
@@ -941,7 +973,7 @@ class MainActivity : AppCompatActivity() {
     private fun showWallControlsOnTap() {
         if (uiOverlayGesture || searchMode || dragGhost != null) return
         val hasPan = wallExtraX > dp(2f).toFloat()
-        val hasAudio = cardVideos.values.any { it.kind == "video" && it.visible } || hasHomeAmbient()
+        val hasAudio = cardVideos.values.any { it.kind == "video" } || hasHomeAmbient()
         if (!hasPan && !hasAudio) return
         cancelWallSliderHide()
         updateWallPanSliderPos()
@@ -957,8 +989,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateWallAudioButton() {
         val icon = wallAudioIcon ?: return
-        val audible = if (hasHomeAmbient()) homeAmbientConfig.enabled
-        else activeCardAudioId > 0 && !cardAudioMutedByBlank
+        val ambientAudible = hasHomeAmbient() && homeAmbientConfig.enabled &&
+            AmbientAudioController.currentPath() == homeAmbientConfig.path &&
+            AmbientAudioController.isWanted()
+        val cardAudible = activeCardAudioId > 0 && !cardAudioMutedByBlank
+        val audible = ambientAudible || cardAudible
         wallAudioBadge?.visibility = if (audible) View.GONE else View.VISIBLE
         icon.alpha = if (audible) 1f else 0.55f
         val style = try { Settings.homeAudioIconStyle() } catch (_: Throwable) { "a4" }
@@ -993,13 +1028,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleCardAudioFromWallButton() {
         if (hasHomeAmbient()) {
-            val cfg = homeAmbientConfig.copy(enabled = !homeAmbientConfig.enabled)
-            homeAmbientConfig = cfg
-            AmbientAudioStore.saveKey(this, homeAmbientKey, cfg)
-            if (!cfg.enabled) {
+            val cfg = homeAmbientConfig
+            val exists = java.io.File(cfg.path).exists()
+            val ambientAudible = exists && cfg.enabled &&
+                AmbientAudioController.currentPath() == cfg.path && AmbientAudioController.isWanted()
+            if (ambientAudible) {
+                val off = cfg.copy(enabled = false)
+                homeAmbientConfig = off
+                AmbientAudioStore.saveKey(this, homeAmbientKey, off)
                 AmbientAudioController.pause()
-            } else {
-                AmbientAudioController.play(cfg.path, cfg.volumePct)
+            } else if (exists) {
+                val on = cfg.copy(enabled = true)
+                homeAmbientConfig = on
+                AmbientAudioStore.saveKey(this, homeAmbientKey, on)
+                AmbientAudioController.play(on.path, on.volumePct)
+                // 氛围音乐出声时，首页卡片视频全部静音，避免两路音乐叠在一起
+                activeCardAudioId = -1L
+                cardAudioMutedByBlank = true
+                syncCardVideoVolumes()
             }
             updateWallAudioButton()
             cancelWallSliderHide()
@@ -1012,6 +1058,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             if (!tryUnmuteCardByVolumeUp()) {
                 val visibleVid = cardVideos.entries.firstOrNull { it.value.kind == "video" && it.value.visible }
+                    ?: cardVideos.entries.firstOrNull {
+                        it.value.kind == "video" && it.value.block.visibility == View.VISIBLE
+                    }
                 if (visibleVid != null) {
                     activeCardAudioId = visibleVid.key
                     cardAudioMutedByBlank = false
@@ -1022,6 +1071,134 @@ class MainActivity : AppCompatActivity() {
         updateWallAudioButton()
         cancelWallSliderHide()
         scheduleWallSliderHide()
+    }
+
+    private fun hitsWallAudioButton(rawX: Float, rawY: Float): Boolean {
+        val b = wallAudioBtn ?: return false
+        if (b.visibility != View.VISIBLE) return false
+        val l = IntArray(2)
+        b.getLocationOnScreen(l)
+        val pad = dp(8f).toFloat()
+        return rawX >= l[0] - pad && rawX <= l[0] + b.width + pad &&
+            rawY >= l[1] - pad && rawY <= l[1] + b.height + pad
+    }
+
+    private fun audioBtnAnchorInOverlay(): Pair<Float, Float> {
+        val b = wallAudioBtn
+        val ov = audioLinkOverlay
+        if (b == null || ov == null) return Pair(0f, 0f)
+        val bl = IntArray(2); val ol = IntArray(2)
+        b.getLocationOnScreen(bl)
+        ov.getLocationOnScreen(ol)
+        return Pair(bl[0] + b.width / 2f - ol[0], bl[1] + b.height / 2f - ol[1])
+    }
+
+    private fun blockScreenRect(v: View): android.graphics.RectF {
+        val l = IntArray(2)
+        v.getLocationOnScreen(l)
+        val sx = (v.scaleX * canvasScale).coerceAtLeast(0.01f)
+        val sy = (v.scaleY * canvasScale).coerceAtLeast(0.01f)
+        return android.graphics.RectF(
+            l[0].toFloat(), l[1].toFloat(),
+            l[0] + v.width * sx, l[1] + v.height * sy
+        )
+    }
+
+    /** 手指下的卡片封面视频目标；没有封面视频的卡片/文件夹不算目标。 */
+    private fun findCardVideoTargetAt(rawX: Float, rawY: Float): Long {
+        val v = findBlockAtScreen(rawX, rawY) ?: return -1L
+        val id = (v.tag as? Long) ?: v.tag?.toString()?.toLongOrNull() ?: return -1L
+        val h = cardVideos[id] ?: return -1L
+        if (h.kind != "video" || h.block !== v || v.visibility != View.VISIBLE) return -1L
+        return id
+    }
+
+    private fun startAudioButtonGesture(rawX: Float, rawY: Float) {
+        audioBtnGestureActive = true
+        audioBtnGestureDragging = false
+        audioBtnGestureTargetId = -1L
+        audioBtnDownX = rawX
+        audioBtnDownY = rawY
+        uiOverlayGesture = true
+        cancelWallSliderHide()
+        val (ax, ay) = audioBtnAnchorInOverlay()
+        audioBtnAnchorX = ax
+        audioBtnAnchorY = ay
+        wallAudioBtn?.animate()?.scaleX(1.08f)?.scaleY(1.08f)?.setDuration(80)?.start()
+    }
+
+    private fun updateAudioButtonGesture(rawX: Float, rawY: Float) {
+        if (!audioBtnGestureDragging) {
+            val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+            if (kotlin.math.hypot((rawX - audioBtnDownX).toDouble(), (rawY - audioBtnDownY).toDouble()).toFloat() < slop) return
+            audioBtnGestureDragging = true
+            audioLinkOverlay?.begin(audioBtnAnchorX, audioBtnAnchorY)
+        }
+        val ov = audioLinkOverlay ?: return
+        val ol = IntArray(2)
+        ov.getLocationOnScreen(ol)
+        val targetId = findCardVideoTargetAt(rawX, rawY)
+        if (targetId != audioBtnGestureTargetId) {
+            audioBtnGestureTargetId = targetId
+            if (targetId > 0) wallAudioBtn?.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        val rect = if (targetId > 0) {
+            cardVideos[targetId]?.block?.let { blockScreenRect(it) }?.also {
+                it.offset(-ol[0].toFloat(), -ol[1].toFloat())
+            }
+        } else null
+        ov.update(rawX - ol[0], rawY - ol[1], rect)
+    }
+
+    private fun finishAudioButtonGesture(rawX: Float, rawY: Float, cancelled: Boolean) {
+        val wasDragging = audioBtnGestureDragging
+        val targetId = audioBtnGestureTargetId
+        audioBtnGestureActive = false
+        audioBtnGestureDragging = false
+        audioBtnGestureTargetId = -1L
+        uiOverlayGesture = false
+        audioLinkOverlay?.finish()
+        wallAudioBtn?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(80)?.start()
+        if (!cancelled) {
+            if (wasDragging) {
+                if (targetId > 0) toggleCardAudioForCard(targetId)
+            } else {
+                toggleCardAudioFromWallButton()
+            }
+        }
+        cancelWallSliderHide()
+        scheduleWallSliderHide()
+    }
+
+    private fun toggleCardAudioForCard(id: Long) {
+        val h = cardVideos[id] ?: return
+        if (h.kind != "video") return
+        if (!h.visible) {
+            h.visible = true
+            startCardVideo(h)
+        }
+        val audible = activeCardAudioId == id && !cardAudioMutedByBlank
+        if (audible) {
+            lastAudibleCardId = id
+            activeCardAudioId = -1L
+            cardAudioMutedByBlank = true
+            syncCardVideoVolumes()
+            if (hasHomeAmbient() && homeAmbientConfig.enabled) {
+                AmbientAudioController.play(homeAmbientConfig.path, homeAmbientConfig.volumePct)
+            }
+            Toast.makeText(this, "已静音该卡片的封面声音", Toast.LENGTH_SHORT).show()
+        } else {
+            if (hasHomeAmbient() && AmbientAudioController.currentPath() == homeAmbientConfig.path) {
+                AmbientAudioController.pause()
+            }
+            lastAudibleCardId = id
+            activeCardAudioId = id
+            cardAudioMutedByBlank = false
+            syncCardVideoVolumes()
+            val title = Repo.byId(id)?.title?.trim().orEmpty().ifEmpty { "卡片" }
+            Toast.makeText(this, "「" + title + "」封面声音已开启", Toast.LENGTH_SHORT).show()
+        }
+        updateWallAudioButton()
     }
 
     // ── 壁纸边缘长按后临时出现的底部快捷滑条（细、半透明、自动消失） ──
@@ -1122,6 +1299,12 @@ class MainActivity : AppCompatActivity() {
             bottomMargin = dp(132f)
         })
         wallAudioBtn = audioBtn
+        val linkOverlay = AudioLinkOverlay(this)
+        linkOverlay.elevation = dp(40f).toFloat()
+        root.addView(linkOverlay, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        audioLinkOverlay = linkOverlay
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateWallPanSliderPos()
         }

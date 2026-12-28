@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.sideroca.shinian.editor.audio.AmbientAudioController
 import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import com.sideroca.shinian.editor.audio.AmbientConfig
 import java.io.File
@@ -35,13 +36,19 @@ class LookActivity : AppCompatActivity() {
     private var pageId: Long = -1L
     private var pageTarget = "page"
     private var homeAmbientState: TextView? = null
+    private var homeAmbientDialogRefresh: (() -> Unit)? = null
     private val pickHomeAmbient = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null && pageId > 0) {
             val key = AmbientAudioStore.homeKey(pageId)
+            val oldPath = AmbientAudioStore.loadKey(this, key).path
             val cfg = AmbientAudioStore.importAudioKey(this, key, uri)
             if (cfg != null) {
+                if (oldPath.isNotEmpty() && oldPath != cfg.path) AmbientAudioController.stopIfPath(oldPath)
+                if (cfg.enabled) AmbientAudioController.play(cfg.path, cfg.volumePct)
+                else AmbientAudioController.stopIfPath(cfg.path)
                 toast("首页氛围音乐已设置")
                 updateHomeAmbientState()
+                homeAmbientDialogRefresh?.invoke()
             } else toast("音频读取失败")
         }
     }
@@ -604,10 +611,6 @@ class LookActivity : AppCompatActivity() {
             textSize = 13f
             setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
         }
-        fun refresh() {
-            status.text = if (cfg.path.isBlank()) "当前：未设置（不在首页显示任何媒体块，只播放声音）"
-            else "当前：${File(cfg.path).name} · ${if (cfg.enabled) "开启" else "关闭"} · 音量 ${cfg.volumePct}%"
-        }
         val volLabel = TextView(this).apply {
             textSize = 13f
             setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
@@ -616,12 +619,33 @@ class LookActivity : AppCompatActivity() {
         val volBar = android.widget.SeekBar(this).apply {
             max = 100; progress = cfg.volumePct
         }
+        lateinit var toggleBtn: TextView
+        fun refresh() {
+            val exists = cfg.path.isNotBlank() && File(cfg.path).exists()
+            status.text = when {
+                cfg.path.isBlank() -> "当前：未设置（不在首页显示任何媒体块，只播放声音）"
+                !exists -> "当前：文件缺失 · ${File(cfg.path).name}"
+                else -> "当前：${File(cfg.path).name} · ${if (cfg.enabled) "开启" else "关闭"} · 音量 ${cfg.volumePct}%"
+            }
+            toggleBtn.text = if (cfg.enabled) "暂停" else "启用"
+            toggleBtn.isEnabled = exists
+            toggleBtn.alpha = if (exists) 1f else 0.45f
+        }
+        fun reload() {
+            cfg = AmbientAudioStore.loadKey(this, key)
+            volBar.progress = cfg.volumePct
+            volLabel.text = "音量 · ${cfg.volumePct}%"
+            refresh()
+            updateHomeAmbientState()
+        }
         volBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 cfg = cfg.copy(volumePct = progress)
                 volLabel.text = "音量 · $progress%"
                 AmbientAudioStore.saveKey(this@LookActivity, key, cfg)
+                if (AmbientAudioController.currentPath() == cfg.path) AmbientAudioController.setVolume(progress)
+                refresh()
             }
             override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
             override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
@@ -638,19 +662,29 @@ class LookActivity : AppCompatActivity() {
             isClickable = true
             setOnClickListener { run() }
         }
-        row.addView(b(if (cfg.enabled) "暂停" else "启用") {
+        toggleBtn = b(if (cfg.enabled) "暂停" else "启用") {
+            val exists = cfg.path.isNotBlank() && File(cfg.path).exists()
+            if (!exists) return@b
             cfg = cfg.copy(enabled = !cfg.enabled)
-            AmbientAudioStore.saveKey(this, key, cfg)
-            refresh(); updateHomeAmbientState()
-        })
+            AmbientAudioStore.saveKey(this@LookActivity, key, cfg)
+            if (cfg.enabled) {
+                AmbientAudioController.play(cfg.path, cfg.volumePct)
+            } else if (AmbientAudioController.currentPath() == cfg.path) {
+                AmbientAudioController.pause()
+            }
+            refresh()
+            updateHomeAmbientState()
+        }
+        row.addView(toggleBtn)
         row.addView(b("选择音频…") {
             pickHomeAmbient.launch("audio/*")
-            refresh()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         row.addView(b("移除") {
-            AmbientAudioStore.clearKey(this, key)
+            val oldPath = cfg.path
+            AmbientAudioStore.clearKey(this@LookActivity, key)
+            if (oldPath.isNotEmpty()) AmbientAudioController.stopIfPath(oldPath)
             cfg = AmbientConfig()
-            refresh(); updateHomeAmbientState()
+            reload()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
         box.addView(TextView(this).apply {
@@ -660,11 +694,17 @@ class LookActivity : AppCompatActivity() {
             setPadding(0, dp(8f), 0, 0)
         })
         refresh()
-        AlertDialog.Builder(this)
+        val dlg = AlertDialog.Builder(this)
             .setTitle("首页氛围音乐（当前页）")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("完成") { _, _ -> updateHomeAmbientState() }
-            .show()
+            .create()
+        dlg.setOnDismissListener {
+            homeAmbientDialogRefresh = null
+            updateHomeAmbientState()
+        }
+        homeAmbientDialogRefresh = { reload() }
+        dlg.show()
     }
 
     private fun testDummyHomeAmbientEntryUnused() {}

@@ -1,7 +1,7 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-29 B41）
+# 拾念 · AI 交接（当前状态 / 2026-12-29 B42）
 
-> 仓库 `/workspace/Shinian`；B41 / 2.6.4，versionCode 205；当前 HEAD `dd24ecc`，已 push 到 `git@github.com:Sideroca/Shinian.git`（main），工作区干净。
-> 最新 APK：`/workspace/拾念-B41.apk`（21,849,976 bytes，MD5 `19a09ce825cbbb818ca5686dca0cf4b4`）；下载 `http://127.0.0.1:8787/拾念-B41.apk`（serve_dl_once 常驻）。
+> 仓库 `/workspace/Shinian`；B42 / 2.6.5，versionCode 206，已 push 到 `git@github.com:Sideroca/Shinian.git`（main），工作区干净。
+> 最新 APK：`/workspace/拾念-B42.apk`；下载 `http://127.0.0.1:8787/拾念-B42.apk`（serve_dl_once 常驻）。
 > 云端：GitHub Actions `.github/workflows/android.yml` 自动构建 debug APK（artifact `shinian-debug-apk`；4 核 Xeon 6975P-C/15GiB，缓存命中 Build ~14s）。Codespace `shinian-build-pvrvr99gpw5hrrqw`（4 核/15GiB，Debian bookworm + JDK17 + SDK35 + build-tools 34/35 + Gradle8.9 + sshd feature；`.devcontainer/` 在仓库）。用 `gh codespace ssh -c <name> -- 'cd /workspaces/Shinian && gradle :app:assembleDebug --console=plain'`；本机 `gradle` 慢（2–4 分钟），优先云端。AGP 默认要 build-tools 34.0.0，不能只装 35。
 > **子代理/会话纪律**：AI 助手只可 `stop` 子代理，**禁止 rm/delete 子代理会话**，删除只能由用户操作；子代理 ≤2 同时，优先复用旧会话，不要通读全代码。消息总线规则见 `/workspace/工作区信息/05-子代理与消息总线.md`、`/workspace/rikkahub-子代理/README.md`。
 > **用户偏好**：中文；称 AI「小鲸鱼」；禁用「铁律」；用户是唯一使用者，自用本地离线、无账号/云同步、不因 APK 体积削弱功能、三键导航；交互以点击位置最高优先；不要频繁打包（但需要发 APK 时用户会明确要）；老笔记原文绝不能丢；不维护新旧两套长期编辑器；不要在必然删除的旧分支堆功能；UI/按钮/图标/位置/音乐/主题尽量设置里自由改；不降分辨率/不降效果；不调用其他模型 API、不用本地小模型（可做纯静态工具）。
@@ -28,7 +28,7 @@
 - **B38（2.6.1）**：修复首页卡片长按/拖动后视频封面停播、切后台回来封面消失——根因 `beginDragNote` 调 `makeNoteBlock` 生成幽灵时替换全局 `cardVideos[noteId]` 并释放原视频会话；幽灵改为 `registerVideo=false` 仅静态首帧缓存，不碰播放器；拖动结束/取消 `refreshCardVideos()`。
 - **B39（2.6.2）**：修复封面视频取景框是竖屏长条/矩形的问题：新增 `HomeCardSpec`（150×138 / 圆角 12dp / roundrect），`VideoCropActivity` 支持 `shape`/`radiusDp`，`ShapePreviewLayout` 按卡片真实形状裁切框；独立封面/内部视频封面取景用卡片比例形状，笔记背景视频取景用屏幕矩形；新增 `Settings.noteCardVideoCropX/Y/Z`（内部视频作卡片封面的独立取景，默认回退 noteDynCrop）；首页快捷面板/外观卡片都可调封面取景；`HomeCardSpec` 是当前卡片形状唯一规格（未来自定义卡片形状改这里/调用方传入）。
 - **B40（2.6.3）**：修首页设置图片背景后卡死 5–6 秒：`CropActivity.confirm` 的缩放/PNG 压缩移到后台线程（显示“保存中…”+禁用完成按钮，完成后主线程 setResult/finish），`LookBar` 预览解码限制 1200px，`Settings.decode` 加 2 项 LRU 位图缓存（按 path/maxDim/length/mtime key），避免 UI 线程长时间阻塞。
-- **B41（2.6.4）**：`LookActivity`（首页“外观”/设置页）标题栏下新增设置搜索栏；`SettingsSearchIndex` 索引主页面全部条目+子页面重点项（卡片浓度、卡片翻转、光标、音效、黑洞、视频声音热区、同时播放/有声上限、首页声音图标、底栏位置、行距/媒体距离、主题/色槽/按钮图片、文件夹形状、备份/回收站/日志、实验室等），支持子串包含匹配、空格分词（多词 AND）、英文不区分大小写；本页结果点击收起搜索滚动+高亮（如“卡片浓度”定位到 LookBar 滑杆），子页结果打开对应 Activity 并通过 `settings_search_query` 在 `App` 生命周期回调里自动滚动高亮；尚未支持拼音/错字纠错。
+- **B42（2.6.5）**：修首页氛围音乐控制无反应（LookActivity 对话框选音频后刷新/按钮文案/启用状态/音量即时应用；移除/暂停真正停止 AmbientAudioController；MainActivity refreshHomeAmbient 移除后 stopIfPath）；右下角声音按钮改 Activity 级触摸直管（不再被画布代理吞事件），无氛围音乐也可控制卡片封面视频声音；新增按住并拖到卡片：银白连线（AudioLinkOverlay）+目标卡片描边+触感，松手切换该卡片封面音频，无氛围时按钮点击仍可一键静音/恢复。\n- **B41（2.6.4）**：`LookActivity`（首页“外观”/设置页）标题栏下新增设置搜索栏；`SettingsSearchIndex` 索引主页面全部条目+子页面重点项（卡片浓度、卡片翻转、光标、音效、黑洞、视频声音热区、同时播放/有声上限、首页声音图标、底栏位置、行距/媒体距离、主题/色槽/按钮图片、文件夹形状、备份/回收站/日志、实验室等），支持子串包含匹配、空格分词（多词 AND）、英文不区分大小写；本页结果点击收起搜索滚动+高亮（如“卡片浓度”定位到 LookBar 滑杆），子页结果打开对应 Activity 并通过 `settings_search_query` 在 `App` 生命周期回调里自动滚动高亮；尚未支持拼音/错字纠错。
 - **代码体检工具**：`tools/metrics.py`（行数/最大文件/包依赖/fan-in-out/循环依赖/公共 API/提交改动面）、`tools/code_map.py`（文件卡片/反向依赖/--impact 传递影响/--json）；当前约 61,500 主 Kotlin 行、6,232 测试行、3,490 XML；旧编辑器相关文件仍有约 1.6 万行。
 - **全量单测**：251 tests，除 4 个 `SmokeTest` Robolectric SQLite 环境失败（Illegal connection pointer，非业务）外通过；`CardFlipViewTest` 过期断言已修复。
 
