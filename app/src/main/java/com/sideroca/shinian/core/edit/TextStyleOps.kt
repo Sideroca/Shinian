@@ -82,6 +82,49 @@ object TextStyleOps {
         return block.copy(text = block.text.substring(st), spans = spans, objects = objects)
     }
 
+    /** 按多个删除区间（原始偏移）批量删字，样式/对象跟着平移；区间可乱序。 */
+    fun deleteRanges(block: TextBlock, ranges: List<IntRange>): TextBlock {
+        if (ranges.isEmpty()) return block
+        var text = block.text
+        var spans = block.spans
+        var objects = block.objects
+        for (r in ranges.sortedByDescending { it.first }) {
+            val s = r.first.coerceIn(0, text.length)
+            val e = (r.last + 1).coerceIn(s, text.length)
+            if (e <= s) continue
+            val len = e - s
+            spans = spans.mapNotNull { sp ->
+                if (sp.end <= s) sp
+                else if (sp.start >= e) sp.copy(start = sp.start - len, end = sp.end - len)
+                else {
+                    val ns = if (sp.start >= e) sp.start - len else minOf(sp.start, s)
+                    val ne = when {
+                        sp.end >= e -> sp.end - len
+                        sp.end <= s -> sp.end
+                        else -> s
+                    }
+                    sp.copy(start = ns.coerceAtLeast(0), end = ne.coerceAtLeast(0))
+                        .takeIf { it.end > it.start }
+                }
+            }
+            objects = objects.mapNotNull { o ->
+                if (o.end <= s) o
+                else if (o.start >= e) o.copy(start = o.start - len, end = o.end - len)
+                else {
+                    val ns = if (o.start >= e) o.start - len else minOf(o.start, s)
+                    val ne = when {
+                        o.end >= e -> o.end - len
+                        o.end <= s -> o.end
+                        else -> s
+                    }
+                    if (ne > ns) o.copy(start = ns, end = ne) else null
+                }
+            }
+            text = text.removeRange(s, e)
+        }
+        return block.copy(text = text, spans = spans, objects = objects)
+    }
+
     /** 把后缀块拼到前缀块后面（跨块删除时合并两端）。 */
     fun concatWithShift(prefix: TextBlock, suffix: TextBlock): TextBlock {
         val base = prefix.text.length

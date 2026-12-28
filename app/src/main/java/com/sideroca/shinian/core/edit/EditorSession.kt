@@ -719,6 +719,119 @@ class EditorSession(
         return insertInlineObject("fold", payload, width, ascent, descent, '\uE000', page)
     }
 
+    /** 文本清理：有选区就清理选区内，无选区清理所有文字块；样式/对象跟着平移。 */
+    fun applyTextCleanup(mode: TextCleanupMode): Boolean {
+        val selected = selectedTextRanges()
+        val targets: List<Pair<BlockId, IntRange>> = if (selected.isNotEmpty()) {
+            selected.map { it.blockId to (it.start until it.end) }
+        } else {
+            article.logicalOrder.mapNotNull { id ->
+                val b = article.blocks[id] as? TextBlock ?: return@mapNotNull null
+                if (b.text.isEmpty()) null else id to (0 until b.text.length)
+            }
+        }
+        if (targets.isEmpty()) return false
+        val newBlocks = LinkedHashMap(article.blocks)
+        var changed = false
+        for ((id, range) in targets) {
+            val b = newBlocks[id] as? TextBlock ?: continue
+            val del = TextCleanup.rangesForBlock(b, range.first, range.last + 1, mode)
+            if (del.isEmpty()) continue
+            newBlocks[id] = TextStyleOps.deleteRanges(b, del)
+            changed = true
+        }
+        if (!changed) return false
+        pushUndo()
+        article = article.copy(blocks = newBlocks)
+        selectionAnchor = null
+        if (caret?.blockId != null) {
+            val cb = newBlocks[caret!!.blockId] as? TextBlock
+            if (cb != null) {
+                caret = caret!!.copy(
+                    offsetInBlock = caret!!.offsetInBlock.coerceIn(0, cb.text.length),
+                    rowHint = -1
+                )
+            }
+        }
+        return true
+    }
+
+    /** 段首缩进：在非空段落开头插入全角空格（已有缩进的跳过），作用域为选区或全文。 */
+    fun indentParagraphs(indentText: String = "\u3000\u3000"): Boolean {
+        if (indentText.isEmpty()) return false
+        val selected = selectedTextRanges()
+        val targetIds: Set<BlockId> = if (selected.isNotEmpty()) selected.map { it.blockId }.toSet()
+        else article.logicalOrder.filter { article.blocks[it] is TextBlock }.toSet()
+        if (targetIds.isEmpty()) return false
+        val newBlocks = LinkedHashMap(article.blocks)
+        var changed = false
+        for (id in targetIds) {
+            val b = newBlocks[id] as? TextBlock ?: continue
+            if (b.text.isEmpty()) continue
+            val lines = b.text.split('\n')
+            // 用偏移定位每段起点；按段从后往前插入，避免偏移失效
+            val starts = ArrayList<Int>()
+            var pos = 0
+            for (i in lines.indices) {
+                starts.add(pos)
+                pos += lines[i].length + 1
+            }
+            val insertAt = ArrayList<Int>()
+            for (i in lines.indices) {
+                val line = lines[i]
+                if (line.isEmpty()) continue
+                val st = starts[i]
+                if (st < b.text.length && (b.text[st] == '\u3000' || b.text[st] == ' ')) continue
+                // 选区过滤：只缩进与选区相交的段
+                if (selected.isNotEmpty()) {
+                    val selRanges = selected.filter { it.blockId == id }
+                    val lineEnd = st + line.length
+                    if (selRanges.none { it.start < lineEnd && it.end > st }) continue
+                }
+                if (line.all { it.isWhitespace() }) continue
+                insertAt.add(st)
+            }
+            if (insertAt.isEmpty()) continue
+            var text = b.text
+            var spans = b.spans
+            var objs = b.objects
+            for (st in insertAt.sortedDescending()) {
+                val len = indentText.length
+                spans = spans.map { sp ->
+                    when {
+                        sp.end <= st -> sp
+                        sp.start >= st -> sp.copy(start = sp.start + len, end = sp.end + len)
+                        else -> sp.copy(end = sp.end + len)
+                    }
+                }
+                objs = objs.map { o ->
+                    when {
+                        o.end <= st -> o
+                        o.start >= st -> o.copy(start = o.start + len, end = o.end + len)
+                        else -> o.copy(end = o.end + len)
+                    }
+                }
+                text = text.substring(0, st) + indentText + text.substring(st)
+            }
+            newBlocks[id] = b.copy(text = text, spans = spans, objects = objs)
+            changed = true
+        }
+        if (!changed) return false
+        pushUndo()
+        article = article.copy(blocks = newBlocks)
+        selectionAnchor = null
+        if (caret?.blockId != null) {
+            val cb = newBlocks[caret!!.blockId] as? TextBlock
+            if (cb != null) {
+                caret = caret!!.copy(
+                    offsetInBlock = caret!!.offsetInBlock.coerceIn(0, cb.text.length),
+                    rowHint = -1
+                )
+            }
+        }
+        return true
+    }
+
     /** 修改媒体空间数据（移动/缩放/旋转/形状）；保持编号与逻辑顺序不变，撤销可恢复。 */
     fun updateMediaPlacement(
         blockId: BlockId,

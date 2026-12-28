@@ -37,6 +37,7 @@ import com.sideroca.shinian.R
 import com.sideroca.shinian.Repo
 import com.sideroca.shinian.core.data.ArticleCodec
 import com.sideroca.shinian.core.data.LegacyRichTextMigration
+import com.sideroca.shinian.core.edit.TextCleanupMode
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
@@ -279,8 +280,32 @@ class FinalEditActivity : AppCompatActivity() {
             "fold" -> showFoldDialog()
             "link" -> showLinkDialog()
             "divider" -> insertDivider()
+            "indent" -> {
+                val ok = editor.currentSession()?.indentParagraphs() == true
+                if (ok) editor.notifyDocumentMutated()
+                else android.widget.Toast.makeText(this, "没有需要缩进的段落", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            "cleanup" -> showCleanupDialog()
             else -> android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun showCleanupDialog() {
+        val labels = arrayOf("整理空格（行尾 + 连续空格）", "删除零宽/格式控制字符", "删除所有半角空格")
+        val modes = arrayOf(TextCleanupMode.TIDY_SPACES, TextCleanupMode.REMOVE_ZERO_WIDTH, TextCleanupMode.REMOVE_HALF_SPACES)
+        AlertDialog.Builder(this)
+            .setTitle("清理")
+            .setItems(labels) { _, which ->
+                val s = editor.currentSession()
+                val ok = s?.applyTextCleanup(modes[which]) == true
+                if (ok) {
+                    editor.notifyDocumentMutated()
+                    android.widget.Toast.makeText(this, "已清理", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    android.widget.Toast.makeText(this, "没有可清理内容", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
     }
 
     private fun insertDivider() {
