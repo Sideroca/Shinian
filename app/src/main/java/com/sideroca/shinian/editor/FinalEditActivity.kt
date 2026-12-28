@@ -157,6 +157,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         })
     }
 
+    private fun withAlphaPct(color: Int, pct: Int): Int {
+        val a = (Color.alpha(color) * pct.coerceIn(0, 100) / 100f).toInt().coerceIn(0, 255)
+        return (color and 0x00FFFFFF) or (a shl 24)
+    }
+
     private fun loadThemeColors() {
         fun c(attr: Int, fallback: Int): Int = try { Themes.color(this, attr) } catch (_: Throwable) { fallback }
         themeBg = c(R.attr.cBg, 0xFFFBF8F0.toInt())
@@ -213,6 +218,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             })
         }
         top.addView(back, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        try {
+            val tc = Settings.noteTitleColor(noteId)
+            if (tc != 0) titleEdit.setTextColor(tc)
+        } catch (_: Throwable) {}
         top.addView(titleEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         pageIndicator = TextView(this).apply {
             text = "1/1"
@@ -260,8 +269,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         mediaCache = EditorMediaCache()
         formulaCache = EditorFormulaCache(this)
         editor = ShinianEditorView(this).apply {
+            val baseSp = try {
+                Settings.noteFontBase(noteId).takeIf { it > 0f } ?: Settings.noteFontSize()
+            } catch (_: Throwable) { 15f }
+            baseFontPx = baseSp.coerceIn(8f, 48f) * resources.displayMetrics.scaledDensity
+            lineSpacingExtraPx = try { Settings.flowLineSpacingExtraDp().toFloat() * d } catch (_: Throwable) { 6f * d }
             paperColor = themeBg
-            textColor = themeInk
+            val textPct = try { Settings.noteTextAlpha(noteId).coerceIn(0, 100) } catch (_: Throwable) { 100 }
+            textColor = withAlphaPct(themeInk, textPct)
             accentColor = themeAccent
             caretColor = themeAccent
             mediaPlaceholderColor = themeCard
@@ -330,8 +345,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         root.addView(selectionBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val panel = EditorToolPanel(this)
-        panel.applyTheme(themeCard, themeInk, themeAccent)
-        root.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val cardPct = try { Settings.cardOpacity("note").coerceIn(0, 100) } catch (_: Throwable) { 100 }
+        panel.applyTheme(withAlphaPct(themeCard, cardPct), themeInk, themeAccent)
+        val panelLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = try { dp(Settings.flowPanelBottomMarginDp().toFloat()) } catch (_: Throwable) { dp(50f) }
+        }
+        root.addView(panel, panelLp)
         panelController = EditorPanelController(
             panel = panel,
             getSession = { editor.currentSession() },
