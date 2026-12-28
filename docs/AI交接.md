@@ -1,7 +1,7 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-29 B43）
+# 拾念 · AI 交接（当前状态 / 2026-12-29 B44）
 
-> 仓库 `/workspace/Shinian`；**B43 / 2.6.6，versionCode 207**；HEAD `73f332f`，已 push `git@github.com:Sideroca/Shinian.git`（main）。
-> 最新 APK：`/workspace/拾念-B43.apk`（21,581,592 bytes，MD5 `230dad4b615f84f73ad16b852e755bdb`）；下载 `http://127.0.0.1:8787/拾念-B43.apk`。
+> 仓库 `/workspace/Shinian`；**B44 / 2.6.7，versionCode 209**；HEAD `ecb8d40`+B44，已 push `git@github.com:Sideroca/Shinian.git`（main）。
+> 最新 APK：`/workspace/拾念-B44.apk`；下载 `http://127.0.0.1:8787/拾念-B44.apk`。
 > 云端构建：Codespace `shinian-build-pvrvr99gpw5hrrqw`（4核/15GiB，JDK17，SDK35，build-tools 34/35，Gradle8.9，sshd）；大 patch 用 `gh codespace ssh ... -- 'cat > /tmp/patch.gz' < patch.gz`（stdin，避免 Argument list too long），然后 `gunzip` + `git apply`。GitHub Actions `.github/workflows/android.yml` 也会构建 debug APK。
 > 子代理/会话纪律：AI 只可 `stop`，**禁止 rm/delete 子代理会话**；子代理 ≤2 同时，优先复用旧会话；不要通读全代码。消息总线 `/workspace/rikkahub-子代理/rikka_bus.py`。
 > 用户偏好：中文；称 AI「小鲸鱼」；禁用「铁律」；纯本地离线、无账号/云同步、不因体积削弱功能、三键导航；交互点击位置优先；老笔记原文绝不能丢；不维护双编辑器；UI/按钮/图标/位置/音乐/主题尽量设置里改；不降分辨率不降效果；不调用其他模型 API、不用本地小模型（只做纯静态工具）。
@@ -29,7 +29,8 @@
 - 旧代码：已删除 `EditActivity.kt`、`FlowEditActivity.kt`、`FlowEditorView.kt`、`FlowFormatPanel.kt` 及对应测试、Manifest 旧入口；仍保留 `RichText`/旧 Span/`LegacyRichTextMigration` 兼容（旧数据迁移必需），以及 `FlowLayout/FlowRegionLayout/FlowTextPainter/InfiniteCanvas*` 等无限画布实验 2D 旧实现（仍在用）。
 - 构建/测试：B43 在 Codespace `:app:assembleDebug` 成功；核心/editor 单测（含 `MigrationGapsTest`、`MediaStreamRebalanceTest`、`PinchGestureTest`、`VideoMatrixRotatedTest`）通过；全量 `SmokeTest` 仍有 Robolectric SQLite 环境失败（非业务）。
 
-## 最近已完成（B37–B43 要点）
+## 最近已完成（B37–B44 要点）
+- B44：修“在文字右边插入视频/图片却跑到下一行偏下”——`ShinianEditorView.mediaInsertionXY`：光标在文字块末尾且右侧放得下时，媒体放到光标右侧并与当前行顶部对齐；放不下/光标在中间才回退到当前行下方，空笔记居中。图片/GIF/视频/AI 插入媒体统一使用。
 - B37：氛围音乐全局 `AmbientAudioController` 跨页/切后台保留进度；文字弹性恢复；图片缓存+BitmapShader；搜索返回键+导航栏 inset；画布旋转 12° 门限/缩放 0.001–1024×/空草稿回收；VideoNormalizer 接入新编辑器（rot0/显式方向）；外观卡片改版；首页长按松手快捷卡片面板；面板顶部夹角阴影去掉。
 - B38：修首页卡片长按/拖动视频封面停播、切后台封面消失（拖拽幽灵不抢 `cardVideos`）。
 - B39：封面视频/卡片取景按卡片比例形状；区分独立封面/内部视频封面/笔记背景取景；`noteCardVideoCrop`。

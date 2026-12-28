@@ -470,7 +470,42 @@ class ShinianEditorView @JvmOverloads constructor(
         return 0f
     }
 
-    /** 媒体插入位置：已有文字的当前行下方，不挤占已经写好的文字；空行/无光标时用行顶。 */
+    /**
+     * 计算新插入媒体的 (x, y)：
+     * - 光标在当前文字块末尾时，优先放在光标右侧、与当前行顶部对齐（“在文字右边插入”），
+     *   不再一律丢到下一行下面导致偏下；
+     * - 右侧放不下（或光标在文字中间/空流）才回退到当前行下方，空笔记则默认居中。
+     */
+    fun mediaInsertionXY(mediaWidth: Float, mediaHeight: Float): Pair<Float, Float> {
+        val cw = contentWidthForMedia()
+        val safeW = mediaWidth.coerceAtLeast(1f)
+        val centerX = ((cw - safeW) / 2f).coerceAtLeast(0f)
+        val p = buildPageIfNeeded()
+        val s = editorSession
+        val pos = s?.caret
+        if (p != null && pos != null) {
+            val geo = p.resolveCaret(pos)
+            if (geo != null) {
+                val block = geo.blockId?.let { s?.article?.blocks?.get(it) as? com.sideroca.shinian.core.model.TextBlock }
+                if (block != null && block.text.isNotEmpty() && !geo.isVirtual) {
+                    val atEnd = pos.offsetInBlock >= block.text.length
+                    val gap = 3f * density
+                    val rightX = geo.x + gap
+                    if (atEnd && rightX + safeW <= cw + 0.5f) {
+                        return rightX.coerceAtLeast(0f) to geo.top.coerceAtLeast(0f)
+                    }
+                    return centerX to (geo.bottom + lineSpacingExtraPx).coerceAtLeast(0f)
+                }
+                if (geo.isVirtual) {
+                    val x = geo.x.coerceIn(0f, (cw - safeW).coerceAtLeast(0f))
+                    return x to geo.top.coerceAtLeast(0f)
+                }
+            }
+        }
+        return centerX to insertionY()
+    }
+
+    /** 兼容旧调用：仅返回媒体插入的 y（新代码优先用 mediaInsertionXY）。 */
     fun insertionYForMedia(): Float {
         val p = buildPageIfNeeded() ?: return insertionY()
         val s = editorSession
@@ -479,9 +514,7 @@ class ShinianEditorView @JvmOverloads constructor(
             val geo = p.resolveCaret(pos)
             if (geo != null) {
                 val block = geo.blockId?.let { s?.article?.blocks?.get(it) as? com.sideroca.shinian.core.model.TextBlock }
-                if (block != null && block.text.isNotEmpty()) {
-                    return geo.bottom + lineSpacingExtraPx
-                }
+                if (block != null && block.text.isNotEmpty()) return geo.bottom + lineSpacingExtraPx
                 if (geo.isVirtual) return geo.top
             }
         }

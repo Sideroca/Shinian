@@ -1212,8 +1212,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val cw = editor.contentWidthForMedia()
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * bh.toFloat() / bw.toFloat()
-            val x = ((cw - width) / 2f).coerceAtLeast(0f)
-            val y = editor.insertionYForMedia()
+            val (x, y) = editor.mediaInsertionXY(width, height)
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, if (isGif) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
             val pl = MediaPlacement(0, x, y, width, height)
@@ -1537,8 +1536,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val cw = editor.contentWidthForMedia()
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * dh.toFloat() / dw.toFloat()
-            val x = ((cw - width) / 2f).coerceAtLeast(0f)
-            val y = editor.insertionYForMedia()
+            val (x, y) = editor.mediaInsertionXY(width, height)
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, MediaKind.VIDEO, srcPath, rotationOffsetDeg = 0, baseRotationDeg = rot)
             val pl = MediaPlacement(0, x, y, width, height)
@@ -2130,10 +2128,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             if (mw <= 0f) mw = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             mh = mw * bh / bw
         }
-        val x = if (args.has("x") && args.has("y")) args.optDouble("x", 0.0).toFloat().coerceAtLeast(0f)
-        else ((cw - mw) / 2f).coerceAtLeast(0f)
-        val y = if (args.has("x") && args.has("y")) args.optDouble("y", 0.0).toFloat().coerceAtLeast(0f)
-        else editor.insertionYForMedia()
+        val xy = if (args.has("x") && args.has("y")) {
+            args.optDouble("x", 0.0).toFloat().coerceAtLeast(0f) to args.optDouble("y", 0.0).toFloat().coerceAtLeast(0f)
+        } else editor.mediaInsertionXY(mw, mh)
+        val x = xy.first
+        val y = xy.second
         val id = BlockId("m_${System.nanoTime()}")
         val media = MediaBlock(id, kind, path)
         val pl = MediaPlacement(0, x, y, mw, mh)
