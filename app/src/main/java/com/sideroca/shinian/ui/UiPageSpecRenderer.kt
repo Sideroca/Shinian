@@ -32,7 +32,8 @@ class UiPageSpecRenderer(
     private val ctx: Context,
     private val actions: UiActionRegistry,
     private val slotProvider: ((String, String) -> View?)? = null,
-    private val controlProvider: ((String) -> View?)? = null
+    private val controlProvider: ((String) -> View?)? = null,
+    private val repeatCountProvider: ((String) -> Int?)? = null
 ) {
     private fun dp(v: Float): Int = (v * ctx.resources.displayMetrics.density).toInt()
     private fun ink() = Themes.color(ctx, R.attr.cInk)
@@ -458,7 +459,7 @@ class UiPageSpecRenderer(
 
     private fun renderRepeat(node: UiNode.Repeat): View {
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val n = node.count.coerceAtLeast(1)
+        val n = (repeatCountProvider?.invoke(node.templateId) ?: node.count).coerceAtLeast(1)
         repeat(n) {
             for (child in node.children) {
                 box.addView(renderNode(child), LinearLayout.LayoutParams(
@@ -523,7 +524,8 @@ class UiAndroidPageBackend(private val ctx: Context) : UiRenderBackend<View> {
             ctx,
             env.actions,
             slotProvider = { id, kind -> env.slotProvider?.invoke(id, kind) as? View },
-            controlProvider = { id -> env.controlProvider?.invoke(id) as? View }
+            controlProvider = { id -> env.controlProvider?.invoke(id) as? View },
+            repeatCountProvider = env.repeatCountProvider
         ).render(page)
     }
 }

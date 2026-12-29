@@ -4,7 +4,9 @@ package com.sideroca.shinian.core.ui
 data class UiRenderEnvironment(
     val actions: UiActionRegistry,
     val slotProvider: ((String, String) -> Any?)? = null,
-    val controlProvider: ((String) -> Any?)? = null
+    val controlProvider: ((String) -> Any?)? = null,
+    /** Repeat 的数据绑定入口：宿主按 templateId 返回当前条数；返回 null 用节点里的固定 count。 */
+    val repeatCountProvider: ((String) -> Int?)? = null
 )
 
 interface UiRenderBackend<T> {
