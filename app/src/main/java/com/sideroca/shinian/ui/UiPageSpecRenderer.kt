@@ -66,6 +66,11 @@ class UiPageSpecRenderer(
                 root.post { UiMotionPlayer.playEnter(root, motion) }
             }
         }
+        page.transition?.let { transition ->
+            if (UiPageSpecTransition.isSupported(transition)) {
+                UiPageSpecTransition.schedule(root, transition)
+            }
+        }
         return root
     }
 
