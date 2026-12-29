@@ -157,6 +157,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             is UiNode.SearchField -> "SearchField · ${node.hint}"
             is UiNode.Stack -> "Stack · ${node.children.size} 项"
             is UiNode.Free -> "Free · ${node.children.size} 项"
+            is UiNode.Styled -> "Styled · ${node.children.size} 项"
             is UiNode.ControlRef -> "ControlRef · ${node.controlId}"
             is UiNode.Column -> "Column · ${node.children.size} 项"
             is UiNode.Spacer -> "Spacer"
