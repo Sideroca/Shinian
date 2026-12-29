@@ -75,7 +75,7 @@ class UiHitOverlay(
             .sortedByDescending { it.zIndex }
         for (ov in candidates) {
             val view = findView(host, ov.controlId) ?: continue
-            if (view.visibility != View.VISIBLE) continue
+            if (!view.isShown) continue
             val vl = IntArray(2)
             view.getLocationOnScreen(vl)
             val lx = rawX - vl[0]

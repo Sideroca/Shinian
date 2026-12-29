@@ -49,8 +49,54 @@ object UiControlRuntime {
             defaultHit = UiHitRegion(UiHitKind.RECT, 0f, 0f, 0f, 0f)
         )
 
+    const val NOTE_PAGE = "note"
+
+    fun noteDescriptors(): List<UiControlDescriptor> {
+        val out = ArrayList<UiControlDescriptor>()
+        out.add(
+            UiControlDescriptor(
+                controlId = "note.appearance", displayName = "外观", shortCode = "N01",
+                page = NOTE_PAGE, actionId = "note.appearance"
+            )
+        )
+        out.add(
+            UiControlDescriptor(
+                controlId = "note.canvas", displayName = "画布", shortCode = "N02",
+                page = NOTE_PAGE, actionId = "note.canvas"
+            )
+        )
+        out.add(
+            UiControlDescriptor(
+                controlId = "note.undo", displayName = "撤销", shortCode = "N03",
+                page = NOTE_PAGE, actionId = "note.undo"
+            )
+        )
+        out.add(
+            UiControlDescriptor(
+                controlId = "note.redo", displayName = "重做", shortCode = "N04",
+                page = NOTE_PAGE, actionId = "note.redo"
+            )
+        )
+        try {
+            com.sideroca.shinian.editor.panel.EditorPanelSpecs.defaultTools().forEachIndexed { i, spec ->
+                out.add(
+                    UiControlDescriptor(
+                        controlId = "editor.tool.${spec.id}",
+                        displayName = spec.label,
+                        shortCode = "P%02d".format(i + 1),
+                        page = NOTE_PAGE,
+                        actionId = "editor.tool.${spec.id}"
+                    )
+                )
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
     fun descriptors(page: String): List<UiControlDescriptor> = when (page) {
         HOME_PAGE -> homeDescriptors()
+        NOTE_PAGE -> noteDescriptors()
         else -> emptyList()
     }
 

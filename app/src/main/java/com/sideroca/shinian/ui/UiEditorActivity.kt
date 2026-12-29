@@ -33,6 +33,8 @@ class UiEditorActivity : AppCompatActivity() {
     private var pack: UiPack = UiPack()
     private var body: LinearLayout? = null
     private var pendingControlId: String? = null
+    private var currentPage: String = UiControlRuntime.HOME_PAGE
+    private var fixedChildCount = 0
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val id = pendingControlId
@@ -42,7 +44,7 @@ class UiEditorActivity : AppCompatActivity() {
 
     private val templatePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@registerForActivityResult
-        val sheet = UiTemplateImage.loadSheet(this, UiControlRuntime.HOME_PAGE)
+        val sheet = UiTemplateImage.loadSheet(this, currentPage)
         if (sheet == null) {
             toast("请先导出一次模板图")
             return@registerForActivityResult
@@ -95,9 +97,14 @@ class UiEditorActivity : AppCompatActivity() {
             setPadding(0, dp(6f), 0, dp(12f))
         })
 
+        val pageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pageRow.addView(action("首页控件") { currentPage = UiControlRuntime.HOME_PAGE; rebuild() }, weight())
+        pageRow.addView(action("笔记控件") { currentPage = UiControlRuntime.NOTE_PAGE; rebuild() }, weight())
+        root.addView(pageRow)
+
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tools.addView(action("导出模板图") {
-            val r = UiTemplateImage.export(this, UiControlRuntime.HOME_PAGE)
+            val r = UiTemplateImage.export(this, currentPage)
             toast(if (r != null) "模板已导出：\n${r.png.absolutePath}\n${r.json.absolutePath}" else "导出失败")
         }, weight())
         tools.addView(action("导入模板图") { templatePicker.launch("image/*") }, weight())
@@ -117,6 +124,7 @@ class UiEditorActivity : AppCompatActivity() {
             toast("已恢复默认")
         }, weight())
         root.addView(tools3)
+        fixedChildCount = root.childCount
 
         rebuild()
         setContentView(scroll)
@@ -124,8 +132,8 @@ class UiEditorActivity : AppCompatActivity() {
 
     private fun rebuild() {
         val root = body ?: return
-        while (root.childCount > 5) root.removeViewAt(root.childCount - 1)
-        for (d in UiControlRuntime.homeDescriptors()) {
+        while (root.childCount > fixedChildCount) root.removeViewAt(root.childCount - 1)
+        for (d in UiControlRuntime.descriptors(currentPage)) {
             val ov = pack.overrides[d.controlId]
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

@@ -75,6 +75,10 @@ import com.sideroca.shinian.editor.panel.EditorPanelController
 import com.sideroca.shinian.editor.scene.FinalSceneActivity
 import com.sideroca.shinian.editor.ui.EditorUiKit
 import com.sideroca.shinian.editor.panel.EditorToolPanel
+import com.sideroca.shinian.ui.UiControlRuntime
+import com.sideroca.shinian.ui.UiControlTags
+import com.sideroca.shinian.ui.UiHitOverlay
+import com.sideroca.shinian.core.ui.UiActionRegistry
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -648,6 +652,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         topRow.addView(undoBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
         topRow.addView(redoBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
+        UiControlTags.tag(wallBtn, "note.appearance")
+        UiControlTags.tag(canvasBtn, "note.canvas")
+        UiControlTags.tag(undoBtn, "note.undo")
+        UiControlTags.tag(redoBtn, "note.redo")
         top.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         titleEdit = EditText(this).apply {
@@ -1012,6 +1020,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         applyNoteWallpaper()
         setContentView(outer)
+        try {
+            UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE)
+            UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE, UiActionRegistry())
+        } catch (_: Throwable) {}
         ViewCompat.requestApplyInsets(root)
     }
 
@@ -3165,6 +3177,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     override fun onResume() {
         super.onResume()
+        try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE) } catch (_: Throwable) {}
         try {
             AudioNotePlayer.onStateChanged = {
                 try {

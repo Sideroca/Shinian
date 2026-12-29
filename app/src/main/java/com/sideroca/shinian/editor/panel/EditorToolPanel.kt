@@ -504,6 +504,7 @@ class EditorToolPanel @JvmOverloads constructor(
             single -> CenteredGlyphLabel(context)
             else -> TextView(context)
         }
+        com.sideroca.shinian.ui.UiControlTags.tag(b, "editor.tool.${spec.id}")
         b.apply {
             text = spec.label
             textSize = if (single) 17f else 13f
