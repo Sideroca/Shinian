@@ -58,7 +58,7 @@ class ShinianEditorView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    var baseFontPx: Float = 15f * resources.displayMetrics.scaledDensity
+    var baseFontPx: Float = com.sideroca.shinian.SpUtil.spToPx(resources.displayMetrics, 15f)
     var lineSpacingMultiplier: Float = 1f
     var lineSpacingExtraPx: Float = 6f * resources.displayMetrics.density
     var textColor: Int = 0xFF26231F.toInt()

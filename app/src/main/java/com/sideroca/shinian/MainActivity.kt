@@ -3591,7 +3591,7 @@ class MainActivity : AppCompatActivity() {
     private fun blockWidth(name: String): Int {
         val tp = android.graphics.Paint()
         tp.typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
-        tp.textSize = 15f * resources.displayMetrics.scaledDensity
+        tp.textSize = com.sideroca.shinian.SpUtil.spToPx(resources.displayMetrics, 15f)
         val w = tp.measureText(name) + dp(40f)
         return w.toInt().coerceIn(dp(64f), dp(300f))
     }
