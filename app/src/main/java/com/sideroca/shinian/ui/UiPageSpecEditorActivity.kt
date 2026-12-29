@@ -242,7 +242,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             .setTitle("结构校验（${issues.size} 条）")
             .setMessage(msg)
             .setPositiveButton("知道了", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiPageSpecEditorActivity, it) }
     }
 
     private fun editJson() {
@@ -276,7 +276,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiPageSpecEditorActivity, it) }
     }
 
     private fun btn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {

@@ -146,7 +146,7 @@ class UiEditorActivity : AppCompatActivity() {
             .setMessage(summary + "\n\n应用前会备份当前状态，可撤销上一步。")
             .setPositiveButton("应用") { _, _ -> onApply() }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -406,7 +406,7 @@ class UiEditorActivity : AppCompatActivity() {
                     saveViaPicker(f, "text/markdown", "ui_pack_guide.md")
                 } catch (_: Throwable) {}
             }
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }
     }
 
     private fun addSelectedControlEditor(b: LinearLayout, d: UiControlDescriptor) {
@@ -551,7 +551,7 @@ class UiEditorActivity : AppCompatActivity() {
                 updateOverride(old.copy(removed = false, visual = next))
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }
     }
 
     private fun editHit(d: UiControlDescriptor) {
@@ -591,7 +591,7 @@ class UiEditorActivity : AppCompatActivity() {
                 updateOverride(old.copy(removed = false, hidden = false, hit = next))
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }
     }
 
     private fun parseColor(raw: String): Int? {

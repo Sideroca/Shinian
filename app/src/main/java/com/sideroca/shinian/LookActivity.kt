@@ -813,7 +813,7 @@ class LookActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("关闭", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     private fun newLayoutProfileDialog() {
@@ -843,7 +843,7 @@ class LookActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     private fun confirmDeleteLayoutProfile(name: String) {
@@ -857,7 +857,7 @@ class LookActivity : AppCompatActivity() {
                 recreate()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     private fun exportUiEditJson() {
@@ -909,7 +909,7 @@ class LookActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     private fun confirmClearUiEdit() {
@@ -922,7 +922,7 @@ class LookActivity : AppCompatActivity() {
                 recreate()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     private fun updateHomeAmbientState() {
@@ -1055,7 +1055,7 @@ class LookActivity : AppCompatActivity() {
             updateHomeAmbientState()
         }
         homeAmbientDialogRefresh = { reload() }
-        dlg.show()
+        dlg.show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     private fun testDummyHomeAmbientEntryUnused() {}
@@ -1225,7 +1225,7 @@ class LookActivity : AppCompatActivity() {
             updateAudioLinkSummary()
         }
         audioLinkDialogRefresh = { syncUi(); updateAudioLinkSummary() }
-        dlg.show()
+        dlg.show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
     // ───────────────────────── 壁纸边缘慢速平移 ─────────────────────────
 
@@ -1370,7 +1370,7 @@ class LookActivity : AppCompatActivity() {
             .setPositiveButton("完成") { _, _ -> updatePanSpeedLabel() }
             .setNegativeButton("取消", null)
             .create()
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     private inner class WallEdgePreviewView(context: android.content.Context) : View(context) {
@@ -1453,7 +1453,7 @@ class LookActivity : AppCompatActivity() {
                 recreate()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     private fun updateFontLabel() {
@@ -1512,7 +1512,7 @@ class LookActivity : AppCompatActivity() {
             .setPositiveButton("完成") { _, _ -> updateSizeLabel() }
             .setNegativeButton("取消", null)
             .create()
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     // ───────────────────────── 正文笔画粗细 ─────────────────────────
@@ -1565,7 +1565,7 @@ class LookActivity : AppCompatActivity() {
             .setPositiveButton("完成") { _, _ -> updateStrokeLabel() }
             .setNegativeButton("取消", null)
             .create()
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     // ───────────────────────── 备份与恢复 ─────────────────────────
@@ -1610,7 +1610,7 @@ class LookActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 
     /** 自动快照列表：点一份 → 确认恢复（只覆盖同 ID，不删除现有笔记） */
@@ -1646,9 +1646,9 @@ class LookActivity : AppCompatActivity() {
                         }.start()
                     }
                     .setNegativeButton("取消", null)
-                    .show()
+                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
             }
             .setNegativeButton("关闭", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
     }
 }
