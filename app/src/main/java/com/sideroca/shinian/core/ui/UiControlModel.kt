@@ -139,7 +139,9 @@ data class UiVisualSpec(
     /** 已登记控件的声明式外形样式（背景/渐变/圆角/边框/阴影） */
     val shapeStyle: UiShapeStyle? = null,
     /** true=图片只做背景纹理，保留原文字和图标；false=图片替换整个按钮皮肤（隐藏文字/图标） */
-    val backgroundOnly: Boolean = false
+    val backgroundOnly: Boolean = false,
+    /** Sprite Sheet 逐帧动画皮肤；存在时优先于 normalImage */
+    val spriteSheet: UiSpriteSheetSpec? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("normalImage", normalImage)
@@ -160,6 +162,7 @@ data class UiVisualSpec(
         textStyle?.let { put("textStyle", it.toJson()) }
         shapeStyle?.let { put("shapeStyle", it.toJson()) }
         if (backgroundOnly) put("backgroundOnly", true)
+        spriteSheet?.let { put("spriteSheet", it.toJson()) }
     }
 
     companion object {
@@ -186,7 +189,8 @@ data class UiVisualSpec(
                 effectJson = o.optString("effectJson", ""),
                 textStyle = UiTextStyle.fromJson(o.optJSONObject("textStyle")),
                 shapeStyle = UiShapeStyle.fromJson(o.optJSONObject("shapeStyle")),
-                backgroundOnly = o.optBoolean("backgroundOnly", false)
+                backgroundOnly = o.optBoolean("backgroundOnly", false),
+                spriteSheet = UiSpriteSheetSpec.fromJson(o.optJSONObject("spriteSheet"))
             )
         }
     }

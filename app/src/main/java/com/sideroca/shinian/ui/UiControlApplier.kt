@@ -94,6 +94,27 @@ object UiControlApplier {
             v.visibility = View.GONE
             return
         }
+        var spriteApplied = false
+        visual.spriteSheet?.let { ss ->
+            if (ss.image.isNotBlank()) {
+                val sf = resolveFile(filesDir, ss.image)
+                if (sf != null && sf.exists() && sf.length() > 0) {
+                    try {
+                        val bmp = BitmapFactory.decodeFile(sf.absolutePath)
+                        if (bmp != null) {
+                            UiMediaSkin.stop(v.background)
+                            v.background = UiSpriteSheetDrawable(bmp, ss, visual.fit)
+                            spriteApplied = true
+                            if (!visual.backgroundOnly) {
+                                (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
+                                (v as? ImageView)?.setImageDrawable(null)
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                }
+            }
+        }
+        if (!spriteApplied) {
         if (visual.normalImage.isNotBlank()) {
             val f = resolveFile(filesDir, visual.normalImage)
             if (f != null && f.exists() && f.length() > 0) {
@@ -155,6 +176,7 @@ object UiControlApplier {
                 st.visible?.let { if (!it) { v.visibility = View.GONE; return } }
                 st.elevationDp?.let { v.elevation = it * v.resources.displayMetrics.density }
             }
+        }
         }
         val shapeAlpha = visual.shapeStyle?.alpha ?: 1f
         v.alpha = (base.alpha * visual.alpha * shapeAlpha).coerceIn(0f, 1f)
