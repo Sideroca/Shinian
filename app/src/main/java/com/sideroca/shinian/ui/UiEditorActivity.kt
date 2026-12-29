@@ -599,10 +599,25 @@ class UiEditorActivity : AppCompatActivity() {
         val sy = field("纵向缩放", v.scaleY.toString())
         val rot = field("旋转角度", v.rotationDeg.toString())
         val color = field("填充色 #AARRGGBB（背景表面用，留空不改）", v.fillColor?.let { String.format("#%08X", it) } ?: "")
-        listOf(ox, oy, sx, sy, rot, color).forEach { box.addView(it) }
+        val alpha = field("透明度 0–1（默认 1）", v.alpha.toString())
+        val tint = field("tintColor 着色 #RRGGBB（留空不改）", v.tintColor?.let { String.format("#%08X", it) } ?: "")
+        val fit = field("fit: FIT_CENTER / STRETCH / TILE / NINE_PATCH", v.fit.name)
+        val bgOnly = android.widget.CheckBox(this).apply {
+            text = "只做背景纹理，保留文字/图标（backgroundOnly）"
+            isChecked = v.backgroundOnly
+            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
+        }
+        val visibleBox = android.widget.CheckBox(this).apply {
+            text = "可见（visible）"
+            isChecked = v.visible
+            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
+        }
+        listOf(ox, oy, sx, sy, rot, color, alpha, tint, fit).forEach { box.addView(it) }
+        box.addView(bgOnly)
+        box.addView(visibleBox)
         AlertDialog.Builder(this)
             .setTitle("${d.shortCode} ${d.displayName} · 外观")
-            .setView(box)
+            .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("应用") { _, _ ->
                 val next = v.copy(
                     offsetX = ox.text.toString().toFloatOrNull() ?: v.offsetX,
@@ -610,7 +625,14 @@ class UiEditorActivity : AppCompatActivity() {
                     scaleX = (sx.text.toString().toFloatOrNull() ?: v.scaleX).coerceAtLeast(0.05f),
                     scaleY = (sy.text.toString().toFloatOrNull() ?: v.scaleY).coerceAtLeast(0.05f),
                     rotationDeg = rot.text.toString().toFloatOrNull() ?: v.rotationDeg,
-                    fillColor = parseColor(color.text.toString()) ?: v.fillColor
+                    fillColor = parseColor(color.text.toString()) ?: v.fillColor,
+                    alpha = (alpha.text.toString().toFloatOrNull() ?: v.alpha).coerceIn(0f, 1f),
+                    tintColor = if (tint.text.toString().isBlank()) null else (parseColor(tint.text.toString()) ?: v.tintColor),
+                    fit = runCatching {
+                        com.sideroca.shinian.core.ui.UiImageFit.valueOf(fit.text.toString().trim().uppercase())
+                    }.getOrDefault(v.fit),
+                    backgroundOnly = bgOnly.isChecked,
+                    visible = visibleBox.isChecked
                 )
                 updateOverride(old.copy(removed = false, visual = next))
             }
