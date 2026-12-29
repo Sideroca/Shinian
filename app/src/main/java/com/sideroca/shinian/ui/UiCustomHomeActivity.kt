@@ -75,15 +75,7 @@ class UiCustomHomeActivity : AppCompatActivity() {
     }
 
     private fun confirmResetDefault() {
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("恢复初始界面？")
-            .setMessage("会清空所有 UI 自定义和 AI 导入的皮肤/命中区/布局，回到软件安装时的初始外观。会先备份当前状态，可用“撤销上一步”找回。")
-            .setPositiveButton("恢复默认") { _, _ ->
-                UiControlRuntime.resetToDefault(this)
-                android.widget.Toast.makeText(this, "已恢复初始界面", android.widget.Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        UiResetDialog.show(this)
     }
 
     private fun section(t: String): TextView = TextView(this).apply {

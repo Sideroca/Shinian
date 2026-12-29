@@ -169,17 +169,10 @@ class UiEditorActivity : AppCompatActivity() {
     }
 
     private fun confirmResetDefault() {
-        AlertDialog.Builder(this)
-            .setTitle("恢复初始界面？")
-            .setMessage("清空所有 UI 自定义和 AI 导入的皮肤/命中区/布局，回到软件初始外观。当前状态会先备份，可撤销上一步找回。")
-            .setPositiveButton("恢复默认") { _, _ ->
-                UiControlRuntime.resetToDefault(this)
-                pack = UiControlRuntime.loadPack(this)
-                rebuild()
-                toast("已恢复初始界面（返回页面后生效）")
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        UiResetDialog.show(this) {
+            pack = UiControlRuntime.loadPack(this)
+            rebuild()
+        }
     }
 
     private fun switchPage(page: String) {

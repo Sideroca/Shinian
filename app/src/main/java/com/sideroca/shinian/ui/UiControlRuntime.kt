@@ -54,6 +54,7 @@ object UiControlRuntime {
 
     const val NOTE_PAGE = "note"
     const val LOOK_PAGE = "look"
+    const val CANVAS_PAGE = "canvas"
     private const val CATALOG_FILE = "ui_catalog.json"
     private const val BOUNDS_FILE = "ui_bounds.json"
 
@@ -292,6 +293,33 @@ object UiControlRuntime {
     }
 
     fun hasOverrides(ctx: Context): Boolean = loadPack(ctx).overrides.isNotEmpty()
+
+    /** 只恢复某一个页面的 UI 覆盖，不动其他页面；先备份上一份 pack。 */
+    fun resetPage(ctx: Context, page: String) {
+        try {
+            val pack = loadPack(ctx)
+            if (pack.overrides.isEmpty()) return
+            backupPack(ctx)
+            val ids = descriptors(ctx, page).map { it.controlId }.toMutableSet()
+            ids.add("__page__")
+            val prefixes = when (page) {
+                HOME_PAGE -> listOf("home.")
+                NOTE_PAGE -> listOf("note.", "editor.tool.")
+                LOOK_PAGE -> listOf("look.")
+                CANVAS_PAGE -> listOf("canvas.", "scene.")
+                else -> listOf("$page.")
+            }
+            val keep = pack.overrides.filterKeys { id ->
+                id !in ids && prefixes.none { id.startsWith(it) }
+            }
+            savePack(ctx, pack.copy(overrides = keep))
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun resetAll(ctx: Context) {
+        resetToDefault(ctx)
+    }
 
     fun registry(ctx: Context, page: String): UiControlRegistry {
         val desc = descriptors(ctx, page).associateBy { it.controlId }
