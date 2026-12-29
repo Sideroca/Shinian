@@ -699,7 +699,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val baseSp = try {
                 Settings.noteFontBase(noteId).takeIf { it > 0f } ?: Settings.noteFontSize()
             } catch (_: Throwable) { 15f }
-            baseFontPx = baseSp.coerceIn(8f, 48f) * resources.displayMetrics.scaledDensity
+            baseFontPx = com.sideroca.shinian.SpUtil.spToPx(resources.displayMetrics, baseSp.coerceIn(8f, 48f))
             lineSpacingExtraPx = try { Settings.flowLineSpacingExtraDp().toFloat() * d } catch (_: Throwable) { 6f * d }
             paperColor = themeBg
             val textPct = try { Settings.noteTextAlpha(noteId).coerceIn(0, 100) } catch (_: Throwable) { 100 }

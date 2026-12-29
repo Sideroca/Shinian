@@ -137,7 +137,7 @@ class FinalSceneActivity : AppCompatActivity() {
         }
         articles.clear()
         val localWidth = (resources.displayMetrics.widthPixels - (40f * d).toInt()).coerceAtLeast(240).toFloat()
-        val baseFont = 15f * resources.displayMetrics.scaledDensity
+        val baseFont = com.sideroca.shinian.SpUtil.spToPx(resources.displayMetrics, 15f)
         val blocks = ArrayList<SceneArticleBlock>()
         val cols = 3
         val stepX = localWidth * 1.12f
@@ -200,7 +200,7 @@ class FinalSceneActivity : AppCompatActivity() {
         memberIds.add(id)
         val n = Repo.byId(nid) ?: return
         val localWidth = (resources.displayMetrics.widthPixels - (40f * d).toInt()).coerceAtLeast(240).toFloat()
-        val baseFont = 15f * resources.displayMetrics.scaledDensity
+        val baseFont = com.sideroca.shinian.SpUtil.spToPx(resources.displayMetrics, 15f)
         val article = NoteArticleLoader.load(this, n, localWidth, baseFont, d)
         articles[id] = article
         val newBlock = SceneArticleBlock(

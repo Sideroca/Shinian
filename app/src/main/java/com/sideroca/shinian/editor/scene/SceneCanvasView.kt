@@ -55,7 +55,7 @@ class SceneCanvasView @JvmOverloads constructor(
     private val d = resources.displayMetrics.density
     private val renderer = EditorPageRenderer()
     private val basePaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 15f * resources.displayMetrics.scaledDensity
+        textSize = com.sideroca.shinian.SpUtil.spToPx(resources.displayMetrics, 15f)
     }
     private val measurer = AndroidTextMeasurer(basePaint, basePaint.textSize)
     private val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -65,7 +65,7 @@ class SceneCanvasView @JvmOverloads constructor(
     var paperColor: Int = 0xFFFBF8F0.toInt()
     var textColor: Int = 0xFF26231F.toInt()
     var accentColor: Int = 0xFF9C7A54.toInt()
-    var baseFontPx: Float = 15f * resources.displayMetrics.scaledDensity
+    var baseFontPx: Float = com.sideroca.shinian.SpUtil.spToPx(resources.displayMetrics, 15f)
     var zoomPolicy: ZoomEditPolicy = ZoomEditPolicy()
 
     var mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null
