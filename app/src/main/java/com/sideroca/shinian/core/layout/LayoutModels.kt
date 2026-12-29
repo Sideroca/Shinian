@@ -221,8 +221,9 @@ class PageLayoutResult(
      */
     fun resolveCaret(position: CaretPosition): CaretGeometry? {
         if (position.pageIndex != pageIndex) return null
-        val s = stream(position.streamId) ?: return null
+        val s = stream(position.streamId)
         if (position.blockId == null) {
+            if (s == null) return null
             val vy = position.virtualY ?: return null
             val top = max(vy, s.region.y0)
             return CaretGeometry(

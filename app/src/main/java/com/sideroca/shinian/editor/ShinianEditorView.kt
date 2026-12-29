@@ -130,6 +130,9 @@ class ShinianEditorView @JvmOverloads constructor(
     private var appearStartMs = 0L
     private var previewMediaId: BlockId? = null
     private var objectLongFired = false
+    private var mediaEdgeFlipped = false
+    /** 书页模式开关（分页 + 魔法翻页状态机）；由 FinalEditActivity 按设置同步。 */
+    var bookModeEnabled: Boolean = false
     private val wordSegmenter = AndroidWordSegmenter
     private val previewMediaPlacements = HashMap<BlockId, MediaPlacement>()
     private var previewPage: PageLayoutResult? = null
@@ -417,6 +420,7 @@ class ShinianEditorView @JvmOverloads constructor(
         clearComposition()
         invalidatePageCache()
         resetBlink()
+        scrollPageToTop()
         requestLayout()
         invalidate()
         onCaretChanged?.invoke(s.caret)
@@ -431,6 +435,7 @@ class ShinianEditorView @JvmOverloads constructor(
         clearComposition()
         invalidatePageCache()
         resetBlink()
+        scrollPageToTop()
         requestLayout()
         invalidate()
         onArticleChanged?.invoke(s.article)
@@ -438,6 +443,18 @@ class ShinianEditorView @JvmOverloads constructor(
         onSelectionChanged?.invoke()
         post { postLayoutChanged() }
         return p
+    }
+
+    /** 翻到新的一页时从该页顶部开始（页可以多屏长，但翻页翻的是整页）。 */
+    private fun scrollPageToTop() {
+        var p: android.view.ViewParent? = parent
+        while (p != null) {
+            if (p is ScrollView) {
+                p.scrollTo(0, 0)
+                return
+            }
+            p = p.parent
+        }
     }
 
     /** 取当前所有媒体的视图坐标规格（含编辑器自身 padding；外层 ScrollView 滚动自动一起走）。 */
@@ -866,11 +883,12 @@ class ShinianEditorView @JvmOverloads constructor(
                 pressedMediaId = null
                 mediaLongFired = false
                 objectLongFired = false
+                mediaEdgeFlipped = false
                 draggingHandle = 0
                 fixedSelectionCaret = null
                 longPressAnchor = null
                 cancelSelectionLongPress()
-                if (pageCount() > 1) {
+                if (bookModeEnabled && pageCount() > 1) {
                     val edge = 28f * density
                     if (event.x >= width - edge) pageSwipeNext = true
                     else if (event.x <= edge) pageSwipeNext = false
@@ -917,15 +935,21 @@ class ShinianEditorView @JvmOverloads constructor(
                     val handles = SelectionHandles.resolve(s.article, p, s.selectionAnchor, s.caret)
                     if (handles != null) {
                         val radius = 26f * density
-                        if (handles.first.hit(lx, ly, radius)) {
+                        val ordered = s.selectionAnchor?.let { a ->
+                            s.caret?.let { f -> SelectionMath.ordered(s.article, a, f) }
+                        }
+                        val h1 = handles.first
+                        val h2 = handles.second
+                        if (h1 != null && h1.hit(lx, ly, radius)) {
                             draggingHandle = 1
-                            fixedSelectionCaret = handles.second.caret
+                            // 跨页时另一端可能不在当前页（h2 为 null），固定端直接从完整选区端点取
+                            fixedSelectionCaret = ordered?.second ?: h2?.caret
                             parent?.requestDisallowInterceptTouchEvent(true)
                             return true
                         }
-                        if (handles.second.hit(lx, ly, radius)) {
+                        if (h2 != null && h2.hit(lx, ly, radius)) {
                             draggingHandle = 2
-                            fixedSelectionCaret = handles.first.caret
+                            fixedSelectionCaret = ordered?.first ?: h1?.caret
                             parent?.requestDisallowInterceptTouchEvent(true)
                             return true
                         }
@@ -986,7 +1010,16 @@ class ShinianEditorView @JvmOverloads constructor(
                         val maxX = (cw - pl.width).coerceAtLeast(0f)
                         val nx = (mediaDragStartX + (event.x - downX)).coerceIn(0f, maxX)
                         val ny = (mediaDragStartY + (event.y - downY)).coerceAtLeast(0f)
-                        s.updateMediaPlacementDuringGesture(dm) { it.copy(x = nx, y = ny) }
+                        // 书页模式下，把媒体拖到屏幕左缘并继续拖 → 自动翻到上一页，媒体跟着落到上一页
+                        val edge = 26f * density
+                        if (event.x > edge * 2.8f) mediaEdgeFlipped = false
+                        if (bookModeEnabled && !mediaEdgeFlipped && s.pageIndex > 0 &&
+                            downX > edge && event.x <= edge) {
+                            mediaEdgeFlipped = true
+                            onPageTurn?.invoke(false)
+                            // 翻页后 session.pageIndex 已切到上一页；下一行立即把媒体归到新页
+                        }
+                        s.updateMediaPlacementDuringGesture(dm) { it.copy(x = nx, y = ny, pageIndex = s.pageIndex) }
                         updateMediaGesturePreview(dm)
                     }
                     return true

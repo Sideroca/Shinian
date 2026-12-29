@@ -19,15 +19,22 @@ data class SelectionHandle(
     }
 }
 
+/** 两个端点各自独立解析：跨页/跨流时只返回当前页能解析到的那个手柄（可能为 null）。 */
+data class SelectionHandleSet(
+    val first: SelectionHandle?,
+    val second: SelectionHandle?
+)
+
 object SelectionHandles {
-    fun resolve(article: Article, page: PageLayoutResult, anchor: com.sideroca.shinian.core.layout.CaretPosition?, focus: com.sideroca.shinian.core.layout.CaretPosition?): Pair<SelectionHandle, SelectionHandle>? {
+    fun resolve(article: Article, page: PageLayoutResult, anchor: com.sideroca.shinian.core.layout.CaretPosition?, focus: com.sideroca.shinian.core.layout.CaretPosition?): SelectionHandleSet? {
         if (!SelectionMath.hasSelection(article, anchor, focus)) return null
         val (a, b) = SelectionMath.ordered(article, anchor!!, focus!!) ?: return null
-        val ga = page.resolveCaret(a) ?: return null
-        val gb = page.resolveCaret(b) ?: return null
-        return Pair(
-            SelectionHandle(1, ga.x, handleY(ga), ga.bottom, a),
-            SelectionHandle(2, gb.x, handleY(gb), gb.bottom, b)
+        val ga = page.resolveCaret(a)
+        val gb = page.resolveCaret(b)
+        if (ga == null && gb == null) return null
+        return SelectionHandleSet(
+            ga?.let { SelectionHandle(1, it.x, handleY(it), it.bottom, a) },
+            gb?.let { SelectionHandle(2, it.x, handleY(it), it.bottom, b) }
         )
     }
 

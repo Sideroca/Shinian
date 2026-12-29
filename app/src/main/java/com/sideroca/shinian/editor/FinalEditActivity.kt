@@ -95,8 +95,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var undoBtn: ImageView? = null
     private var redoBtn: ImageView? = null
     private var pageIndicator: TextView? = null
+    private var bookPageBadge: TextView? = null
     private var panelController: EditorPanelController? = null
     private var selectionBar: View? = null
+    private var selectionLinkChip: TextView? = null
+    private var selectionSearchChip: TextView? = null
     private var panelView: EditorToolPanel? = null
     private var lastImeBottomInset = 0
     private var lastImeOpen = false
@@ -575,6 +578,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
             // 键盘弹出时操作栏必须紧贴键盘上沿，不能保留底栏离底边的空隙
             applyPanelBottomMargin()
+            updatePageIndicator()
             val imeOpen = ime.bottom > bars.bottom + 1
             if (imeOpen != lastImeOpen) {
                 lastImeOpen = imeOpen
@@ -695,6 +699,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             mediaPlaceholderColor = themeCard
             mediaBitmapProvider = { block, pl -> mediaCache?.bitmapFor(block, pl) }
             inlineObjectFillProvider = { obj -> foldFillBitmap(obj) }
+            bookModeEnabled = Settings.bookPageMode()
             inlineObjectBitmapProvider = { obj, color, size ->
                 formulaCache?.bitmapFor(obj, color, size) {
                     // 公式真实位图渲染完成后，把实际宽高/基线回写到 InlineObject（不再用字宽估算）
@@ -740,7 +745,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             onCaretChanged = { panelController?.refresh(); updatePageIndicator(); updateEditingChrome(lastImeOpen) }
             onPageTurn = { next ->
-                if (!pageTurnBusy) {
+                if (Settings.bookPageMode() && !pageTurnBusy) {
                     val target = editor.currentPage() + (if (next) 1 else -1)
                     val oldBmp = captureOuterBitmap()
                     val oldLive = buildMagicLiveSpecs()
@@ -873,7 +878,26 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             if (i > 0) lp.marginStart = dp(4f)
             selRow.addView(b, lp)
         }
-        selectionBar = selRow
+        val selExtra = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8f), dp(2f), dp(8f), 0)
+            setBackgroundColor(themeCard)
+        }
+        val linkChip = EditorUiKit.chip(this, "打开链接", selected = true) { openSelectedLink() }
+        val searchChip = EditorUiKit.chip(this, "搜索") { searchSelectedText() }
+        selExtra.addView(linkChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        selExtra.addView(searchChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        linkChip.visibility = View.GONE
+        searchChip.visibility = View.GONE
+        selectionLinkChip = linkChip
+        selectionSearchChip = searchChip
+        val selHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(themeCard)
+            addView(selExtra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(selRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        selectionBar = selHost
         root.addView(selectionBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val panel = EditorToolPanel(this)
@@ -935,6 +959,28 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         bgScrimView = scrim
         outer.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         outer.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // 书页模式：右下角浮动小页码（不参与触摸/布局，不与正文内容互相影响）
+        val badge = TextView(this).apply {
+            textSize = 11f
+            setTextColor(withAlphaPct(themeSub, 150))
+            includeFontPadding = false
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = View.GONE
+        }
+        bookPageBadge = badge
+        outer.addView(
+            badge,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.END
+            ).apply {
+                rightMargin = dp(12f)
+                bottomMargin = dp(12f)
+            }
+        )
         scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (::editor.isInitialized && scroll.height > 0 && editor.minimumHeight != scroll.height) {
                 editor.minimumHeight = scroll.height
@@ -1279,6 +1325,22 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             else -> "本笔记背景声 · 已关闭"
         }
         box.addView(navRow("♪", "氛围音乐", ambState, ambientOn) { showAmbientAudioMenu(anchor) })
+
+        box.addView(smallSection("书页"))
+        val bookOn = Settings.bookPageMode()
+        box.addView(navRow(
+            "▤",
+            "书页模式（分页 · 魔法翻页）",
+            if (bookOn) "已开启 · 屏幕最边缘左右滑翻整页" else "已关闭 · 开启后才有分页/翻页",
+            bookOn
+        ) {
+            val nv = !Settings.bookPageMode()
+            Settings.setBookPageMode(nv)
+            editor.bookModeEnabled = nv
+            updatePageIndicator()
+            android.widget.Toast.makeText(this, if (nv) "书页模式已开启" else "书页模式已关闭", android.widget.Toast.LENGTH_SHORT).show()
+            popup?.dismiss()
+        })
 
         popup = EditorUiKit.showCard(this, anchor, box)
     }
@@ -1784,10 +1846,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             "cleanup" -> showCleanupDialog()
             "new_page" -> {
-                val p = editor.newPageAndSwitch()
-                if (p != null) {
-                    updatePageIndicator()
-                    android.widget.Toast.makeText(this, "已新建第 ${p + 1} 页", android.widget.Toast.LENGTH_SHORT).show()
+                if (!Settings.bookPageMode()) {
+                    android.widget.Toast.makeText(this, "请先在「外观 → 书页」开启书页模式", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val p = editor.newPageAndSwitch()
+                    if (p != null) {
+                        updatePageIndicator()
+                        android.widget.Toast.makeText(this, "已新建第 ${p + 1} 页", android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             "ambient" -> showAmbientAudioMenu(panelView ?: editor)
@@ -2332,13 +2398,66 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun updatePageIndicator() {
         val ind = pageIndicator ?: return
         if (!::editor.isInitialized) return
-        ind.text = "${editor.currentPage() + 1}/${editor.pageCount()}"
+        val book = Settings.bookPageMode()
+        val cur = editor.currentPage()
+        val count = editor.pageCount()
+        ind.visibility = if (book) View.GONE else View.VISIBLE
+        ind.text = "${cur + 1}/$count"
+        val badge = bookPageBadge
+        if (badge != null) {
+            badge.visibility = if (book) View.VISIBLE else View.GONE
+            badge.text = "${cur + 1} / $count"
+            val lp = badge.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null) {
+                val bm = dp(12f) + (lastBarsBottomInset.coerceAtLeast(0))
+                if (lp.bottomMargin != bm) {
+                    lp.bottomMargin = bm
+                    badge.layoutParams = lp
+                }
+            }
+        }
     }
 
     private fun refreshSelectionBar() {
         val has = editor.currentSession()?.hasSelection() == true
         selectionBar?.visibility = if (has) View.VISIBLE else View.GONE
+        if (has) {
+            val sel = editor.currentSession()?.selectedTextForCopy()?.trim().orEmpty()
+            val kind = com.sideroca.shinian.core.edit.SmartSelection.linkKind(sel)
+            selectionLinkChip?.let { chip ->
+                chip.visibility = if (kind != null) View.VISIBLE else View.GONE
+                chip.text = when (kind) { "email" -> "发邮件"; "url" -> "打开链接"; else -> "打开链接" }
+            }
+            selectionSearchChip?.visibility = if (sel.isNotEmpty()) View.VISIBLE else View.GONE
+        }
         updateEditingChrome(lastImeOpen)
+    }
+
+    private fun openSelectedLink() {
+        val text = editor.currentSession()?.selectedTextForCopy()?.trim().orEmpty()
+        if (text.isEmpty()) return
+        val kind = com.sideroca.shinian.core.edit.SmartSelection.linkKind(text) ?: return
+        try {
+            if (kind == "email") {
+                startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${text}")))
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                    com.sideroca.shinian.core.edit.SmartSelection.normalizeUrl(text)
+                )))
+            }
+        } catch (_: Throwable) {
+            android.widget.Toast.makeText(this, "没有可处理该链接的应用", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun searchSelectedText() {
+        val text = editor.currentSession()?.selectedTextForCopy()?.trim().orEmpty()
+        if (text.isEmpty()) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.baidu.com/s?wd=" + Uri.encode(text))))
+        } catch (_: Throwable) {
+            android.widget.Toast.makeText(this, "没有可用浏览器", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun copySelection() {

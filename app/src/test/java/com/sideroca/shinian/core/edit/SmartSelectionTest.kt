@@ -53,6 +53,24 @@ class SmartSelectionTest {
     }
 
     @Test
+    fun personNameHeuristics() {
+        val zh = "我叫张三，你好"
+        val p = pick(zh, zh.indexOf('三'))!!
+        assertEquals("张三", zh.substring(p.start, p.end))
+        assertEquals("person", p.kind)
+        val zh2 = "李明先生说"
+        val p2 = pick(zh2, zh2.indexOf('明'))!!
+        assertEquals("李明", zh2.substring(p2.start, p2.end))
+        val en = "hello John Smith bye"
+        val pe = pick(en, en.indexOf("Smith"))!!
+        assertEquals("John Smith", en.substring(pe.start, pe.end))
+        // 普通词不能被误判成人名
+        val normal = "我很高兴地说"
+        val pn = pick(normal, normal.indexOf('高'))
+        assertEquals("word", pn?.kind)
+    }
+
+    @Test
     fun sentenceAndParagraphRanges() {
         val text = "你好世界。下一句"
         assertEquals(0 to 5, SmartSelection.sentenceRange(text, 2))

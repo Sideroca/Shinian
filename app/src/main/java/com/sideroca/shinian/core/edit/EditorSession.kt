@@ -288,7 +288,26 @@ class EditorSession(
     /** 选区扩选：词→句→段→整块（单文字块内）；返回是否有扩大。 */
     fun expandSelection(segmenter: WordSegmenter? = null): Boolean {
         val ranges = selectedTextRanges()
-        if (ranges.size != 1) return false
+        if (ranges.isEmpty()) return false
+        if (ranges.size > 1) {
+            // 跨块/跨页选区：扩选焦点所在块的那一部分（词→句→段→整块）
+            val f = caret ?: return false
+            val fb = f.blockId ?: return false
+            val block = article.blocks[fb] as? TextBlock ?: return false
+            val r = ranges.firstOrNull { it.blockId == fb } ?: return false
+            val next = SmartSelection.expand(block.text, r.start, r.end, segmenter) ?: return false
+            val ordered = SelectionMath.ordered(article, selectionAnchor ?: return false, f) ?: return false
+            val focusIsEnd = ordered.second.blockId == fb
+            val stream = article.streams.firstOrNull { fb in it.blockIds } ?: return false
+            caret = f.copy(
+                streamId = stream.id,
+                offsetInBlock = if (focusIsEnd) next.second else next.first,
+                affinity = if (focusIsEnd) CaretAffinity.DOWNSTREAM else CaretAffinity.UPSTREAM,
+                rowHint = -1
+            )
+            selectedMedia = null
+            return true
+        }
         val r = ranges.single()
         val block = article.blocks[r.blockId] as? TextBlock ?: return false
         val next = SmartSelection.expand(block.text, r.start, r.end, segmenter) ?: return false

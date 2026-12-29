@@ -121,7 +121,7 @@ class EditorPageRenderer {
             handlePaint.color = theme.caretColor
             selectionEdgePaint.color = theme.paperColor
             selectionEdgePaint.strokeWidth = 2f * d
-            for (h in listOf(handles.first, handles.second)) {
+            for (h in listOfNotNull(handles.first, handles.second)) {
                 val radius = 6.5f * d
                 canvas.drawLine(h.x, h.y - radius, h.x, h.bottom, handlePaint)
                 canvas.drawCircle(h.x, h.y, radius, handlePaint)

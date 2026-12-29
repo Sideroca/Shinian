@@ -101,6 +101,38 @@ class BugfixRegressionTest {
     }
 
     @Test
+    fun selectionHandlesResolvePerPageIndependently() {
+        val t1 = BlockId("t1")
+        val t2 = BlockId("t2")
+        val s1 = StreamId("s1")
+        val s2 = StreamId("s2")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(t1 to TextBlock(t1, "abc"), t2 to TextBlock(t2, "def")),
+            logicalOrder = listOf(t1, t2),
+            streams = listOf(
+                TextStream(s1, 0, StreamAnchor(0f, 0f), listOf(t1)),
+                TextStream(s2, 1, StreamAnchor(0f, 0f), listOf(t2))
+            ),
+            mediaPlacements = emptyMap()
+        )
+        val cfg = StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f)
+        val m = M()
+        val p0 = ArticleLayout.layout(article, 0, cfg, m)
+        val p1 = ArticleLayout.layout(article, 1, cfg, m)
+        val a = CaretPosition(0, s1, t1, 1, com.sideroca.shinian.core.layout.CaretAffinity.UPSTREAM)
+        val b = CaretPosition(1, s2, t2, 1, com.sideroca.shinian.core.layout.CaretAffinity.DOWNSTREAM)
+        val h0 = SelectionHandles.resolve(article, p0, a, b)
+        assertNotNull(h0)
+        assertNotNull(h0!!.first)
+        assertNull(h0.second)
+        val h1 = SelectionHandles.resolve(article, p1, a, b)
+        assertNotNull(h1)
+        assertNull(h1!!.first)
+        assertNotNull(h1.second)
+    }
+
+    @Test
     fun collapsedSelectionDoesNotEatNextTypedChar() {
         val b = BlockId("t0")
         val article = Article(

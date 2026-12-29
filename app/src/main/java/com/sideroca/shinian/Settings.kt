@@ -807,6 +807,10 @@ object Settings {
     fun videoSoundIconShowMs(): Int = sp.getInt("video_sound_icon_show_ms", 1200).coerceIn(0, 30000)
     fun setVideoSoundIconShowMs(v: Int) = sp.edit().putInt("video_sound_icon_show_ms", v.coerceIn(0, 30000)).apply()
 
+    /** 书页模式状态机：开启后才有分页 / 魔法翻页 / 书页页码。默认关闭。 */
+    fun bookPageMode(): Boolean = sp.getBoolean("book_page_mode", false)
+    fun setBookPageMode(v: Boolean) = sp.edit().putBoolean("book_page_mode", v).apply()
+
     /** 首页单击后出现的声音按钮图标：a4 / m2 / m3 / custom（用户上传，支持 GIF/动态图）。 */
     fun homeAudioIconStyle(): String = sp.getString("home_audio_icon_style", "a4") ?: "a4"
     fun setHomeAudioIconStyle(v: String) = sp.edit().putString("home_audio_icon_style", v).apply()
