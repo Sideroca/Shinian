@@ -127,6 +127,67 @@ class EditorSession(
         return newPage
     }
 
+    /**
+     * 删除整页：移除该页所有文字流/文字块/媒体/分页标记，后续页号前移一位；切到相邻页。
+     * 进撤销栈；至少保留一页（调用方/这里都保护）。
+     */
+    fun deletePage(index: Int): Boolean {
+        if (index < 0 || index >= pageCount()) return false
+        if (article.streams.none { it.pageIndex != index }) return false
+        val pageStreams = article.streams.filter { it.pageIndex == index }
+        val mediaIds = article.mediaPlacements.filterValues { it.pageIndex == index }.keys
+        val removeIds = (pageStreams.flatMap { it.blockIds } + mediaIds).toSet()
+        pushUndo()
+        val order = article.logicalOrder
+        var pbId: BlockId? = null
+        val firstIdx = removeIds.mapNotNull { order.indexOf(it).takeIf { i -> i >= 0 } }.minOrNull()
+        if (firstIdx != null) {
+            for (i in firstIdx - 1 downTo 0) {
+                val candidate = order[i]
+                if (article.blocks[candidate] is com.sideroca.shinian.core.model.PageBreakBlock) {
+                    pbId = candidate
+                    break
+                }
+            }
+        }
+        val newBlocks = LinkedHashMap(article.blocks)
+        for (id in removeIds) newBlocks.remove(id)
+        if (pbId != null) newBlocks.remove(pbId)
+        val newStreams = article.streams.filter { it.pageIndex != index }.map { st ->
+            if (st.pageIndex > index) st.copy(pageIndex = st.pageIndex - 1) else st
+        }
+        val newPlacements = LinkedHashMap<BlockId, MediaPlacement>()
+        for ((id, pl) in article.mediaPlacements) {
+            if (id in removeIds) continue
+            newPlacements[id] = if (pl.pageIndex > index) pl.copy(pageIndex = pl.pageIndex - 1) else pl
+        }
+        var newOrder = article.logicalOrder.filter { it !in removeIds && it != pbId }
+        if (index == 0 && newOrder.firstOrNull()?.let { article.blocks[it] is com.sideroca.shinian.core.model.PageBreakBlock } == true) {
+            newOrder = newOrder.drop(1)
+        }
+        article = article.copy(
+            blocks = newBlocks,
+            logicalOrder = newOrder,
+            streams = newStreams,
+            mediaPlacements = newPlacements
+        )
+        val pages = pageCount()
+        pageIndex = index.coerceAtMost(pages - 1).coerceAtLeast(0)
+        val stream = newStreams.firstOrNull { it.pageIndex == pageIndex }
+        caret = if (stream != null) {
+            val first = stream.blockIds.firstOrNull()
+            if (first != null && newBlocks[first] is TextBlock) {
+                CaretPosition(pageIndex, stream.id, first, 0, CaretAffinity.UPSTREAM)
+            } else {
+                CaretPosition(pageIndex, stream.id, null, 0, CaretAffinity.DOWNSTREAM, virtualY = stream.anchor.y, virtualRowIndex = 0)
+            }
+        } else null
+        selectionAnchor = null
+        selectedMedia = null
+        pendingStyle = null
+        return true
+    }
+
     fun layout(
         config: StreamLayoutConfig,
         measurer: TextMeasurer,

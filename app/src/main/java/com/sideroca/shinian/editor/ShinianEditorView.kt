@@ -888,10 +888,11 @@ class ShinianEditorView @JvmOverloads constructor(
                 fixedSelectionCaret = null
                 longPressAnchor = null
                 cancelSelectionLongPress()
-                if (bookModeEnabled && pageCount() > 1) {
+                if (bookModeEnabled) {
                     val edge = 28f * density
+                    // 右缘往左滑永远表示“下一页”，没有下一页时会自动新建空白页；左缘往右滑只在有上一页时生效
                     if (event.x >= width - edge) pageSwipeNext = true
-                    else if (event.x <= edge) pageSwipeNext = false
+                    else if (event.x <= edge && pageCount() > 1) pageSwipeNext = false
                     if (pageSwipeNext != null) {
                         requestFocus()
                         return true

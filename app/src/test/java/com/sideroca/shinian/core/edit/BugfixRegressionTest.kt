@@ -138,6 +138,18 @@ class BugfixRegressionTest {
     }
 
     @Test
+    fun deletePageRemovesItsContentAndRenumbersFollowingPages() {
+        val s = EditorSession(com.sideroca.shinian.core.layout.ArticleBuilder.singleStream("a", "p0"))
+        s.newPage()
+        s.newPage()
+        assertEquals(3, s.pageCount())
+        assertTrue(s.deletePage(1))
+        assertEquals(2, s.pageCount())
+        assertTrue(s.article.streams.none { it.pageIndex > 1 })
+        assertTrue(s.article.validate().toString(), s.article.validate().isEmpty())
+    }
+
+    @Test
     fun selectionHandlesResolvePerPageIndependently() {
         val t1 = BlockId("t1")
         val t2 = BlockId("t2")

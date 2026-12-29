@@ -749,9 +749,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     val target = editor.currentPage() + (if (next) 1 else -1)
                     val oldBmp = captureOuterBitmap()
                     val oldLive = buildMagicLiveSpecs()
+                    val switched = if (next && target >= editor.pageCount()) {
+                        // 已经是最后一页：往左滑自动新建一页空白页并翻过去
+                        editor.newPageAndSwitch() != null
+                    } else {
+                        editor.goToPage(target)
+                    }
                     if (oldBmp == null) {
-                        if (editor.goToPage(target)) updatePageIndicator()
-                    } else if (!editor.goToPage(target)) {
+                        if (switched) updatePageIndicator()
+                    } else if (!switched) {
                         try { oldBmp.recycle() } catch (_: Throwable) {}
                     } else {
                         pageTurnBusy = true
@@ -2095,6 +2101,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
+            "new_page" -> {
+                val cur = editor.currentPage()
+                val count = editor.pageCount()
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("第 ${cur + 1} 页 / 共 $count 页")
+                    .setItems(arrayOf("删除当前整个书页")) { _, _ -> deleteCurrentPage() }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
             "ambient" -> {
                 if (ambientConfig.path.isNotEmpty()) {
                     ambientConfig = ambientConfig.copy(enabled = !ambientConfig.enabled)
@@ -2105,6 +2120,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             else -> handleCustomTool(id)
         }
+    }
+
+    private fun deleteCurrentPage() {
+        val s = editor.currentSession() ?: return
+        if (editor.pageCount() <= 1) {
+            android.widget.Toast.makeText(this, "至少要保留一页", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val removedPage = editor.currentPage()
+        if (!s.deletePage(removedPage)) return
+        val newPage = s.pageIndex
+        editor.goToPage(newPage)
+        editor.notifyDocumentMutated()
+        updatePageIndicator()
+        android.widget.Toast.makeText(this, "已删除第 ${removedPage + 1} 页", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun startAmbient() {
