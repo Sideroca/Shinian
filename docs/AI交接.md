@@ -1,7 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B68）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B69）
 
-> 仓库 `/workspace/Shinian`；**B68 / 2.6.31，versionCode 233**；HEAD `14f666a`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B68.apk`（27,575,073 bytes，MD5 `aa3d8909b9b56773ff3499d0208899d4`，versionCode 233 / 2.6.31-B68）。
+> 仓库 `/workspace/Shinian`；**B69 / 2.6.32，versionCode 234**；HEAD `eebf3ae`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B69.apk`（27,605,645 bytes，MD5 `2eac0000ae7ff93d791ef45b3acb7d56`，versionCode 234 / 2.6.32-B69）。
+> B69：PageSpec 底座第一/二步——`UiRenderBackend` 接口+纯 JVM `UiSceneBackend` 映射桩；新增 `Slider/Switch/SearchField/Condition/Stack/Free/Unknown` 节点与 `UiPageValidator`；设置页字体动作化、字号/笔画改用通用 Slider；新增 `UiPageSpecEditorActivity`（顶层重排/折叠/顶层↔标签页/JSON/校验/布局预览）；搜索可展开 Section/切 Tab（`UiPageReveal`）；测试扩展。
 > **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
 > `http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 > （RikkaHub 8080 的 `/api/files/path/...`，不受 20MiB 上传限制；前提是 8080 Web 服务开启、工作区 uuid 不变）。
