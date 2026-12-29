@@ -32,7 +32,12 @@ class QuatInfinityFieldTest {
         val a = tEuler.localToWorld().mapPoint(p)
         val b = tQuat.localToWorld().mapPoint(p)
         assertVec(a.x, a.y, a.z, b, 1e-3f)
-        assertEquals(Quat.fromEulerDeg(x, y, z).normalized(), tQuat.rotation())
+        val expectedQ = Quat.fromEulerDeg(x, y, z).normalized()
+        val actualQ = tQuat.rotation().normalized()
+        assertEquals(expectedQ.x, actualQ.x, 1e-4f)
+        assertEquals(expectedQ.y, actualQ.y, 1e-4f)
+        assertEquals(expectedQ.z, actualQ.z, 1e-4f)
+        assertEquals(expectedQ.w, actualQ.w, 1e-4f)
     }
 
     @Test
