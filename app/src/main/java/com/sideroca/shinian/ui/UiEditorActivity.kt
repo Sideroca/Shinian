@@ -1,6 +1,7 @@
 package com.sideroca.shinian.ui
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -9,6 +10,7 @@ import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,26 +19,30 @@ import androidx.appcompat.app.AppCompatActivity
 import com.sideroca.shinian.R
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
+import com.sideroca.shinian.core.ui.UiControlDescriptor
 import com.sideroca.shinian.core.ui.UiControlOverride
 import com.sideroca.shinian.core.ui.UiHitKind
 import com.sideroca.shinian.core.ui.UiHitRegion
 import com.sideroca.shinian.core.ui.UiPack
-import com.sideroca.shinian.core.ui.UiVisualSpec
 import java.io.File
 
 /**
- * 第一阶段首页试点用的最小自由 UI 编辑器：
- * 能对首页已登记的控件选任意图片（不裁剪）、改外观变换、改独立命中区、拆掉/恢复、重置，
- * 并能导出/导入模板图（A）与 pack ZIP（B）。后续所有页面复用同一套运行时。
+ * 第一阶段 UI 自由化编辑器：
+ * - 逐控件编辑（main/edit）：真实页面截图 + 热点框选控件 + 只显示当前选中控件，拒绝长瀑布流；
+ * - A 模板图批量 / B 包（ZIP/JSON）批量 / C AI 控件目录，三种批量方式分别三个入口；
+ * - 所有修改前备份，可“撤销上一步”；运行时改完不用重打包。
  */
 class UiEditorActivity : AppCompatActivity() {
 
     private var pack: UiPack = UiPack()
     private var body: LinearLayout? = null
+    private var root: LinearLayout? = null
     private var pendingControlId: String? = null
     private var pendingExportFile: File? = null
     private var currentPage: String = UiControlRuntime.HOME_PAGE
-    private var fixedChildCount = 0
+    private var selectedId: String? = null
+    private var mode: String = "edit"
+    private var spinnerBusy = false
 
     private val createDocument = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val f = pendingExportFile
@@ -62,7 +68,7 @@ class UiEditorActivity : AppCompatActivity() {
         if (uri == null) return@registerForActivityResult
         val sheet = UiTemplateImage.loadSheet(this, currentPage)
         if (sheet == null) {
-            toast("请先导出一次模板图")
+            toast("请先在 A 模板入口导出一次模板图")
             return@registerForActivityResult
         }
         val p = UiTemplateImage.importUri(this, uri, sheet)
@@ -91,7 +97,8 @@ class UiEditorActivity : AppCompatActivity() {
     private val jsonPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@registerForActivityResult
         try {
-            val raw = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return@registerForActivityResult
+            val raw = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                ?: return@registerForActivityResult
             UiControlRuntime.backupPack(this)
             if (UiControlRuntime.importPackJson(this, raw)) {
                 pack = UiControlRuntime.loadPack(this)
@@ -107,166 +114,284 @@ class UiEditorActivity : AppCompatActivity() {
         Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
+        mode = intent.getStringExtra("mode") ?: "edit"
         pack = UiControlRuntime.loadPack(this)
 
         val scroll = ScrollView(this)
-        val root = LinearLayout(this).apply {
+        val r = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(18f), dp(16f), dp(40f))
+            setPadding(dp(14f), dp(16f), dp(14f), dp(40f))
             setBackgroundColor(Settings.paperColor("note"))
         }
-        scroll.addView(root)
-        body = root
-
-        root.addView(TextView(this).apply {
-            text = "UI 自由化 · 首页试点"
+        root = r
+        scroll.addView(r)
+        r.addView(TextView(this).apply {
+            text = when (mode) {
+                "template" -> "UI 自由化 · A 模板图批量"
+                "pack" -> "UI 自由化 · B 包导入导出（ZIP / JSON）"
+                "ai" -> "UI 自由化 · C AI 控件目录"
+                else -> "UI 自由化 · 逐控件编辑"
+            }
             textSize = 20f
             setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
         })
-        root.addView(TextView(this).apply {
-            text = "换图不裁剪；外观与判定区可以各调各的；拆掉后原动作仍在，可重置恢复。"
+        r.addView(TextView(this).apply {
+            text = when (mode) {
+                "template" -> "导出模板图 → 往格子内容区贴图 → 导回。格子只是打包容器，图片不裁剪、不强制形状；空白格自动跳过。"
+                "pack" -> "整个 UiPack 导出/导入；素材和布局/命中/外观一起走。修改前自动备份，可撤销上一步。"
+                "ai" -> "导出控件目录给 AI/ChatGPT 写参数；再导入它生成的 pack.json。"
+                else -> "上方是当前页面的真实截图，点图里的按钮选中要改的控件；只显示当前选中控件，不再铺长列表。"
+            }
             textSize = 12.5f
             setTextColor(Themes.color(this@UiEditorActivity, R.attr.cSub))
-            setPadding(0, dp(6f), 0, dp(12f))
+            setPadding(0, dp(6f), 0, dp(10f))
         })
 
         val pageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        pageRow.addView(action("首页控件") { currentPage = UiControlRuntime.HOME_PAGE; rebuild() }, weight())
-        pageRow.addView(action("笔记控件") { currentPage = UiControlRuntime.NOTE_PAGE; rebuild() }, weight())
-        pageRow.addView(action("外观页控件") { currentPage = UiControlRuntime.LOOK_PAGE; rebuild() }, weight())
-        root.addView(pageRow)
+        pageRow.addView(action("首页") { switchPage(UiControlRuntime.HOME_PAGE) }, weight())
+        pageRow.addView(action("笔记") { switchPage(UiControlRuntime.NOTE_PAGE) }, weight())
+        pageRow.addView(action("外观页") { switchPage(UiControlRuntime.LOOK_PAGE) }, weight())
+        r.addView(pageRow)
 
-        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools.addView(action("导出模板图") {
+        val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body = b
+        r.addView(b)
+
+        setContentView(scroll)
+        rebuild()
+    }
+
+    private fun switchPage(page: String) {
+        currentPage = page
+        selectedId = null
+        rebuild()
+    }
+
+    private fun rebuild() {
+        val b = body ?: return
+        b.removeAllViews()
+        val descs = UiControlRuntime.descriptors(this, currentPage)
+        if (selectedId == null || descs.none { it.controlId == selectedId }) {
+            selectedId = descs.firstOrNull()?.controlId
+        }
+
+        // 实时页面截图 + 热点
+        var bmp: android.graphics.Bitmap? = null
+        try {
+            val pf = UiControlRuntime.previewFile(this, currentPage)
+            if (pf.exists() && pf.length() > 0) bmp = BitmapFactory.decodeFile(pf.absolutePath)
+        } catch (_: Throwable) {}
+        val items = ArrayList<UiControlHotspotView.Item>()
+        for (d in descs) {
+            val r = UiControlRuntime.boundsRect(this, currentPage, d.controlId) ?: continue
+            items.add(UiControlHotspotView.Item(d.controlId, "${d.shortCode} ${d.displayName}", r))
+        }
+        val hotspot = UiControlHotspotView(this)
+        hotspot.setData(bmp, items, selectedId)
+        hotspot.onSelect = { id ->
+            if (id != selectedId) {
+                selectedId = id
+                rebuild()
+            }
+        }
+        b.addView(hotspot, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10f) })
+        if (bmp != null) {
+            b.addView(TextView(this).apply {
+                text = "▲ 真实页面截图，点按钮框选要改的控件（页面滚动/弹窗中的控件可在下方列表选择）"
+                textSize = 11f
+                setTextColor(Themes.color(this@UiEditorActivity, R.attr.cSub))
+                setPadding(0, dp(4f), 0, dp(6f))
+            })
+        }
+
+        // 紧凑下拉选择（替代长瀑布流）
+        if (descs.isNotEmpty()) {
+            val spinner = Spinner(this)
+            val labels = descs.map { "${it.shortCode.ifBlank { "—" }} ${it.displayName.ifBlank { it.controlId }}" }
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).apply {
+                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            val idx = descs.indexOfFirst { it.controlId == selectedId }.coerceAtLeast(0)
+            spinnerBusy = true
+            spinner.setSelection(idx, false)
+            spinnerBusy = false
+            spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                    if (spinnerBusy) return
+                    val cid = descs.getOrNull(position)?.controlId ?: return
+                    if (cid != selectedId) {
+                        selectedId = cid
+                        rebuild()
+                    }
+                }
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            }
+            b.addView(spinner, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6f) })
+        }
+
+        when (mode) {
+            "template" -> addTemplateTools(b)
+            "pack" -> addPackTools(b)
+            "ai" -> addAiTools(b)
+            else -> {
+                val d = descs.firstOrNull { it.controlId == selectedId }
+                if (d != null) addSelectedControlEditor(b, d)
+                else b.addView(hintText("这个页面还没有登记到控件"))
+            }
+        }
+    }
+
+    private fun addTemplateTools(b: LinearLayout) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(action("导出模板图") {
             val r = UiTemplateImage.export(this, currentPage)
             if (r != null) saveViaPicker(r.png, "image/png", "${currentPage}_template.png") else toast("导出失败")
         }, weight())
-        tools.addView(action("导入模板图") { templatePicker.launch("image/*") }, weight())
-        root.addView(tools)
-        val tools2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools2.addView(action("导出 pack.zip") {
+        row.addView(action("导入填好的模板图") { templatePicker.launch("image/*") }, weight())
+        b.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10f) })
+        b.addView(hintText("当前模板：短码条在上方，内容区透明；把按钮图贴进内容区即可。模板格子只是打包容器，不是最终按钮框。"))
+    }
+
+    private fun addPackTools(b: LinearLayout) {
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(action("导出 pack.zip") {
             val f = UiPackZip.export(this)
             if (f != null) saveViaPicker(f, "application/zip", "ui_pack.zip") else toast("导出失败")
         }, weight())
-        tools2.addView(action("导入 pack.zip") { zipPicker.launch("*/*") }, weight())
-        root.addView(tools2)
-        val tools3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools3.addView(action("重置全部 UI 覆盖") {
+        row1.addView(action("导入 pack.zip") { zipPicker.launch("*/*") }, weight())
+        b.addView(row1, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10f) })
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(action("导出 pack.json") {
+            try {
+                val dir = File(filesDir, "ui_packs").apply { mkdirs() }
+                val f = File(dir, "pack.json")
+                f.writeText(UiControlRuntime.exportPackJson(this))
+                saveViaPicker(f, "application/json", "pack.json")
+            } catch (t: Throwable) { toast("导出失败：${t.message}") }
+        }, weight())
+        row2.addView(action("导入 pack.json") { jsonPicker.launch("*/*") }, weight())
+        b.addView(row2)
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row3.addView(action("重置全部 UI 覆盖") {
             UiControlRuntime.backupPack(this)
             pack = UiPack()
             UiControlRuntime.savePack(this, pack)
             rebuild()
             toast("已恢复默认")
         }, weight())
-        tools3.addView(action("导出 AI 控件目录") {
+        row3.addView(action("撤销上一步") {
+            if (UiControlRuntime.restoreBackup(this)) {
+                pack = UiControlRuntime.loadPack(this)
+                rebuild()
+                toast("已撤销上一步")
+            } else toast("没有可撤销的修改")
+        }, weight())
+        b.addView(row3)
+        b.addView(hintText("UiPack 里包含外观、命中区、位置/缩放、拆掉/隐藏、动作绑定等；导回后返回对应页面即生效。"))
+    }
+
+    private fun addAiTools(b: LinearLayout) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(action("导出 AI 控件目录") {
             try {
                 val dir = File(filesDir, "ui_packs").apply { mkdirs() }
                 val f = File(dir, "catalog_${currentPage}.json")
                 f.writeText(UiControlRuntime.catalogJson(this, currentPage))
                 saveViaPicker(f, "application/json", "catalog_${currentPage}.json")
-            } catch (t: Throwable) {
-                toast("目录导出失败：${t.message}")
-            }
+            } catch (t: Throwable) { toast("目录导出失败：${t.message}") }
         }, weight())
-        root.addView(tools3)
-        val tools4 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools4.addView(action("导入 pack.json") { jsonPicker.launch("*/*") }, weight())
-        tools4.addView(action("导出 pack.json") {
-            try {
-                val dir = File(filesDir, "ui_packs").apply { mkdirs() }
-                val f = File(dir, "pack.json")
-                f.writeText(UiControlRuntime.exportPackJson(this))
-                saveViaPicker(f, "application/json", "pack.json")
-            } catch (t: Throwable) {
-                toast("导出失败：${t.message}")
-            }
-        }, weight())
-        tools4.addView(action("撤销上一步") {
-            if (UiControlRuntime.restoreBackup(this)) {
-                pack = UiControlRuntime.loadPack(this)
-                rebuild()
-                toast("已撤销上一步 UI 修改")
-            } else toast("没有可撤销的修改")
-        }, weight())
-        root.addView(tools4)
-        fixedChildCount = root.childCount
-
-        rebuild()
-        setContentView(scroll)
+        row.addView(action("导入 AI 生成的 pack.json") { jsonPicker.launch("*/*") }, weight())
+        b.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10f) })
+        b.addView(hintText("把 catalog_*.json 给 AI；让它输出 pack.json（overrides 里按 controlId 写外观/命中/布局），再从这里导入。图片可先用 B 路线的 zip 一起给。"))
     }
 
-    private fun rebuild() {
-        val root = body ?: return
-        while (root.childCount > fixedChildCount) root.removeViewAt(root.childCount - 1)
-        for (d in UiControlRuntime.descriptors(this, currentPage)) {
-            val ov = pack.overrides[d.controlId]
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-                setBackgroundColor(Color.argb(18, 0, 0, 0))
-            }
-            card.addView(TextView(this).apply {
-                text = "${d.shortCode}  ${d.displayName}  ·  ${d.controlId}" +
-                    if (d.kind == com.sideroca.shinian.core.ui.UiControlKind.SURFACE) "  [背景表面]" else ""
-                textSize = 14.5f
-                setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
-            })
-            val state = when {
-                ov?.removed == true -> "已拆掉"
-                ov?.hidden == true -> "已隐藏"
-                ov?.visual?.normalImage?.isNotBlank() == true -> "已换图"
-                ov?.visual?.fillColor != null -> "已改底色"
-                else -> "默认"
-            }
-            card.addView(TextView(this).apply {
-                text = state + " · 命中 " + (ov?.hit?.kind?.name ?: "默认") +
-                    " (" + (ov?.hit?.width?.toInt() ?: 0) + "×" + (ov?.hit?.height?.toInt() ?: 0) + ")"
-                textSize = 11.5f
-                setTextColor(Themes.color(this@UiEditorActivity, R.attr.cSub))
-            })
-            val preview = UiControlPreviewView(this)
-            val ab = UiControlRuntime.bounds(this, currentPage, d.controlId)
-            preview.setData(
-                "${d.shortCode} ${d.displayName}", ov?.visual, ov?.hit, ov?.removed == true,
-                ab?.getOrNull(0) ?: 0, ab?.getOrNull(1) ?: 0
-            )
-            preview.onHitMoved = { nx, ny, nw, nh ->
-                val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
-                val h = old.hit
-                val next = h.copy(
-                    kind = if (h.kind == UiHitKind.NONE) UiHitKind.RECT else h.kind,
-                    x = nx, y = ny, width = nw, height = nh, enabled = true
-                )
-                updateOverride(old.copy(removed = false, hidden = false, hit = next))
-            }
-            card.addView(preview, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(96f)
-            ).apply { topMargin = dp(6f) })
-            val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row1.addView(action(if (ov?.removed == true) "恢复" else "拆掉") {
-                val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
-                val next = old.copy(removed = old.removed != true)
-                updateOverride(next)
-            }, weight())
-            row1.addView(action("选图片") {
-                pendingControlId = d.controlId
-                imagePicker.launch("image/*")
-            }, weight())
-            row1.addView(action("重置") {
-                UiControlRuntime.backupPack(this)
-                pack = pack.copy(overrides = pack.overrides - d.controlId)
-                UiControlRuntime.savePack(this, pack)
-                rebuild()
-            }, weight())
-            card.addView(row1)
-            val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row2.addView(action("位置/缩放/颜色") { editVisual(d) }, weight())
-            row2.addView(action("命中区") { editHit(d) }, weight())
-            card.addView(row2)
-            root.addView(card, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10f) })
+    private fun addSelectedControlEditor(b: LinearLayout, d: UiControlDescriptor) {
+        val ov = pack.overrides[d.controlId]
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setBackgroundColor(Color.argb(18, 0, 0, 0))
         }
+        card.addView(TextView(this).apply {
+            text = "当前选中：${d.shortCode} ${d.displayName} · ${d.controlId}" +
+                if (d.kind == com.sideroca.shinian.core.ui.UiControlKind.SURFACE) " [背景表面]" else ""
+            textSize = 14.5f
+            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
+        })
+        val state = when {
+            ov?.removed == true -> "已拆掉"
+            ov?.hidden == true -> "已隐藏"
+            ov?.visual?.normalImage?.isNotBlank() == true -> "已换图"
+            ov?.visual?.fillColor != null -> "已改底色"
+            else -> "默认"
+        }
+        card.addView(TextView(this).apply {
+            text = state + " · 命中 " + (ov?.hit?.kind?.name ?: "默认") +
+                " (" + (ov?.hit?.width?.toInt() ?: 0) + "×" + (ov?.hit?.height?.toInt() ?: 0) + ")"
+            textSize = 11.5f
+            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cSub))
+        })
+        val preview = UiControlPreviewView(this)
+        val ab = UiControlRuntime.bounds(this, currentPage, d.controlId)
+        preview.setData(
+            "${d.shortCode} ${d.displayName}", ov?.visual, ov?.hit, ov?.removed == true,
+            ab?.getOrNull(0) ?: 0, ab?.getOrNull(1) ?: 0
+        )
+        preview.onHitMoved = { nx, ny, nw, nh ->
+            val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
+            val h = old.hit
+            val next = h.copy(
+                kind = if (h.kind == UiHitKind.NONE) UiHitKind.RECT else h.kind,
+                x = nx, y = ny, width = nw, height = nh, enabled = true
+            )
+            updateOverride(old.copy(removed = false, hidden = false, hit = next))
+        }
+        card.addView(preview, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(118f)
+        ).apply { topMargin = dp(6f) })
+        card.addView(hintText("红虚线是真实命中区，可以直接拖动；白框是原控件尺寸参考。"))
+
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(action(if (ov?.removed == true) "恢复" else "拆掉") {
+            val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
+            updateOverride(old.copy(removed = old.removed != true))
+        }, weight())
+        row1.addView(action("选图片") {
+            pendingControlId = d.controlId
+            imagePicker.launch("image/*")
+        }, weight())
+        row1.addView(action("重置") {
+            UiControlRuntime.backupPack(this)
+            pack = pack.copy(overrides = pack.overrides - d.controlId)
+            UiControlRuntime.savePack(this, pack)
+            rebuild()
+        }, weight())
+        card.addView(row1)
+
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(action("位置/缩放/颜色") { editVisual(d) }, weight())
+        row2.addView(action("命中区数值") { editHit(d) }, weight())
+        card.addView(row2)
+        b.addView(card, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10f) })
+    }
+
+    private fun hintText(msg: String): TextView = TextView(this).apply {
+        text = msg
+        textSize = 11.5f
+        setTextColor(Themes.color(this@UiEditorActivity, R.attr.cSub))
+        setPadding(0, dp(6f), 0, dp(4f))
     }
 
     private fun action(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
@@ -298,7 +423,7 @@ class UiEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun editVisual(d: com.sideroca.shinian.core.ui.UiControlDescriptor) {
+    private fun editVisual(d: UiControlDescriptor) {
         val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
         val v = old.visual
         val box = LinearLayout(this).apply {
@@ -335,7 +460,7 @@ class UiEditorActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun editHit(d: com.sideroca.shinian.core.ui.UiControlDescriptor) {
+    private fun editHit(d: UiControlDescriptor) {
         val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
         val h = old.hit
         val box = LinearLayout(this).apply {
@@ -348,10 +473,10 @@ class UiEditorActivity : AppCompatActivity() {
             isSingleLine = true
         }
         val kind = field("形状 RECT / OVAL / POLYGON / NONE", h.kind.name)
-        val x = field("x（相对控件原左上的像素，可负数放大）", h.x.toString())
+        val x = field("x（相对原控件左上，可负数放大）", h.x.toString())
         val y = field("y", h.y.toString())
-        val w = field("宽（0=沿用原控件大小）", h.width.toString())
-        val hh = field("高（0=沿用原控件大小）", h.height.toString())
+        val w = field("宽（0=原控件大小）", h.width.toString())
+        val hh = field("高（0=原控件大小）", h.height.toString())
         val r = field("旋转角度", h.rotationDeg.toString())
         listOf(kind, x, y, w, hh, r).forEach { box.addView(it) }
         AlertDialog.Builder(this)

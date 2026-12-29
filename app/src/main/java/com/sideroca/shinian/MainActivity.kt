@@ -462,6 +462,9 @@ class MainActivity : AppCompatActivity() {
         UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE)
         setupHomeUiActions()
         UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE, uiActions)
+        findViewById(android.R.id.content).post {
+            try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE) } catch (_: Throwable) {}
+        }
 
         val box = findViewById<FrameLayout>(R.id.rowsBox)
 
@@ -656,6 +659,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        try { UiControlRuntime.capturePreview(this, UiControlRuntime.HOME_PAGE, findViewById(android.R.id.content)) } catch (_: Throwable) {}
         // 注意：不能无差别暂停所有视频会话——如果刚把某张卡片交接给笔记，
         // 那个会话 owner 已变成 "note:<id>"，这里只暂停仍属于首页卡片的会话（已交接的会自动 no-op）。
         for (h in cardVideos.values) pauseCardVideo(h)

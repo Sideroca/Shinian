@@ -1026,6 +1026,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE, UiActionRegistry())
             applyNotePaperSurfaceFromRuntime()
         } catch (_: Throwable) {}
+        try {
+            outer.post {
+                try {
+                    UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE)
+                    applyNotePaperSurfaceFromRuntime()
+                } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
         ViewCompat.requestApplyInsets(root)
     }
 
@@ -3180,6 +3188,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
 
     override fun onPause() {
+        try { UiControlRuntime.capturePreview(this, UiControlRuntime.NOTE_PAGE, findViewById(android.R.id.content)) } catch (_: Throwable) {}
         AiApiBridge.detach(this)
         if (audioRecorder?.isRecording == true) finishRecordingAndInsert()
         try { if (bgVideoPlayer?.isPlaying == true) bgVideoPlayer?.pause() } catch (_: Throwable) {}

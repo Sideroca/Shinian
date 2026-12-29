@@ -9,6 +9,7 @@ import com.sideroca.shinian.core.ui.UiHitRegion
 import com.sideroca.shinian.core.ui.UiPack
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * UI 自由化的运行时入口：控件目录 + 用户 UiPack 文件 + View 应用。
@@ -347,33 +348,74 @@ object UiControlRuntime {
         return try { JSONObject(f.readText()) } catch (_: Throwable) { JSONObject() }
     }
 
-    /** 记录控件真实布局尺寸，供 UI 编辑器的命中框预览/拖动按同一比例换算。 */
-    fun recordBounds(ctx: Context, page: String, controlId: String, w: Int, h: Int) {
+    /** 记录控件真实布局位置/尺寸（相对页面根），供编辑器的活预览/命中框精确换算。 */
+    fun recordBounds(ctx: Context, page: String, controlId: String, x: Int, y: Int, w: Int, h: Int) {
         if (w <= 0 || h <= 0 || controlId.isBlank()) return
         try {
             val all = loadBoundsAll(ctx)
             val pageObj = all.optJSONObject(page) ?: JSONObject().also { all.put(page, it) }
-            pageObj.put(controlId, JSONObject().put("w", w).put("h", h))
+            pageObj.put(controlId, JSONObject().put("x", x).put("y", y).put("w", w).put("h", h))
             boundsFile(ctx).writeText(all.toString())
         } catch (_: Throwable) {
         }
     }
 
-    fun bounds(ctx: Context, page: String, controlId: String): IntArray? {
+    fun boundsRect(ctx: Context, page: String, controlId: String): IntArray? {
         val o = loadBoundsAll(ctx).optJSONObject(page)?.optJSONObject(controlId) ?: return null
         val w = o.optInt("w", 0)
         val h = o.optInt("h", 0)
-        return if (w > 0 && h > 0) intArrayOf(w, h) else null
+        if (w <= 0 || h <= 0) return null
+        return intArrayOf(o.optInt("x", 0), o.optInt("y", 0), w, h)
+    }
+
+    fun bounds(ctx: Context, page: String, controlId: String): IntArray? {
+        val r = boundsRect(ctx, page, controlId) ?: return null
+        return intArrayOf(r[2], r[3])
     }
 
     private fun recordBoundsTree(ctx: Context, page: String, root: android.view.View) {
         try {
-            val id = UiControlTags.idOf(root)
-            if (id != null && root.width > 0 && root.height > 0) {
-                recordBounds(ctx, page, id, root.width, root.height)
+            val rootLoc = IntArray(2)
+            root.getLocationOnScreen(rootLoc)
+            fun walk(v: android.view.View) {
+                val id = UiControlTags.idOf(v)
+                if (id != null && v.width > 0 && v.height > 0 && v.isShown) {
+                    val loc = IntArray(2)
+                    v.getLocationOnScreen(loc)
+                    recordBounds(ctx, page, id, loc[0] - rootLoc[0], loc[1] - rootLoc[1], v.width, v.height)
+                }
+                if (v is android.view.ViewGroup) {
+                    for (i in 0 until v.childCount) walk(v.getChildAt(i))
+                }
             }
-            if (root is android.view.ViewGroup) {
-                for (i in 0 until root.childCount) recordBoundsTree(ctx, page, root.getChildAt(i))
+            walk(root)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun previewDir(ctx: Context): File = File(ctx.filesDir, "ui_previews").apply { mkdirs() }
+
+    fun previewFile(ctx: Context, page: String): File = File(previewDir(ctx), "$page.png")
+
+    /** 保存当前页面截图给 UI 编辑器当实时预览底图（页面 onPause 时调用）。 */
+    fun capturePreview(ctx: Context, page: String, root: android.view.View) {
+        try {
+            val w = root.width
+            val h = root.height
+            if (w <= 0 || h <= 0) return
+            val scale = minOf(1f, 1280f / maxOf(w, h))
+            val bw = (w * scale).toInt().coerceAtLeast(1)
+            val bh = (h * scale).toInt().coerceAtLeast(1)
+            val bmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bmp)
+            canvas.scale(bw.toFloat() / w, bh.toFloat() / h)
+            root.draw(canvas)
+            try {
+                FileOutputStream(previewFile(ctx, page)).use { out ->
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                }
+            } finally {
+                bmp.recycle()
             }
         } catch (_: Throwable) {
         }
