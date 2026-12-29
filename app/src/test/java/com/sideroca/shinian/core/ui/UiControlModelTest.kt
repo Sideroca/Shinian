@@ -92,7 +92,7 @@ class UiControlModelTest {
             name = "梵高主题",
             baseThemeId = "van-gogh",
             overrides = mapOf(
-                "A01" to UiControlOverride(
+                "home.search" to UiControlOverride(
                     controlId = "home.search",
                     visual = UiVisualSpec(normalImage = "images/search.png", fit = UiImageFit.FIT_CENTER, effectJson = "{\"glow\":2}"),
                     hit = UiHitRegion(UiHitKind.POLYGON, 10f, 10f, 80f, 80f, points = listOf(
@@ -103,8 +103,8 @@ class UiControlModelTest {
         )
         val copy = UiPack.fromJson(pack.toJson())
         assertEquals("梵高主题", copy.name)
-        assertEquals("home.search", copy.overrides["A01"]?.controlId)
-        assertEquals(UiImageFit.FIT_CENTER, copy.overrides["A01"]?.visual?.fit)
-        assertTrue(copy.overrides["A01"]!!.hit.contains(50f, 50f))
+        assertEquals("home.search", copy.overrides["home.search"]?.controlId)
+        assertEquals(UiImageFit.FIT_CENTER, copy.overrides["home.search"]?.visual?.fit)
+        assertTrue(copy.overrides["home.search"]!!.hit.contains(50f, 50f))
     }
 }
