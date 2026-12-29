@@ -60,6 +60,7 @@ object UiControlRuntime {
     const val NOTE_PAGE = "note"
     const val LOOK_PAGE = "look"
     const val CANVAS_PAGE = "canvas"
+    const val DIALOG_PAGE = "dialog"
     private const val CATALOG_FILE = "ui_catalog.json"
     private const val BOUNDS_FILE = "ui_bounds.json"
 

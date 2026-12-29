@@ -200,6 +200,7 @@ class UiEditorActivity : AppCompatActivity() {
         pageRow.addView(action("首页") { switchPage(UiControlRuntime.HOME_PAGE) }, weight())
         pageRow.addView(action("笔记") { switchPage(UiControlRuntime.NOTE_PAGE) }, weight())
         pageRow.addView(action("外观页") { switchPage(UiControlRuntime.LOOK_PAGE) }, weight())
+        pageRow.addView(action("弹窗") { switchPage(UiControlRuntime.DIALOG_PAGE) }, weight())
         r.addView(pageRow)
 
         val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

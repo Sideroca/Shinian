@@ -1,0 +1,25 @@
+package com.sideroca.shinian.ui
+
+import android.app.Activity
+import android.app.Dialog
+import android.view.ViewGroup
+import com.sideroca.shinian.core.ui.UiActionRegistry
+
+/**
+ * 弹窗控件登记辅助：弹窗显示后对其 decor 根扫描按钮/文字并套用 dialog 页的 UiPack，
+ * 同时安装命中旁路层（默认无 override 时完全不拦截，照常走原点击）。
+ * 弹窗内部控件统一归到 dialog 页，可通过 UiPack.overrides 统一改样式/拆掉/命中区。
+ */
+object UiDialogControls {
+    fun attach(activity: Activity, dialog: Dialog, actions: UiActionRegistry = UiActionRegistry()) {
+        try {
+            val root = dialog.window?.decorView as? ViewGroup ?: return
+            root.post {
+                try {
+                    UiControlRuntime.applyPage(activity, root, UiControlRuntime.DIALOG_PAGE)
+                    UiHitOverlay.install(root, UiControlRuntime.DIALOG_PAGE, actions)
+                } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
+    }
+}

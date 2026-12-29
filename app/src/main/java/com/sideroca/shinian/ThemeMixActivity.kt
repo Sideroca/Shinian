@@ -526,5 +526,6 @@ class ThemeMixActivity : AppCompatActivity() {
             }
         }
         dlg.show()
+        com.sideroca.shinian.ui.UiDialogControls.attach(this, dlg)
     }
 }
