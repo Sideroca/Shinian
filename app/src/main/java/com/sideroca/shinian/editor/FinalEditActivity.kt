@@ -2428,7 +2428,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val count = ranges.sumOf { (it.end - it.start).coerceAtLeast(0) }
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "字符间距"))
-        box.addView(EditorUiKit.hint(this, "批量作用于当前选中的 $count 个字：左/右间距改变字间空隙（会影响换行）；左右/上下偏移只改绘制位置，不撑行高。"))
+        box.addView(EditorUiKit.hint(this, "批量作用于当前选中的 $count 个字：左/右间距只改变字间空隙的视觉位置，不影响换行判定（换行只看字号/字形宽度）；左右/上下偏移也不撑行高。"))
         box.addView(EditorUiKit.sliderRow(this, "左间距（字前）", -100, 100, before, { String.format("%.2f em", it / 100f) }) { before = it })
         box.addView(EditorUiKit.sliderRow(this, "右间距（字后）", -100, 100, after, { String.format("%.2f em", it / 100f) }) { after = it })
         box.addView(EditorUiKit.sliderRow(this, "左右偏移", -100, 100, offsetX, { String.format("%.2f em", it / 100f) }) { offsetX = it })
