@@ -26,6 +26,7 @@ import com.sideroca.shinian.editor.ui.SkinStore
 import com.sideroca.shinian.ui.UiAssetDrawable
 import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.UiEditorActivity
+import com.sideroca.shinian.ui.shinianUiThemeTokens
 import java.io.File
 
 /**
@@ -137,7 +138,7 @@ class ThemeMixActivity : AppCompatActivity() {
         val renderer = com.sideroca.shinian.ui.UiPageSpecRenderer(
             this, pageActions,
             slotProvider = { id, _ -> slot(id) },
-            theme = com.sideroca.shinian.ui.shinianUiThemeTokens(),
+            theme = this@ThemeMixActivity.shinianUiThemeTokens(),
             controlTag = { v, id -> com.sideroca.shinian.ui.UiControlTags.tag(v, id) },
             controlDiscovered = { id, label ->
                 com.sideroca.shinian.ui.UiControlRuntime.discoverControl(
@@ -146,7 +147,7 @@ class ThemeMixActivity : AppCompatActivity() {
                 )
             }
         )
-        val scroll = ScrollView(this).apply { setBackgroundColor(Themes.color(this, R.attr.cBg)) }
+        val scroll = ScrollView(this).apply { setBackgroundColor(Themes.color(this@ThemeMixActivity, R.attr.cBg)) }
         val content = renderer.render(spec)
         scroll.addView(content, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
