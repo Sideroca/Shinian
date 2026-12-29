@@ -88,7 +88,7 @@ class TrashActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@TrashActivity, it) }
     }
 
     /** 只在「彻底删除」之后清理无主插图（软删除不清理，笔记还要能还原） */
@@ -106,7 +106,7 @@ class TrashActivity : AppCompatActivity() {
                 render()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@TrashActivity, it) }
     }
 
     private fun confirmEmpty() {
@@ -119,6 +119,6 @@ class TrashActivity : AppCompatActivity() {
                 render()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@TrashActivity, it) }
     }
 }

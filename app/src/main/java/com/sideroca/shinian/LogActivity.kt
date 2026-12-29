@@ -117,7 +117,7 @@ class LogActivity : AppCompatActivity() {
                 refresh()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LogActivity, it) }
     }
 
     private fun showCrash() {
@@ -139,6 +139,6 @@ class LogActivity : AppCompatActivity() {
             .setView(sv)
             .setPositiveButton("复制") { _, _ -> copy(txt, "崩溃现场已复制") }
             .setNegativeButton("关闭", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LogActivity, it) }
     }
 }

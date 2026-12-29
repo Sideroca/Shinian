@@ -562,7 +562,7 @@ class FolderActivity : AppCompatActivity() {
                 reloadKeepStep()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FolderActivity, it) }
     }
 
     private fun actDel() {
@@ -581,7 +581,7 @@ class FolderActivity : AppCompatActivity() {
                 reloadKeepStep()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FolderActivity, it) }
         // 「直接删除」放最左边，红色；其余保持原有语义色
         dlg.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
             ?.setTextColor(Themes.color(this, R.attr.cRed))

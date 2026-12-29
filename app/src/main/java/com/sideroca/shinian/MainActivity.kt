@@ -407,7 +407,7 @@ class MainActivity : AppCompatActivity() {
                         else -> startActivity(Intent(this, LogActivity::class.java))
                     }
                 }
-                .show()
+                .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
             true
         }
         curPage = Settings.currentPage()
@@ -593,7 +593,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 .setPositiveButton("退出") { _, _ -> finish() }
                 .setCancelable(false)
-                .show()
+                .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
             return false
         }
     }
@@ -1879,7 +1879,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
     }
 
     private fun pageMenu(p: PageEntity) {
@@ -1902,7 +1902,7 @@ class MainActivity : AppCompatActivity() {
                             buildPageBar()
                         }
                         .setNegativeButton("取消", null)
-                        .show()
+                        .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
                 } else {
                     AlertDialog.Builder(this)
                         .setTitle("删除页面「" + p.name + "」？")
@@ -1916,10 +1916,10 @@ class MainActivity : AppCompatActivity() {
                             fillRows()
                         }
                         .setNegativeButton("取消", null)
-                        .show()
+                        .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
                 }
             }
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
     }
 
     private fun renderFolders(listIn: List<FolderEntity>? = null) {
@@ -3143,7 +3143,7 @@ class MainActivity : AppCompatActivity() {
                     "后续可通过 onNoteBackFaceClick 打开独立的背面笔记/自由文本编辑器。"
             )
             .setPositiveButton("知道了", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
     }
 
     private fun beginDragNote(view: View, note: Note, rawX: Float, rawY: Float) {
@@ -3225,7 +3225,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
     }
 
     private fun confirmDeleteNote(n: Note, restore: View? = null) {
@@ -3243,7 +3243,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消") { _, _ -> restore?.visibility = View.VISIBLE }
             .setOnCancelListener { restore?.visibility = View.VISIBLE }
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
     }
 
     private fun computeGrid(list: List<FolderEntity>, deskW: Int, deskH: Int): HashMap<String, IntArray> {
@@ -3458,7 +3458,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
     }
 
     /** 整理：清除全部自定义坐标，按所选方式动画归位 */
@@ -4563,6 +4563,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("取消", null)
             .create()
         dlg.show()
+        com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, dlg)
         // 首页「＋」卡片：降低背后遮罩的压暗程度，让卡片外区域保持更亮
         dlg.window?.setDimAmount(0.15f)
 
@@ -4651,7 +4652,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消") { _, _ -> restore?.visibility = View.VISIBLE }
             .setOnCancelListener { restore?.visibility = View.VISIBLE }
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
     }
 
     /**
@@ -5085,6 +5086,6 @@ class MainActivity : AppCompatActivity() {
                 getSharedPreferences("crash", MODE_PRIVATE).edit().remove("last").remove("lastLog").apply()
             }
             .setCancelable(false)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
     }
 }
