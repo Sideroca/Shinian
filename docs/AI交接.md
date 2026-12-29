@@ -1,7 +1,7 @@
 # 拾念 · AI 交接（当前状态 / 2026-12-30 B118）
 
-> 仓库 `/workspace/Shinian`；**B128 / 2.6.91，versionCode 293**；HEAD `4cf6644`（main，已 push）。
-> 最新已构建 APK：`/workspace/拾念-B128.apk`（27,979,753 bytes，MD5 `7094778ebf4c471953561d2fbd0bc176`）；固定链接 `/workspace/update/拾念.apk` 同文件。
+> 仓库 `/workspace/Shinian`；**B129 / 2.6.92，versionCode 294**；HEAD `fafb55f`（main，已 push）。
+> 最新已构建 APK：`/workspace/拾念-B129.apk`（27,980,433 bytes，MD5 `4cfe43b6ced9c4f3c458f82a0f174abd`）；固定链接 `/workspace/update/拾念.apk` 同文件。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 > 构建：优先 Codespace `shinian-build-pvrvr99gpw5hrrqw`：
 > `export GH_TOKEN=$(cat /workspace/.keys/github_token); GH=/workspace/.tools/ghcli/bin/gh;`
@@ -33,7 +33,7 @@
 - **阶段 A（2D UI 系统）先做完并封板；阶段 B（3D）后置**：首页 3D 卡片房间 → 传送门 → 笔记 3D 展示 → 无限画布 3D；正文编辑仍 2D。M14 低优先；∞ 盒子 P2 仅原型；统一场景/相机目前仅数学。
 - 设计约束 §14：PageSpec 不绑定 Android View、不存屏幕像素、支持 backend 接口/ContentSlot/Repeat/动作表/校验/恢复/预览；不做必被删的临时系统。
 
-## 当前核心实现（B128 真实状态）
+## 当前核心实现（B129 真实状态）
 ### 纯 JVM `core/ui`
 - `UiControlModel.kt`：`UiVisualSpec`（四状态图、fit、alpha、scale、rotation、offset、tint、fill、visible、effectJson、textStyle、shapeStyle、backgroundOnly、spriteSheet、lottie）、`UiHitRegion`、`UiControlDescriptor`/`Override`/`Registry`、`UiPack`（overrides、pages、wallpapers、batch、theme、audio）、模板槽。
 - `UiPageSpec.kt`：节点 Column/Row/Grid/Card/Section/Tabs/Text/Slider/Switch/SearchField/InputField/ChoiceList/Condition/Stack/Free/Styled/ActionRef/ControlRef/NativeSlot/Repeat/Spacer/Divider/Unknown；`Styled` 支持 shapeStyle、weight/widthDp/heightDp、xDp/yDp、anchorX/anchorY、videoPath/videoLoop/videoMuted、spriteSheet、lottie。
@@ -56,7 +56,7 @@
 - `look`（设置页主体）：四 Section、字体/字号/笔画通用节点、NativeSlot（LookBar/设置背景/壁纸平移/氛围/声音连线）。
 - `lab`、`custom_home`、`theme_mix`：默认 PageSpec + `UiPack.pages` 可覆盖，返回页面检测变体重建。
 - 弹窗：恢复初始 `dialog.reset` 已 PageSpec；51 个弹窗已迁（6 条保留原生） `DialogPageSpecs/PageSpecDialogs`：第一批14（log.clear、trash item/purge/empty、look layout_new/delete/uiedit_clear/font、home.tools/note_delete/folder_delete、custom_style.bh_image、note.page_menu、ui_pagespec_validation）+ 第二批10（ai_profile_delete、look layout_profiles/backup/autobackup/autobackup_restore、home page_menu/page_delete/tidy_mode、folder.move、note.fold_menu）+ 第三批6（ai_profile_new、home page_new/page_rename/folder_rename、note.fold_title、home.back_note_proto；input 支持 maxLength）+ 收尾8（look.uiedit_import、look.font_size、look.font_stroke、folder.delete、ui_pagespec_json、log.crash、home.crash、ui_guide；新增 Slider/三按钮确认/多行输入 helper）；收尾清零：NativeSlot 外壳迁 13 个复杂弹窗（ai_provider/ai_provider_form/ai_chat、look.home_ambient/audio_link/pan_speed、home.new_item、theme_mix.color、custom_style.bh_color、color_palette、ui_import_preview、ui_visual、ui_hit）；最终保留原生 6 条并写明理由：#1 全屏媒体手势、#2/#3 Scope Popup（非 FrameLayout 根，attach 会坏布局）、#8 非 Activity 兜底、#25 启动 DB 致命弹窗（不可取消）、#51 showCard 基础设施（已接 attachPopup）。待按 `docs/弹窗PageSpec迁移清单.md` 继续。
-- **首页 PageSpec 安全切片（B125+B127+B128）**：`ui/HomePageSpec.kt` 同一份树按切片渲染；底部 search/fab chrome（`home.chrome.search/fab`）+ 页面标签栏 pageBar/pageRow（`home.chrome.pagebar`，NativeSlot 保留动态 pageRow）+ 顶栏（`home.chrome.topbar`，Row 外壳+NativeSlot 保留原顶栏整行 tfTitle/btnTidy/btnAppear 等），原 `btnSearchBar`/`fabAdd`/`pageRow`/顶栏监听/Touch/tag/命中层/横滚/insets 保留；`UiPack.pages["home"]` 可覆盖（兼容 B125 单切片旧覆盖），渲染异常回退。CanvasView/卡片/searchLayer 仍原生。
+- **首页 PageSpec 安全切片（B125+B127+B128+B129）**：`ui/HomePageSpec.kt` 同一份树按切片渲染；底部 search/fab chrome（`home.chrome.search/fab`）+ 页面标签栏 pageBar/pageRow（`home.chrome.pagebar`，NativeSlot 保留动态 pageRow）+ 顶栏（`home.chrome.topbar`，Row 外壳+NativeSlot 保留原顶栏整行 tvTitle/btnTidy/btnAppear 等）+ 搜索层（`home.chrome.search`，NativeSlot 保留原 searchLayer 整体）；原 `btnSearchBar`/`fabAdd`/`pageRow`/顶栏监听/Touch/tag/命中层/横滚/insets 保留；`UiPack.pages["home"]` 可覆盖（兼容 B125 单切片旧覆盖），渲染异常回退。CanvasView/卡片/视频/拖拽仍原生。
 - **尚未 PageSpec 化**：笔记主体（仍是代码布局 + overrides；需 NativeSlot 包动态画布/编辑器/选择条/工具面板，风险较高）；**无限画布 `FinalSceneActivity` 几乎未动**（仅 CANVAS_PAGE 常量/恢复占位/ThemeMix 空页签，没有控件/PageSpec/overlay）。
 
 ### 动画/音效/资源能力
@@ -67,8 +67,8 @@
 - A/B/C：A 模板导出/导入（合并进现有 UiPack，不再整包替换）；B pack.zip/json（含 pages/theme/wallpapers/audio/batch/动画/资产）；C AI 控件目录/说明 + pack.json 导入；目录静态控件 + 动态发现。
 
 ## 当前验证 / 已合并子代理
-- B128：Codespace `:app:testDebugUnitTest --tests "com.sideroca.shinian.core.*" :app:assembleDebug` 成功；APK B118 已下载、固定链接已更新。
-- 无真机自动化；B58–B128 大量功能等待用户真机测试。
+- B129：Codespace `:app:testDebugUnitTest --tests "com.sideroca.shinian.core.*" :app:assembleDebug` 成功；APK B118 已下载、固定链接已更新。
+- 无真机自动化；B58–B129 大量功能等待用户真机测试。
 - 子代理产出已合并：
   - bugfix `40a07b1`（动图扩展名/UiAnimatedAssetDrawable/导入摘要/按页恢复/模板合并/折叠选区/v2恢复；`UiBugfixTest`/`InlineObjectInsertTest`）；
   - 弹窗清单 `ec715e0`（`docs/弹窗PageSpec迁移清单.md` 57 条）与迁移 `36ef255`（14 弹窗）。
@@ -79,10 +79,10 @@
 2. **弹窗迁移续做**：已迁 51 个、6 条保留原生；按 `docs/弹窗PageSpec迁移清单.md` 让子代理续做剩余简单确认/列表/输入/单选（三按钮 #44 需扩 helper；颜色面板/AI 设置/导入预览/多行 JSON/长文本/Scope/全屏媒体暂留原实现或 NativeSlot）。
 3. **无限画布**：用户明确暂不动；等用户想法。现在只有 CANVAS_PAGE 常量/重置占位，FinalSceneActivity 未接 UI 系统。
 4. **最后控件/表面审计**：少量特殊控件/Surface 可能仍漏；`effectJson` 只有基础 alpha/elevation/textColor；selected 自动绑定只覆盖 PageSpec/命中层路径；旧页面仍有硬编码；zIndex 只影响命中不影响绘制顺序；ThemePack 里复杂动画/音频边界要真机验证。
-5. **真机回归**：`docs/第一阶段真机回归清单.md` 247 条（B94 基准；B95–B128 新功能需补测：ThemePack 音频/主题细项、Lottie、SpriteSheet、视频背景、InputField/ChoiceList/弹窗 PageSpec、按页恢复、模板合并等）；未跑前不能算第一阶段完成。
+5. **真机回归**：`docs/第一阶段真机回归清单.md` 247 条（B94 基准；B95–B129 新功能需补测：ThemePack 音频/主题细项、Lottie、SpriteSheet、视频背景、InputField/ChoiceList/弹窗 PageSpec、按页恢复、模板合并等）；未跑前不能算第一阶段完成。
 
 ## 关键文档索引
-- `docs/AI交接.md`（本文件，B128 当前状态）
+- `docs/AI交接.md`（本文件，B129 当前状态）
 - `docs/第一阶段真机回归清单.md`（247 条验收清单，B94 基准+补充说明）
 - `docs/弹窗PageSpec迁移清单.md`（57 条弹窗盘点，已迁 51、6 条保留原生）
 - `docs/主题配置能力盘点-给设计AI.md`（B75 基准能力盘点，后续新增见本交接；设计前需更新）
