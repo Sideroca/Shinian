@@ -75,7 +75,7 @@ class InfinityRenderer(context: Context) : GLSurfaceView.Renderer {
     }
 
     fun orbit(dx: Float, dy: Float) {
-        yaw += dx * 0.004f
+        yaw -= dx * 0.004f          // 跟手：手指向左滑 → 模型向左转（原为 +=，方向反了）
         pitch = (pitch + dy * 0.004f).coerceIn(-1.2f, 1.2f)
     }
 

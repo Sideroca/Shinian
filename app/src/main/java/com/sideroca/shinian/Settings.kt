@@ -205,6 +205,20 @@ object Settings {
     }
 
     /** 首页壁纸边缘长按平移：0=关闭，1..100 越大越快（默认 20，很慢） */
+    // ===== 设置页（外观页）自己的背景 =====
+    // theme = 主题纸色；follow = 跟随当前首页壁纸；custom = 设置页独立自定义壁纸
+    fun settingsWallMode(): String {
+        val m = sp.getString("settings_wall_mode", "theme") ?: "theme"
+        return if (m == "follow" || m == "custom") m else "theme"
+    }
+    fun setSettingsWallMode(mode: String) {
+        val m = if (mode == "follow" || mode == "custom") mode else "theme"
+        sp.edit().putString("settings_wall_mode", m).apply()
+    }
+    fun settingsWallFile(c: Context): File = File(c.filesDir, "settings_wall.jpg")
+    fun hasSettingsWall(c: Context): Boolean =
+        settingsWallFile(c).let { it.exists() && it.length() > 0L }
+
     fun wallPanSpeed(): Int = sp.getInt("wall_pan_speed", 20).coerceIn(0, 100)
 
     fun setWallPanSpeed(v: Int) {

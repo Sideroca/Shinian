@@ -389,7 +389,11 @@ class EditorSession(
                 id = pos.streamId,
                 pageIndex = pageIndex,
                 anchor = com.sideroca.shinian.core.model.StreamAnchor(region.x0 + 1f, region.y0 + 1f),
-                blockIds = emptyList()
+                blockIds = emptyList(),
+                home = com.sideroca.shinian.core.model.StreamHome(
+                    region.x0, region.x1, region.y0.coerceAtLeast(0f),
+                    if (region.y1 > 1e7f) 1e7f else region.y1
+                )
             )
             article = article.copy(streams = article.streams + stream)
         }

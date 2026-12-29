@@ -1,7 +1,7 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-29 B48）
+# 拾念 · AI 交接（当前状态 / 2026-12-29 B49）
 
-> 仓库 `/workspace/Shinian`；**B48 / 2.6.11，versionCode 213**；HEAD `11683a3`+B48，已 push `git@github.com:Sideroca/Shinian.git`（main）。
-> 最新 APK：`/workspace/拾念-B48.apk`；下载 `http://127.0.0.1:8787/拾念-B48.apk`。
+> 仓库 `/workspace/Shinian`；**B49 / 2.6.12，versionCode 214**；HEAD `faee064`+B49，已 push `git@github.com:Sideroca/Shinian.git`（main）。
+> 最新 APK：`/workspace/拾念-B49.apk`；下载 `http://127.0.0.1:8787/拾念-B49.apk`。
 > 云端构建：Codespace `shinian-build-pvrvr99gpw5hrrqw`（4核/15GiB，JDK17，SDK35，build-tools 34/35，Gradle8.9，sshd）；大 patch 用 `gh codespace ssh ... -- 'cat > /tmp/patch.gz' < patch.gz`（stdin，避免 Argument list too long），然后 `gunzip` + `git apply`。GitHub Actions `.github/workflows/android.yml` 也会构建 debug APK。
 > 子代理/会话纪律：AI 只可 `stop`，**禁止 rm/delete 子代理会话**；子代理 ≤2 同时，优先复用旧会话；不要通读全代码。消息总线 `/workspace/rikkahub-子代理/rikka_bus.py`。
 > 用户偏好：中文；称 AI「小鲸鱼」；禁用「铁律」；纯本地离线、无账号/云同步、不因体积削弱功能、三键导航；交互点击位置优先；老笔记原文绝不能丢；不维护双编辑器；UI/按钮/图标/位置/音乐/主题尽量设置里改；不降分辨率不降效果；不调用其他模型 API、不用本地小模型（只做纯静态工具）。
@@ -30,6 +30,7 @@
 - 构建/测试：B43 在 Codespace `:app:assembleDebug` 成功；核心/editor 单测（含 `MigrationGapsTest`、`MediaStreamRebalanceTest`、`PinchGestureTest`、`VideoMatrixRotatedTest`）通过；全量 `SmokeTest` 仍有 Robolectric SQLite 环境失败（非业务）。
 
 ## 最近已完成（B37–B44 要点）
+- B49：设置页背景修复（系统状态/导航栏改纯主题纸色不再漏首页壁纸；新增「设置页背景」勾选项：跟随首页壁纸 / 设置页自定义壁纸，互斥，`settings_wall.jpg` 入备份与搜索）；最右边媒体窄缝/右内边距光标（`TextRegions` 尾部窄缝/零宽槽 `caretOnly`，不抢已有真实流分配，输入后靠 StreamHome 保持）；∞ 原型 orbit 方向修正 + 多指缩放抬指 reanchor 防角度跳；面板按钮拖拽松手不弹参数卡（`dragMoved`，仅原地长按松手弹卡）。
 - B48：合入 B站检索的 →∞ 盒子阵列 P2 隔离原型（`shinian/infinity/` 4 文件 + assets/infinity 3.3MB，GLES3/142槽/17材质 Instanced/LOD/HUD），外观页底部加入口「🧪 ∞ 盒子阵列 · 莱茵档案盒原型」，manifest 注册非 launcher Activity；未接 MainActivity/core，未动现有首页。
 - B47：修正键盘/光标/操作栏规则——点击后光标立刻出现；底部操作栏平时**完全隐藏**，只有光标已出现且键盘也出现（且无文字选区）时才显示；只有光标没有键盘时不显示；键盘收起隐藏。点击区域空白处光标→区域最后一行文字末尾（无文字→区域第1行最左）；笔记背景视频默认带声音循环；`ArticleLayoutTest/EditorSessionTest/EmptyRegionStreamTest` 更新，`MigrationGapsTest` 改 Robolectric 跑通。
 - B44→B45：修“在文字右边插入视频/图片却跑到下一行偏下”——`ShinianEditorView.mediaInsertionPlacement` 返回位置+尺寸：光标在文字块末尾且右侧有最小空间时，媒体放到光标右侧并与当前行顶部对齐；右侧空间不够就**按原宽高比先缩小新媒体**到刚好放进右侧剩余空间（交互规则 §5「新来的先缩小适应剩余空位，原有媒体不动」），不再直接掉到下一行；只有右侧连最小宽度(10dp)都放不下或光标在文字中间时才回退当前行下方；空笔记居中。图片/GIF/视频/AI 插入统一使用。

@@ -63,6 +63,7 @@ object ArticleLayout {
                     (m.y1 + vPad) > h.y0 + 0.01f && (m.y0 - vPad) < h.y1 - 0.01f
             }
         }
+        val assignableRegions = regions.filter { !it.caretOnly }.ifEmpty { regions }
         for (stream in streamsForPage) {
             val h = stream.home
             val homeRegion = if (h != null && !homeBlocked(h)) {
@@ -70,7 +71,7 @@ object ArticleLayout {
                 val x1 = h.x1.coerceIn(0f, config.contentWidth)
                 if (x1 > x0 + 0.5f) TextRegion(x0, x1, h.y0.coerceAtLeast(0f), h.y1) else null
             } else null
-            val region = homeRegion ?: TextRegions.pickRegion(regions, stream.anchor)
+            val region = homeRegion ?: TextRegions.pickRegion(assignableRegions, stream.anchor)
             if (region == null) {
                 issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
             } else {

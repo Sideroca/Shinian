@@ -17,7 +17,9 @@ data class TextRegion(
     val x0: Float,
     val x1: Float,
     val y0: Float,
-    val y1: Float
+    val y1: Float,
+    /** 仅用于落光标的右缘窄缝/零宽槽；不接管已有真实文字流的区域分配（用户在其中输入后靠 home 保持）。 */
+    val caretOnly: Boolean = false
 ) {
     val width: Float get() = x1 - x0
     val height: Float get() = y1 - y0
@@ -91,7 +93,17 @@ object TextRegions {
                 if (seg.first - cur >= minW) slabs.add(TextRegion(cur, seg.first, y0, y1))
                 cur = max(cur, seg.second)
             }
-            if (cw - cur >= minW) slabs.add(TextRegion(cur, cw, y0, y1))
+            val tailW = cw - cur
+            val coversWholeRow = merged.size == 1 && merged[0].first <= 0.01f && merged[0].second >= cw - 0.01f
+            if (tailW > 0.01f) {
+                // 右侧尾部狭缝：即使宽度小于 minTextWidth 也保留可落光标的右区；
+                // 媒体在屏幕最右边时，点它右侧的狭缝/右内边距也要能把光标放到媒体右边。
+                slabs.add(TextRegion(cur, cw, y0, y1, caretOnly = tailW < minW))
+            } else if (tailW >= -0.01f && !coversWholeRow && merged.isNotEmpty()) {
+                // 媒体已贴到内容右边缘（无剩余像素）：保留一个零宽右侧光标槽，供右内边距点击使用；
+                // 满宽媒体（整行铺满 x=0..cw）除外，遵守“满宽媒体左右不再塞文字”。
+                slabs.add(TextRegion(cw, cw, y0, y1, caretOnly = true))
+            }
         }
         if (maxBottom > 0f) {
             slabs.add(TextRegion(0f, cw, maxBottom + verticalPad.coerceAtLeast(0f), Float.MAX_VALUE))
@@ -105,9 +117,10 @@ object TextRegions {
                 abs(last.x0 - r.x0) < 0.5f &&
                 abs(last.x1 - r.x1) < 0.5f &&
                 abs(last.y1 - r.y0) < 0.5f &&
+                last.caretOnly == r.caretOnly &&
                 last.y1 < Float.MAX_VALUE / 2f
             ) {
-                out[out.size - 1] = TextRegion(last.x0, last.x1, last.y0, r.y1)
+                out[out.size - 1] = TextRegion(last.x0, last.x1, last.y0, r.y1, last.caretOnly)
             } else {
                 out.add(r)
             }

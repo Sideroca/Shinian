@@ -79,23 +79,35 @@ class InfinityProtoActivity : AppCompatActivity() {
                 return true
             }
         })
+        var reanchor = true
         glView.setOnTouchListener { _, ev ->
             scaleDetector.onTouchEvent(ev)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     lastX = ev.x; lastY = ev.y
+                    reanchor = false
                 }
-                MotionEvent.ACTION_MOVE -> if (ev.pointerCount == 1 && !scaleDetector.isInProgress) {
-                    val dx = ev.x - lastX
-                    val dy = ev.y - lastY
-                    if (dx != 0f || dy != 0f) {
-                        renderer.orbit(dx, dy)
-                        lastX = ev.x; lastY = ev.y
+                MotionEvent.ACTION_POINTER_DOWN -> reanchor = true
+                MotionEvent.ACTION_MOVE -> {
+                    if (ev.pointerCount == 1 && !scaleDetector.isInProgress) {
+                        if (reanchor) {
+                            // 多指结束后：下一次单指移动只重新锚定、不转动（以前用抬指的 ev.x 当锚点 → 松手跳角度）
+                            lastX = ev.x; lastY = ev.y
+                            reanchor = false
+                        } else {
+                            val dx = ev.x - lastX
+                            val dy = ev.y - lastY
+                            if (dx != 0f || dy != 0f) {
+                                renderer.orbit(dx, dy)
+                                lastX = ev.x; lastY = ev.y
+                            }
+                        }
+                    } else {
+                        reanchor = true
                     }
                 }
-                MotionEvent.ACTION_POINTER_UP -> {
-                    lastX = ev.x; lastY = ev.y
-                }
+                MotionEvent.ACTION_POINTER_UP -> reanchor = true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> reanchor = true
             }
             true
         }

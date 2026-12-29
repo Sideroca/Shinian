@@ -546,6 +546,7 @@ class EditorToolPanel @JvmOverloads constructor(
             private var dragging = false
             private var targetId: String? = null
             private var targetView: TextView? = null
+            private var dragMoved = false
             private var longRunnable: Runnable? = null
             private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -563,7 +564,8 @@ class EditorToolPanel @JvmOverloads constructor(
                     val s = tv.tag as? String ?: continue
                     if (s == spec.id || tv.visibility != View.VISIBLE || !tv.isShown || tv === v) continue
                     if (!tv.getGlobalVisibleRect(rect)) continue
-                    if (rawX >= rect.left && rawX <= rect.right && rawY >= rect.top && rawY <= rect.bottom) {
+                    val pad = 5f * density
+                    if (rawX >= rect.left - pad && rawX <= rect.right + pad && rawY >= rect.top - pad && rawY <= rect.bottom + pad) {
                         return s to tv
                     }
                 }
@@ -574,7 +576,7 @@ class EditorToolPanel @JvmOverloads constructor(
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downRawX = e.rawX; downRawY = e.rawY
-                        moved = false; dragging = false; targetId = null
+                        moved = false; dragging = false; targetId = null; dragMoved = false
                         view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start()
                         val r = Runnable {
                             if (!moved && !dragging) {
@@ -601,6 +603,7 @@ class EditorToolPanel @JvmOverloads constructor(
                             view.animate().scaleX(1f).scaleY(1f).setDuration(60).start()
                         }
                         if (dragging) {
+                            if (!dragMoved && kotlin.math.hypot(dx.toDouble(), dy.toDouble()) > 4f * density) dragMoved = true
                             view.translationX = e.rawX - downRawX
                             view.translationY = e.rawY - downRawY
                             val hit = findTarget(e.rawX, e.rawY)
@@ -633,8 +636,12 @@ class EditorToolPanel @JvmOverloads constructor(
                         clearTarget()
                         if (e.actionMasked == MotionEvent.ACTION_UP) {
                             if (wasDragging) {
-                                if (tgt != null) onReorder?.invoke(spec.id, tgt)
-                                else onLong?.invoke(spec)
+                                if (tgt != null) {
+                                    onReorder?.invoke(spec.id, tgt)
+                                } else if (!dragMoved) {
+                                    // 原地长按不移动松手 = 参数卡；一旦拖过（哪怕没落在目标上）松手只取消，不弹卡片
+                                    onLong?.invoke(spec)
+                                }
                             } else if (!moved) {
                                 onTap?.invoke(spec)
                             }

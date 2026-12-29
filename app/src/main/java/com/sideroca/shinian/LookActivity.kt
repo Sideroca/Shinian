@@ -1,10 +1,17 @@
 package com.sideroca.shinian
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -18,6 +25,7 @@ import com.sideroca.shinian.editor.audio.AmbientAudioController
 import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import com.sideroca.shinian.editor.audio.AmbientConfig
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * **外观页**（独立整页）。
@@ -39,6 +47,15 @@ class LookActivity : AppCompatActivity() {
     private var homeAmbientDialogRefresh: (() -> Unit)? = null
     private var audioLinkSummary: TextView? = null
     private var audioLinkDialogRefresh: (() -> Unit)? = null
+    private lateinit var settingsRoot: LinearLayout
+    private var settingsBgFollowBox: CheckBox? = null
+    private var settingsBgCustomBox: CheckBox? = null
+    private var settingsBgStatus: TextView? = null
+    private var settingsBgRefreshing = false
+    private var settingsBgRefresh: (() -> Unit)? = null
+    private val pickSettingsWallpaper = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) importSettingsWallpaper(uri)
+    }
     private val pickAudioLinkImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             if (Settings.importHomeAudioLinkImage(this, uri)) {
@@ -123,7 +140,7 @@ class LookActivity : AppCompatActivity() {
             return
         }
         Settings.setWall(pageTarget, w)
-        Settings.applyStatusBar(this, pageTarget)
+        applySettingsPageBackground()
         lookBar.rebuild()
         toast(if (kind == "video") "已设置视频壁纸（静音循环）" else "已设置动态图壁纸")
         if (kind == "video") {
@@ -145,7 +162,7 @@ class LookActivity : AppCompatActivity() {
                 Settings.setWall(pageTarget, "custom")
                 // 取景框中心在整张图上的位置 → 该页面初始 pan 位置（滑条/边缘平移从这里开始）
                 Settings.setWallPanPos(fx.coerceIn(0f, 1f), pageTarget)
-                Settings.applyStatusBar(this, pageTarget)
+                applySettingsPageBackground()
                 lookBar.rebuild()
             }
         }
@@ -179,6 +196,7 @@ class LookActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Settings.paperColor(pageTarget))
         }
+        settingsRoot = root
 
         // ── 标题栏 ──
         val bar = LinearLayout(this).apply {
@@ -243,7 +261,7 @@ class LookActivity : AppCompatActivity() {
             { Settings.setWall(pageTarget, it) },
             pageTarget,
             { Settings.customFile(this, pageTarget) },
-            { Settings.applyStatusBar(this, pageTarget) },
+            { applySettingsPageBackground() },
             {
                 pickMedia.launch(
                     androidx.activity.result.PickVisualMediaRequest(
@@ -254,6 +272,7 @@ class LookActivity : AppCompatActivity() {
             cardOpTarget = pageTarget
         )
         lookBar.attach(inner)
+        body.addView(settingsBgSection())
         body.addView(wallPanSpeedEntry())
         body.addView(homeAmbientEntry())
         body.addView(audioLinkEntry())
@@ -412,7 +431,8 @@ class LookActivity : AppCompatActivity() {
             }
         })
         setContentView(root)
-        Settings.applyStatusBar(this, pageTarget)
+        applySettingsPageBackground()
+        settingsBgRefresh?.invoke()
         findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }
     }
 
@@ -428,7 +448,7 @@ class LookActivity : AppCompatActivity() {
             recreate()
             return
         }
-        Settings.applyStatusBar(this, pageTarget)
+        applySettingsPageBackground()
         updateFontLabel()          // 从字体对话框回来时刷新标签
         updateSizeLabel()
         updatePanSpeedLabel()
@@ -437,6 +457,194 @@ class LookActivity : AppCompatActivity() {
     }
 
     // ───────────────────────── 小工具 ─────────────────────────
+
+    /** 设置页背景：主题纸色 / 跟随当前首页壁纸 / 设置页独立自定义壁纸。系统栏始终用纯纸色，避免首页壁纸漏到状态栏/导航栏。 */
+    private fun applySettingsPageBackground() {
+        try {
+            Settings.applyStatusBarFlat(this, pageTarget)
+            val root = settingsRoot
+            val mode = Settings.settingsWallMode()
+            val paper = Settings.paperColor(pageTarget)
+            val scrimPct = try { Settings.scrim(pageTarget).coerceIn(0, 100) } catch (_: Throwable) { 0 }
+            fun withScrim(bmp: Bitmap): Drawable {
+                val base = WallDrawable(bmp)
+                val sc = ColorDrawable(paper)
+                sc.alpha = (scrimPct * 255 / 100).coerceIn(0, 255)
+                return LayerDrawable(arrayOf(base, sc))
+            }
+            root.background = when (mode) {
+                "custom" -> {
+                    val f = Settings.settingsWallFile(this)
+                    val bmp = if (f.exists() && f.length() > 0L) Settings.decode(f.absolutePath, 2048) else null
+                    if (bmp != null) withScrim(bmp) else ColorDrawable(paper)
+                }
+                "follow" -> {
+                    val w = Settings.wall(pageTarget)
+                    val kind = DynamicWall.kind(w)
+                    if (kind.isNotEmpty()) {
+                        val f = DynamicWall.pageFile(filesDir, w, pageTarget)
+                        val bmp = if (f.exists()) DynamicWall.firstFrame(f, kind) else null
+                        if (bmp != null) withScrim(bmp) else ColorDrawable(paper)
+                    } else {
+                        // 静态预设/相册壁纸：直接复用首页壁纸+遮罩的合成 drawable
+                        Settings.windowDrawable(this, pageTarget)
+                    }
+                }
+                else -> ColorDrawable(paper)
+            }
+        } catch (t: Throwable) {
+            Logs.e("LookActivity", t, "应用设置页背景失败")
+        }
+    }
+
+    private fun settingsBgSection(): LinearLayout {
+        val ink = Themes.color(this, R.attr.cInk)
+        val sub = Themes.color(this, R.attr.cSub)
+        val accent = Themes.color(this, R.attr.cAccent)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(14f), 0, dp(4f))
+        }
+        wrap.addView(TextView(this).apply {
+            text = "设置页背景"
+            textSize = 14f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(ink)
+            setPadding(0, 0, 0, dp(4f))
+        })
+        val tint = android.content.res.ColorStateList.valueOf(accent)
+        val follow = CheckBox(this).apply {
+            text = "跟随首页壁纸"
+            textSize = 13.5f
+            setTextColor(ink)
+            buttonTintList = tint
+            setPadding(0, dp(1f), 0, dp(1f))
+        }
+        val custom = CheckBox(this).apply {
+            text = "使用设置页自定义壁纸"
+            textSize = 13.5f
+            setTextColor(ink)
+            buttonTintList = tint
+            setPadding(0, dp(1f), 0, dp(1f))
+        }
+        settingsBgFollowBox = follow
+        settingsBgCustomBox = custom
+        val status = TextView(this).apply {
+            textSize = 12f
+            setTextColor(sub)
+            setPadding(dp(4f), dp(4f), 0, dp(4f))
+        }
+        settingsBgStatus = status
+        val choose = TextView(this).apply {
+            text = "选择 / 更换设置页自定义壁纸…"
+            textSize = 13f
+            setTextColor(ink)
+            background = ContextCompat.getDrawable(this@LookActivity, R.drawable.bg_btn_line)
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            isClickable = true
+            setOnClickListener { pickSettingsWallpaper.launch("image/*") }
+            Touch.press(this, 0.96f)
+        }
+        val clear = TextView(this).apply {
+            text = "清除设置页自定义壁纸"
+            textSize = 12.5f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cRed))
+            setPadding(dp(4f), dp(8f), 0, dp(2f))
+            isClickable = true
+            setOnClickListener {
+                try { Settings.settingsWallFile(this@LookActivity).delete() } catch (_: Throwable) {}
+                if (Settings.settingsWallMode() == "custom") Settings.setSettingsWallMode("theme")
+                applySettingsPageBackground()
+                settingsBgRefresh?.invoke()
+                toast("已清除设置页自定义壁纸")
+            }
+        }
+        fun refresh() {
+            settingsBgRefreshing = true
+            val mode = Settings.settingsWallMode()
+            follow.isChecked = mode == "follow"
+            custom.isChecked = mode == "custom"
+            val has = Settings.hasSettingsWall(this)
+            status.text = when {
+                mode == "follow" -> "当前：跟随首页壁纸（首页换了壁纸会自动同步）"
+                mode == "custom" && has -> "当前：设置页自定义壁纸"
+                has -> "当前：主题纸色（自定义壁纸已保存，勾选「使用设置页自定义壁纸」可启用）"
+                else -> "当前：主题纸色"
+            }
+            clear.visibility = if (has) View.VISIBLE else View.GONE
+            settingsBgRefreshing = false
+        }
+        settingsBgRefresh = { refresh() }
+        follow.setOnCheckedChangeListener { _, checked ->
+            if (settingsBgRefreshing) return@setOnCheckedChangeListener
+            if (checked) Settings.setSettingsWallMode("follow")
+            else if (Settings.settingsWallMode() == "follow") Settings.setSettingsWallMode("theme")
+            applySettingsPageBackground()
+            refresh()
+        }
+        custom.setOnCheckedChangeListener { _, checked ->
+            if (settingsBgRefreshing) return@setOnCheckedChangeListener
+            if (checked) {
+                if (Settings.hasSettingsWall(this)) {
+                    Settings.setSettingsWallMode("custom")
+                    applySettingsPageBackground()
+                    refresh()
+                } else {
+                    // 还没有自定义图片：取消勾选并直接打开选图
+                    settingsBgRefreshing = true
+                    custom.isChecked = false
+                    settingsBgRefreshing = false
+                    pickSettingsWallpaper.launch("image/*")
+                }
+            } else {
+                if (Settings.settingsWallMode() == "custom") Settings.setSettingsWallMode("theme")
+                applySettingsPageBackground()
+                refresh()
+            }
+        }
+        wrap.addView(follow)
+        wrap.addView(custom)
+        wrap.addView(choose, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4f) })
+        wrap.addView(status)
+        wrap.addView(clear)
+        refresh()
+        return wrap
+    }
+
+    private fun importSettingsWallpaper(uri: Uri) {
+        toast("正在保存设置页壁纸…")
+        Thread {
+            try {
+                val tmp = File(cacheDir, "settings_wall_tmp.img")
+                if (!DynamicWall.copyUri(this, uri, tmp)) {
+                    runOnUiThread { toast("设置页壁纸读取失败") }
+                    return@Thread
+                }
+                val bmp = Settings.decodeUpright(tmp.absolutePath, 2048)
+                try { tmp.delete() } catch (_: Throwable) {}
+                if (bmp == null) {
+                    runOnUiThread { toast("设置页壁纸图片无法解析") }
+                    return@Thread
+                }
+                val dest = Settings.settingsWallFile(this)
+                FileOutputStream(dest).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                }
+                try { bmp.recycle() } catch (_: Throwable) {}
+                runOnUiThread {
+                    Settings.setSettingsWallMode("custom")
+                    applySettingsPageBackground()
+                    settingsBgRefresh?.invoke()
+                    toast("设置页壁纸已设置")
+                }
+            } catch (t: Throwable) {
+                Logs.e("LookActivity", t, "保存设置页壁纸失败")
+                runOnUiThread { toast("设置页壁纸保存失败：${t.message}") }
+            }
+        }.start()
+    }
 
     private fun divider() = View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f))
