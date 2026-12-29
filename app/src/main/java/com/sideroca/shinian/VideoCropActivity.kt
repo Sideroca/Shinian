@@ -111,10 +111,19 @@ class VideoCropActivity : AppCompatActivity() {
         frame = preview
         image = img
 
-        host.post {
-            val availW = host.width - dp(16f)
-            val availH = host.height - dp(16f)
-            if (availW <= 0 || availH <= 0) return@post
+        // 必须等 host 真正完成布局再算取景框尺寸：setContentView 之前直接 host.post
+        // 会在 attach 时、measure/layout 之前执行，host.width/height 还是 0，导致取景框
+        // 一直停在初始的 100×100 正方形，完全不按卡片真实比例/形状来取。
+        var decoded = false
+        var lastAvailW = -1
+        var lastAvailH = -1
+        host.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+            val availW = (r - l) - dp(16f)
+            val availH = (b - t) - dp(16f)
+            if (availW <= 0 || availH <= 0) return@addOnLayoutChangeListener
+            if (availW == lastAvailW && availH == lastAvailH) return@addOnLayoutChangeListener
+            lastAvailW = availW
+            lastAvailH = availH
             var w = availW
             var h = (w / targetAspect).toInt()
             if (h > availH) {
@@ -134,7 +143,12 @@ class VideoCropActivity : AppCompatActivity() {
             } else {
                 preview.radiusPx = targetRadiusPx
             }
-            decodeFirstFrame(path)
+            if (!decoded) {
+                decoded = true
+                decodeFirstFrame(path)
+            } else {
+                image?.post { applyMatrix() }
+            }
         }
 
         val hint = TextView(this).apply {
