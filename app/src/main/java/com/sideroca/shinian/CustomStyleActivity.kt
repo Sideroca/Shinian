@@ -990,17 +990,8 @@ class CustomStyleActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
         }
-        // 先把 dlg 建出来，再往里塞格子（这样格子的点击能引用到 dlg）
-        val dlg = AlertDialog.Builder(this)
-            .setTitle(def.label + " · 选色")
-            .setMessage(def.hint)
-            .setView(android.widget.ScrollView(this).apply { addView(wrap) })
-            .setNeutralButton("恢复整套默认") { _, _ ->
-                Settings.applyBhPreset(Palette.PRESETS[0])
-                refreshBh()
-            }
-            .setNegativeButton("取消", null)
-            .create()
+        // 格子点击时引用 dlg（外壳由 PageSpec + NativeSlot 生成）
+        var dlg: android.app.Dialog? = null
 
         val perRow = 5
         var row: LinearLayout? = null
@@ -1020,7 +1011,7 @@ class CustomStyleActivity : AppCompatActivity() {
                 setOnClickListener {
                     Settings.setBhColor(def.key, n.color)
                     refreshBh()
-                    dlg.dismiss()
+                    dlg?.dismiss()
                     Toast.makeText(
                         this@CustomStyleActivity, def.label + " → " + n.name, Toast.LENGTH_SHORT
                     ).show()
@@ -1040,8 +1031,19 @@ class CustomStyleActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
         }
-        dlg.show()
-        com.sideroca.shinian.ui.UiDialogControls.attach(this@CustomStyleActivity, dlg)
+        dlg = com.sideroca.shinian.ui.PageSpecDialogs.shellDialog(
+            this, "dialog.custom_style.bh_color", def.label + " · 选色",
+            message = def.hint,
+            slots = listOf("body" to wrap),
+            actions = listOf(
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("恢复整套默认", "dialog.custom_style.bh_color.reset") {
+                    Settings.applyBhPreset(Palette.PRESETS[0])
+                    refreshBh()
+                },
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("取消", "dialog.custom_style.bh_color.cancel")
+            ),
+            paddingDp = 4f
+        )
     }
 
     // ───────────────────────── 小工具 ─────────────────────────

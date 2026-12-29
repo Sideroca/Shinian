@@ -202,14 +202,17 @@ class UiEditorActivity : AppCompatActivity() {
             setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
         } else null
         audioBox?.let { box.addView(it) }
-        AlertDialog.Builder(this)
-            .setTitle("导入预览 · $title")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("应用") { _, _ ->
-                onApply(wallpaperBox?.isChecked == true, themeBox?.isChecked == true, audioBox?.isChecked == true)
-            }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }
+        PageSpecDialogs.shellDialog(
+            this, "dialog.ui_import_preview", "导入预览 · $title",
+            slots = listOf("body" to box),
+            actions = listOf(
+                PageSpecDialogs.ShellAction("取消", "dialog.ui_import_preview.cancel"),
+                PageSpecDialogs.ShellAction("应用", "dialog.ui_import_preview.confirm", style = "primary") {
+                    onApply(wallpaperBox?.isChecked == true, themeBox?.isChecked == true, audioBox?.isChecked == true)
+                }
+            ),
+            paddingDp = 4f
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -609,29 +612,32 @@ class UiEditorActivity : AppCompatActivity() {
         listOf(ox, oy, sx, sy, rot, color, alpha, tint, fit).forEach { box.addView(it) }
         box.addView(bgOnly)
         box.addView(visibleBox)
-        AlertDialog.Builder(this)
-            .setTitle("${d.shortCode} ${d.displayName} · 外观")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("应用") { _, _ ->
-                val next = v.copy(
-                    offsetX = ox.text.toString().toFloatOrNull() ?: v.offsetX,
-                    offsetY = oy.text.toString().toFloatOrNull() ?: v.offsetY,
-                    scaleX = (sx.text.toString().toFloatOrNull() ?: v.scaleX).coerceAtLeast(0.05f),
-                    scaleY = (sy.text.toString().toFloatOrNull() ?: v.scaleY).coerceAtLeast(0.05f),
-                    rotationDeg = rot.text.toString().toFloatOrNull() ?: v.rotationDeg,
-                    fillColor = parseColor(color.text.toString()) ?: v.fillColor,
-                    alpha = (alpha.text.toString().toFloatOrNull() ?: v.alpha).coerceIn(0f, 1f),
-                    tintColor = if (tint.text.toString().isBlank()) null else (parseColor(tint.text.toString()) ?: v.tintColor),
-                    fit = runCatching {
-                        com.sideroca.shinian.core.ui.UiImageFit.valueOf(fit.text.toString().trim().uppercase())
-                    }.getOrDefault(v.fit),
-                    backgroundOnly = bgOnly.isChecked,
-                    visible = visibleBox.isChecked
-                )
-                updateOverride(old.copy(removed = false, visual = next))
-            }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }
+        PageSpecDialogs.shellDialog(
+            this, "dialog.ui_visual", "${d.shortCode} ${d.displayName} · 外观",
+            slots = listOf("body" to box),
+            actions = listOf(
+                PageSpecDialogs.ShellAction("取消", "dialog.ui_visual.cancel"),
+                PageSpecDialogs.ShellAction("应用", "dialog.ui_visual.confirm", style = "primary") {
+                    val next = v.copy(
+                        offsetX = ox.text.toString().toFloatOrNull() ?: v.offsetX,
+                        offsetY = oy.text.toString().toFloatOrNull() ?: v.offsetY,
+                        scaleX = (sx.text.toString().toFloatOrNull() ?: v.scaleX).coerceAtLeast(0.05f),
+                        scaleY = (sy.text.toString().toFloatOrNull() ?: v.scaleY).coerceAtLeast(0.05f),
+                        rotationDeg = rot.text.toString().toFloatOrNull() ?: v.rotationDeg,
+                        fillColor = parseColor(color.text.toString()) ?: v.fillColor,
+                        alpha = (alpha.text.toString().toFloatOrNull() ?: v.alpha).coerceIn(0f, 1f),
+                        tintColor = if (tint.text.toString().isBlank()) null else (parseColor(tint.text.toString()) ?: v.tintColor),
+                        fit = runCatching {
+                            com.sideroca.shinian.core.ui.UiImageFit.valueOf(fit.text.toString().trim().uppercase())
+                        }.getOrDefault(v.fit),
+                        backgroundOnly = bgOnly.isChecked,
+                        visible = visibleBox.isChecked
+                    )
+                    updateOverride(old.copy(removed = false, visual = next))
+                }
+            ),
+            paddingDp = 4f
+        )
     }
 
     private fun editHit(d: UiControlDescriptor) {
@@ -653,25 +659,28 @@ class UiEditorActivity : AppCompatActivity() {
         val hh = field("高（0=原控件大小）", h.height.toString())
         val r = field("旋转角度", h.rotationDeg.toString())
         listOf(kind, x, y, w, hh, r).forEach { box.addView(it) }
-        AlertDialog.Builder(this)
-            .setTitle("${d.shortCode} ${d.displayName} · 真实判定区")
-            .setView(box)
-            .setPositiveButton("应用") { _, _ ->
-                val k = runCatching { UiHitKind.valueOf(kind.text.toString().trim().uppercase()) }.getOrDefault(h.kind)
-                val next = UiHitRegion(
-                    kind = k,
-                    x = x.text.toString().toFloatOrNull() ?: h.x,
-                    y = y.text.toString().toFloatOrNull() ?: h.y,
-                    width = w.text.toString().toFloatOrNull() ?: h.width,
-                    height = hh.text.toString().toFloatOrNull() ?: h.height,
-                    rotationDeg = r.text.toString().toFloatOrNull() ?: h.rotationDeg,
-                    points = h.points,
-                    enabled = k != UiHitKind.NONE
-                )
-                updateOverride(old.copy(removed = false, hidden = false, hit = next))
-            }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }
+        PageSpecDialogs.shellDialog(
+            this, "dialog.ui_hit", "${d.shortCode} ${d.displayName} · 真实判定区",
+            slots = listOf("body" to box),
+            actions = listOf(
+                PageSpecDialogs.ShellAction("取消", "dialog.ui_hit.cancel"),
+                PageSpecDialogs.ShellAction("应用", "dialog.ui_hit.confirm", style = "primary") {
+                    val kk = runCatching { UiHitKind.valueOf(kind.text.toString().trim().uppercase()) }.getOrDefault(h.kind)
+                    val next = UiHitRegion(
+                        kind = kk,
+                        x = x.text.toString().toFloatOrNull() ?: h.x,
+                        y = y.text.toString().toFloatOrNull() ?: h.y,
+                        width = w.text.toString().toFloatOrNull() ?: h.width,
+                        height = hh.text.toString().toFloatOrNull() ?: h.height,
+                        rotationDeg = r.text.toString().toFloatOrNull() ?: h.rotationDeg,
+                        points = h.points,
+                        enabled = kk != UiHitKind.NONE
+                    )
+                    updateOverride(old.copy(removed = false, hidden = false, hit = next))
+                }
+            ),
+            paddingDp = 4f
+        )
     }
 
     private fun parseColor(raw: String): Int? {

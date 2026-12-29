@@ -4516,17 +4516,7 @@ class MainActivity : AppCompatActivity() {
         }
         applyMode()
 
-        val dlg = AlertDialog.Builder(this)
-            .setCustomTitle(titleRow)
-            .setView(wrap)
-            .setPositiveButton("创建", null)
-            .setNegativeButton("取消", null)
-            .create()
-        dlg.show()
-        com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, dlg)
-        // 首页「＋」卡片：降低背后遮罩的压暗程度，让卡片外区域保持更亮
-        dlg.window?.setDimAmount(0.15f)
-
+        var dlg: android.app.Dialog? = null
         val showMenu = {
             val pm = androidx.appcompat.widget.PopupMenu(this, titleRow)
             pm.menu.add(0, 1, 0, if (folderScope != null) "新建子文件夹" else "新建文件夹")
@@ -4540,51 +4530,55 @@ class MainActivity : AppCompatActivity() {
         }
         caret.setOnClickListener { showMenu() }
         titleRow.setOnClickListener { showMenu() }
-
-        dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-            if (mode == 0) {
-                val parent = folderScope ?: ROOT_PARENT
-                val pageId = if (parent.isNotEmpty()) {
-                    Repo.folders().firstOrNull { it.name == parent }?.pageId ?: curPage
-                } else curPage
-                if (Repo.addFolder(input.text.toString(), pageId, parent)) {
-                    dlg.dismiss()
-                    fillRows()
-                } else {
-                    Toast.makeText(this, "文件夹名最多 16 字且不能重复", Toast.LENGTH_SHORT).show()
+        dlg = PageSpecDialogs.shellDialog(
+            this, "dialog.home.new_item",
+            slots = listOf("title" to titleRow, "input" to wrap),
+            actions = listOf(
+                PageSpecDialogs.ShellAction("取消", "dialog.home.new_item.cancel"),
+                PageSpecDialogs.ShellAction("创建", "dialog.home.new_item.confirm", style = "primary", dismissOnClick = false) {
+                    if (mode == 0) {
+                        val parent = folderScope ?: ROOT_PARENT
+                        val pageId = if (parent.isNotEmpty()) {
+                            Repo.folders().firstOrNull { it.name == parent }?.pageId ?: curPage
+                        } else curPage
+                        if (Repo.addFolder(input.text.toString(), pageId, parent)) {
+                            dlg?.dismiss()
+                            fillRows()
+                        } else {
+                            Toast.makeText(this, "文件夹名最多 16 字且不能重复", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        val box = findViewById<FrameLayout>(R.id.rowsBox)
+                        val nw = dp(150f).toFloat()
+                        val nh = dp(138f).toFloat()
+                        val x: Float
+                        val y: Float
+                        if (box.width > 0 && box.height > 0 && canvasScale > 0f) {
+                            x = ((box.width / 2f - canvasTx) / canvasScale - nw / 2f)
+                                .coerceIn(0f, (box.width * paperSpan - nw).coerceAtLeast(0f))
+                            y = ((canvasH(box) / 2f - canvasTy) / canvasScale - nh / 2f)
+                                .coerceIn(0f, (canvasH(box) * paperSpan - nh).coerceAtLeast(0f))
+                        } else {
+                            x = dp(40f).toFloat()
+                            y = dp(60f).toFloat()
+                        }
+                        val id: Long
+                        if (folderScope != null) {
+                            id = Repo.createFolderNote(folderScope!!, input.text.toString(), x, y)
+                        } else {
+                            val folder = Repo.topFolders(curPage).firstOrNull()?.name
+                                ?: Repo.folders().firstOrNull()?.name ?: "剧情"
+                            id = Repo.createHomeNote(folder, input.text.toString(), x, y, curPage)
+                        }
+                        dlg?.dismiss()
+                        fillRows()
+                        startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", id))
+                    }
                 }
-            } else {
-                val box = findViewById<FrameLayout>(R.id.rowsBox)
-                val nw = dp(150f).toFloat()
-                val nh = dp(138f).toFloat()
-                val x: Float
-                val y: Float
-                if (box.width > 0 && box.height > 0 && canvasScale > 0f) {
-                    // 放在「当前视野中心」，而不是固定的纸面 22%/30%：
-                    // 缩放/平移到别处后新建，也一定看得见。
-                    x = ((box.width / 2f - canvasTx) / canvasScale - nw / 2f)
-                        .coerceIn(0f, (box.width * paperSpan - nw).coerceAtLeast(0f))
-                    y = ((canvasH(box) / 2f - canvasTy) / canvasScale - nh / 2f)
-                        .coerceIn(0f, (canvasH(box) * paperSpan - nh).coerceAtLeast(0f))
-                } else {
-                    x = dp(40f).toFloat()
-                    y = dp(60f).toFloat()
-                }
-                val id: Long
-                if (folderScope != null) {
-                    // 文件夹画布页：新笔记只属于这个文件夹
-                    id = Repo.createFolderNote(folderScope!!, input.text.toString(), x, y)
-                } else {
-                    // 优先用当前页的顶层文件夹；没有再退回全库第一个，最后才是老默认「剧情」
-                    val folder = Repo.topFolders(curPage).firstOrNull()?.name
-                        ?: Repo.folders().firstOrNull()?.name ?: "剧情"
-                    id = Repo.createHomeNote(folder, input.text.toString(), x, y, curPage)
-                }
-                dlg.dismiss()
-                fillRows()
-                startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", id))
-            }
-        }
+            ),
+            paddingDp = 4f
+        )
+        dlg?.window?.setDimAmount(0.15f)
     }
 
     private fun confirmDeleteFolder(name: String, restore: View? = null) {

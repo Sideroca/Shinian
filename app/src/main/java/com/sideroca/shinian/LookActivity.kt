@@ -1011,18 +1011,17 @@ class LookActivity : AppCompatActivity() {
             setPadding(0, dp(8f), 0, 0)
         })
         refresh()
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("首页氛围音乐（当前页）")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("完成") { _, _ -> updateHomeAmbientState() }
-            .create()
-        dlg.setOnDismissListener {
-            homeAmbientDialogRefresh = null
-            updateHomeAmbientState()
-        }
         homeAmbientDialogRefresh = { reload() }
-        dlg.show()
-        com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
+        PageSpecDialogs.shellDialog(
+            this, "dialog.look.home_ambient", "首页氛围音乐（当前页）",
+            slots = listOf("body" to box),
+            actions = listOf(PageSpecDialogs.ShellAction("完成", "dialog.look.home_ambient.confirm")),
+            paddingDp = 4f,
+            onDismiss = {
+                homeAmbientDialogRefresh = null
+                updateHomeAmbientState()
+            }
+        )
     }
 
     private fun testDummyHomeAmbientEntryUnused() {}
@@ -1182,18 +1181,17 @@ class LookActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         box.addView(applyRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
         syncUi()
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("首页声音按钮连线")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("完成") { _, _ -> updateAudioLinkSummary() }
-            .create()
-        dlg.setOnDismissListener {
-            audioLinkDialogRefresh = null
-            updateAudioLinkSummary()
-        }
         audioLinkDialogRefresh = { syncUi(); updateAudioLinkSummary() }
-        dlg.show()
-        com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
+        PageSpecDialogs.shellDialog(
+            this, "dialog.look.audio_link", "首页声音按钮连线",
+            slots = listOf("body" to box),
+            actions = listOf(PageSpecDialogs.ShellAction("完成", "dialog.look.audio_link.confirm")),
+            paddingDp = 4f,
+            onDismiss = {
+                audioLinkDialogRefresh = null
+                updateAudioLinkSummary()
+            }
+        )
     }
     // ───────────────────────── 壁纸边缘慢速平移 ─────────────────────────
 
@@ -1219,83 +1217,24 @@ class LookActivity : AppCompatActivity() {
     private fun panSpeedDialog() {
         val ink = Themes.color(this, R.attr.cInk)
         val sub = Themes.color(this, R.attr.cSub)
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
-        }
-        fun makeLabel(t: String): TextView = TextView(this).apply {
-            text = t
-            textSize = 12.5f
-            setTextColor(ink)
-        }
-        fun makeSeek(maxV: Int, prog: Int): android.widget.SeekBar =
-            android.widget.SeekBar(this).apply {
-                max = maxV
-                progress = prog
-                setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
-            }
-
-        // 速度
         val speed0 = Settings.wallPanSpeed()
-        val speedLabel = makeLabel(if (speed0 <= 0) "平移速度：关闭" else "平移速度：$speed0%")
-        val speedSeek = makeSeek(100, speed0)
-        wrap.addView(speedLabel, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(4f) })
-        wrap.addView(speedSeek)
-        Ratchet.attach(speedSeek, 5, {
-            val v = speedSeek.progress.coerceIn(0, 100)
-            Settings.setWallPanSpeed(v)
-            speedLabel.text = if (v <= 0) "平移速度：关闭" else "平移速度：$v%"
-        })
-
-        // 边缘区域大小 + 预览
         val edge0 = Settings.wallPanEdgeDp()
-        val edgeLabel = makeLabel("")
-        val preview = WallEdgePreviewView(this).apply { edgeDp = edge0 }
-        wrap.addView(edgeLabel, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(10f) })
-        wrap.addView(preview, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(150f)
-        ).apply { topMargin = dp(4f) })
-        val edgeSeek = makeSeek(120 - 12, edge0 - 12)
-        wrap.addView(edgeSeek)
-        fun updateEdgeUi() {
-            val p = 12 + edgeSeek.progress.coerceIn(0, 108)
-            Settings.setWallPanEdgeDp(p)
-            preview.edgeDp = p
-            preview.invalidate()
-            val screenDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
-            val pct = (p / screenDp * 100f).toInt()
-            edgeLabel.text = "屏幕边缘触发区：左右各 ${p}dp（约占屏宽 ${pct}%）"
-        }
-        updateEdgeUi()
-        Ratchet.attach(edgeSeek, 1, { updateEdgeUi() }) { updatePanSpeedLabel() }
-
-        // 长按触发时间
         val hold0 = Settings.wallPanHoldMs()
-        val holdLabel = makeLabel("长按触发时间：${fmtSec(hold0)} 秒")
-        val holdSeek = makeSeek((4000 - 500) / 100, (hold0 - 500) / 100)
-        wrap.addView(holdLabel, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(8f) })
-        wrap.addView(holdSeek)
-        Ratchet.attach(holdSeek, 1, {
-            val ms = 500 + holdSeek.progress.coerceIn(0, 35) * 100
-            Settings.setWallPanHoldMs(ms)
-            holdLabel.text = "长按触发时间：${fmtSec(ms)} 秒"
-        }) { updatePanSpeedLabel() }
-
-        // 滑条/声音按钮停留时间：不限制在 0.5–6 秒，允许 0.1 秒、100 秒以上，直接输入秒数
+        val preview = WallEdgePreviewView(this).apply {
+            edgeDp = edge0
+            minimumHeight = dp(150f)
+        }
         fun secText(ms: Int): String {
             val v = ms / 1000.0
-            return if (kotlin.math.abs(v - v.toLong()) < 0.0001) v.toLong().toString() else String.format(java.util.Locale.CHINA, "%.2f", v)
+            return if (kotlin.math.abs(v - v.toLong()) < 0.0001) v.toLong().toString()
+            else String.format(java.util.Locale.CHINA, "%.2f", v)
         }
-        val sliderLabel = makeLabel("滑条/声音按钮停留时间：${secText(Settings.wallPanSliderMs())} 秒")
-        wrap.addView(sliderLabel, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(8f) })
+        val sliderLabel = TextView(this).apply {
+            text = "滑条/声音按钮停留时间：${secText(Settings.wallPanSliderMs())} 秒"
+            textSize = 12.5f
+            setTextColor(ink)
+            setPadding(0, dp(8f), 0, 0)
+        }
         val sliderInput = EditText(this).apply {
             setText(secText(Settings.wallPanSliderMs()))
             hint = "秒数，如 0.1 / 0.8 / 1 / 100"
@@ -1316,31 +1255,66 @@ class LookActivity : AppCompatActivity() {
                 updatePanSpeedLabel()
             }
         })
-        wrap.addView(sliderInput, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(4f) })
-        wrap.addView(TextView(this).apply {
-            text = "没有 6 秒上限：可输入 0.1 秒，也可输入 100 秒以上；填 0 表示立即消失。"
-            textSize = 11.5f
-            setTextColor(sub)
-            setPadding(0, dp(4f), 0, 0)
-        })
-
-        wrap.addView(TextView(this).apply {
-            text = "首页空白处单击屏幕：如果当前壁纸确实有横向可移动内容，底部会出现一条临时滑条，左右拖动可调整壁纸位置；有可见卡片视频时右侧同时出现声音按钮，点一下静音/恢复。滑条和声音按钮停留设定时间后自动消失。原边缘长按平移仍保留：按住屏幕左/右边缘达到触发时间后，壁纸会慢慢露出横图两侧。0 = 关闭边缘自动平移。"
-            textSize = 11.5f
-            setTextColor(sub)
-            setPadding(0, dp(8f), 0, dp(4f))
-        })
-        AlertDialog.Builder(this)
-            .setTitle("壁纸边缘平移 · 手感")
-            .setView(ScrollView(this).apply { addView(wrap) })
-            .setPositiveButton("完成") { _, _ -> updatePanSpeedLabel() }
-            .setNegativeButton("取消", null)
-            .create().also { dlg ->
-                dlg.show()
-                com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
+        val msRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(sliderLabel, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(sliderInput, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4f) })
+            addView(TextView(this@LookActivity).apply {
+                text = "没有 6 秒上限：可输入 0.1 秒，也可输入 100 秒以上；填 0 表示立即消失。"
+                textSize = 11.5f
+                setTextColor(sub)
+                setPadding(0, dp(4f), 0, 0)
+            })
+        }
+        var dlg: android.app.Dialog? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        actions.register("dialog.look.pan_speed.speed") { args ->
+            val v = (args?.optInt("value", speed0) ?: speed0).coerceIn(0, 100)
+            Settings.setWallPanSpeed(v)
+            true
+        }
+        actions.register("dialog.look.pan_speed.edge") { args ->
+            val p = (args?.optInt("value", edge0) ?: edge0).coerceIn(12, 120)
+            Settings.setWallPanEdgeDp(p)
+            preview.edgeDp = p
+            preview.invalidate()
+            updatePanSpeedLabel()
+            true
+        }
+        actions.register("dialog.look.pan_speed.hold") { args ->
+            val tenths = (args?.optInt("value", hold0 / 100) ?: (hold0 / 100)).coerceIn(5, 40)
+            Settings.setWallPanHoldMs(tenths * 100)
+            updatePanSpeedLabel()
+            true
+        }
+        actions.register("dialog.look.pan_speed.confirm") {
+            try { dlg?.dismiss() } catch (_: Throwable) {}
+            updatePanSpeedLabel()
+            true
+        }
+        actions.register("dialog.look.pan_speed.cancel") {
+            try { dlg?.dismiss() } catch (_: Throwable) {}
+            true
+        }
+        dlg = com.sideroca.shinian.ui.UiPageSpecDialog.show(
+            this, "dialog.look.pan_speed",
+            com.sideroca.shinian.ui.DialogPageSpecs.panSpeed(
+                "dialog.look.pan_speed", speed0, edge0, (hold0 / 100).coerceIn(5, 40)
+            ),
+            actions,
+            tagControls = true,
+            slotProvider = { id, _ ->
+                when (id) {
+                    "dialog.look.pan_speed.preview" -> preview
+                    "dialog.look.pan_speed.ms_row" -> msRow
+                    else -> null
+                }
             }
+        )
     }
 
     private inner class WallEdgePreviewView(context: android.content.Context) : View(context) {

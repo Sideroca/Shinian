@@ -218,4 +218,102 @@ object DialogPageSpecs {
             root = UiNode.Column(id = "$pageId.root", spacingDp = 10f, paddingDp = 18f, children = children)
         )
     }
+
+    /** 壁纸边缘平移手感弹窗：3 个 Slider + 预览槽 + 停留时间输入槽。动作 id 为 `.speed/.edge/.hold/.cancel/.confirm`。 */
+    fun panSpeed(pageId: String, speed: Int, edgeDp: Int, holdTenths: Int): UiPageSpec {
+        val children = ArrayList<UiNode>()
+        children.add(UiNode.Text(id = "$pageId.title", text = "壁纸边缘平移 · 手感", style = "title"))
+        children.add(UiNode.Slider(
+            id = "$pageId.speed", label = "平移速度",
+            actionId = "$pageId.speed", controlId = "$pageId.speed",
+            min = 0, max = 100, value = speed.coerceIn(0, 100), unit = "%"
+        ))
+        children.add(UiNode.Slider(
+            id = "$pageId.edge", label = "屏幕边缘触发区（左右各 dp）",
+            actionId = "$pageId.edge", controlId = "$pageId.edge",
+            min = 12, max = 120, value = edgeDp.coerceIn(12, 120), unit = "dp"
+        ))
+        children.add(UiNode.NativeSlot(id = "$pageId.preview", slotId = "$pageId.preview", kind = "view"))
+        children.add(UiNode.Slider(
+            id = "$pageId.hold", label = "长按触发时间（单位 0.1 秒）",
+            actionId = "$pageId.hold", controlId = "$pageId.hold",
+            min = 5, max = 40, value = holdTenths.coerceIn(5, 40), unit = ""
+        ))
+        children.add(UiNode.NativeSlot(id = "$pageId.ms_row", slotId = "$pageId.ms_row", kind = "view"))
+        children.add(UiNode.Text(
+            id = "$pageId.hint",
+            text = "首页空白处单击屏幕：如果当前壁纸确实有横向可移动内容，底部会出现一条临时滑条，左右拖动可调整壁纸位置；有可见卡片视频时右侧同时出现声音按钮，点一下静音/恢复。滑条和声音按钮停留设定时间后自动消失。原边缘长按平移仍保留：按住屏幕左/右边缘达到触发时间后，壁纸会慢慢露出横图两侧。0 = 关闭边缘自动平移。",
+            style = "hint"
+        ))
+        children.add(UiNode.Row(id = "$pageId.buttons", spacingDp = 8f, children = listOf(
+            UiNode.ActionRef(
+                id = "$pageId.cancelLabel", label = "取消",
+                actionId = "$pageId.cancel", controlId = "$pageId.cancel", style = "button"
+            ),
+            UiNode.ActionRef(
+                id = "$pageId.confirmLabel", label = "完成",
+                actionId = "$pageId.confirm", controlId = "$pageId.confirm", style = "primary"
+            )
+        )))
+        return UiPageSpec(
+            pageId = pageId,
+            title = "壁纸边缘平移 · 手感",
+            root = UiNode.Column(id = "$pageId.root", spacingDp = 8f, paddingDp = 18f, children = children)
+        )
+    }
+
+    /** 纯 NativeSlot 根：整块原自定义 View 作为 PageSpec 根，用于全自绘弹窗的 PageSpec 外壳迁移。 */
+    fun nativeRoot(pageId: String, slotId: String = "body"): UiPageSpec = UiPageSpec(
+        pageId = pageId,
+        title = "",
+        root = UiNode.NativeSlot(id = "$pageId.slot", slotId = slotId, kind = "view")
+    )
+
+    data class ShellButton(val label: String, val actionId: String, val style: String = "button")
+
+    /**
+     * 通用 PageSpec 外壳：标题/说明 + 若干 NativeSlot（承载原复杂自定义控件/手势）+ 底部按钮。
+     * slotId 由页面原样传入，slotProvider 按 slotId 返回原 View；动作 id 由按钮列表直接给出。
+     */
+    fun shell(
+        pageId: String,
+        title: String = "",
+        message: String = "",
+        slotIds: List<String> = emptyList(),
+        buttons: List<ShellButton> = emptyList(),
+        paddingDp: Float = 16f,
+        spacingDp: Float = 10f
+    ): UiPageSpec {
+        val children = ArrayList<UiNode>()
+        if (title.isNotBlank()) {
+            children.add(UiNode.Text(id = "$pageId.title", text = title, style = "title"))
+        }
+        if (message.isNotBlank()) {
+            children.add(UiNode.Text(id = "$pageId.message", text = message, style = "subtitle"))
+        }
+        for ((i, slotId) in slotIds.withIndex()) {
+            children.add(UiNode.NativeSlot(
+                id = "$pageId.slot$i", slotId = slotId, kind = "view"
+            ))
+        }
+        if (buttons.isNotEmpty()) {
+            children.add(UiNode.Row(
+                id = "$pageId.buttons", spacingDp = 6f,
+                children = buttons.mapIndexed { i, b ->
+                    UiNode.ActionRef(
+                        id = "$pageId.btn$i", label = b.label,
+                        actionId = b.actionId, controlId = b.actionId, style = b.style
+                    )
+                }
+            ))
+        }
+        return UiPageSpec(
+            pageId = pageId,
+            title = title,
+            root = UiNode.Column(
+                id = "$pageId.root", spacingDp = spacingDp, paddingDp = paddingDp,
+                children = children
+            )
+        )
+    }
 }

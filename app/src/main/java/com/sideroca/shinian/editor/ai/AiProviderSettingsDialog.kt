@@ -187,15 +187,11 @@ object AiProviderSettingsDialog {
             topMargin = dp(4f)
         })
 
-        dlg = Dialog(activity)
-        dlg.setContentView(root)
-        dlg.window?.let { w ->
-            w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w.setLayout(
-                (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
-                (activity.resources.displayMetrics.heightPixels * 0.80f).toInt()
-            )
-        }
+        dlg = com.sideroca.shinian.ui.PageSpecDialogs.nativeDialog(
+            activity, "dialog.ai_provider", root,
+            windowWidth = (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            windowHeight = (activity.resources.displayMetrics.heightPixels * 0.80f).toInt()
+        )
         // 底部取消按钮需要在 dialog 创建后绑定 dismiss
         (root.getChildAt(root.childCount - 1) as TextView).setOnClickListener { dlg.dismiss() }
 
@@ -342,8 +338,6 @@ object AiProviderSettingsDialog {
             override fun afterTextChanged(s: Editable?) { render(s?.toString().orEmpty()) }
         })
         render("")
-        dlg.show()
-        try { com.sideroca.shinian.ui.UiDialogControls.attach(activity, dlg) } catch (_: Throwable) {}
     }
 
     private fun showForm(
@@ -479,7 +473,7 @@ object AiProviderSettingsDialog {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
 
-        val dlg = Dialog(activity)
+        lateinit var dlg: Dialog
         fun currentConfig(): AiProviderConfig {
             val tempVal = temp.text?.toString()?.trim()?.toFloatOrNull()
             return AiProviderConfig(
@@ -536,16 +530,13 @@ object AiProviderSettingsDialog {
         ).apply { marginStart = dp(6f) })
         root.addView(actions)
 
-        dlg.setContentView(root)
-        dlg.window?.let { w ->
-            w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w.setLayout(
-                (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
-                (activity.resources.displayMetrics.heightPixels * 0.82f).toInt()
-            )
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
-        dlg.show()
-        try { com.sideroca.shinian.ui.UiDialogControls.attach(activity, dlg) } catch (_: Throwable) {}
+        dlg = com.sideroca.shinian.ui.PageSpecDialogs.nativeDialog(
+            activity, "dialog.ai_provider_form", root,
+            windowWidth = (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            windowHeight = (activity.resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
+        try {
+            dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        } catch (_: Throwable) {}
     }
 }

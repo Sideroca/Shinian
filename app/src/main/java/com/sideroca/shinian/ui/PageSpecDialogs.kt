@@ -127,6 +127,83 @@ object PageSpecDialogs {
         return dlg
     }
 
+    data class ShellAction(
+        val label: String,
+        val actionId: String,
+        val style: String = "button",
+        val dismissOnClick: Boolean = true,
+        val onClick: () -> Unit = {}
+    )
+
+    /**
+     * PageSpec 外壳 + NativeSlot 注入：原复杂自定义 View 原样放进 slot，外壳标题/按钮/页 id 可被 UiPack.pages 覆盖。
+     */
+    fun shellDialog(
+        activity: Activity,
+        pageId: String,
+        title: String = "",
+        message: String = "",
+        slots: List<Pair<String, android.view.View>> = emptyList(),
+        actions: List<ShellAction> = emptyList(),
+        paddingDp: Float = 16f,
+        onDismiss: () -> Unit = {},
+        windowWidth: Int? = null,
+        windowHeight: Int? = null,
+        scrollable: Boolean = true,
+        cancelable: Boolean = true
+    ): Dialog {
+        var dlg: Dialog? = null
+        val registry = UiActionRegistry()
+        for (a in actions) {
+            registry.register(a.actionId) {
+                if (a.dismissOnClick) {
+                    try { dlg?.dismiss() } catch (_: Throwable) {}
+                }
+                a.onClick()
+                true
+            }
+        }
+        val slotMap = slots.toMap()
+        val spec = DialogPageSpecs.shell(
+            pageId, title, message,
+            slotIds = slots.map { it.first },
+            buttons = actions.map { DialogPageSpecs.ShellButton(it.label, it.actionId, it.style) },
+            paddingDp = paddingDp
+        )
+        dlg = UiPageSpecDialog.show(
+            activity, pageId, spec, registry,
+            onDismiss = onDismiss,
+            tagControls = true,
+            slotProvider = { id, _ -> slotMap[id] },
+            windowWidth = windowWidth,
+            windowHeight = windowHeight,
+            scrollable = scrollable,
+            cancelable = cancelable
+        )
+        return dlg
+    }
+
+    /** 全自绘弹窗：PageSpec 根就是原自定义 View（NativeSlot），保留原窗口尺寸/背景/IME 逻辑。 */
+    fun nativeDialog(
+        activity: Activity,
+        pageId: String,
+        body: android.view.View,
+        actions: UiActionRegistry = UiActionRegistry(),
+        onDismiss: () -> Unit = {},
+        windowWidth: Int? = null,
+        windowHeight: Int? = null,
+        cancelable: Boolean = true
+    ): Dialog = UiPageSpecDialog.show(
+        activity, pageId, DialogPageSpecs.nativeRoot(pageId), actions,
+        onDismiss = onDismiss,
+        tagControls = true,
+        slotProvider = { _, _ -> body },
+        windowWidth = windowWidth,
+        windowHeight = windowHeight,
+        scrollable = false,
+        cancelable = cancelable
+    )
+
     fun slider(
         activity: Activity,
         pageId: String,

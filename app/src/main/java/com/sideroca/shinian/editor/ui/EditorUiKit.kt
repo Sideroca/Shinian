@@ -409,30 +409,23 @@ object EditorUiKit {
         refreshPreview()
         alphaLbl.text = "透明度 · ${(chosen ushr 24) and 0xFF} / 255"
 
-        val dlg = AlertDialog.Builder(activity)
-            .setTitle(titleText)
-            .setView(box)
-            .setPositiveButton("应用", null)
-            .setNeutralButton("默认颜色", null)
-            .setNegativeButton("取消", null)
-            .create()
-        dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val typed = inputField.text?.toString()?.trim().orEmpty()
-                // 输入框里是用户手改的数值就优先按输入解析；否则用滑条/色块当前色
-                val parsed = if (typed.isNotEmpty() && parseColorText(typed) != null) parseColorText(typed)!! else chosen
-                onPick(parsed)
-                dlg.dismiss()
-            }
-            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                onPick(0)
-                dlg.dismiss()
-            }
-        }
-        dlg.show()
-        try {
-            com.sideroca.shinian.ui.UiDialogControls.attach(activity, dlg)
-        } catch (_: Throwable) {}
+        com.sideroca.shinian.ui.PageSpecDialogs.shellDialog(
+            activity, "dialog.color_palette", titleText,
+            slots = listOf("body" to box),
+            actions = listOf(
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("默认颜色", "dialog.color_palette.default") {
+                    onPick(0)
+                },
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("取消", "dialog.color_palette.cancel"),
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("应用", "dialog.color_palette.confirm", style = "primary") {
+                    val typed = inputField.text?.toString()?.trim().orEmpty()
+                    // 输入框里是用户手改的数值就优先按输入解析；否则用滑条/色块当前色
+                    val parsed = if (typed.isNotEmpty() && parseColorText(typed) != null) parseColorText(typed)!! else chosen
+                    onPick(parsed)
+                }
+            ),
+            paddingDp = 4f
+        )
     }
 
     private fun parseColorText(raw: String): Int? {

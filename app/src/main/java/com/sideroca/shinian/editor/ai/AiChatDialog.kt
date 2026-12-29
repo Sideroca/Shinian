@@ -224,25 +224,21 @@ class AiChatDialog(
             setPadding(dp(2f), dp(7f), dp(2f), 0)
         })
 
-        val dlg = Dialog(activity)
-        dlg.setContentView(root)
+        val dlg = com.sideroca.shinian.ui.PageSpecDialogs.nativeDialog(
+            activity, "dialog.ai_chat", root,
+            onDismiss = {
+                handle?.cancel()
+                handle = null
+                sending = false
+            },
+            windowWidth = (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            windowHeight = (activity.resources.displayMetrics.heightPixels * 0.78f).toInt()
+        )
         dlg.setCanceledOnTouchOutside(true)
-        dlg.setOnDismissListener {
-            handle?.cancel()
-            handle = null
-            sending = false
-        }
-        dlg.window?.let { w ->
-            w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w.setLayout(
-                (activity.resources.displayMetrics.widthPixels * 0.94f).toInt(),
-                (activity.resources.displayMetrics.heightPixels * 0.78f).toInt()
-            )
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
+        try {
+            dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        } catch (_: Throwable) {}
         dialog = dlg
-        dlg.show()
-        try { com.sideroca.shinian.ui.UiDialogControls.attach(activity, dlg) } catch (_: Throwable) {}
     }
 
     private fun pillButton(label: String, selected: Boolean, onClick: () -> Unit): TextView =

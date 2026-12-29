@@ -16,9 +16,9 @@
 
 | # | 文件 · 方法 | 弹窗标题 | 用途 | 控件类型 | 可安全直接 attach | 适合 UiPageSpecDialog | 建议 PageSpec 节点 | 特殊注意 |
 |---|---|---|---|---|---|---|---|---|
-| 1 | editor/MediaFullscreenDialog.kt · `show()` | 无（全屏黑底媒体查看） | 图片/GIF/视频全屏查看：单击关闭、双击 2.5×、双指缩放、单指平移、视频循环 | ImageView / VideoView / 手势容器，无按钮 | 否：全屏媒体查看器不是弹窗控件；`attach` 会把整屏 ImageView 自动发现并挂旁路层，干扰缩放手势 | 否 | 不迁 | 全屏沉浸 + `FLAG_LAYOUT_NO_LIMITS` + 隐藏系统栏；生命周期里停视频/停动画；触摸事件必须直通手势层；⏸暂留：全屏媒体查看器/手势 |
-| 2 | ScopeEditSession.kt · `showPropSlider()` | 动态标题（透明度/缩放/旋转/字号：当前值） | 自定义模式（狙击镜）浮卡滑条，实时改选中控件 | PopupWindow + TextView + SeekBar（无按钮） | 否：PopupWindow contentView 是 `LinearLayout`，`attachPopup` 会把 `MATCH_PARENT` 的 `UiHitOverlay` 当 LinearLayout 子项插入，破坏布局 | 部分适合（外壳 Column + Slider） | `dialog.scope.slider`：Column[Text 动态标题, Slider] | 非模态、`showAsDropDown` 锚在按钮上方；标题含实时数值 → 自动 id 若按文字会变化；需先包一层 FrameLayout 才能 attach；⏸暂留：自定义模式浮层 PopupWindow（需包 FrameLayout） |
-| 3 | ScopeEditSession.kt · `showTextColorPopup()` | 无（文字颜色色块条） | 自定义模式文字颜色快选 | PopupWindow + HorizontalScrollView + 可点圆形色块 +「默认」芯片 | 否：contentView 是 `HorizontalScrollView`，同理会破坏布局 | 部分适合（Grid + ActionRef） | `dialog.scope.textcolor`：Column[Grid[ActionRef 色块…], ActionRef 默认] | 色块是 `View` + `contentDescription`（自动发现不会扫 View，只扫 TextView/ImageView/SeekBar/CompoundButton）；非模态，点击后 `refreshHighlight`；同样需包 FrameLayout；⏸暂留：自定义模式浮层 PopupWindow（需包 FrameLayout） |
+| 1 | editor/MediaFullscreenDialog.kt · `show()` | 无（全屏黑底媒体查看） | 图片/GIF/视频全屏查看：单击关闭、双击 2.5×、双指缩放、单指平移、视频循环 | ImageView / VideoView / 手势容器，无按钮 | 否：全屏媒体查看器不是弹窗控件；⛔保留原生（全屏媒体手势/沉浸式，不属弹窗控件） |
+| 2 | ScopeEditSession.kt · `showPropSlider()` | 动态标题（透明度/缩放/旋转/字号：当前值） | 自定义模式（狙击镜）浮卡滑条，实时改选中控件 | PopupWindow + TextView + SeekBar（无按钮） | 否：PopupWindow contentView 是 `LinearLayout`，`attachPopup` 会把 `MATCH_PARENT` 的 `UiHitOverlay` 当 LinearLayout 子项插入，破坏布局 | 部分适合（外壳 Column + Slider） | `dialog.scope.slider`：Column[Text 动态标题, Slider] | 非模态、`showAsDropDown` 锚在按钮上方；⛔保留原生（非模态 Scope 浮窗，内容根非 FrameLayout，attach 会破坏布局） |
+| 3 | ScopeEditSession.kt · `showTextColorPopup()` | 无（文字颜色色块条） | 自定义模式文字颜色快选 | PopupWindow + HorizontalScrollView + 可点圆形色块 +「默认」芯片 | 否：contentView 是 `HorizontalScrollView`，同理会破坏布局 | 部分适合（Grid + ActionRef） | `dialog.scope.textcolor`：Column[Grid[ActionRef 色块…], ActionRef 默认] | 色块是 `View` + `contentDescription`（自动发现不会扫 View，只扫 TextView/ImageView/SeekBar/CompoundButton）；⛔保留原生（非模态 Scope 浮窗，内容根为 HorizontalScrollView） |
 
 > 附：`MainActivity.kt` 的 `PopupMenu`（新建文件夹/新建笔记标题栏下拉）是系统 Menu，不是 `PopupWindow` 弹窗内容，不能 `attachPopup`，不在条目内。
 
@@ -26,12 +26,12 @@
 
 | # | 文件 · 方法 | 弹窗标题 | 用途 | 控件类型 | 可安全直接 attach | 适合 UiPageSpecDialog | 建议 PageSpec 节点 | 特殊注意 |
 |---|---|---|---|---|---|---|---|---|
-| 4 | editor/ai/AiProviderSettingsDialog.kt · `show()` | 选择 AI 厂商 | 多厂商气泡式选择 + 配置档案芯片 + 搜索 + 厂商列表 | EditText 搜索；横向滚动可点 TextView 芯片（档案/新建/取消）；动态列表卡片（TextView） | 已补（是） | 部分适合：静态外壳可迁，列表需 NativeSlot | `dialog.ai_provider`：Column[Text 标题, ActionRef 档案芯片（Repeat）, SearchField, NativeSlot 厂商列表, ActionRef 取消] | 搜索框过滤会重建列表，自动发现只在 show 后跑一次；动态列表文字作 id 不稳定，后续用显式 controlId；搜索 EditText 需保留 IME；⏸暂留：AI 厂商选择器（自建复杂 Dialog） |
+| 4 | editor/ai/AiProviderSettingsDialog.kt · `show()` | 选择 AI 厂商 | 多厂商气泡式选择 + 配置档案芯片 + 搜索 + 厂商列表 | EditText 搜索；✅已迁 PageSpec：`dialog.ai_provider` |
 | 5 | editor/ai/AiProviderSettingsDialog.kt · `show()` 档案长按 | 删除配置档案？ | 删除当前/非当前配置档案确认 | Message + 按钮（删除/取消） | 已补（是） | 适合（文案含档案名，需动态参数） | `dialog.ai_profile_delete`：Column[Text 标题, Text 动态消息, Row[ActionRef 取消, ActionRef 删除]] | 文案随档案名变化；删除后 `dlg.dismiss()` 并重开选择器，注意动作执行顺序；✅已迁 PageSpec：`dialog.ai_profile_delete` |
 | 6 | editor/ai/AiProviderSettingsDialog.kt · `show()` ＋新建 | 新建 AI 配置档案 | 输入档案名创建配置档案 | EditText 单行 + 按钮（创建/取消） | 已补（是） | 暂不适合（缺 TextField 节点） | 若迁：`dialog.ai_profile_new`：Column[Text, NativeSlot 输入框, Row[ActionRef 取消, ActionRef 创建]] | IME 弹起输入；空名回落默认名；创建后重开选择器；`setView(input)` 直接贴边，迁移要补边距；✅已迁 PageSpec：`dialog.ai_profile_new` |
-| 7 | editor/ai/AiProviderSettingsDialog.kt · `showForm()` | AI 厂商参数 | 接口地址/Key/模型/思考档位/温度/max token/系统提示词 + 测试连接/保存/取消 | 7 个 EditText（含密码、多行、数字）、模型/档位候选芯片（横向滚动）、结果 TextView、3 按钮 | 已补（是） | 暂不适合（无 TextField/密码/多行节点，IME 重） | 若迁：`dialog.ai_provider_form`：Column[Text, NativeSlot 表单, ActionRef 测试, ActionRef 取消, ActionRef 保存] | `SOFT_INPUT_ADJUST_RESIZE`；保存前校验；测试连接是后台线程回调 `activity.runOnUiThread`；滚动容器内输入框需键盘避让；⏸暂留：AI 参数表单（多输入/IME） |
-| 8 | editor/panel/EditorPanelController.kt · `showParamDialog()` 非 Activity 兜底 | spec.label（动态，如「字色」「段距」等参数名） | 无 Activity 上下文时的参数输入兜底 | EditText 单行 + 确定/取消 | 已补（是，仅当 `ctx as? Activity`；非 Activity 不接也不崩） | 暂不适合（标题/提示动态 + EditText） | 正常路径已被 `EditorUiKit.showCard` 覆盖；不需单独 PageSpec | 正常路径走 `showCard`（已 attachPopup）；此分支基本不触发；`ctx` 非 Activity 时不能 attach；⏸暂留：非 Activity 上下文兜底 |
-| 9 | editor/ai/AiChatDialog.kt · `show()` | 拾念 AI | 笔记内 AI 聊天：标题/模型/设置、消息气泡、截图开关、输入框、发送 | EditText 多行输入；可点 TextView（模型/设置/截图/发送/插入到笔记/复制）；动态气泡列表 | 已补（是） | 部分适合：固定顶栏/输入行可迁，消息区用 NativeSlot | `dialog.ai_chat`：Column[Row[Text 标题, ActionRef 模型, ActionRef 设置], NativeSlot 消息滚动区, Row[NativeSlot 输入框, ActionRef 发送]] | attach 时消息区为空，后续新增气泡不会被自动发现；若需换肤"发送/设置"，此两处 id 稳定；键盘 `ADJUST_RESIZE`；流式回复务必保留滚动与生命周期（dismiss 取消请求）；⏸暂留：AI 聊天（动态气泡/输入） |
+| 7 | editor/ai/AiProviderSettingsDialog.kt · `showForm()` | AI 厂商参数 | 接口地址/Key/模型/思考档位/温度/max token/系统提示词 + 测试连接/保存/取消 | 7 个 EditText（含密码、多行、数字）、模型/档位候选芯片（横向滚动）、结果 TextView、3 按钮 | 已补（是） | 暂不适合（无 TextField/密码/多行节点，IME 重） | 若迁：`dialog.ai_provider_form`：Column[Text, NativeSlot 表单, ActionRef 测试, ActionRef 取消, ActionRef 保存] | `SOFT_INPUT_ADJUST_RESIZE`；✅已迁 PageSpec：`dialog.ai_provider_form` |
+| 8 | editor/panel/EditorPanelController.kt · `showParamDialog()` 非 Activity 兜底 | spec.label（动态，如「字色」「段距」等参数名） | 无 Activity 上下文时的参数输入兜底 | EditText 单行 + 确定/取消 | 已补（是，仅当 `ctx as? Activity`；⛔保留原生（仅非 Activity Context 兜底；Activity 路径已是 showCard+attachPopup） |
+| 9 | editor/ai/AiChatDialog.kt · `show()` | 拾念 AI | 笔记内 AI 聊天：标题/模型/设置、消息气泡、截图开关、输入框、发送 | EditText 多行输入；✅已迁 PageSpec：`dialog.ai_chat` |
 
 ## C. 此前已接入、待后续 PageSpec 迁移（本轮不重复 attach）
 
@@ -44,9 +44,9 @@
 | 12 | LookActivity.kt · `confirmDeleteLayoutProfile()` | 删除布局「$name」？ | 删除布局方案确认 | Message + 删除/取消 | 已接 | 适合（动态文案） | `dialog.look.layout_delete`：Column[Text, Text message, Row[ActionRef 删除/取消]] | 名称动态；删除会清该方案 UI 自定义；✅已迁 PageSpec：`dialog.look.layout_delete` |
 | 13 | LookActivity.kt · `importUiEditDialog()` | 导入界面自定义 JSON | 粘贴/输入 JSON 导入 | EditText 多行 + 导入/取消 | 已接 | 暂不适合（多行 EditText） | 若迁：`dialog.look.uiedit_import`：Column[Text, NativeSlot 多行输入, Row[ActionRef 导入/取消]] | 大段 JSON 粘贴；解析失败保留输入；软键盘遮挡，需滚动；✅已迁 PageSpec：`dialog.look.uiedit_import` |
 | 14 | LookActivity.kt · `confirmClearUiEdit()` | 清空全部界面自定义？ | 清空旧 UiEdit 数据确认 | Message + 清空/取消 | 已接 | 适合 | `dialog.look.uiedit_clear`：Column[Text, Text message, Row[ActionRef 清空/取消]] | 不影响笔记与 64 配色；与 UiPack 的恢复初始不同入口；✅已迁 PageSpec：`dialog.look.uiedit_clear` |
-| 15 | LookActivity.kt · `showHomeAmbientDialog()` | 首页氛围音乐（当前页） | 首页氛围音乐开关/音量/声音等设置 | ScrollView 内多个 SeekBar + 状态文字 + 按钮 | 已接 | 部分适合（Slider 可迁，动态状态需绑定） | `dialog.look.home_ambient`：Column[Text, Slider×N, ActionRef 完成] | 多处 SeekBar 实时改 Settings；滚动 + 弹窗按钮；状态文字随拖动更新；⏸暂留：复合音频设置（多控件+选文件） |
-| 16 | LookActivity.kt · `showAudioLinkDialog()` | 首页声音按钮连线 | 声音按钮连线宽度/透明度/发光等 | ScrollView 内多个 SeekBar + 状态 + 按钮 | 已接 | 部分适合（Slider） | `dialog.look.audio_link`：Column[Text, Slider×N, ActionRef 完成] | 与第 15 条同构；实时刷新标签；拖动期间避免重复落盘；⏸暂留：复合连线参数（滑条+选图+JSON 输入） |
-| 17 | LookActivity.kt · `panSpeedDialog()` | 壁纸边缘平移 · 手感 | 调整壁纸边缘平移速度 | SeekBar + 预览文字 + 完成/取消 | 已接 | 适合（Slider） | `dialog.look.pan_speed`：Column[Text, Slider, Text 当前值, Row[ActionRef 完成/取消]] | 数值实时写 Settings；`afterTextChanged` 触发重建时注意别重复弹；⏸暂留：多滑条+输入+自定义预览 View |
+| 15 | LookActivity.kt · `showHomeAmbientDialog()` | 首页氛围音乐（当前页） | 首页氛围音乐开关/音量/声音等设置 | ScrollView 内多个 SeekBar + 状态文字 + 按钮 | 已接 | 部分适合（Slider 可迁，动态状态需绑定） | `dialog.look.home_ambient`：Column[Text, Slider×N, ActionRef 完成] | 多处 SeekBar 实时改 Settings；✅已迁 PageSpec：`dialog.look.home_ambient` |
+| 16 | LookActivity.kt · `showAudioLinkDialog()` | 首页声音按钮连线 | 声音按钮连线宽度/透明度/发光等 | ScrollView 内多个 SeekBar + 状态 + 按钮 | 已接 | 部分适合（Slider） | `dialog.look.audio_link`：Column[Text, Slider×N, ActionRef 完成] | 与第 15 条同构；✅已迁 PageSpec：`dialog.look.audio_link` |
+| 17 | LookActivity.kt · `panSpeedDialog()` | 壁纸边缘平移 · 手感 | 调整壁纸边缘平移速度 | SeekBar + 预览文字 + 完成/取消 | 已接 | 适合（Slider） | `dialog.look.pan_speed`：Column[Text, Slider, Text 当前值, Row[ActionRef 完成/取消]] | 数值实时写 Settings；✅已迁 PageSpec：`dialog.look.pan_speed` |
 | 18 | LookActivity.kt · `fontDialog()` | 正文字体（得意黑偏展示，正文短句更合适） | 选择正文字体 | 单选列表（setSingleChoiceItems，选中即关闭） | 已接 | 适合 | `dialog.look.font`：Column[Text, Repeat(ActionRef 字体项，selected 状态)] | 单选点选后立即 `dismiss`；选项来自字体表，需动态生成；影响正文全局设置；✅已迁 PageSpec：`dialog.look.font` |
 | 19 | LookActivity.kt · `sizeDialog()` | 笔记默认字号 | 调默认字号 | SeekBar + 预览 + 完成/取消 | 已接 | 适合（Slider） | `dialog.look.font_size`：Column[Text, Slider, Text 预览, Row[ActionRef 完成/取消]] | 实时更新字号标签；滑条步进；默认值持久化；✅已迁 PageSpec：`dialog.look.font_size` |
 | 20 | LookActivity.kt · `strokeDialog()` | 正文笔画粗细 | 调正文笔画粗细 | SeekBar + 预览 + 完成/取消 | 已接 | 适合（Slider） | `dialog.look.font_stroke`：Column[Text, Slider, Text 预览, Row[ActionRef 完成/取消]] | 同上；正文绘制缓存可能需失效；✅已迁 PageSpec：`dialog.look.font_stroke` |
@@ -59,7 +59,7 @@
 | # | 文件 · 方法 | 弹窗标题 | 用途 | 控件类型 | 可安全直接 attach | 适合 UiPageSpecDialog | 建议 PageSpec 节点 | 特殊注意 |
 |---|---|---|---|---|---|---|---|---|
 | 24 | MainActivity.kt · `onCreate()` 工具菜单 | 拾念 · 工具 | 开发者/诊断入口（物理试验页、运行监测、运行日志） | 列表（setItems） | 已接 | 适合（隐藏入口，可低优先） | `dialog.home.tools`：Column[Text, Repeat(ActionRef)] | 内部调试入口；改文案/id 影响小；✅已迁 PageSpec：`dialog.home.tools` |
-| 25 | MainActivity.kt · `initRepoWithRecovery()` | 数据库打不开 | 数据库损坏且快照恢复失败时的致命提示 | Message + 退出（`setCancelable(false)`） | 已接（AppCompat AlertDialog） | 适合（静态长文） | `dialog.home.db_failed`：Column[Text 标题, Text 长文, ActionRef 退出] | **不可取消**；启动期 Activity 可能未完全就绪；点退出 `finish()`；绝不能因 attach 抛异常阻断；⏸暂留：数据库启动致命弹窗（不可取消） |
+| 25 | MainActivity.kt · `initRepoWithRecovery()` | 数据库打不开 | 数据库损坏且快照恢复失败时的致命提示 | Message + 退出（`setCancelable(false)`） | 已接（AppCompat AlertDialog） | 适合（静态长文） | `dialog.home.db_failed`：Column[Text 标题, Text 长文, ActionRef 退出] | **不可取消**；⛔保留原生（启动期数据库致命、不可取消、Activity 未就绪，不能因渲染/attach 失败阻断） |
 | 26 | MainActivity.kt · `askNewPage()` | 新建页面 | 输入页面名新建 | EditText（自定义标题/输入区）+ 创建/取消 | 已接 | 暂不适合（EditText） | 若迁：`dialog.home.page_new`：Column[Text, NativeSlot 输入框, Row[ActionRef 创建/取消]] | IME；页面名最多 8 字且不能重复（校验 Toast）；创建后可能切换页面；✅已迁 PageSpec：`dialog.home.page_new` |
 | 27 | MainActivity.kt · `pageMenu()` | 页面「$name」 | 页面操作菜单（重命名/删除） | 列表（setItems） | 已接 | 适合（动态标题） | `dialog.home.page_menu`：Column[Text, ActionRef 重命名, ActionRef 删除] | 标题动态；删除项会再弹确认；✅已迁 PageSpec：`dialog.home.page_menu` |
 | 28 | MainActivity.kt · `pageMenu()` 重命名 | 重命名页面 | 输入新页面名 | EditText + 确定/取消 | 已接 | 暂不适合（EditText） | `dialog.home.page_rename` | 同第 26 条校验；重名失败保留弹窗？当前是确定后校验 Toast；✅已迁 PageSpec：`dialog.home.page_rename` |
@@ -68,7 +68,7 @@
 | 31 | MainActivity.kt · `renameFolderDialog()` | 重命名文件夹 | 输入新文件夹名 | EditText + 确定/取消 | 已接 | 暂不适合（EditText） | `dialog.home.folder_rename` | IME；长度/重名校验；文件夹名与首页卡片/页面关联；✅已迁 PageSpec：`dialog.home.folder_rename` |
 | 32 | MainActivity.kt · `confirmDeleteNote()` | 删除「$label」？ | 删除笔记（移入回收站）确认 | Message + 删除/取消 | 已接 | 适合（动态文案） | `dialog.home.note_delete` | 移入回收站可恢复；删除后刷新首页卡片和预览；✅已迁 PageSpec：`dialog.home.note_delete` |
 | 33 | MainActivity.kt · `showTidyModeDialog()` | 选择整理方式 | 选整理算法（经典/时间线/Flow 实验） | 列表（setItems） | 已接 | 适合 | `dialog.home.tidy_mode`：Column[Text, Repeat(ActionRef)] | 选项含实验项；选择后播整理动画（延迟落位 380ms+）；✅已迁 PageSpec：`dialog.home.tidy_mode` |
-| 34 | MainActivity.kt · `askNewFolder()` | 新建文件夹 / 新建子文件夹 / 新建笔记（动态标题） | 新建文件夹或笔记，自定义标题栏带下拉切换 | EditText + 自定义标题 TextView + 下拉 PopupMenu + 创建/取消 | 已接 | 部分适合（外壳可迁，标题下拉用 NativeSlot） | `dialog.home.new_item`：Column[Row[Text 类型, ActionRef 切换], NativeSlot 输入框, Row[ActionRef 创建/取消]] | 标题栏是自定义 View + PopupMenu；输入过滤长度 16/40；按当前是否在文件夹决定默认类型；低遮罩 `dimAmount=0.15`；⏸暂留：自定义标题+PopupMenu 模式切换 |
+| 34 | MainActivity.kt · `askNewFolder()` | 新建文件夹 / 新建子文件夹 / 新建笔记（动态标题） | 新建文件夹或笔记，自定义标题栏带下拉切换 | EditText + 自定义标题 TextView + 下拉 PopupMenu + 创建/取消 | 已接 | 部分适合（外壳可迁，标题下拉用 NativeSlot） | `dialog.home.new_item`：Column[Row[Text 类型, ActionRef 切换], NativeSlot 输入框, Row[ActionRef 创建/取消]] | 标题栏是自定义 View + PopupMenu；✅已迁 PageSpec：`dialog.home.new_item` |
 | 35 | MainActivity.kt · `confirmDeleteFolder()` | 删除文件夹「$name」？ | 删除文件夹确认（含子项处理说明） | Message + 删除/取消 | 已接 | 适合（动态文案） | `dialog.home.folder_delete` | 文案含文件夹内笔记数；删除后刷新卡片；✅已迁 PageSpec：`dialog.home.folder_delete` |
 | 36 | MainActivity.kt · `showCrashDialog()` | 上次崩溃日志（请截图发我） | 展示崩溃日志并复制 | ScrollView + 长文本 TextView + 复制/关闭 | 已接 | 部分适合（Static Text + NativeSlot 长文） | `dialog.home.crash`：Column[Text, NativeSlot 日志文本, Row[ActionRef 复制/关闭]] | 长文本可滚动/可选中复制；日志可能很长，别塞进 PageSpec JSON；✅已迁 PageSpec：`dialog.home.crash` |
 
@@ -76,7 +76,7 @@
 
 | # | 文件 · 方法 | 弹窗标题 | 用途 | 控件类型 | 可安全直接 attach | 适合 UiPageSpecDialog | 建议 PageSpec 节点 | 特殊注意 |
 |---|---|---|---|---|---|---|---|---|
-| 37 | ThemeMixActivity.kt · `editColor()` | 覆盖色槽 · $name（$token） | 改单个色槽：预览、64 套预设色块、手动输入、跟随基础主题 | 颜色预览 View、色块网格（8 列，可滚动，点选只更新预览）、EditText（#RRGGBB/#AARRGGBB/0x/整数/R,G,B）、保存/跟随基础主题/取消 | 已接 | 部分适合（外壳 Grid/Text + 色块 NativeSlot，因 64 套色块动态） | `dialog.theme_mix.color`：Column[Text 标题, NativeSlot 预览, Grid[color swatch 见 NativeSlot], SearchField/输入, Row[ActionRef 跟随/取消/保存]] | 有"未保存预览色"状态：点色块只改预览，保存才写 SkinStore；非法输入提示且不崩；`/` 等特殊字符不能进自动 id 需显式 controlId；颜色面板可复用统一颜色面板；⏸暂留：复杂颜色面板 |
+| 37 | ThemeMixActivity.kt · `editColor()` | 覆盖色槽 · $name（$token） | 改单个色槽：预览、64 套预设色块、手动输入、跟随基础主题 | 颜色预览 View、色块网格（8 列，可滚动，点选只更新预览）、EditText（#RRGGBB/#AARRGGBB/0x/整数/R,G,B）、保存/跟随基础主题/取消 | 已接 | 部分适合（外壳 Grid/Text + 色块 NativeSlot，因 64 套色块动态） | `dialog.theme_mix.color`：Column[Text 标题, NativeSlot 预览, Grid[color swatch 见 NativeSlot], SearchField/输入, Row[ActionRef 跟随/取消/保存]] | 有"未保存预览色"状态：点色块只改预览，保存才写 SkinStore；✅已迁 PageSpec：`dialog.theme_mix.color` |
 
 ### C4. 回收站 TrashActivity（3 条）
 
@@ -91,7 +91,7 @@
 | # | 文件 · 方法 | 弹窗标题 | 用途 | 控件类型 | 可安全直接 attach | 适合 UiPageSpecDialog | 建议 PageSpec 节点 | 特殊注意 |
 |---|---|---|---|---|---|---|---|---|
 | 41 | CustomStyleActivity.kt · `chooseCustomBhImage()` | 自定义黑洞图片 | 选图方式（圆形截取/原图不裁切） | 列表（setItems） | 已接 | 适合 | `dialog.custom_style.bh_image`：Column[Text, ActionRef×2] | 选择后启动系统图片选择器（SAF/PhotoPicker），返回后再处理；✅已迁 PageSpec：`dialog.custom_style.bh_image` |
-| 42 | CustomStyleActivity.kt · `pickBhColor()` | $label · 选色 | 黑洞配色单槽选色：5 列色块网格 + 恢复整套默认 | 自定义 View 网格（可点 LinearLayout 色块+文字）、Message、Neutral 恢复默认 + 取消 | 已接 | 部分适合（色块网格用 NativeSlot，其余 ActionRef） | `dialog.custom_style.bh_color`：Column[Text, Text hint, NativeSlot 色块网格, Row[ActionRef 恢复默认/取消]] | 网格项用名字/颜色动态生成；点击即写 Settings 并 `dismiss`；恢复默认是中性按钮；⏸暂留：复杂黑洞选色网格 |
+| 42 | CustomStyleActivity.kt · `pickBhColor()` | $label · 选色 | 黑洞配色单槽选色：5 列色块网格 + 恢复整套默认 | 自定义 View 网格（可点 LinearLayout 色块+文字）、Message、Neutral 恢复默认 + 取消 | 已接 | 部分适合（色块网格用 NativeSlot，其余 ActionRef） | `dialog.custom_style.bh_color`：Column[Text, Text hint, NativeSlot 色块网格, Row[ActionRef 恢复默认/取消]] | 网格项用名字/颜色动态生成；✅已迁 PageSpec：`dialog.custom_style.bh_color` |
 
 ### C6. 文件夹 FolderActivity（2 条）与日志 LogActivity（2 条）
 
@@ -114,17 +114,17 @@
 
 | # | 文件 · 方法 | 弹窗标题 | 用途 | 控件类型 | 可安全直接 attach | 适合 UiPageSpecDialog | 建议 PageSpec 节点 | 特殊注意 |
 |---|---|---|---|---|---|---|---|---|
-| 50 | editor/ui/EditorUiKit.kt · `showColorPalette()` | 动态（"字色"/"纸底颜色"等） | 统一颜色选择面板：色块网格 + hex 输入 + 透明度滑条 + 应用/默认颜色/取消 | 自定义 View 色块网格、EditText、SeekBar（透明度）、3 按钮 | 已接 | 部分适合（统一面板可迁外壳，色块/状态用 NativeSlot） | `dialog.color_palette`：Column[Text, NativeSlot 预览/色块, SearchField/输入, Slider 透明度, Row[ActionRef 默认/取消/应用]] | 输入框手改值优先于滑条；非法文本沿用预览色；`onPick(0)` 表示默认色；被字色/纸底/可读性实验室等多处复用，先做统一 pageId 收益最大；⏸暂留：统一颜色面板 |
-| 51 | editor/ui/EditorUiKit.kt · `showCard()`（聚合） | 调用方各自标题 | 全 App 统一浮卡 PopupWindow（居中、可 focusable 输入、含按钮/滑条/表单） | PopupWindow + FrameLayout 根 + ScrollView 卡片；TextView 按钮/EditText/SeekBar/自定义 View | 已接（attachPopup） | **最适合**（绝大多数卡片是静态 Column + ActionRef/Slider） | 每张卡一个 `dialog.card.<id>`（如 `dialog.card.slider`/`dialog.card.paper`/`dialog.card.media_menu`）：Column[Text 标题, Text 说明, Slider/输入, Row[ActionRef 取消/确定]] | focusable=true 的卡片（公式/折叠/跳转/参数输入）含 EditText 与 IME；`root.setOnClickListener` 点外关闭；内容靠 `anchor` 与 WindowInsets 计算居中，PageSpec 迁移需保留该定位逻辑（外层 NativeSlot 或保留 showCard 壳）；⏸暂留：聚合浮卡 PopupWindow（保留现壳） |
+| 50 | editor/ui/EditorUiKit.kt · `showColorPalette()` | 动态（"字色"/"纸底颜色"等） | 统一颜色选择面板：色块网格 + hex 输入 + 透明度滑条 + 应用/默认颜色/取消 | 自定义 View 色块网格、EditText、SeekBar（透明度）、3 按钮 | 已接 | 部分适合（统一面板可迁外壳，色块/状态用 NativeSlot） | `dialog.color_palette`：Column[Text, NativeSlot 预览/色块, SearchField/输入, Slider 透明度, Row[ActionRef 默认/取消/应用]] | 输入框手改值优先于滑条；✅已迁 PageSpec：`dialog.color_palette` |
+| 51 | editor/ui/EditorUiKit.kt · `showCard()`（聚合） | 调用方各自标题 | 全 App 统一浮卡 PopupWindow（居中、可 focusable 输入、含按钮/滑条/表单） | PopupWindow + FrameLayout 根 + ScrollView 卡片；⛔保留原生基础设施（统一浮卡 PopupWindow，已接 attachPopup） |
 
 ### C9. UiEditor 逐控件编辑器（4 条）
 
 | # | 文件 · 方法 | 弹窗标题 | 用途 | 控件类型 | 可安全直接 attach | 适合 UiPageSpecDialog | 建议 PageSpec 节点 | 特殊注意 |
 |---|---|---|---|---|---|---|---|---|
-| 52 | ui/UiEditorActivity.kt · `confirmPackImport()` | 导入预览 · $title | 包导入前预览统计 + 勾选壁纸/主题/音频 | ScrollView 内统计文字、CheckBox×N、应用/取消 | 已接 | 部分适合（外壳可迁，统计/勾选动态用 NativeSlot） | `dialog.ui_import_preview`：Column[Text 标题, NativeSlot 统计/勾选, Row[ActionRef 取消/应用]] | 勾选框默认全选；取消不写包；摘要字符串拼接有已知 BUG-04；预览弹窗自身换肤要保证勾选框/按钮可点；⏸暂留：导入预览（复选/统计） |
+| 52 | ui/UiEditorActivity.kt · `confirmPackImport()` | 导入预览 · $title | 包导入前预览统计 + 勾选壁纸/主题/音频 | ScrollView 内统计文字、CheckBox×N、应用/取消 | 已接 | 部分适合（外壳可迁，统计/勾选动态用 NativeSlot） | `dialog.ui_import_preview`：Column[Text 标题, NativeSlot 统计/勾选, Row[ActionRef 取消/应用]] | 勾选框默认全选；✅已迁 PageSpec：`dialog.ui_import_preview` |
 | 53 | ui/UiEditorActivity.kt · `showGuideDialog()` | UI 数据包说明 · $currentPage | 查看内置数据包说明，可导出 .md | ScrollView 长文本 + 关闭/导出 .md | 已接 | 部分适合（NativeSlot 长文） | `dialog.ui_guide`：Column[Text 标题, NativeSlot 长文, Row[ActionRef 关闭/导出]] | 长文可滚动/选择；导出走 SAF；按页面显示不同内容；✅已迁 PageSpec：`dialog.ui_guide` |
-| 54 | ui/UiEditorActivity.kt · `editVisual()` | $shortCode $displayName · 外观 | 编辑单控件外观：offsetX/Y、scale、rotation、fillColor 等 | ScrollView 内多个 EditText + 应用/取消 | 已接 | 暂不适合（多 EditText） | 若迁：`dialog.ui_visual`：Column[Text, NativeSlot 表单, Row[ActionRef 应用/取消]] | 非法输入保留旧值；应用后写 UiPack 并刷新编辑器/预览；IME；⏸暂留：多字段编辑器表单 |
-| 55 | ui/UiEditorActivity.kt · `editHit()` | $shortCode $displayName · 真实判定区 | 编辑命中区：kind/x/y/w/h/rotation | EditText×多 + 应用/取消 | 已接 | 暂不适合（多 EditText） | 若迁：`dialog.ui_hit`：Column[Text, NativeSlot 表单, Row[ActionRef 应用/取消]] | 负数/非法值容错；w/h=0 沿用原控件；改完刷新预览虚线框；⏸暂留：多字段编辑器表单 |
+| 54 | ui/UiEditorActivity.kt · `editVisual()` | $shortCode $displayName · 外观 | 编辑单控件外观：offsetX/Y、scale、rotation、fillColor 等 | ScrollView 内多个 EditText + 应用/取消 | 已接 | 暂不适合（多 EditText） | 若迁：`dialog.ui_visual`：Column[Text, NativeSlot 表单, Row[ActionRef 应用/取消]] | 非法输入保留旧值；✅已迁 PageSpec：`dialog.ui_visual` |
+| 55 | ui/UiEditorActivity.kt · `editHit()` | $shortCode $displayName · 真实判定区 | 编辑命中区：kind/x/y/w/h/rotation | EditText×多 + 应用/取消 | 已接 | 暂不适合（多 EditText） | 若迁：`dialog.ui_hit`：Column[Text, NativeSlot 表单, Row[ActionRef 应用/取消]] | 负数/非法值容错；✅已迁 PageSpec：`dialog.ui_hit` |
 
 ### C10. 页面结构编辑器 UiPageSpecEditorActivity（2 条）
 
@@ -217,3 +217,26 @@
 | `dialog.ui_guide` | #53 | UiEditorActivity.kt · `showGuideDialog()` | 长文本提示 | 关闭/导出 .md；导出走原 SAF；无取消按钮 |
 
 暂留清单（19 条，详见各行标注）：#1 全屏媒体、#2/#3 Scope 浮层、#4/#7 AI 设置/表单、#8 非 Activity 兜底、#9 AI 聊天、#15/#16/#17 Look 复合滑条/选图、#25 数据库启动致命、#34 新建文件夹/笔记自定义标题、#37/#42/#50 颜色面板、#51 浮卡聚合、#52 导入预览、#54/#55 UiEditor 多字段表单。这些保留原生 AlertDialog/Dialog，待后续专门 PageSpec/helper 设计。
+
+
+### 第五批 / 19 条暂留清零（2026-12-31 B120 后 / sub/dialogs-1230）
+
+> 逐条处理原 19 条暂留：13 条用 PageSpec 外壳 + NativeSlot 注入（保留原自定义控件/手势/回调/窗口尺寸），6 条结构上不适合或属基础设施，最终标注“保留原生（原因）”。`UiPageSpecDialog.show` 增 `slotProvider/windowWidth/windowHeight/scrollable/cancelable`；`DialogPageSpecs` 增 `shell/nativeRoot/panSpeed`；`PageSpecDialogs` 增 `ShellAction/shellDialog/nativeDialog`。
+
+| pageId | 清单编号 | 文件 · 方法 | 类型 | 备注 |
+|---|---|---|---|---|
+| `dialog.ai_provider` | #4 | editor/ai/AiProviderSettingsDialog.kt · `show()` | NativeSlot 根 | 原整页 root 注入；窗口 0.94×0.80 保持；搜索/档案/列表逻辑不变 |
+| `dialog.ai_provider_form` | #7 | editor/ai/AiProviderSettingsDialog.kt · `showForm()` | NativeSlot 根 | 原表单 root；窗口 0.94×0.82 + IME resize 保持 |
+| `dialog.ai_chat` | #9 | editor/ai/AiChatDialog.kt · `show()` | NativeSlot 根 | 原聊天 root；窗口 0.94×0.78；dismiss 取消请求保持 |
+| `dialog.look.home_ambient` | #15 | LookActivity.kt · `showHomeAmbientDialog()` | 外壳+NativeSlot | 原氛围音频 box（滑条/选音频/开关）注入；完成/关闭刷新保持 |
+| `dialog.look.audio_link` | #16 | LookActivity.kt · `showAudioLinkDialog()` | 外壳+NativeSlot | 原连线参数 box（3 滑条/选图/JSON）注入；完成/关闭刷新保持 |
+| `dialog.look.pan_speed` | #17 | LookActivity.kt · `panSpeedDialog()` | Slider+NativeSlot | 3 个 Slider（速度/边缘/长按）+预览槽+停留时间输入槽；实时写 Settings |
+| `dialog.home.new_item` | #34 | MainActivity.kt · `askNewFolder()` | 外壳+NativeSlot | 标题行/PopupMenu 切换与输入框保留；失败不关闭、dim 0.15 保持 |
+| `dialog.theme_mix.color` | #37 | ThemeMixActivity.kt · `editColor()` | 外壳+NativeSlot | 颜色面板 box 注入；保存/跟随/取消与原校验 Toast 保持 |
+| `dialog.custom_style.bh_color` | #42 | CustomStyleActivity.kt · `pickBhColor()` | 外壳+NativeSlot | 黑洞色块网格注入；恢复整套默认/取消；点色即存并关闭保持 |
+| `dialog.color_palette` | #50 | editor/ui/EditorUiKit.kt · `showColorPalette()` | 外壳+NativeSlot | 统一颜色面板 box 注入；应用/默认颜色/取消与输入解析保持 |
+| `dialog.ui_import_preview` | #52 | ui/UiEditorActivity.kt · `confirmPackImport()` | 外壳+NativeSlot | 统计与 3 个 CheckBox 注入；应用回调保持 |
+| `dialog.ui_visual` | #54 | ui/UiEditorActivity.kt · `editVisual()` | 外壳+NativeSlot | 多字段输入 box 注入；应用/取消与容错解析保持 |
+| `dialog.ui_hit` | #55 | ui/UiEditorActivity.kt · `editHit()` | 外壳+NativeSlot | 命中区多字段 box 注入；应用/取消与容错解析保持 |
+
+最终保留原生（6 条，均在对应清单行标注理由）：#1 全屏媒体；#2/#3 非模态 Scope Popup；#8 非 Activity 兜底；#25 启动期数据库致命弹窗；#51 EditorUiKit.showCard 基础设施（已接 attachPopup）。

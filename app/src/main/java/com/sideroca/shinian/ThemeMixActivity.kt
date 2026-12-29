@@ -495,38 +495,33 @@ class ThemeMixActivity : AppCompatActivity() {
             }
         })
         box.addView(input)
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("覆盖色槽 · $name（$token）")
-            .setView(box)
-            .setPositiveButton("保存", null)
-            .setNeutralButton("跟随基础主题", null)
-            .setNegativeButton("取消", null)
-            .create()
-        dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val raw = input.text?.toString().orEmpty()
-                val parsed = parseColorInput(raw)
-                val color = parsed ?: chosen
-                if (parsed == null && raw.isNotBlank()) {
-                    Toast.makeText(this, "颜色格式不对，已使用当前预览色", Toast.LENGTH_SHORT).show()
+        com.sideroca.shinian.ui.PageSpecDialogs.shellDialog(
+            this, "dialog.theme_mix.color", "覆盖色槽 · $name（$token）",
+            slots = listOf("body" to box),
+            actions = listOf(
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("跟随基础主题", "dialog.theme_mix.color.follow") {
+                    val ov = SkinStore.load(this)
+                    val m = HashMap(ov.colors)
+                    m.remove(token)
+                    SkinStore.save(this, ov.copy(colors = m))
+                    recreate()
+                },
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("取消", "dialog.theme_mix.color.cancel"),
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("保存", "dialog.theme_mix.color.confirm", style = "primary") {
+                    val raw = input.text?.toString().orEmpty()
+                    val parsed = parseColorInput(raw)
+                    val color = parsed ?: chosen
+                    if (parsed == null && raw.isNotBlank()) {
+                        Toast.makeText(this, "颜色格式不对，已使用当前预览色", Toast.LENGTH_SHORT).show()
+                    }
+                    val ov = SkinStore.load(this)
+                    val m = HashMap(ov.colors)
+                    m[token] = color
+                    SkinStore.save(this, ov.copy(colors = m))
+                    recreate()
                 }
-                val ov = SkinStore.load(this)
-                val m = HashMap(ov.colors)
-                m[token] = color
-                SkinStore.save(this, ov.copy(colors = m))
-                dlg.dismiss()
-                recreate()
-            }
-            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val ov = SkinStore.load(this)
-                val m = HashMap(ov.colors)
-                m.remove(token)
-                SkinStore.save(this, ov.copy(colors = m))
-                dlg.dismiss()
-                recreate()
-            }
-        }
-        dlg.show()
-        com.sideroca.shinian.ui.UiDialogControls.attach(this, dlg)
+            ),
+            paddingDp = 4f
+        )
     }
 }

@@ -19,13 +19,22 @@ object UiPageSpecDialog {
         defaultSpec: UiPageSpec,
         actions: UiActionRegistry,
         onDismiss: () -> Unit = {},
-        tagControls: Boolean = false
+        tagControls: Boolean = false,
+        slotProvider: ((String, String) -> android.view.View?)? = null,
+        windowWidth: Int? = null,
+        windowHeight: Int? = null,
+        scrollable: Boolean = true,
+        cancelable: Boolean = true
     ): Dialog {
         val spec = UiControlRuntime.loadPageSpec(activity, pageId, defaultSpec)
         val dlg = Dialog(activity)
         dlg.setOnDismissListener { onDismiss() }
+        if (!cancelable) {
+            try { dlg.setCancelable(false) } catch (_: Throwable) {}
+        }
         val renderer = UiPageSpecRenderer(
             activity, actions,
+            slotProvider = slotProvider,
             theme = activity.shinianUiThemeTokens(),
             controlTag = if (tagControls) ({ v: android.view.View, id: String -> UiControlTags.tag(v, id) }) else null,
             controlDiscovered = if (tagControls) ({ id: String, label: String ->
@@ -40,19 +49,22 @@ object UiPageSpecDialog {
             }) else null
         )
         val content = renderer.render(spec)
-        val scroll = ScrollView(activity).apply {
-            setBackgroundColor(Themes.color(activity, R.attr.cBg))
-            addView(content, ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
+        if (scrollable) {
+            val scroll = ScrollView(activity).apply {
+                setBackgroundColor(Themes.color(activity, R.attr.cBg))
+                addView(content, ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ))
+            }
+            dlg.setContentView(scroll)
+        } else {
+            dlg.setContentView(content)
         }
-        dlg.setContentView(scroll)
         dlg.show()
         try {
-            dlg.window?.setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT
-            )
+            val w = windowWidth?.takeIf { it > 0 } ?: WindowManager.LayoutParams.MATCH_PARENT
+            val h = windowHeight?.takeIf { it > 0 } ?: WindowManager.LayoutParams.WRAP_CONTENT
+            dlg.window?.setLayout(w, h)
             dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
         } catch (_: Throwable) {}
         try { UiDialogControls.attach(activity, dlg) } catch (_: Throwable) {}
