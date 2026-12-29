@@ -28,7 +28,9 @@ object UiControlApplier {
         val translationY: Float,
         val textColor: Int?,
         val text: String?,
-        val imageDrawable: Drawable?
+        val imageDrawable: Drawable?,
+        val textSnapshot: UiTextStyleApplier.Snapshot?,
+        val elevation: Float
     )
 
     fun apply(root: View, registry: UiControlRegistry, filesDir: File) {
@@ -55,7 +57,9 @@ object UiControlApplier {
             translationY = v.translationY,
             textColor = (v as? TextView)?.currentTextColor,
             text = (v as? TextView)?.text?.toString(),
-            imageDrawable = (v as? ImageView)?.drawable
+            imageDrawable = (v as? ImageView)?.drawable,
+            textSnapshot = (v as? TextView)?.let { UiTextStyleApplier.snapshot(it) },
+            elevation = v.elevation
         ).also { v.setTag(R.id.ui_control_base, it) }
 
         // 先恢复默认，避免多次 apply 叠加
@@ -67,7 +71,9 @@ object UiControlApplier {
         v.rotation = base.rotation
         v.translationX = base.translationX
         v.translationY = base.translationY
+        v.elevation = base.elevation
         (v as? TextView)?.let { t ->
+            base.textSnapshot?.let { UiTextStyleApplier.restore(t, it) }
             if (base.textColor != null) t.setTextColor(base.textColor)
             if (base.text != null && t.text?.toString() != base.text) t.text = base.text
         }
@@ -114,10 +120,23 @@ object UiControlApplier {
                 } catch (_: Throwable) {
                 }
             }
-        } else if (visual.fillColor != null) {
-            v.background = android.graphics.drawable.ColorDrawable(visual.fillColor)
+        } else {
+            (v as? TextView)?.let { t -> UiTextStyleApplier.apply(t, visual.textStyle) }
+            val shapeBg = UiShapeStyleApplier.buildBackground(
+                visual.shapeStyle, v.resources.displayMetrics.density, visual.fillColor
+            )
+            if (shapeBg != null) {
+                v.background = shapeBg
+            } else if (visual.fillColor != null) {
+                v.background = android.graphics.drawable.ColorDrawable(visual.fillColor)
+            }
+            visual.shapeStyle?.let { st ->
+                st.visible?.let { if (!it) { v.visibility = View.GONE; return } }
+                st.elevationDp?.let { v.elevation = it * v.resources.displayMetrics.density }
+            }
         }
-        v.alpha = (base.alpha * visual.alpha).coerceIn(0f, 1f)
+        val shapeAlpha = visual.shapeStyle?.alpha ?: 1f
+        v.alpha = (base.alpha * visual.alpha * shapeAlpha).coerceIn(0f, 1f)
         v.scaleX = base.scaleX * visual.scaleX
         v.scaleY = base.scaleY * visual.scaleY
         v.rotation = base.rotation + visual.rotationDeg

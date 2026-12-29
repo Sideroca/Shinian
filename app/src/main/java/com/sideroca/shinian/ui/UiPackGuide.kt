@@ -76,6 +76,7 @@ object UiPackGuide {
         sb.appendLine("- controlId：下面列出的稳定 id；override 的 key 也用 controlId")
         sb.appendLine("- visual.fit：FIT_CENTER（不裁剪保持原形）/ STRETCH / TILE / NINE_PATCH")
         sb.appendLine("- visual.fillColor / tintColor：颜色可写 #RRGGBB 或 #AARRGGBB")
+        sb.appendLine("- visual.textStyle（已登记控件）：同 PageSpec textStyle；visual.shapeStyle（已登记控件）：fillColor/gradient/cornerRadiusDp/cornerRadiiDp/strokeColor/strokeWidthDp/elevationDp")
         sb.appendLine("- hit：真实命中区，独立于外观；width/height 为 0 时沿用原控件尺寸；kind 可选 RECT/OVAL/POLYGON/NONE")
         sb.appendLine("- hit.points：POLYGON 时用归一化点数组 [[x,y],...]，例如 [[0.5,0],[1,1],[0,1]]")
         sb.appendLine("- removed=true 等于拆掉这个控件（不画、不命中、不占位）；hidden=true 仅隐藏")

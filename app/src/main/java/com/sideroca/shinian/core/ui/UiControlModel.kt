@@ -133,7 +133,11 @@ data class UiVisualSpec(
     val fillColor: Int? = null,
     val visible: Boolean = true,
     /** 声明式特效参数（发光/阴影/描边等由渲染层解释；不执行任意代码） */
-    val effectJson: String = ""
+    val effectJson: String = "",
+    /** 已登记控件的声明式文字样式（字体/字号/斜体/倾斜角/颜色/字距/行距） */
+    val textStyle: UiTextStyle? = null,
+    /** 已登记控件的声明式外形样式（背景/渐变/圆角/边框/阴影） */
+    val shapeStyle: UiShapeStyle? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("normalImage", normalImage)
@@ -151,6 +155,8 @@ data class UiVisualSpec(
         fillColor?.let { put("fillColor", String.format("#%08X", it)) }
         put("visible", visible)
         put("effectJson", effectJson)
+        textStyle?.let { put("textStyle", it.toJson()) }
+        shapeStyle?.let { put("shapeStyle", it.toJson()) }
     }
 
     companion object {
@@ -174,7 +180,9 @@ data class UiVisualSpec(
                 tintColor = tint,
                 fillColor = fill,
                 visible = o.optBoolean("visible", true),
-                effectJson = o.optString("effectJson", "")
+                effectJson = o.optString("effectJson", ""),
+                textStyle = UiTextStyle.fromJson(o.optJSONObject("textStyle")),
+                shapeStyle = UiShapeStyle.fromJson(o.optJSONObject("shapeStyle"))
             )
         }
     }

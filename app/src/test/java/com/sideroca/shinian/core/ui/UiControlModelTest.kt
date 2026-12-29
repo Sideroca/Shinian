@@ -265,6 +265,22 @@ class UiControlModelTest {
     }
 
     @Test
+    fun visualSpecCarriesTextAndShapeStyles() {
+        val v = UiVisualSpec(
+            fillColor = 0xCCFFFFFF.toInt(),
+            textStyle = UiTextStyle(italic = true, skewXDeg = -6f, textColor = 0xFF112233.toInt()),
+            shapeStyle = UiShapeStyle(cornerRadiusDp = 9f, strokeColor = 0xFF334455.toInt(), strokeWidthDp = 1.2f)
+        )
+        val c = UiVisualSpec.fromJson(v.toJson())
+        assertTrue(c.textStyle?.italic == true)
+        assertEquals(-6f, c.textStyle?.skewXDeg)
+        assertEquals(0xFF112233.toInt(), c.textStyle?.textColor)
+        assertEquals(9f, c.shapeStyle?.cornerRadiusDp)
+        assertEquals(0xFF334455.toInt(), c.shapeStyle?.strokeColor)
+        assertEquals(v.fillColor, c.fillColor)
+    }
+
+    @Test
     fun motionAndTransitionSpecRoundTripAndValidate() {
         val m = UiMotionSpec(type = "slideUp", durationMs = 320, delayMs = 20, easing = "easeOutCubic", fromAlpha = 0f, fromY = 36f)
         val copy = UiMotionSpec.fromJson(m.toJson())
