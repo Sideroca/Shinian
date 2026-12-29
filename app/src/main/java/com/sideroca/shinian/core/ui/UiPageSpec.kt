@@ -60,7 +60,8 @@ sealed class UiNode {
     data class Text(
         val id: String = "",
         val text: String = "",
-        val style: String = "body" // title / subtitle / body / hint
+        val style: String = "body", // title / subtitle / body / hint
+        val textStyle: UiTextStyle? = null
     ) : UiNode()
 
     data class Slider(
@@ -115,7 +116,8 @@ sealed class UiNode {
         val actionId: String = "",
         val controlId: String = "",
         val style: String = "entry", // entry / button / primary / danger
-        val enabled: Boolean = true
+        val enabled: Boolean = true,
+        val textStyle: UiTextStyle? = null
     ) : UiNode()
 
     data class ControlRef(
@@ -216,6 +218,7 @@ object UiPageCodec {
             }
             is UiNode.Text -> {
                 put("type", "Text"); put("id", n.id); put("text", n.text); put("style", n.style)
+                n.textStyle?.let { put("textStyle", it.toJson()) }
             }
             is UiNode.Slider -> {
                 put("type", "Slider"); put("id", n.id); put("label", n.label); put("desc", n.desc)
@@ -243,6 +246,7 @@ object UiPageCodec {
             is UiNode.ActionRef -> {
                 put("type", "ActionRef"); put("id", n.id); put("label", n.label); put("desc", n.desc)
                 put("actionId", n.actionId); put("controlId", n.controlId); put("style", n.style); put("enabled", n.enabled)
+                n.textStyle?.let { put("textStyle", it.toJson()) }
             }
             is UiNode.ControlRef -> {
                 put("type", "ControlRef"); put("id", n.id); put("controlId", n.controlId); put("label", n.label)
@@ -299,7 +303,10 @@ object UiPageCodec {
                 }
                 UiNode.Tabs(o.optString("id", ""), tabs, o.optInt("defaultTab", 0))
             }
-            "Text" -> UiNode.Text(o.optString("id", ""), o.optString("text", ""), o.optString("style", "body"))
+            "Text" -> UiNode.Text(
+                o.optString("id", ""), o.optString("text", ""), o.optString("style", "body"),
+                UiTextStyle.fromJson(o.optJSONObject("textStyle"))
+            )
             "Slider" -> UiNode.Slider(
                 o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),
                 o.optString("actionId", ""), o.optString("controlId", ""),
@@ -322,7 +329,8 @@ object UiPageCodec {
             "ActionRef" -> UiNode.ActionRef(
                 o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),
                 o.optString("actionId", ""), o.optString("controlId", ""), o.optString("style", "entry"),
-                o.optBoolean("enabled", true)
+                o.optBoolean("enabled", true),
+                UiTextStyle.fromJson(o.optJSONObject("textStyle"))
             )
             "ControlRef" -> UiNode.ControlRef(o.optString("id", ""), o.optString("controlId", ""), o.optString("label", ""))
             "NativeSlot" -> UiNode.NativeSlot(o.optString("id", ""), o.optString("slotId", ""), o.optString("kind", ""))

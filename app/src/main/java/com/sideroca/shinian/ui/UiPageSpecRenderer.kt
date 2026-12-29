@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +22,7 @@ import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
 import com.sideroca.shinian.core.ui.UiRenderBackend
 import com.sideroca.shinian.core.ui.UiRenderEnvironment
+import com.sideroca.shinian.core.ui.UiTextStyle
 import com.sideroca.shinian.core.ui.UiThemeTokens
 import org.json.JSONObject
 
@@ -379,7 +382,58 @@ class UiPageSpecRenderer(
             }
             setPadding(0, dp(4f), 0, dp(4f))
         }
+        applyTextStyle(tv, node.textStyle)
         return tv
+    }
+
+    private fun applyTextStyle(tv: TextView, style: UiTextStyle?) {
+        if (style == null) return
+        try {
+            val weight = (style.fontWeight ?: 400).coerceIn(100, 900)
+            val italic = style.italic == true
+            val wantStyle = when {
+                italic && weight >= 600 -> Typeface.BOLD_ITALIC
+                italic -> Typeface.ITALIC
+                weight >= 600 -> Typeface.BOLD
+                else -> Typeface.NORMAL
+            }
+            if (style.fontFamily.isNotBlank()) {
+                tv.typeface = Typeface.create(style.fontFamily, wantStyle)
+            } else if (style.italic != null || style.fontWeight != null) {
+                tv.typeface = Typeface.create(tv.typeface ?: Typeface.DEFAULT, wantStyle)
+            }
+            style.fontSizeSp?.let { if (it > 0f) tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, it) }
+            style.textColor?.let { tv.setTextColor(it) }
+            style.letterSpacing?.let { tv.letterSpacing = it }
+            if (style.lineSpacingMult != null || style.lineSpacingAddDp != null) {
+                tv.setLineSpacing(
+                    (style.lineSpacingAddDp ?: 0f) * ctx.resources.displayMetrics.density,
+                    (style.lineSpacingMult ?: 1f).coerceAtLeast(0.1f)
+                )
+            }
+            style.gravity?.let { g ->
+                tv.gravity = when (g.lowercase()) {
+                    "center" -> Gravity.CENTER
+                    "right" -> Gravity.END
+                    else -> Gravity.START
+                }
+            }
+            style.maxLines?.let { tv.maxLines = it.coerceAtLeast(1) }
+            style.ellipsize?.let { e ->
+                tv.ellipsize = when (e.lowercase()) {
+                    "start" -> TextUtils.TruncateAt.START
+                    "middle" -> TextUtils.TruncateAt.MIDDLE
+                    "marquee" -> TextUtils.TruncateAt.MARQUEE
+                    "end" -> TextUtils.TruncateAt.END
+                    else -> null
+                }
+            }
+            style.skewXDeg?.let { deg ->
+                // Android Paint.textSkewX 负值向右倾斜（斜体方向）
+                tv.paint.textSkewX = -kotlin.math.tan(Math.toRadians(deg.toDouble())).toFloat()
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun renderAction(node: UiNode.ActionRef): View {
@@ -424,7 +478,7 @@ class UiPageSpecRenderer(
             node.style == "primary" -> if (theme.solidBtn) Color.WHITE else accent()
             else -> ink()
         }
-        row.addView(TextView(ctx).apply {
+        val labelView = TextView(ctx).apply {
             text = label
             textSize = when (node.style) { "card" -> 16f; "entry" -> 14f; else -> 13.5f }
             setTextColor(if (node.style == "card") accent() else color)
@@ -432,7 +486,9 @@ class UiPageSpecRenderer(
                 if (node.style == "card") "sans-serif-medium" else "sans-serif",
                 Typeface.NORMAL
             )
-        })
+        }
+        applyTextStyle(labelView, node.textStyle)
+        row.addView(labelView)
         if (node.desc.isNotBlank()) {
             row.addView(TextView(ctx).apply {
                 text = node.desc

@@ -213,6 +213,29 @@ class UiControlModelTest {
     }
 
     @Test
+    fun textStyleRoundTripsInPageSpecNodes() {
+        val style = UiTextStyle(
+            fontFamily = "serif", fontSizeSp = 21.5f, fontWeight = 700, italic = true,
+            skewXDeg = -8f, textColor = 0xFF33454F.toInt(), letterSpacing = 0.04f,
+            lineSpacingMult = 1.2f, lineSpacingAddDp = 2f, gravity = "center",
+            maxLines = 1, ellipsize = "end"
+        )
+        val text = UiNode.Text("t", "设置", "title", style)
+        val action = UiNode.ActionRef("a", "主题", "", "look.theme_mix", "look.entry.theme", "entry", true, style)
+        val page = UiPageSpec("look", root = UiNode.Column(children = listOf(text, action)))
+        val copy = UiPageSpec.fromJson(page.toJson())
+        val c0 = (copy.root as UiNode.Column).children[0] as UiNode.Text
+        val c1 = (copy.root as UiNode.Column).children[1] as UiNode.ActionRef
+        assertEquals(21.5f, c0.textStyle?.fontSizeSp)
+        assertTrue(c0.textStyle?.italic == true)
+        assertEquals(-8f, c0.textStyle?.skewXDeg)
+        assertEquals(0xFF33454F.toInt(), c0.textStyle?.textColor)
+        assertEquals(700, c1.textStyle?.fontWeight)
+        assertEquals("serif", c1.textStyle?.fontFamily)
+        assertEquals("center", c1.textStyle?.gravity)
+    }
+
+    @Test
     fun motionAndTransitionSpecRoundTripAndValidate() {
         val m = UiMotionSpec(type = "slideUp", durationMs = 320, delayMs = 20, easing = "easeOutCubic", fromAlpha = 0f, fromY = 36f)
         val copy = UiMotionSpec.fromJson(m.toJson())
