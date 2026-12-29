@@ -55,6 +55,29 @@ object UiPackZip {
         }
     }
 
+    /** 只读取 manifest.json 做导入前预览，不落盘、不复制图片。 */
+    fun readManifest(ctx: Context, uri: Uri): UiPack? {
+        return try {
+            ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                ZipInputStream(ins).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) {
+                        if (!e.isDirectory && e.name == "manifest.json") {
+                            val bytes = zis.readBytes()
+                            if (bytes.size <= 8 * 1024 * 1024) {
+                                val root = JSONObject(String(bytes, Charsets.UTF_8))
+                                return UiPack.fromJson(root)
+                            }
+                        }
+                        zis.closeEntry()
+                        e = zis.nextEntry
+                    }
+                }
+            }
+            null
+        } catch (_: Throwable) { null }
+    }
+
     fun importUri(ctx: Context, uri: Uri): Boolean {
         return try {
             val outDir = File(ctx.filesDir, "ui_assets").apply { mkdirs() }

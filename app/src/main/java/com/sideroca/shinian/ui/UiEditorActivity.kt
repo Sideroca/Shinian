@@ -76,22 +76,31 @@ class UiEditorActivity : AppCompatActivity() {
             toast("模板图片读取失败")
             return@registerForActivityResult
         }
-        UiControlRuntime.backupPack(this)
-        pack = p
-        UiControlRuntime.savePack(this, pack)
-        rebuild()
-        toast("已导入模板：${p.overrides.size} 个控件")
+        confirmPackImport("导入模板图", p) {
+            UiControlRuntime.backupPack(this)
+            pack = p
+            UiControlRuntime.savePack(this, pack)
+            rebuild()
+            toast("已导入模板：${p.overrides.size} 个控件")
+        }
     }
 
     private val zipPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@registerForActivityResult
-        UiControlRuntime.backupPack(this)
-        val ok = UiPackZip.importUri(this, uri)
-        if (ok) {
-            pack = UiControlRuntime.loadPack(this)
-            rebuild()
-            toast("已导入 UiPack ZIP")
-        } else toast("ZIP 包读取失败（需要 manifest.json + images/）")
+        val incoming = UiPackZip.readManifest(this, uri)
+        if (incoming == null) {
+            toast("ZIP 包读取失败（需要 manifest.json + images/）")
+            return@registerForActivityResult
+        }
+        confirmPackImport("导入 UiPack ZIP", incoming) {
+            UiControlRuntime.backupPack(this)
+            val ok = UiPackZip.importUri(this, uri)
+            if (ok) {
+                pack = UiControlRuntime.loadPack(this)
+                rebuild()
+                toast("已导入 UiPack ZIP")
+            } else toast("ZIP 包读取失败（需要 manifest.json + images/）")
+        }
     }
 
     private val jsonPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -99,15 +108,45 @@ class UiEditorActivity : AppCompatActivity() {
         try {
             val raw = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
                 ?: return@registerForActivityResult
-            UiControlRuntime.backupPack(this)
-            if (UiControlRuntime.importPackJson(this, raw)) {
-                pack = UiControlRuntime.loadPack(this)
-                rebuild()
-                toast("已导入 pack.json")
-            } else toast("JSON 格式不对")
+            val incoming = try {
+                UiPack.fromJson(org.json.JSONObject(raw))
+            } catch (_: Throwable) { null }
+            if (incoming == null) {
+                toast("JSON 格式不对")
+                return@registerForActivityResult
+            }
+            confirmPackImport("导入 pack.json", incoming) {
+                UiControlRuntime.backupPack(this)
+                if (UiControlRuntime.importPackJson(this, raw)) {
+                    pack = UiControlRuntime.loadPack(this)
+                    rebuild()
+                    toast("已导入 pack.json")
+                } else toast("JSON 格式不对")
+            }
         } catch (t: Throwable) {
             toast("JSON 读取失败：${t.message}")
         }
+    }
+
+    private fun confirmPackImport(title: String, incoming: UiPack, onApply: () -> Unit) {
+        val old = UiControlRuntime.loadPack(this)
+        val oldOv = old.overrides
+        val newOv = incoming.overrides
+        val added = newOv.keys.count { it !in oldOv }
+        val removed = oldOv.keys.count { it !in newOv }
+        val changed = newOv.keys.count { id ->
+            id in oldOv && oldOv[id]?.toJson()?.toString() != newOv[id]?.toJson()?.toString()
+        }
+        val pagesChanged = (old.pages.keys + incoming.pages.keys).distinct().count { key ->
+            old.pages[key]?.toJson()?.toString() != incoming.pages[key]?.toJson()?.toString()
+        }
+        val summary = "控件覆盖：新增 $added / 改动 $changed / 清除 $removed\n页面结构：$pagesChanged 页有变化"
+        AlertDialog.Builder(this)
+            .setTitle("导入预览 · $title")
+            .setMessage(summary + "\n\n应用前会备份当前状态，可撤销上一步。")
+            .setPositiveButton("应用") { _, _ -> onApply() }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

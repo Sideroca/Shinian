@@ -7,6 +7,7 @@ import com.sideroca.shinian.core.ui.UiControlRegistry
 import com.sideroca.shinian.core.ui.UiHitKind
 import com.sideroca.shinian.core.ui.UiHitRegion
 import com.sideroca.shinian.core.ui.UiPack
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -19,6 +20,8 @@ object UiControlRuntime {
     const val HOME_PAGE = "home"
     private const val PACK_FILE = "ui_pack.json"
     private const val PACK_BACKUP_FILE = "ui_pack_backup.json"
+    private const val PACK_HISTORY_FILE = "ui_pack_history.json"
+    private const val HISTORY_LIMIT = 20
 
     fun homeDescriptors(): List<UiControlDescriptor> = listOf(
         home("home.search", "搜索", "A01", "home.search"),
@@ -176,21 +179,53 @@ object UiControlRuntime {
     }
 
     /** 修改前备份上一份 pack，编辑器“撤销上一步”用。 */
+    private fun historyFile(ctx: Context): File = File(ctx.filesDir, PACK_HISTORY_FILE)
+
+    private fun loadHistory(ctx: Context): JSONArray {
+        val f = historyFile(ctx)
+        if (!f.exists() || f.length() <= 0) return JSONArray()
+        return try { JSONArray(f.readText()) } catch (_: Throwable) { JSONArray() }
+    }
+
     fun backupPack(ctx: Context) {
         try {
             val cur = packFile(ctx)
             if (cur.exists() && cur.length() > 0) {
+                val text = cur.readText()
+                var arr = loadHistory(ctx)
+                if (arr.length() == 0 || arr.optString(arr.length() - 1, "") != text) {
+                    arr.put(text)
+                    while (arr.length() > HISTORY_LIMIT) {
+                        val trimmed = JSONArray()
+                        for (i in 1 until arr.length()) trimmed.put(arr.optString(i, ""))
+                        arr = trimmed
+                    }
+                    historyFile(ctx).writeText(arr.toString())
+                }
                 cur.copyTo(File(ctx.filesDir, PACK_BACKUP_FILE), overwrite = true)
             }
         } catch (_: Throwable) {
         }
     }
 
-    fun hasBackup(ctx: Context): Boolean =
-        File(ctx.filesDir, PACK_BACKUP_FILE).let { it.exists() && it.length() > 0 }
+    fun hasBackup(ctx: Context): Boolean {
+        if (loadHistory(ctx).length() > 0) return true
+        return File(ctx.filesDir, PACK_BACKUP_FILE).let { it.exists() && it.length() > 0 }
+    }
 
     fun restoreBackup(ctx: Context): Boolean {
         return try {
+            val arr = loadHistory(ctx)
+            if (arr.length() > 0) {
+                val last = arr.optString(arr.length() - 1, "")
+                if (last.isNotBlank()) {
+                    packFile(ctx).writeText(last)
+                    val remain = JSONArray()
+                    for (i in 0 until arr.length() - 1) remain.put(arr.optString(i, ""))
+                    historyFile(ctx).writeText(remain.toString())
+                    return true
+                }
+            }
             val b = File(ctx.filesDir, PACK_BACKUP_FILE)
             if (!b.exists() || b.length() <= 0) return false
             b.copyTo(packFile(ctx), overwrite = true)
