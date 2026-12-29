@@ -125,7 +125,8 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
                                 setTextColor(Themes.color(this@UiPageSpecEditorActivity, R.attr.cSub))
                                 setPadding(dp(6f), dp(5f), dp(6f), dp(5f))
                             }
-                        }
+                        },
+                        theme = shinianUiThemeTokens(this)
                     )
                     val preview = renderer.render(spec)
                     val pv = ScrollView(this).apply { addView(preview) }

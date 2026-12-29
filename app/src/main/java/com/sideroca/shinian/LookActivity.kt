@@ -363,7 +363,8 @@ class LookActivity : AppCompatActivity() {
         loadedPageSpecJson = spec.toJson().toString()
         val pageRenderer = com.sideroca.shinian.ui.UiPageSpecRenderer(
             this, pageActions,
-            slotProvider = { id, _ -> slotView(id) }
+            slotProvider = { id, _ -> slotView(id) },
+            theme = com.sideroca.shinian.ui.shinianUiThemeTokens(this)
         )
         body.addView(pageRenderer.render(spec))
 

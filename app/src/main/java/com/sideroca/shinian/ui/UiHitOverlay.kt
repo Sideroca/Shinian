@@ -78,8 +78,22 @@ class UiHitOverlay(
             if (!view.isShown) continue
             val vl = IntArray(2)
             view.getLocationOnScreen(vl)
-            val lx = rawX - vl[0]
-            val ly = rawY - vl[1]
+            var lx = rawX - vl[0]
+            var ly = rawY - vl[1]
+            // 外观 scale/rotation 后，屏幕点要逆变换回控件本地坐标，命中区才不会跟视觉错位
+            try {
+                val m = view.matrix
+                val a = m.values[android.graphics.Matrix.MSCALE_X]
+                val b = m.values[android.graphics.Matrix.MSKEW_X]
+                val c = m.values[android.graphics.Matrix.MSKEW_Y]
+                val d = m.values[android.graphics.Matrix.MSCALE_Y]
+                val det = a * d - b * c
+                if (kotlin.math.abs(det) > 1e-5f) {
+                    val tx = lx; val ty = ly
+                    lx = (d * tx - b * ty) / det
+                    ly = (-c * tx + a * ty) / det
+                }
+            } catch (_: Throwable) {}
             val hit = if (ov.hit.width > 0f && ov.hit.height > 0f) {
                 ov.hit
             } else {

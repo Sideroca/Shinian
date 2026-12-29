@@ -464,7 +464,15 @@ object UiControlRuntime {
 
     private fun recordBoundsTree(ctx: Context, page: String, root: android.view.View) {
         try {
-            if (root.width > 0 && root.height > 0) recordBounds(ctx, page, "__page__", 0, 0, root.width, root.height)
+            val f = boundsFile(ctx)
+            val oldText = if (f.exists() && f.length() > 0) try { f.readText() } catch (_: Throwable) { "" } else ""
+            val all = if (oldText.isBlank()) JSONObject() else try { JSONObject(oldText) } catch (_: Throwable) { JSONObject() }
+            val pageObj = all.optJSONObject(page) ?: JSONObject().also { all.put(page, it) }
+            fun put(id: String, x: Int, y: Int, w: Int, h: Int) {
+                if (id.isBlank() || w <= 0 || h <= 0) return
+                pageObj.put(id, JSONObject().put("x", x).put("y", y).put("w", w).put("h", h))
+            }
+            if (root.width > 0 && root.height > 0) put("__page__", 0, 0, root.width, root.height)
             val rootLoc = IntArray(2)
             root.getLocationOnScreen(rootLoc)
             fun walk(v: android.view.View) {
@@ -472,13 +480,15 @@ object UiControlRuntime {
                 if (id != null && v.width > 0 && v.height > 0 && v.isShown) {
                     val loc = IntArray(2)
                     v.getLocationOnScreen(loc)
-                    recordBounds(ctx, page, id, loc[0] - rootLoc[0], loc[1] - rootLoc[1], v.width, v.height)
+                    put(id, loc[0] - rootLoc[0], loc[1] - rootLoc[1], v.width, v.height)
                 }
                 if (v is android.view.ViewGroup) {
                     for (i in 0 until v.childCount) walk(v.getChildAt(i))
                 }
             }
             walk(root)
+            val newText = all.toString()
+            if (newText != oldText) f.writeText(newText)
         } catch (_: Throwable) {
         }
     }

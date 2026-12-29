@@ -15,13 +15,12 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
-import com.sideroca.shinian.R
-import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.ui.UiActionRegistry
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
 import com.sideroca.shinian.core.ui.UiRenderBackend
 import com.sideroca.shinian.core.ui.UiRenderEnvironment
+import com.sideroca.shinian.core.ui.UiThemeTokens
 import org.json.JSONObject
 
 /**
@@ -33,14 +32,15 @@ class UiPageSpecRenderer(
     private val actions: UiActionRegistry,
     private val slotProvider: ((String, String) -> View?)? = null,
     private val controlProvider: ((String) -> View?)? = null,
-    private val repeatCountProvider: ((String) -> Int?)? = null
+    private val repeatCountProvider: ((String) -> Int?)? = null,
+    private val theme: UiThemeTokens = UiThemeTokens()
 ) {
     private fun dp(v: Float): Int = (v * ctx.resources.displayMetrics.density).toInt()
-    private fun ink() = Themes.color(ctx, R.attr.cInk)
-    private fun sub() = Themes.color(ctx, R.attr.cSub)
-    private fun accent() = Themes.color(ctx, R.attr.cAccent)
-    private fun line() = Themes.color(ctx, R.attr.cLine)
-    private fun danger() = try { Themes.color(ctx, R.attr.cRed) } catch (_: Throwable) { 0xFFB33A3A.toInt() }
+    private fun ink() = theme.ink
+    private fun sub() = theme.sub
+    private fun accent() = theme.accent
+    private fun line() = theme.line
+    private fun danger() = theme.danger
 
     private var currentPageId: String = ""
 
@@ -397,6 +397,13 @@ class UiPageSpecRenderer(
                         setColor(if (node.style == "primary") accent() else Color.argb(24, 0, 0, 0))
                     }
                 }
+                "card" -> {
+                    setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14f).toFloat()
+                        setColor(Color.argb(20, 0, 0, 0))
+                    }
+                }
             }
         }
         if (node.controlId.isNotBlank()) {
@@ -419,9 +426,12 @@ class UiPageSpecRenderer(
         }
         row.addView(TextView(ctx).apply {
             text = label
-            textSize = if (node.style == "entry") 14f else 13.5f
-            setTextColor(color)
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            textSize = when (node.style) { "card" -> 16f; "entry" -> 14f; else -> 13.5f }
+            setTextColor(if (node.style == "card") accent() else color)
+            typeface = Typeface.create(
+                if (node.style == "card") "sans-serif-medium" else "sans-serif",
+                Typeface.NORMAL
+            )
         })
         if (node.desc.isNotBlank()) {
             row.addView(TextView(ctx).apply {
@@ -518,14 +528,18 @@ object UiPageReveal {
 }
 
 /** Android 2D 后端适配器：把 PageSpec 渲染成 Android View，核心层只依赖 UiRenderBackend 接口。 */
-class UiAndroidPageBackend(private val ctx: Context) : UiRenderBackend<View> {
+class UiAndroidPageBackend(
+    private val ctx: Context,
+    private val theme: UiThemeTokens = UiThemeTokens()
+) : UiRenderBackend<View> {
     override fun render(page: UiPageSpec, env: UiRenderEnvironment): View {
         return UiPageSpecRenderer(
             ctx,
             env.actions,
             slotProvider = { id, kind -> env.slotProvider?.invoke(id, kind) as? View },
             controlProvider = { id -> env.controlProvider?.invoke(id) as? View },
-            repeatCountProvider = env.repeatCountProvider
+            repeatCountProvider = env.repeatCountProvider,
+            theme = theme
         ).render(page)
     }
 }
