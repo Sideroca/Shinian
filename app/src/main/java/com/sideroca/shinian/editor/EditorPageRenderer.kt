@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
@@ -59,6 +60,7 @@ class EditorPageRenderer {
         isFocused: Boolean,
         mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null,
         inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null,
+        inlineObjectFillProvider: ((InlineObject) -> Bitmap?)? = null,
         skipMediaIds: Set<BlockId> = emptySet()
     ) {
         val d = theme.density
@@ -87,7 +89,7 @@ class EditorPageRenderer {
         // 引用竖条与文字
         for (stream in page.streams) {
             drawQuoteBars(canvas, article, stream, theme)
-            for (line in stream.lines) drawLine(canvas, article, line, theme, inlineObjectBitmapProvider)
+            for (line in stream.lines) drawLine(canvas, article, line, theme, inlineObjectBitmapProvider, inlineObjectFillProvider)
         }
 
         // 光标 / 输入法组合文字
@@ -180,7 +182,8 @@ class EditorPageRenderer {
         article: Article,
         line: LineBox,
         theme: EditorRenderTheme,
-        inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null
+        inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null,
+        inlineObjectFillProvider: ((InlineObject) -> Bitmap?)? = null
     ) {
         val block = article.blocks[line.blockId] as? TextBlock ?: return
         val d = theme.density
@@ -210,11 +213,24 @@ class EditorPageRenderer {
                     continue
                 }
                 if (obj != null && obj.kind == "fold") {
+                    val shape = obj.payload["shape"] ?: "pill"
+                    val shapeParams = obj.payload["shapeParams"].orEmpty()
+                    val path = foldShapePath(r, shape, shapeParams, d)
                     objectPaint.color = withAlpha(theme.accentColor, 34)
-                    canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, objectPaint)
+                    canvas.drawPath(path, objectPaint)
+                    val fill = inlineObjectFillProvider?.invoke(obj)
+                    if (fill != null) {
+                        canvas.save()
+                        canvas.clipPath(path)
+                        drawBitmapCenterCrop(canvas, fill, r)
+                        // 轻遮罩保证标题在任意图片上可读
+                        objectPaint.color = withAlpha(theme.paperColor, 110)
+                        canvas.drawRect(r, objectPaint)
+                        canvas.restore()
+                    }
                     mediaEdgePaint.color = withAlpha(theme.accentColor, 130)
                     mediaEdgePaint.strokeWidth = d
-                    canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, mediaEdgePaint)
+                    canvas.drawPath(path, mediaEdgePaint)
                     textPaint.typeface = theme.baseTypeface
                     textPaint.textSize = theme.baseFontPx * 0.82f
                     textPaint.textSkewX = 0f
@@ -274,6 +290,64 @@ class EditorPageRenderer {
                 }
             }
         }
+    }
+
+    /**
+     * 折叠按钮形状：pill（默认胶囊）/ rect / round(corner dp) / circle / diamond /
+     * parallelogram(slant) / custom(points="0,0;1,0;..." 归一化多边形)。
+     */
+    private fun foldShapePath(r: RectF, shape: String, params: String, d: Float): Path {
+        val p = Path()
+        val json = try {
+            if (params.isNotBlank()) org.json.JSONObject(params) else org.json.JSONObject()
+        } catch (_: Throwable) {
+            org.json.JSONObject()
+        }
+        when (shape) {
+            "rect" -> p.addRect(r, Path.Direction.CW)
+            "round" -> {
+                val rad = (json.optDouble("corner", 8.0).toFloat() * d)
+                    .coerceIn(0f, minOf(r.width(), r.height()) / 2f)
+                p.addRoundRect(r, rad, rad, Path.Direction.CW)
+            }
+            "circle" -> p.addOval(r, Path.Direction.CW)
+            "diamond" -> {
+                p.moveTo(r.centerX(), r.top)
+                p.lineTo(r.right, r.centerY())
+                p.lineTo(r.centerX(), r.bottom)
+                p.lineTo(r.left, r.centerY())
+                p.close()
+            }
+            "parallelogram" -> {
+                val slant = json.optDouble("slant", 0.22).toFloat().coerceIn(0f, 0.5f) * r.height()
+                p.moveTo(r.left + slant, r.top)
+                p.lineTo(r.right, r.top)
+                p.lineTo(r.right - slant, r.bottom)
+                p.lineTo(r.left, r.bottom)
+                p.close()
+            }
+            "custom" -> {
+                val pts = json.optString("points", "")
+                val tokens = pts.split(';', ' ').filter { it.isNotBlank() }
+                var count = 0
+                var first = true
+                for (t in tokens) {
+                    val xy = t.split(',')
+                    val nx = xy.getOrNull(0)?.toFloatOrNull() ?: continue
+                    val ny = xy.getOrNull(1)?.toFloatOrNull() ?: continue
+                    val x = r.left + nx.coerceIn(0f, 1f) * r.width()
+                    val y = r.top + ny.coerceIn(0f, 1f) * r.height()
+                    if (first) { p.moveTo(x, y); first = false } else p.lineTo(x, y)
+                    count++
+                }
+                if (count >= 3) p.close() else {
+                    p.reset()
+                    p.addRoundRect(r, r.height() / 2f, r.height() / 2f, Path.Direction.CW)
+                }
+            }
+            else -> p.addRoundRect(r, r.height() / 2f, r.height() / 2f, Path.Direction.CW)
+        }
+        return p
     }
 
     private fun drawAudioBar(canvas: Canvas, obj: InlineObject, r: RectF, theme: EditorRenderTheme) {

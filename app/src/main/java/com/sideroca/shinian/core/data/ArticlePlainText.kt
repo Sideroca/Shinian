@@ -53,7 +53,17 @@ object ArticlePlainText {
                     }
                     "link" -> obj.payload["label"] ?: "跳转笔记"
                     "audio" -> obj.payload["title"] ?: "语音"
-                    else -> ""
+                    "media_fold" -> when (obj.payload["kind"]?.uppercase()) {
+                        "VIDEO" -> "［视频］"
+                        "GIF" -> "［动态图］"
+                        "AUDIO" -> "［音频］"
+                        "IMAGE" -> "［图片］"
+                        else -> "［媒体］"
+                    }
+                    else -> obj.payload["title"]
+                        ?: obj.payload["label"]
+                        ?: obj.payload["text"]
+                        ?: "▢"
                 }
             )
             cursor = e.coerceAtLeast(s)

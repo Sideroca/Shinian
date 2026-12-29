@@ -22,7 +22,8 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.ScrollView
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionHandles
-import com.sideroca.shinian.core.edit.WordSelection
+import com.sideroca.shinian.core.edit.SelectionMath
+import com.sideroca.shinian.core.edit.SmartSelection
 import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.layout.PageLayoutResult
@@ -74,6 +75,8 @@ class ShinianEditorView @JvmOverloads constructor(
     var onVideoSoundTap: ((BlockId) -> Unit)? = null
     var onMediaLongPress: ((BlockId, MediaPlacement) -> Unit)? = null
     var onInlineObjectTap: ((BlockId, InlineObject) -> Unit)? = null
+    /** 长按折叠等行内对象：召唤样式/长度/形状卡片。 */
+    var onInlineObjectLongPress: ((BlockId, InlineObject) -> Unit)? = null
     /** 页面/媒体几何变化（含媒体拖动、字体/宽度变化）时通知外部媒体覆盖层重排。 */
     var onLayoutChanged: (() -> Unit)? = null
     /** true=下一页，false=上一页（边缘横滑） */
@@ -85,6 +88,8 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 图片/视频帧提供者；由页面层注入缓存，渲染器本身不碰文件/解码。 */
     var mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null
     var inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null
+    /** 折叠按钮导入填充图片（取景后的位图） */
+    var inlineObjectFillProvider: ((InlineObject) -> Bitmap?)? = null
 
     private val density = resources.displayMetrics.density
     private val basePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -124,7 +129,8 @@ class ShinianEditorView @JvmOverloads constructor(
     private var previewLayoutScheduled = false
     private var appearStartMs = 0L
     private var previewMediaId: BlockId? = null
-    private var autoPaging = false
+    private var objectLongFired = false
+    private val wordSegmenter = AndroidWordSegmenter
     private val previewMediaPlacements = HashMap<BlockId, MediaPlacement>()
     private var previewPage: PageLayoutResult? = null
     private var previewLayoutAtMs = 0L
@@ -341,6 +347,7 @@ class ShinianEditorView @JvmOverloads constructor(
                         isFocused = isFocused,
                         mediaBitmapProvider = mediaBitmapProvider,
                         inlineObjectBitmapProvider = inlineObjectBitmapProvider,
+                        inlineObjectFillProvider = inlineObjectFillProvider,
                         skipMediaIds = run {
                             val id = previewMediaId
                             if (id != null) {
@@ -372,6 +379,7 @@ class ShinianEditorView @JvmOverloads constructor(
             isFocused = isFocused,
             mediaBitmapProvider = mediaBitmapProvider,
             inlineObjectBitmapProvider = inlineObjectBitmapProvider,
+            inlineObjectFillProvider = inlineObjectFillProvider,
             skipMediaIds = run {
                 val id = previewMediaId
                 if (id != null) {
@@ -580,8 +588,14 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     fun viewportHeightPx(): Float {
-        val sc = parent as? ScrollView
-        return (sc?.height ?: height).toFloat().coerceAtLeast(1f)
+        // 编辑器的直接父容器是 FrameLayout（上面还叠着视频/GIF 层），要沿父链找真正的 ScrollView；
+        // 之前只判断直接 parent 会拿不到视口高度，退化成编辑器自身 wrap_content 的内容高度。
+        var p: android.view.ViewParent? = parent
+        while (p != null) {
+            if (p is ScrollView) return p.height.toFloat().coerceAtLeast(1f)
+            p = p.parent
+        }
+        return height.toFloat().coerceAtLeast(1f)
     }
 
     /** 当前页内容底部（文字/媒体最大 y）。 */
@@ -616,6 +630,18 @@ class ShinianEditorView @JvmOverloads constructor(
     fun selectAllNow(): Boolean {
         val s = editorSession ?: return false
         val ok = s.selectAllText()
+        if (ok) {
+            invalidate()
+            onCaretChanged?.invoke(s.caret)
+            onSelectionChanged?.invoke()
+        }
+        return ok
+    }
+
+    /** 选区扩选：词→句→段→整块。 */
+    fun expandSelectionNow(): Boolean {
+        val s = editorSession ?: return false
+        val ok = s.expandSelection(wordSegmenter)
         if (ok) {
             invalidate()
             onCaretChanged?.invoke(s.caret)
@@ -687,10 +713,12 @@ class ShinianEditorView @JvmOverloads constructor(
                         .minByOrNull { it.x0 }
                     if (rightRegion != null) {
                         val tx = maxOf(rightRegion.x0, mediaRight) + 0.5f
+                        val lo = rightRegion.y0 + 0.5f
+                        val hi = (rightRegion.y1 - 0.5f).coerceAtLeast(lo)
                         val ty = if (rightRegion.y1 > 1e6f) {
-                            (pl.y + baseFontPx * 0.5f).coerceAtLeast(rightRegion.y0 + 0.5f)
+                            (pl.y + baseFontPx * 0.5f).coerceAtLeast(lo)
                         } else {
-                            (pl.y + 1f).coerceIn(rightRegion.y0 + 0.5f, (rightRegion.y1 - 0.5f).coerceAtLeast(rightRegion.y0 + 0.6f))
+                            (pl.y + 1f).coerceIn(lo, hi)
                         }
                         s.placeCaretAt(np, tx, ty)
                     }
@@ -780,6 +808,29 @@ class ShinianEditorView @JvmOverloads constructor(
     private fun localX(px: Float): Float = px - paddingLeft
     private fun localY(py: Float): Float = py - paddingTop
 
+    /**
+     * 拖选区手柄时取选区端点：手指在媒体上时，不允许把端点直接落在媒体上（长按媒体仍只出媒体卡片），
+     * 而是吸附到该媒体在逻辑顺序里前/后的最近文字光标，让媒体被完整包含进选区。
+     */
+    private fun caretForSelectionDrag(
+        p: PageLayoutResult,
+        sx: Float,
+        sy: Float,
+        fixed: CaretPosition?,
+        session: EditorSession
+    ): CaretPosition? {
+        val direct = p.caretForClick(sx, sy)
+        if (direct != null) return direct
+        val mediaHit = p.hitTest(sx, sy) as? PageHit.Media ?: return null
+        val before = SelectionMath.caretBeforeBlock(session.article, mediaHit.blockId)
+        val after = SelectionMath.caretAfterBlock(session.article, mediaHit.blockId)
+        if (fixed == null) return after ?: before
+        val fi = session.article.logicalOrder.indexOf(fixed.blockId)
+        val mi = session.article.logicalOrder.indexOf(mediaHit.blockId)
+        if (fi >= 0 && mi >= 0 && fi > mi) return before ?: after
+        return after ?: before
+    }
+
     private fun startLongPressSelection(px: Float, py: Float) {
         val p = buildPageIfNeeded() ?: return
         val s = editorSession ?: return
@@ -790,7 +841,10 @@ class ShinianEditorView @JvmOverloads constructor(
         val bid = pos.blockId ?: return
         val block = s.article.blocks[bid] as? com.sideroca.shinian.core.model.TextBlock ?: return
         if (block.text.isEmpty()) return
-        val (a, b) = WordSelection.rangeAt(block, pos.offsetInBlock)
+        // 智能选区：URL/邮箱/手机号 > ICU 词 > 旧单字回退（CJK 不再每次都只选一个字）
+        val sel = SmartSelection.rangeAt(block.text, pos.offsetInBlock, wordSegmenter) ?: return
+        val a = sel.start
+        val b = sel.end
         if (b <= a) return
         val start = pos.copy(offsetInBlock = a, affinity = com.sideroca.shinian.core.layout.CaretAffinity.UPSTREAM, rowHint = -1)
         val end = pos.copy(offsetInBlock = b, affinity = com.sideroca.shinian.core.layout.CaretAffinity.DOWNSTREAM, rowHint = -1)
@@ -811,6 +865,7 @@ class ShinianEditorView @JvmOverloads constructor(
                 longPressSelecting = false
                 pressedMediaId = null
                 mediaLongFired = false
+                objectLongFired = false
                 draggingHandle = 0
                 fixedSelectionCaret = null
                 longPressAnchor = null
@@ -877,10 +932,21 @@ class ShinianEditorView @JvmOverloads constructor(
                     }
                     val hit = p.hitTest(lx, ly)
                     if (hit is PageHit.Caret && hit.position.blockId != null) {
+                        val hp = hit.position
+                        val hb = s.article.blocks[hp.blockId] as? com.sideroca.shinian.core.model.TextBlock
+                        val foldObj = hb?.objects?.firstOrNull {
+                            it.kind == "fold" && hp.offsetInBlock >= it.start && hp.offsetInBlock <= it.end
+                        }
                         val lxDown = downX
                         val lyDown = downY
                         val r = Runnable {
-                            if (draggingHandle == 0) startLongPressSelection(lxDown, lyDown)
+                            if (draggingHandle != 0) return@Runnable
+                            if (foldObj != null) {
+                                objectLongFired = true
+                                onInlineObjectLongPress?.invoke(hp.blockId!!, foldObj)
+                            } else {
+                                startLongPressSelection(lxDown, lyDown)
+                            }
                         }
                         longPressRunnable = r
                         // 长按选词约 300ms（与交互规则一致）
@@ -930,7 +996,7 @@ class ShinianEditorView @JvmOverloads constructor(
                 if (p != null && s != null) {
                     if (draggingHandle != 0) {
                         val fixed = fixedSelectionCaret
-                        val c = p.caretForClick(localX(event.x), localY(event.y))
+                        val c = caretForSelectionDrag(p, localX(event.x), localY(event.y), fixed, s)
                         if (fixed != null && c != null && c.blockId != null) {
                             if (draggingHandle == 1) s.setSelection(c, fixed)
                             else s.setSelection(fixed, c)
@@ -942,7 +1008,7 @@ class ShinianEditorView @JvmOverloads constructor(
                     }
                     if (longPressSelecting) {
                         val anchor = longPressAnchor
-                        val c = p.caretForClick(localX(event.x), localY(event.y))
+                        val c = caretForSelectionDrag(p, localX(event.x), localY(event.y), anchor, s)
                         if (anchor != null && c != null && c.blockId != null) {
                             s.setSelection(anchor, c)
                             invalidate()
@@ -983,6 +1049,11 @@ class ShinianEditorView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 cancelSelectionLongPress()
+                if (objectLongFired) {
+                    objectLongFired = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
                 if (pageSwipeNext != null || pageSwipeFired) {
                     pageSwipeNext = null
                     pageSwipeFired = false
@@ -1211,17 +1282,20 @@ class ShinianEditorView @JvmOverloads constructor(
         }
     }
 
-    internal fun imeDelete(before: Int, after: Int) {
+    internal fun imeDelete(before: Int, after: Int, codePoints: Boolean = false) {
         val s = editorSession ?: return
         if (composingText.isNotEmpty() && before > 0) {
             composingText = if (before >= composingText.length) "" else composingText.dropLast(before)
             invalidate()
             return
         }
-        var changed = false
-        if (before > 0) changed = s.deleteBackward(before) || changed
-        if (after > 0) changed = s.deleteForward(after) || changed
-        if (changed) afterDocumentChanged()
+        val beforeChanged = if (before > 0) {
+            if (codePoints) s.deleteBackward(before) else s.deleteBackwardUtf16(before)
+        } else false
+        val afterChanged = if (after > 0) {
+            if (codePoints) s.deleteForward(after) else s.deleteForwardUtf16(after)
+        } else false
+        if (beforeChanged || afterChanged) afterDocumentChanged()
     }
 
     internal fun imeNewline() {
@@ -1240,23 +1314,8 @@ class ShinianEditorView @JvmOverloads constructor(
 
     private fun afterDocumentChanged() {
         val s = editorSession ?: return
-        // 自动跨页：段落/文字超过当前页高度时，按越界行拆到下一页（媒体插入另在 FinalEditActivity 里触发）
-        if (!autoPaging) {
-            autoPaging = true
-            try {
-                val cfg = configFor(contentWidthPx())
-                var guard = 0
-                while (guard++ < 4) {
-                    val h = viewportHeightPx()
-                    if (h <= 1f) break
-                    val np = s.splitOverflowToNextPage(h, cfg, measurer) ?: break
-                    invalidatePageCache()
-                }
-            } catch (_: Throwable) {
-            } finally {
-                autoPaging = false
-            }
-        }
+        // 不再按当前可见高度自动切页：页长本来就可以一屏到多屏不等，分页/翻页要作为独立开关状态机执行。
+        // （旧的自动跨页会把内容随手切到新页，还会多出一层撤销；先恢复“写超一屏继续往下滚”的行为。）
         invalidatePageCache()
         resetBlink()
         requestLayout()

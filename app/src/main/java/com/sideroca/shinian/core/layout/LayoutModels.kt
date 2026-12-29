@@ -264,29 +264,34 @@ class PageLayoutResult(
         }
         if (streams.isEmpty()) return PageHit.None
 
-        val inBand = streams.filter { it.region.coversY(y) }
-        val baseTarget = inBand.minByOrNull { horizontalDistance(x, it.region) }
-            ?: streams.minByOrNull { rectDistanceSq(x, y, it.region) }
+        // 先确定点击所在/最近的文字区域（同一区域可能临时栈式排列多条流，也可能有一条流跨多个区域续排）。
+        // 区域集合以 streams 各自认领的 region 为准（含 home 恢复区）；续排出来的区域由合成空流认领，
+        // 这样不会因为 computed region 比 home 更大而抢先命中、反而匹配不到 home 里的行。
+        val allRegions = streams.map { it.region }.distinct()
+        val inBand = allRegions.filter { it.coversY(y) }
+        val targetRegion = inBand.minByOrNull { horizontalDistance(x, it) }
+            ?: allRegions.minByOrNull { rectDistanceSq(x, y, it) }
             ?: return PageHit.None
-        // 同一区域里可能临时栈式排列多条流（媒体移开但保留原锚点）：优先找这一高度上有行的流，
-        // 空白处则归到该区域最下面的一条流，保证虚拟光标不会插进已有文字中。
-        val sameRegion = if (baseTarget.region.coversY(y)) {
-            streams.filter { it.region == baseTarget.region }
-        } else listOf(baseTarget)
-        val lineOwner = sameRegion.firstOrNull { s ->
-            s.lines.any { y >= it.y - 0.01f && y < it.bottom }
-        }
-        val target = lineOwner
-            ?: sameRegion.maxByOrNull { it.contentBottom }
-            ?: baseTarget
 
-        val line = target.lines.firstOrNull { y >= it.y - 0.01f && y < it.bottom }
-        if (line != null) {
+        fun lineInRegion(line: LineBox): Boolean =
+            line.x1 >= targetRegion.x1 - 0.5f && line.x0 >= targetRegion.x0 - 0.5f &&
+                line.y >= targetRegion.y0 - 0.5f &&
+                (targetRegion.y1 >= Float.MAX_VALUE / 4f || line.y < targetRegion.y1 - 0.5f)
+
+        val streamLines = streams.mapNotNull { st ->
+            val ls = st.lines.filter { lineInRegion(it) }
+            if (ls.isEmpty()) null else st to ls
+        }
+        val lineHit = streamLines.firstNotNullOfOrNull { (st, ls) ->
+            ls.firstOrNull { y >= it.y - 0.01f && y < it.bottom }?.let { st to it }
+        }
+        if (lineHit != null) {
+            val (st, line) = lineHit
             if (line.glyphs.isEmpty()) {
                 return PageHit.Caret(
                     CaretPosition(
                         pageIndex = pageIndex,
-                        streamId = target.streamId,
+                        streamId = st.streamId,
                         blockId = line.blockId,
                         offsetInBlock = line.startOffset,
                         affinity = CaretAffinity.UPSTREAM,
@@ -298,7 +303,7 @@ class PageLayoutResult(
             return PageHit.Caret(
                 CaretPosition(
                     pageIndex = pageIndex,
-                    streamId = target.streamId,
+                    streamId = st.streamId,
                     blockId = line.blockId,
                     offsetInBlock = off,
                     affinity = aff,
@@ -309,9 +314,8 @@ class PageLayoutResult(
 
         // 点击区域空白处（非已有文字行）：按传统笔记习惯，把光标召唤到该区域文字末尾；
         // 区域里完全没文字时，落到该区域第 1 行最左边（不再保留点击的纵向行高）。
-        val regionStreams = streams.filter { it.region == target.region }
-        val lastTextLine = regionStreams
-            .flatMap { st -> st.lines.map { st to it } }
+        val lastTextLine = streamLines
+            .flatMap { (st, ls) -> ls.map { st to it } }
             .filter { it.second.glyphs.isNotEmpty() }
             .maxByOrNull { it.second.y + it.second.height }
         if (lastTextLine != null) {
@@ -328,15 +332,20 @@ class PageLayoutResult(
                 )
             )
         }
+        val virtualStream = streams.firstOrNull { it.region == targetRegion }
+            ?: streamLines.firstOrNull()?.first
+            ?: streams.firstOrNull { it.region.coversY(targetRegion.y0.coerceAtLeast(0f)) }
+            ?: streams.firstOrNull()
+            ?: return PageHit.None
         return PageHit.Caret(
             CaretPosition(
                 pageIndex = pageIndex,
-                streamId = target.streamId,
+                streamId = virtualStream.streamId,
                 blockId = null,
                 offsetInBlock = 0,
                 affinity = CaretAffinity.DOWNSTREAM,
                 rowHint = -1,
-                virtualY = target.region.y0.coerceAtLeast(0f),
+                virtualY = targetRegion.y0.coerceAtLeast(0f),
                 virtualRowIndex = 0
             )
         )

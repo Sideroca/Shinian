@@ -223,7 +223,7 @@ class EditorSession(
 
     /** 设置选区（anchor 为固定端，focus 为焦点端，可跨文字块/媒体/文字流）。 */
     fun setSelection(anchor: CaretPosition, focus: CaretPosition) {
-        selectionAnchor = anchor
+        selectionAnchor = if (SelectionMath.hasSelection(article, anchor, focus)) anchor else null
         caret = focus
         selectedMedia = null
     }
@@ -283,6 +283,33 @@ class EditorSession(
             sb.append(b.text, s, e)
         }
         return sb.toString()
+    }
+
+    /** 选区扩选：词→句→段→整块（单文字块内）；返回是否有扩大。 */
+    fun expandSelection(segmenter: WordSegmenter? = null): Boolean {
+        val ranges = selectedTextRanges()
+        if (ranges.size != 1) return false
+        val r = ranges.single()
+        val block = article.blocks[r.blockId] as? TextBlock ?: return false
+        val next = SmartSelection.expand(block.text, r.start, r.end, segmenter) ?: return false
+        if (next.first == r.start && next.second == r.end) return false
+        val stream = article.streams.firstOrNull { r.blockId in it.blockIds } ?: return false
+        selectionAnchor = CaretPosition(
+            pageIndex = stream.pageIndex,
+            streamId = stream.id,
+            blockId = r.blockId,
+            offsetInBlock = next.first,
+            affinity = CaretAffinity.UPSTREAM
+        )
+        caret = CaretPosition(
+            pageIndex = stream.pageIndex,
+            streamId = stream.id,
+            blockId = r.blockId,
+            offsetInBlock = next.second,
+            affinity = CaretAffinity.DOWNSTREAM
+        )
+        selectedMedia = null
+        return true
     }
 
     /** 选区起点处合并后的样式（供面板/动作判断是否选中）。 */
@@ -355,7 +382,9 @@ class EditorSession(
                 undoStack.removeLastOrNull()
                 return false
             }
-            return insertTextInternal(text, page, push = false)
+            val ok = insertTextInternal(text, page, push = false)
+            if (!ok) rollbackLastUndo()
+            return ok
         }
         return insertTextInternal(text, page, push = true)
     }
@@ -428,6 +457,7 @@ class EditorSession(
                 rowHint = -1
             )
             selectedMedia = null
+            selectionAnchor = null
             return true
         }
 
@@ -452,7 +482,20 @@ class EditorSession(
             virtualRowIndex = -1
         )
         selectedMedia = null
+        selectionAnchor = null
         return true
+    }
+
+    /** 回滚最近一次 pushUndo（用于“先删选区再插入”失败时恢复原状，不产生 redo）。 */
+    private fun rollbackLastUndo() {
+        val snap = undoStack.removeLastOrNull() ?: return
+        restoring = true
+        article = snap.article
+        caret = snap.caret
+        selectionAnchor = snap.selectionAnchor
+        selectedMedia = snap.selectedMedia
+        pageIndex = snap.pageIndex
+        restoring = false
     }
 
     /**
@@ -521,6 +564,48 @@ class EditorSession(
             }
         }
         return best
+    }
+
+    /** IME `deleteSurroundingText` 给的是 UTF-16 码元长度；换算成码点数再删，避免 emoji 被多删。 */
+    fun deleteBackwardUtf16(units: Int): Boolean {
+        if (units <= 0) return false
+        val pos = caret ?: return false
+        val bid = pos.blockId ?: return deleteBackward(units)
+        val block = article.blocks[bid] as? TextBlock ?: return false
+        val at = pos.offsetInBlock.coerceIn(0, block.text.length)
+        var start = (at - units).coerceAtLeast(0)
+        // 起点正好落在代理对的后半个：把整个代理对算进来，不把 emoji 切一半。
+        if (start > 0 && start < block.text.length &&
+            Character.isLowSurrogate(block.text[start]) &&
+            Character.isHighSurrogate(block.text[start - 1])
+        ) start--
+        var cp = 0
+        var i = start
+        while (i < at) {
+            i = block.text.offsetByCodePoints(i, 1)
+            cp++
+        }
+        return cp > 0 && deleteBackward(cp)
+    }
+
+    fun deleteForwardUtf16(units: Int): Boolean {
+        if (units <= 0) return false
+        val pos = caret ?: return false
+        val bid = pos.blockId ?: return deleteForward(units)
+        val block = article.blocks[bid] as? TextBlock ?: return false
+        val at = pos.offsetInBlock.coerceIn(0, block.text.length)
+        var end = (at + units).coerceAtMost(block.text.length)
+        if (end in 1 until block.text.length &&
+            Character.isHighSurrogate(block.text[end - 1]) &&
+            Character.isLowSurrogate(block.text[end])
+        ) end++
+        var cp = 0
+        var i = at
+        while (i < end) {
+            i = block.text.offsetByCodePoints(i, 1)
+            cp++
+        }
+        return cp > 0 && deleteForward(cp)
     }
 
     /** 退格：删除光标前字符；在文字块开头则与同一文字流的上一个文字块合并。保留光标删媒体的规则，媒体删除由后续命令层处理。 */
@@ -1334,7 +1419,12 @@ class EditorSession(
         for (o in block.objects) {
             if (o.id == obj.id) continue
             if (o.start >= e) newObjects.add(o.copy(start = o.start + delta, end = o.end + delta))
-            else newObjects.add(o)
+            else if (o.end <= s) newObjects.add(o)
+            else {
+                val ns = o.start.coerceAtMost(s)
+                val ne = (if (o.end >= e) o.end + delta else s).coerceAtLeast(ns)
+                if (ne > ns) newObjects.add(o.copy(start = ns, end = ne))
+            }
         }
         hiddenSpans.forEach { newSpans.add(it.copy(start = it.start + s, end = it.end + s)) }
         hiddenObjects.forEach { newObjects.add(it.copy(start = it.start + s, end = it.end + s)) }
@@ -1539,7 +1629,11 @@ class EditorSession(
     }
 
     private fun normalizeAfterMediaRemoved(src: Article): Article {
-        val result = normalizeStreamsWithoutMedia(src)
+        // 删块/删选区后可能留下 blockIds 为空的文字流；空流没有内容，却会一直占着原区域和 home，
+        // 直接回收（至少保留一条流，避免出现零流文章）。
+        val nonEmpty = src.streams.filter { it.blockIds.isNotEmpty() }
+        val cleaned = if (nonEmpty.isEmpty()) src else src.copy(streams = nonEmpty)
+        val result = normalizeStreamsWithoutMedia(cleaned)
         val c = caret
         if (c != null && result.streams.none { it.id == c.streamId }) {
             val target = result.streams.firstOrNull { c.blockId != null && c.blockId in it.blockIds }

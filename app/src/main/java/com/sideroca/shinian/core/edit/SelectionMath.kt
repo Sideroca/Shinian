@@ -1,5 +1,6 @@
 package com.sideroca.shinian.core.edit
 
+import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
@@ -93,6 +94,44 @@ object SelectionMath {
             if (article.blocks[id] is MediaBlock) out.add(id)
         }
         return out
+    }
+
+    /** 拖选区手柄跨过媒体时用：媒体在逻辑顺序里前一个文字块的末尾光标。 */
+    fun caretBeforeBlock(article: Article, blockId: BlockId): CaretPosition? {
+        val idx = article.logicalOrder.indexOf(blockId)
+        if (idx < 0) return null
+        for (i in idx - 1 downTo 0) {
+            val id = article.logicalOrder[i]
+            val b = article.blocks[id] as? TextBlock ?: continue
+            val st = article.streams.firstOrNull { id in it.blockIds } ?: continue
+            return CaretPosition(
+                pageIndex = st.pageIndex,
+                streamId = st.id,
+                blockId = id,
+                offsetInBlock = b.text.length,
+                affinity = CaretAffinity.DOWNSTREAM
+            )
+        }
+        return null
+    }
+
+    /** 拖选区手柄跨过媒体时用：媒体在逻辑顺序里后一个文字块的开头光标。 */
+    fun caretAfterBlock(article: Article, blockId: BlockId): CaretPosition? {
+        val idx = article.logicalOrder.indexOf(blockId)
+        if (idx < 0) return null
+        for (i in idx + 1 until article.logicalOrder.size) {
+            val id = article.logicalOrder[i]
+            val b = article.blocks[id] as? TextBlock ?: continue
+            val st = article.streams.firstOrNull { id in it.blockIds } ?: continue
+            return CaretPosition(
+                pageIndex = st.pageIndex,
+                streamId = st.id,
+                blockId = id,
+                offsetInBlock = 0,
+                affinity = CaretAffinity.UPSTREAM
+            )
+        }
+        return null
     }
 
     private fun orderIndex(article: Article, id: BlockId): Int? =

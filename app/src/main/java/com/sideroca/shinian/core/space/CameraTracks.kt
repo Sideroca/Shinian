@@ -109,6 +109,8 @@ data class CameraTrackScript(
         val t = timeMs.coerceIn(0L, durationMs.coerceAtLeast(0L))
         var s = defaultCamera
         for (track in tracks) {
+            // 空轨道不参与采样：否则 sample() 返回 0f 会把默认相机（如 zoom=1）覆盖掉。
+            if (track.keys.isEmpty()) continue
             val v = track.sample(t)
             s = when (track.channel) {
                 CameraChannel.X -> s.copy(centerX = v)

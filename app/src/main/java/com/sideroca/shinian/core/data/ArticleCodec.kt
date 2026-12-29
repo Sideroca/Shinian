@@ -88,7 +88,7 @@ object ArticleCodec {
         if (json.isBlank()) return null
         return try {
             val root = JSONObject(json)
-            if (root.optInt("formatVersion", 0) < FORMAT_VERSION) return null
+            if (root.optInt("formatVersion", 0) != FORMAT_VERSION) return null
             val id = root.optString("id", "")
             val title = root.optString("title", "")
 

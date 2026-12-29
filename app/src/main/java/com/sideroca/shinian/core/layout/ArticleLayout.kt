@@ -135,6 +135,16 @@ object ArticleLayout {
         // 媒体回到不遮挡原区域的位置时，各流会按原锚点自动回到原区域（弹性恢复，不丢原位置）。
         val regionStackBottom = HashMap<TextRegion, Float>()
 
+        // 没有其它流可接住越界片段时，允许一条流按“顶部整行 → 左侧窄列 → 下方整行”这样的区域链继续排，
+        // 避免长文第一次插入媒体后大量文字因为“没有回退流”而直接消失。
+        val continuationByStream = HashMap<StreamId, List<TextRegion>>()
+        for (s in streamsForPage) {
+            if (s.id in fallbackInPage) continue
+            val primary = regionByStream[s.id] ?: continue
+            val chain = continuationRegions(primary, assignableRegions)
+            if (chain.isNotEmpty()) continuationByStream[s.id] = chain
+        }
+
         for (id in topo) {
             val stream = streamById[id] ?: continue
             val region = regionByStream[id]
@@ -156,6 +166,55 @@ object ArticleLayout {
                 inMin == null -> stackStart
                 else -> max(stackStart, inMin)
             }
+            val dst = fallbackInPage[id]
+            if (dst == null && continuationByStream.containsKey(id)) {
+                val chain = listOf(region) + continuationByStream[id].orEmpty()
+                val accLines = ArrayList<LineBox>()
+                var frags = all
+                var minY = initialMin
+                var pending: List<TextFragment> = emptyList()
+                var pendingMinY: Float? = null
+                for (r in chain) {
+                    val bottomAtRegion = regionStackBottom[r]
+                    val startY = when {
+                        minY == null -> bottomAtRegion
+                        bottomAtRegion == null -> minY
+                        else -> max(minY, bottomAtRegion)
+                    }
+                    val res = StreamLayoutEngine.layout(
+                        article = article,
+                        streamId = id,
+                        region = r,
+                        fragments = frags,
+                        initialMinY = startY,
+                        cfg = config,
+                        measurer = measurer
+                    )
+                    if (res.lines.isNotEmpty()) {
+                        val baseRow = accLines.size
+                        for (line in res.lines) accLines.add(line.copy(rowIndex = line.rowIndex + baseRow))
+                        val bottom = res.contentBottom
+                        val old = regionStackBottom[r]
+                        regionStackBottom[r] = if (old == null) bottom else max(old, bottom)
+                    }
+                    pending = res.pending
+                    pendingMinY = res.pendingMinY
+                    if (pending.isEmpty()) break
+                    frags = pending
+                    minY = pendingMinY
+                }
+                results[id] = StreamLayoutResult(
+                    streamId = id,
+                    region = region,
+                    lines = accLines,
+                    pending = pending,
+                    pendingMinY = pendingMinY
+                )
+                if (pending.isNotEmpty()) {
+                    issues.add("文字流 ${id.value} 有 ${pending.size} 个片段放不下且没有回退流")
+                }
+                continue
+            }
             val res = StreamLayoutEngine.layout(
                 article = article,
                 streamId = id,
@@ -172,7 +231,6 @@ object ArticleLayout {
                 regionStackBottom[region] = if (old == null) bottom else max(old, bottom)
             }
             if (res.pending.isNotEmpty()) {
-                val dst = fallbackInPage[id]
                 if (dst != null) {
                     incoming.getOrPut(dst) { ArrayList() }.addAll(res.pending)
                     val py = res.pendingMinY
@@ -197,7 +255,10 @@ object ArticleLayout {
             c.x1 > r.x0 + 0.5f && c.x0 < r.x1 - 0.5f && c.y1 > r.y0 + 0.5f && c.y0 < r.y1 - 0.5f
         }
         val synthetic = regions.filter { !overlapsClaimed(it) }.map { r ->
-            val sid = StreamId("__empty_${pageIndex}_${r.x0.toInt()}_${r.y0.toInt()}_${r.x1.toInt()}")
+            val sid = StreamId(
+                "__empty_${pageIndex}_${r.x0.toRawBits().toString(16)}_${r.x1.toRawBits().toString(16)}_" +
+                    "${r.y0.toRawBits().toString(16)}_${r.y1.toRawBits().toString(16)}"
+            )
             StreamLayoutResult(sid, r, emptyList())
         }
         val ordered = orderedReal + synthetic
@@ -210,6 +271,33 @@ object ArticleLayout {
             issues = issues,
             baseMetrics = measurer.base(config.baseFontPx)
         )
+    }
+
+    /**
+     * 一条流自己的“区域续排链”：从当前区域往下、左边缘不回退的最近区域开始，
+     * 依次排到媒体下方整行区域。媒体在中间时通常得到 顶部整行 → 左侧窄列 → 下方整行。
+     * 只用于没有其它文字流接住越界片段的情况。
+     */
+    private fun continuationRegions(primary: TextRegion, regions: List<TextRegion>): List<TextRegion> {
+        if (primary.y1 >= Float.MAX_VALUE / 4f) return emptyList()
+        val out = ArrayList<TextRegion>()
+        val used = HashSet<TextRegion>()
+        used.add(primary)
+        var cur = primary
+        while (cur.y1 < Float.MAX_VALUE / 4f) {
+            val next = regions.asSequence()
+                .filter { r ->
+                    !r.caretOnly && r.width > 0.5f && r !in used &&
+                        r.y0 >= cur.y1 - 0.5f && r.y0 > cur.y0 + 0.5f &&
+                        r.x0 <= cur.x0 + 0.5f
+                }
+                .sortedWith(compareBy<TextRegion>({ it.y0 }, { -it.x1 }))
+                .firstOrNull() ?: break
+            out.add(next)
+            used.add(next)
+            cur = next
+        }
+        return out
     }
 
     /** 把一个文字块按换行拆成段落片段；空文字/末尾换行都会保留一个空段落。 */

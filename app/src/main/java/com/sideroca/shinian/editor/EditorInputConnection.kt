@@ -27,12 +27,13 @@ internal class EditorInputConnection(private val view: ShinianEditorView) :
     }
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-        view.imeDelete(beforeLength, afterLength)
+        // 该接口的长度单位是 UTF-16 码元（emoji 会被算 2）；交给 view 换算成码点再删。
+        view.imeDelete(beforeLength, afterLength, codePoints = false)
         return true
     }
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
-        view.imeDelete(beforeLength, afterLength)
+        view.imeDelete(beforeLength, afterLength, codePoints = true)
         return true
     }
 
@@ -40,8 +41,8 @@ internal class EditorInputConnection(private val view: ShinianEditorView) :
         if (event == null) return false
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DEL -> view.imeDelete(1, 0)
-                KeyEvent.KEYCODE_FORWARD_DEL -> view.imeDelete(0, 1)
+                KeyEvent.KEYCODE_DEL -> view.imeDelete(1, 0, codePoints = true)
+                KeyEvent.KEYCODE_FORWARD_DEL -> view.imeDelete(0, 1, codePoints = true)
                 KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> view.imeNewline()
                 else -> return false
             }

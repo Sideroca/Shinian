@@ -243,6 +243,70 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
     }
 
+    // ── 折叠按钮自定义：选图 → CropActivity 取景 → 存 fold_style 图片 ──
+    private var foldStyleBlockId: BlockId? = null
+    private var foldStyleObjectId: BlockId? = null
+    private var foldStyleSourceTmp: File? = null
+    private var foldStyleOutFile: File? = null
+    private val foldFillCache = HashMap<String, android.graphics.Bitmap?>()
+    private val foldImagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) startFoldImageCrop(uri)
+    }
+    private val foldCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val bid = foldStyleBlockId
+        val oid = foldStyleObjectId
+        if (res.resultCode == RESULT_OK && bid != null && oid != null) {
+            val path = foldStyleOutFile?.absolutePath.orEmpty()
+            val s = editor.currentSession()
+            if (s != null && path.isNotEmpty()) {
+                foldFillCache.remove(path)
+                if (s.updateInlineObject(bid, oid) { it.copy(payload = it.payload + ("fill" to path)) }) {
+                    editor.notifyDocumentMutated()
+                    android.widget.Toast.makeText(this, "已设置折叠按钮图片", android.widget.Toast.LENGTH_SHORT).show()
+                    val nb = s.article.blocks[bid] as? com.sideroca.shinian.core.model.TextBlock
+                    val no = nb?.objects?.firstOrNull { it.id == oid }
+                    if (no != null) showFoldStyleCard(bid, no)
+                }
+            }
+        }
+        foldStyleSourceTmp?.delete()
+        foldStyleSourceTmp = null
+        foldStyleBlockId = null
+        foldStyleObjectId = null
+    }
+
+    private fun foldFillBitmap(obj: InlineObject): android.graphics.Bitmap? {
+        val path = obj.payload["fill"].orEmpty()
+        if (path.isEmpty()) return null
+        if (foldFillCache.containsKey(path)) return foldFillCache[path]
+        val bmp = try { BitmapFactory.decodeFile(path) } catch (_: Throwable) { null }
+        foldFillCache[path] = bmp
+        return bmp
+    }
+
+    private fun startFoldImageCrop(uri: Uri) {
+        try {
+            val tmp = File(cacheDir, "fold_style_src.jpg")
+            contentResolver.openInputStream(uri)?.use { inp ->
+                tmp.outputStream().use { out -> inp.copyTo(out) }
+            } ?: return
+            val dir = File(filesDir, "fold_style").apply { mkdirs() }
+            val out = File(dir, "fold_${noteId}_${foldStyleObjectId?.value ?: System.nanoTime()}.png")
+            foldStyleSourceTmp = tmp
+            foldStyleOutFile = out
+            foldCropResult.launch(
+                Intent(this, com.sideroca.shinian.CropActivity::class.java)
+                    .putExtra("src", tmp.absolutePath)
+                    .putExtra("target", "fold")
+                    .putExtra("shape", "rect")
+                    .putExtra("outPath", out.absolutePath)
+                    .putExtra("deleteSrc", true)
+            )
+        } catch (_: Throwable) {
+            android.widget.Toast.makeText(this, "图片读取失败", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun dp(v: Float): Int = (v * d).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -630,6 +694,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             caretColor = themeAccent
             mediaPlaceholderColor = themeCard
             mediaBitmapProvider = { block, pl -> mediaCache?.bitmapFor(block, pl) }
+            inlineObjectFillProvider = { obj -> foldFillBitmap(obj) }
             inlineObjectBitmapProvider = { obj, color, size ->
                 formulaCache?.bitmapFor(obj, color, size) {
                     // 公式真实位图渲染完成后，把实际宽高/基线回写到 InlineObject（不再用字宽估算）
@@ -753,6 +818,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             onMediaLongPress = { id, _ -> showMediaCard(id) }
             onInlineObjectTap = { bid, obj -> handleInlineObjectTap(bid, obj) }
+            onInlineObjectLongPress = { bid, obj ->
+                if (obj.kind == "fold") showFoldStyleCard(bid, obj) else handleInlineObjectTap(bid, obj)
+            }
             onOutsidePanelTap = {
                 val pv = panelView
                 if (pv != null && pv.isDrawerOpen) {
@@ -790,6 +858,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             com.sideroca.shinian.Touch.press(this, 0.96f)
         }
         listOf<Pair<String, () -> Unit>>(
+            "扩选" to { editor.expandSelectionNow() },
             "全选" to { editor.selectAllNow() },
             "复制" to { copySelection() },
             "剪切" to { copySelection(); editor.deleteSelectionNow() },
@@ -1484,17 +1553,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val cw = editor.contentWidthForMedia()
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * bh.toFloat() / bw.toFloat()
-            var slot = editor.mediaInsertionPlacement(width, height)
-            // 媒体超出当前页底部 → 自动翻到新页再插入
-            if (editor.currentPageContentBottom() > 0f && slot.y + slot.height > editor.viewportHeightPx()) {
-                if (editor.newPageAndSwitch() != null) {
-                    updatePageIndicator()
-                    slot = editor.mediaInsertionPlacement(width, height)
-                }
-            }
+            val slot = editor.mediaInsertionPlacement(width, height)
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, if (isGif) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
-            val pl = MediaPlacement(0, slot.x, slot.y, slot.width, slot.height)
+            val pl = MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
             if (editor.insertMediaAtCaret(media, pl)) {
                 android.widget.Toast.makeText(this, if (isGif) "已插入动态图" else "已插入图片", android.widget.Toast.LENGTH_SHORT).show()
             } else {
@@ -1559,6 +1621,98 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 }
             }
         }
+    }
+
+    /** 长按折叠按钮：长度 / 样式图片（取景框）/ 形状预设+参数 JSON。 */
+    private fun showFoldStyleCard(blockId: BlockId, obj: InlineObject) {
+        val s = editor.currentSession() ?: return
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "折叠按钮样式"))
+
+        val widthField = EditorUiKit.field(this, "%.0f".format(obj.width / d), "长度（宽度 dp）")
+        box.addView(widthField, fieldLp())
+
+        box.addView(EditorUiKit.sectionLabel(this, "形状"))
+        val shapeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val shapeScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(shapeRow)
+        }
+        val shapes = listOf(
+            "pill" to "胶囊", "rect" to "矩形", "round" to "圆角", "circle" to "椭圆",
+            "diamond" to "菱形", "parallelogram" to "平行四边形", "custom" to "自定义"
+        )
+        var selectedShape = obj.payload["shape"] ?: "pill"
+        fun rebuildShapes() {
+            shapeRow.removeAllViews()
+            shapes.forEach { (key, label) ->
+                val chip = EditorUiKit.chip(this, label, selected = key == selectedShape) {
+                    selectedShape = key
+                    rebuildShapes()
+                }
+                shapeRow.addView(
+                    chip,
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                        .apply { marginEnd = dp(6f) }
+                )
+            }
+        }
+        rebuildShapes()
+        box.addView(shapeScroll, fieldLp())
+
+        val paramsField = EditorUiKit.field(
+            this,
+            obj.payload["shapeParams"].orEmpty(),
+            "形状参数 JSON：corner(圆角dp) / slant(斜切 0~0.5) / points(\"0,0;1,0;1,1;0,1\")"
+        )
+        box.addView(paramsField, fieldLp())
+
+        val fill = obj.payload["fill"].orEmpty()
+        box.addView(EditorUiKit.sectionLabel(this, if (fill.isNotEmpty()) "填充图片：已设置（可重选/清除）" else "填充图片：未设置"))
+
+        var popup: android.widget.PopupWindow? = null
+        val fillRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fillRow.addView(EditorUiKit.chip(this, "选择图片（取景）") {
+            foldStyleBlockId = blockId
+            foldStyleObjectId = obj.id
+            popup?.dismiss()
+            foldImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        })
+        fillRow.addView(
+            EditorUiKit.chip(this, "清除图片") {
+                if (s.updateInlineObject(blockId, obj.id) { it.copy(payload = it.payload - "fill") }) {
+                    editor.notifyDocumentMutated()
+                }
+                popup?.dismiss()
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { marginStart = dp(8f) }
+        )
+        box.addView(fillRow, fieldLp())
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(10f), 0, 0)
+        }
+        actionRow.addView(EditorUiKit.chip(this, "取消") { popup?.dismiss() })
+        actionRow.addView(
+            EditorUiKit.chip(this, "保存", selected = true) {
+                val wDp = widthField.text?.toString()?.trim()?.toFloatOrNull()
+                val maxW = editor.contentWidthForMedia()
+                val newW = if (wDp != null) (wDp * d).coerceIn(24f * d, maxW) else obj.width
+                val newPayload = obj.payload + ("shape" to selectedShape) +
+                    ("shapeParams" to (paramsField.text?.toString().orEmpty()))
+                if (s.updateInlineObject(blockId, obj.id) { it.copy(width = newW, payload = newPayload) }) {
+                    editor.notifyDocumentMutated()
+                    popup?.dismiss()
+                }
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { marginStart = dp(8f) }
+        )
+        box.addView(actionRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box, focusable = true)
     }
 
     private fun showOldFormCard(title: String, fields: LinearLayout, confirmLabel: String, onConfirm: () -> Boolean) {
@@ -1858,16 +2012,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val cw = editor.contentWidthForMedia()
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * dh.toFloat() / dw.toFloat()
-            var slot = editor.mediaInsertionPlacement(width, height)
-            if (editor.currentPageContentBottom() > 0f && slot.y + slot.height > editor.viewportHeightPx()) {
-                if (editor.newPageAndSwitch() != null) {
-                    updatePageIndicator()
-                    slot = editor.mediaInsertionPlacement(width, height)
-                }
-            }
+            val slot = editor.mediaInsertionPlacement(width, height)
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, MediaKind.VIDEO, srcPath, rotationOffsetDeg = 0, baseRotationDeg = rot)
-            val pl = MediaPlacement(0, slot.x, slot.y, slot.width, slot.height)
+            val pl = MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
             if (editor.insertMediaAtCaret(media, pl)) {
                 android.widget.Toast.makeText(this, "已插入视频（暂显示代表帧）", android.widget.Toast.LENGTH_SHORT).show()
             }
@@ -2265,8 +2413,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
 
     private fun ensureLegacyBackupIfNeeded(raw: String) {
-        if (legacyBackedUp) return
-        if (raw.isBlank() || raw.contains("\"formatVersion\"")) return
+        if (legacyBackedUp || raw.isBlank()) return
+        if (raw.contains("\"formatVersion\"")) {
+            // 正常 v2：不用旧格式备份；但 v2 解析失败（损坏或版本比当前新）必须在覆盖前单独留底。
+            val valid = try { ArticleCodec.decode(raw) != null } catch (_: Throwable) { false }
+            if (valid) return
+            try {
+                val dir = File(filesDir, "legacy_note_backup").apply { mkdirs() }
+                val f = File(dir, "note_${noteId}_v2corrupt.json")
+                if (!f.exists()) f.writeText(raw)
+                legacyBackedUp = true
+            } catch (_: Throwable) {
+            }
+            return
+        }
         try {
             val dir = File(filesDir, "legacy_note_backup").apply { mkdirs() }
             val f = File(dir, "note_${noteId}.json")
@@ -2457,14 +2617,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         val pl = if (args.has("x") && args.has("y")) {
             MediaPlacement(
-                0,
+                editor.currentPage(),
                 args.optDouble("x", 0.0).toFloat().coerceAtLeast(0f),
                 args.optDouble("y", 0.0).toFloat().coerceAtLeast(0f),
                 mw, mh
             )
         } else {
             val slot = editor.mediaInsertionPlacement(mw, mh)
-            MediaPlacement(0, slot.x, slot.y, slot.width, slot.height)
+            MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
         }
         val id = BlockId("m_${System.nanoTime()}")
         val media = MediaBlock(id, kind, path)
@@ -2579,7 +2739,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     val mh = mw * vh.toFloat() / vw.toFloat()
                     val baseY = editor.insertionYForMedia()
                     val mx = if (side == "right") (cw - mw).coerceAtLeast(0f) else 0f
-                    val pl = MediaPlacement(0, mx, baseY, mw, mh)
+                    val pl = MediaPlacement(editor.currentPage(), mx, baseY, mw, mh)
                     val mid = BlockId("m_airow_${System.nanoTime()}")
                     val media = MediaBlock(mid, kind, path)
                     if (!editor.insertMediaAtCaret(media, pl)) return out.put("ok", false).put("error", "insert_media_failed")
