@@ -13,6 +13,8 @@ import com.sideroca.shinian.ui.UiHitOverlay
 import com.sideroca.shinian.ui.UiPageSpecRenderer
 import com.sideroca.shinian.ui.shinianUiThemeTokens
 import com.sideroca.shinian.core.ui.UiActionRegistry
+import com.sideroca.shinian.core.ui.UiPageSpec
+import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.editor.audio.AmbientConfig
 import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import android.view.Gravity
@@ -349,6 +351,7 @@ class MainActivity : AppCompatActivity() {
         Logs.i("App", "拾念启动 v" + BuildConfig.VERSION_NAME + " · 笔记 " + Repo.allNotes().size + " 条")
         setContentView(R.layout.activity_main)
         applyHomeChromePageSpec()
+        applyHomePageBarPageSpec()
         findViewById<View>(android.R.id.content)?.post {
             try {
                 com.sideroca.shinian.ui.UiMotionPlayer.playEnter(
@@ -1761,7 +1764,7 @@ class MainActivity : AppCompatActivity() {
 
     // ===== 首页分页标签栏（选中胶囊用强调色实心高亮，切换状态一眼可见） =====
     private fun buildPageBar() {
-        val row = findViewById<LinearLayout>(R.id.pageRow)
+        val row = findViewById<LinearLayout>(R.id.pageRow) ?: return
         UiControlTags.tag(row, "home.surface.pagebar")
         row.removeAllViews()
         val pages = Repo.pages()
@@ -4257,7 +4260,30 @@ class MainActivity : AppCompatActivity() {
         canvasView.post { refreshCardVideos() }
     }
 
-    // ===== 首页底部 search/fab chrome：PageSpec 切片（NativeSlot 保留原 View）=====
+    // ===== 首页 chrome PageSpec 切片：底部 search/fab + 页面标签栏（NativeSlot 保留原 View）=====
+    private fun renderHomeSlice(sliceId: String, fallback: UiNode, slots: Map<String, View>): View {
+        val full = UiControlRuntime.loadPageSpec(this, HomePageSpec.PAGE_ID, HomePageSpec.default())
+        val node = HomePageSpec.slice(full, sliceId, fallback)
+        val sliceSpec = UiPageSpec(pageId = full.pageId, title = full.title, root = node)
+        val renderer = UiPageSpecRenderer(
+            this, uiActions,
+            theme = shinianUiThemeTokens(),
+            slotProvider = { id, _ -> slots[id] },
+            controlTag = { v, id -> UiControlTags.tag(v, id) },
+            controlDiscovered = { id, label ->
+                try {
+                    UiControlRuntime.discoverControl(
+                        this, UiControlRuntime.HOME_PAGE,
+                        com.sideroca.shinian.core.ui.UiControlDescriptor(
+                            controlId = id, displayName = label, page = UiControlRuntime.HOME_PAGE
+                        )
+                    )
+                } catch (_: Throwable) {}
+            }
+        )
+        return renderer.render(sliceSpec)
+    }
+
     private fun applyHomeChromePageSpec() {
         val bottom = findViewById<LinearLayout>(R.id.bottomBar) ?: return
         val search = findViewById<TextView>(R.id.btnSearchBar) ?: return
@@ -4271,28 +4297,10 @@ class MainActivity : AppCompatActivity() {
         // 先把原 View 从 bottomBar 摘下（addView 不允许已有 parent），渲染失败则原样放回
         bottom.removeAllViews()
         try {
-            val spec = UiControlRuntime.loadPageSpec(this, HomePageSpec.PAGE_ID, HomePageSpec.default())
-            val slots = mapOf(
-                HomePageSpec.SLOT_SEARCH to search,
-                HomePageSpec.SLOT_FAB to fab
+            val rendered = renderHomeSlice(
+                HomePageSpec.SLICE_BOTTOM, HomePageSpec.bottomChromeNode(),
+                mapOf(HomePageSpec.SLOT_SEARCH to search, HomePageSpec.SLOT_FAB to fab)
             )
-            val renderer = UiPageSpecRenderer(
-                this, uiActions,
-                theme = shinianUiThemeTokens(),
-                slotProvider = { id, _ -> slots[id] },
-                controlTag = { v, id -> UiControlTags.tag(v, id) },
-                controlDiscovered = { id, label ->
-                    try {
-                        UiControlRuntime.discoverControl(
-                            this, UiControlRuntime.HOME_PAGE,
-                            com.sideroca.shinian.core.ui.UiControlDescriptor(
-                                controlId = id, displayName = label, page = UiControlRuntime.HOME_PAGE
-                            )
-                        )
-                    } catch (_: Throwable) {}
-                }
-            )
-            val rendered = renderer.render(spec)
             bottom.addView(rendered, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -4303,6 +4311,33 @@ class MainActivity : AppCompatActivity() {
             bottom.removeAllViews()
             try { bottom.addView(search, searchLp) } catch (_: Throwable) {}
             try { bottom.addView(fab, fabLp) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun applyHomePageBarPageSpec() {
+        val pageBar = findViewById<android.widget.HorizontalScrollView>(R.id.pageBar) ?: return
+        val pageRow = findViewById<LinearLayout>(R.id.pageRow) ?: return
+        val rowLp = pageRow.layoutParams
+        pageBar.removeAllViews()
+        try {
+            val rendered = renderHomeSlice(
+                HomePageSpec.SLICE_PAGEBAR, HomePageSpec.pageBarNode(),
+                mapOf(HomePageSpec.SLOT_PAGEBAR_ROW to pageRow)
+            )
+            pageBar.addView(rendered, rowLp ?: FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+        } catch (t: Throwable) {
+            Logs.e("MainActivity", t, "首页页面标签栏 PageSpec 渲染失败，回退原布局")
+            (pageRow.parent as? ViewGroup)?.removeView(pageRow)
+            pageBar.removeAllViews()
+            try {
+                pageBar.addView(pageRow, rowLp ?: FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                ))
+            } catch (_: Throwable) {}
         }
     }
 

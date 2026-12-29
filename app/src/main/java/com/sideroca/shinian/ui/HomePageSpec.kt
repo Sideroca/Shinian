@@ -6,49 +6,124 @@ import com.sideroca.shinian.core.ui.UiPageSpec
 /**
  * 首页默认 PageSpec（可被 UiPack.pages["home"] 覆盖）。
  *
- * 当前安全切片：首页底部 search/fab chrome。
+ * 当前安全切片（同一份 PageSpec 树里按 nodeId 取子树渲染到各自宿主容器）：
+ * - home.chrome.bottom：底部 search/fab chrome（mainContent 外，原 bottomBar）；
+ * - home.chrome.pagebar：页面标签栏内容（原 HorizontalScrollView/pageBar 内的 pageRow）。
  * 动态 CanvasView/卡片/搜索层/视频/拖拽/insets 仍由 MainActivity 原生宿主保留；
- * 这里用 Styled(weight/width/height) + NativeSlot 把原 btnSearchBar / fabAdd 两个 View
- * 原样嵌回 PageSpec 布局，点击监听、Touch 按压、UiControlTags（home.search / home.new_folder）
+ * 各切片用 NativeSlot 把原 btnSearchBar / fabAdd / pageRow View 原样嵌回，
+ * 点击监听、Touch、UiControlTags（home.search / home.new_folder / home.surface.pagebar）
  * 和 UiHitOverlay 命中都不变。
+ *
+ * 兼容 B125 旧覆盖：若 pages["home"] 根节点本身就是 home.chrome.bottom（旧的单切片 Row），
+ * 底部切片直接使用整棵树；页面标签栏切片回退默认 pageBar 节点。
  */
 object HomePageSpec {
     const val PAGE_ID = "home"
 
+    const val SLICE_BOTTOM = "home.chrome.bottom"
+    const val SLICE_PAGEBAR = "home.chrome.pagebar"
+
     const val SLOT_SEARCH = "home.chrome.search"
     const val SLOT_FAB = "home.chrome.fab"
+    const val SLOT_PAGEBAR_ROW = "home.pagebar.row"
 
     fun default(): UiPageSpec = UiPageSpec(
         pageId = PAGE_ID,
         title = "首页",
         version = 1,
         meta = mapOf(
-            "scope" to "bottomChrome",
-            "hostChrome" to "home.chrome.bottom"
+            "scope" to "chromeSlices",
+            "hostChrome" to "$SLICE_BOTTOM,$SLICE_PAGEBAR"
         ),
-        root = UiNode.Row(
-            id = "home.chrome.bottom",
-            spacingDp = 10f,
-            children = listOf(
-                // Row 默认给非 Styled 子项 width=0/weight=1；拆掉 search 时与原来一样让位
-                UiNode.NativeSlot(
-                    id = "home.chrome.search_slot",
-                    slotId = SLOT_SEARCH,
-                    kind = "control"
-                ),
-                UiNode.Styled(
-                    id = "home.chrome.fab_wrap",
-                    widthDp = 45f,
-                    heightDp = 45f,
-                    children = listOf(
-                        UiNode.NativeSlot(
-                            id = "home.chrome.fab_slot",
-                            slotId = SLOT_FAB,
-                            kind = "control"
-                        )
+        root = UiNode.Column(
+            id = "home.root",
+            spacingDp = 0f,
+            paddingDp = 0f,
+            children = listOf(bottomChromeNode(), pageBarNode())
+        )
+    )
+
+    fun bottomChromeNode(): UiNode = UiNode.Row(
+        id = SLICE_BOTTOM,
+        spacingDp = 10f,
+        children = listOf(
+            // Row 默认给非 Styled 子项 width=0/weight=1；拆掉 search 时与原来一样让位
+            UiNode.NativeSlot(
+                id = "home.chrome.search_slot",
+                slotId = SLOT_SEARCH,
+                kind = "control"
+            ),
+            UiNode.Styled(
+                id = "home.chrome.fab_wrap",
+                widthDp = 45f,
+                heightDp = 45f,
+                children = listOf(
+                    UiNode.NativeSlot(
+                        id = "home.chrome.fab_slot",
+                        slotId = SLOT_FAB,
+                        kind = "control"
                     )
                 )
             )
         )
     )
+
+    fun pageBarNode(): UiNode = UiNode.NativeSlot(
+        id = SLICE_PAGEBAR,
+        slotId = SLOT_PAGEBAR_ROW,
+        kind = "control"
+    )
+
+    /** 从（可能被 UiPack 覆盖的）首页 PageSpec 里取切片子树；找不到时回退默认节点/旧单切片根。 */
+    fun slice(spec: UiPageSpec, sliceId: String, fallback: UiNode): UiNode {
+        findNode(spec.root, sliceId)?.let { return it }
+        if (sliceId == SLICE_BOTTOM && nodeId(spec.root) == SLICE_BOTTOM) return spec.root
+        return fallback
+    }
+
+    private fun findNode(n: UiNode, id: String): UiNode? {
+        if (nodeId(n) == id) return n
+        val kids: List<UiNode> = when (n) {
+            is UiNode.Column -> n.children
+            is UiNode.Row -> n.children
+            is UiNode.Grid -> n.children
+            is UiNode.Card -> n.children
+            is UiNode.Section -> n.children
+            is UiNode.Stack -> n.children
+            is UiNode.Free -> n.children
+            is UiNode.Styled -> n.children
+            is UiNode.Condition -> n.children
+            is UiNode.Repeat -> n.children
+            is UiNode.Tabs -> n.tabs.flatMap { it.children }
+            else -> emptyList()
+        }
+        for (k in kids) findNode(k, id)?.let { return it }
+        return null
+    }
+
+    private fun nodeId(n: UiNode): String = when (n) {
+        is UiNode.Column -> n.id
+        is UiNode.Row -> n.id
+        is UiNode.Grid -> n.id
+        is UiNode.Card -> n.id
+        is UiNode.Section -> n.id
+        is UiNode.Tabs -> n.id
+        is UiNode.Text -> n.id
+        is UiNode.Slider -> n.id
+        is UiNode.Switch -> n.id
+        is UiNode.SearchField -> n.id
+        is UiNode.InputField -> n.id
+        is UiNode.ChoiceList -> n.id
+        is UiNode.Condition -> n.id
+        is UiNode.Stack -> n.id
+        is UiNode.Styled -> n.id
+        is UiNode.Free -> n.id
+        is UiNode.ActionRef -> n.id
+        is UiNode.ControlRef -> n.id
+        is UiNode.NativeSlot -> n.id
+        is UiNode.Repeat -> n.id
+        is UiNode.Divider -> n.id
+        is UiNode.Unknown -> n.id
+        else -> ""
+    }
 }
