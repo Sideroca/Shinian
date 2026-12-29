@@ -352,6 +352,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         applyHomeChromePageSpec()
         applyHomePageBarPageSpec()
+        applyHomeTopBarPageSpec()
         findViewById<View>(android.R.id.content)?.post {
             try {
                 com.sideroca.shinian.ui.UiMotionPlayer.playEnter(
@@ -4337,6 +4338,44 @@ class MainActivity : AppCompatActivity() {
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT
                 ))
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun applyHomeTopBarPageSpec() {
+        val mainContent = findViewById<LinearLayout>(R.id.mainContent) ?: return
+        var topIndex = -1
+        var topRow: View? = null
+        for (i in 0 until mainContent.childCount) {
+            val c = mainContent.getChildAt(i)
+            if (c.findViewById<View>(R.id.tvTitle) != null) {
+                topIndex = i
+                topRow = c
+                break
+            }
+        }
+        val row = topRow ?: return
+        if (topIndex < 0) return
+        val rowLp = row.layoutParams
+        mainContent.removeViewAt(topIndex)
+        try {
+            val rendered = renderHomeSlice(
+                HomePageSpec.SLICE_TOPBAR, HomePageSpec.topBarNode(),
+                mapOf(HomePageSpec.SLOT_TOPBAR_VIEW to row)
+            )
+            // 安全切片约束：顶栏必须仍保留原 tvTitle 等 View（覆盖删掉 NativeSlot 时回退原布局）
+            if (rendered.findViewById<View>(R.id.tvTitle) == null) {
+                throw IllegalStateException("topbar slice missing native topbar slot")
+            }
+            mainContent.addView(rendered, topIndex.coerceIn(0, mainContent.childCount), rowLp ?: LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        } catch (t: Throwable) {
+            Logs.e("MainActivity", t, "首页顶栏 PageSpec 渲染失败，回退原布局")
+            (row.parent as? ViewGroup)?.removeView(row)
+            try {
+                mainContent.addView(row, topIndex.coerceIn(0, mainContent.childCount), rowLp)
             } catch (_: Throwable) {}
         }
     }

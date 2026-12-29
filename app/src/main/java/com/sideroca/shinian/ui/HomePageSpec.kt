@@ -8,7 +8,8 @@ import com.sideroca.shinian.core.ui.UiPageSpec
  *
  * 当前安全切片（同一份 PageSpec 树里按 nodeId 取子树渲染到各自宿主容器）：
  * - home.chrome.bottom：底部 search/fab chrome（mainContent 外，原 bottomBar）；
- * - home.chrome.pagebar：页面标签栏内容（原 HorizontalScrollView/pageBar 内的 pageRow）。
+ * - home.chrome.pagebar：页面标签栏内容（原 HorizontalScrollView/pageBar 内的 pageRow）；
+ * - home.chrome.topbar：顶栏外壳（原 mainContent 第 0 行：tvScopeBack/tvTitle/tvInfo/markView/btnTidy/btnAppear 整体）。
  * 动态 CanvasView/卡片/搜索层/视频/拖拽/insets 仍由 MainActivity 原生宿主保留；
  * 各切片用 NativeSlot 把原 btnSearchBar / fabAdd / pageRow View 原样嵌回，
  * 点击监听、Touch、UiControlTags（home.search / home.new_folder / home.surface.pagebar）
@@ -22,10 +23,12 @@ object HomePageSpec {
 
     const val SLICE_BOTTOM = "home.chrome.bottom"
     const val SLICE_PAGEBAR = "home.chrome.pagebar"
+    const val SLICE_TOPBAR = "home.chrome.topbar"
 
     const val SLOT_SEARCH = "home.chrome.search"
     const val SLOT_FAB = "home.chrome.fab"
     const val SLOT_PAGEBAR_ROW = "home.pagebar.row"
+    const val SLOT_TOPBAR_VIEW = "home.chrome.topbar.view"
 
     fun default(): UiPageSpec = UiPageSpec(
         pageId = PAGE_ID,
@@ -33,13 +36,13 @@ object HomePageSpec {
         version = 1,
         meta = mapOf(
             "scope" to "chromeSlices",
-            "hostChrome" to "$SLICE_BOTTOM,$SLICE_PAGEBAR"
+            "hostChrome" to "$SLICE_BOTTOM,$SLICE_PAGEBAR,$SLICE_TOPBAR"
         ),
         root = UiNode.Column(
             id = "home.root",
             spacingDp = 0f,
             paddingDp = 0f,
-            children = listOf(bottomChromeNode(), pageBarNode())
+            children = listOf(topBarNode(), bottomChromeNode(), pageBarNode())
         )
     )
 
@@ -72,6 +75,19 @@ object HomePageSpec {
         id = SLICE_PAGEBAR,
         slotId = SLOT_PAGEBAR_ROW,
         kind = "control"
+    )
+
+    /** 顶栏 Row 外壳：NativeSlot 返回原 mainContent 第 0 行 LinearLayout（内部 tvTitle/按钮等完全原样）。 */
+    fun topBarNode(): UiNode = UiNode.Row(
+        id = SLICE_TOPBAR,
+        spacingDp = 0f,
+        children = listOf(
+            UiNode.NativeSlot(
+                id = "home.chrome.topbar_slot",
+                slotId = SLOT_TOPBAR_VIEW,
+                kind = "control"
+            )
+        )
     )
 
     /** 从（可能被 UiPack 覆盖的）首页 PageSpec 里取切片子树；找不到时回退默认节点/旧单切片根。 */
