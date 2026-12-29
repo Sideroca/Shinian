@@ -20,7 +20,6 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.sideroca.shinian.core.ui.UiControlOverride
-import com.sideroca.shinian.core.ui.UiControlRuntime as _Unused
 import com.sideroca.shinian.core.ui.UiImageFit
 import com.sideroca.shinian.editor.panel.EditorPanelSpecs
 import com.sideroca.shinian.editor.ui.SkinStore
@@ -102,11 +101,12 @@ class ThemeMixActivity : AppCompatActivity() {
         tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val tabScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            setPadding(dp(14f), 0, dp(14f), dp(4f))
             addView(tabRow)
         }
         root.addView(tabScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setPadding(dp(14f), 0, dp(14f), dp(4f)) })
+        ))
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(4f), dp(16f), dp(40f))
