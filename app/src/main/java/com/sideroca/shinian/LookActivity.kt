@@ -51,6 +51,7 @@ class LookActivity : AppCompatActivity() {
     private var homeAmbientDialogRefresh: (() -> Unit)? = null
     private var audioLinkSummary: TextView? = null
     private var audioLinkDialogRefresh: (() -> Unit)? = null
+    private var loadedPageSpecJson: String? = null
     private lateinit var settingsRoot: LinearLayout
     private var settingsBgFollowBox: CheckBox? = null
     private var settingsBgCustomBox: CheckBox? = null
@@ -339,6 +340,7 @@ class LookActivity : AppCompatActivity() {
         val spec = UiControlRuntime.loadPageSpec(
             this, "look", com.sideroca.shinian.ui.SettingsPageSpec.default()
         )
+        loadedPageSpecJson = spec.toJson().toString()
         val pageRenderer = com.sideroca.shinian.ui.UiPageSpecRenderer(
             this, pageActions,
             slotProvider = { id, _ -> slotView(id) }
@@ -461,6 +463,15 @@ class LookActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        try {
+            val latest = UiControlRuntime.loadPageSpec(
+                this, "look", com.sideroca.shinian.ui.SettingsPageSpec.default()
+            ).toJson().toString()
+            if (loadedPageSpecJson != null && latest != loadedPageSpecJson) {
+                recreate()
+                return
+            }
+        } catch (_: Throwable) {}
         try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.LOOK_PAGE) } catch (_: Throwable) {}
         if (themeVersion != Themes.version) {
             themeVersion = Themes.version
