@@ -1692,7 +1692,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 if (path.isEmpty()) {
                     android.widget.Toast.makeText(this, "音频文件不存在", android.widget.Toast.LENGTH_SHORT).show()
                 } else {
-                    AudioNotePlayer.toggle(path)
+                    AudioNotePlayer.toggle(path, obj.payload["title"])
                 }
             }
         }
@@ -3138,7 +3138,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         try { bgAnimatedDrawable?.stop() } catch (_: Throwable) {}
         try { gifLayer?.onPause() } catch (_: Throwable) {}
         flushSave()
-        AudioNotePlayer.stop()
+        // 音频条不随 Activity 暂停而停止：切后台/锁屏继续播放，由 AudioNoteService 保持前台；
+        // 只有用户主动暂停/停止/播完或删除该音频时才停。
+        try { AudioNotePlayer.onStateChanged = null } catch (_: Throwable) {}
         audioTickRunnable?.let { audioTickHandler.removeCallbacks(it) }
         audioTickRunnable = null
         videoLayer?.onPause()
@@ -3147,6 +3149,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     override fun onResume() {
         super.onResume()
+        try {
+            AudioNotePlayer.onStateChanged = {
+                try {
+                    if (::editor.isInitialized) {
+                        editor.postInvalidateOnAnimation()
+                        updateAudioTicker()
+                    }
+                } catch (_: Throwable) {}
+            }
+            if (AudioNotePlayer.currentPathOrNull()?.let { AudioNotePlayer.isPlaying(it) } == true) {
+                editor.postInvalidateOnAnimation()
+                updateAudioTicker()
+            }
+        } catch (_: Throwable) {}
         videoLayer?.onResume()
         gifLayer?.onResume()
         try { if (::editor.isInitialized) editor.refreshStyle() } catch (_: Throwable) {}
@@ -3162,6 +3178,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
 
     override fun onDestroy() {
+        try { AudioNotePlayer.onStateChanged = null } catch (_: Throwable) {}
         pendingSave?.let { saveHandler.removeCallbacks(it) }
         pendingSave = null
         flushSave()

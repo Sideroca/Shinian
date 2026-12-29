@@ -418,7 +418,7 @@ class EditorPageRenderer {
         val title = obj.payload["title"]?.takeIf { it.isNotBlank() } ?: "语音"
         val durPayload = obj.payload["durationMs"]?.toIntOrNull() ?: 0
         val durMs = maxOf(durPayload, if (active) com.sideroca.shinian.AudioNotePlayer.durationMs(path) else 0)
-        val posMs = if (active) com.sideroca.shinian.AudioNotePlayer.positionMs(path) else 0
+        val posMs = com.sideroca.shinian.AudioNotePlayer.displayPositionMs(path)
         fun fmt(ms: Int): String {
             val s = (ms.coerceAtLeast(0) / 1000)
             return String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60)

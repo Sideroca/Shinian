@@ -125,6 +125,12 @@ class ShinianEditorView @JvmOverloads constructor(
     private var mediaDragStartY = 0f
     private var pressedMediaId: BlockId? = null
     private var mediaLongFired = false
+    private var audioSeekDragging = false
+    private var audioSeekPath: String? = null
+    private var audioSeekTitle: String? = null
+    private var audioSeekTrackL = 0f
+    private var audioSeekTrackR = 0f
+    private var audioSeekDurationMs = 0
     private val mediaLongPressMs = 300L
     private var pageSwipeNext: Boolean? = null
     private var pageSwipeFired = false
@@ -920,6 +926,32 @@ class ShinianEditorView @JvmOverloads constructor(
         }
     }
 
+    private data class AudioTrackGeom(val left: Float, val right: Float, val y: Float)
+
+    /** 音频条进度条几何（与 EditorPageRenderer.drawAudioBar 使用同一公式）；命中区上下放宽到 10dp。 */
+    private fun audioTrackGeomAt(p: PageLayoutResult, blockId: BlockId, obj: InlineObject, lx: Float, ly: Float): AudioTrackGeom? {
+        val d = density
+        for (st in p.streams) for (line in st.lines) {
+            if (line.blockId != blockId) continue
+            for (g in line.glyphs) {
+                if (g.inlineObjectId != obj.id) continue
+                val top = line.baseline + g.ascent
+                val bottom = line.baseline + g.descent
+                val h = (bottom - top).coerceAtLeast(1f)
+                val btnR = minOf(h * 0.30f, 12f * d).coerceAtLeast(7f * d)
+                val bx = g.x + btnR + 8f * d
+                val trackL = bx + btnR + 8f * d
+                val trackR = g.x + g.width - 10f * d
+                val trackY = bottom - 4.5f * d
+                if (trackR <= trackL + 8f * d) continue
+                if (lx >= trackL - 8f * d && lx <= trackR + 8f * d &&
+                    ly >= trackY - 10f * d && ly <= trackY + 10f * d
+                ) return AudioTrackGeom(trackL, trackR, trackY)
+            }
+        }
+        return null
+    }
+
     private fun startLongPressSelection(px: Float, py: Float) {
         val p = buildPageIfNeeded() ?: return
         val s = editorSession ?: return
@@ -975,6 +1007,34 @@ class ShinianEditorView @JvmOverloads constructor(
                 if (p != null && s != null) {
                     val lx = localX(event.x)
                     val ly = localY(event.y)
+                    // 先判音频进度条：在轨道附近按下即进入拖拽预览，松手才真正 seek
+                    val probeHit = p.hitTest(lx, ly)
+                    if (probeHit is PageHit.Caret && probeHit.position.blockId != null) {
+                        val pbId = probeHit.position.blockId!!
+                        val pObj = inlineObjectAtTap(p, pbId, probeHit.position.offsetInBlock, lx, ly)
+                        if (pObj != null && pObj.kind == "audio") {
+                            val track = audioTrackGeomAt(p, pbId, pObj, lx, ly)
+                            val path = pObj.payload["path"].orEmpty()
+                            if (track != null && path.isNotEmpty()) {
+                                var dur = pObj.payload["durationMs"]?.toIntOrNull() ?: 0
+                                if (dur <= 0) dur = com.sideroca.shinian.AudioNotePlayer.durationMs(path)
+                                if (dur > 0) {
+                                    audioSeekDragging = true
+                                    audioSeekPath = path
+                                    audioSeekTitle = pObj.payload["title"]
+                                    audioSeekTrackL = track.left
+                                    audioSeekTrackR = track.right
+                                    audioSeekDurationMs = dur
+                                    val frac = ((lx - track.left) / (track.right - track.left).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                    com.sideroca.shinian.AudioNotePlayer.beginSeekPreview(path, (dur * frac).toInt())
+                                    requestFocus()
+                                    parent?.requestDisallowInterceptTouchEvent(true)
+                                    invalidate()
+                                    return true
+                                }
+                            }
+                        }
+                    }
                     val moveId = movingMediaBlock
                     if (moveId != null) {
                         val hit0 = p.hitTest(lx, ly)
@@ -1051,6 +1111,14 @@ class ShinianEditorView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (audioSeekDragging) {
+                    val path = audioSeekPath
+                    if (path != null && audioSeekDurationMs > 0 && audioSeekTrackR > audioSeekTrackL) {
+                        val frac = ((localX(event.x) - audioSeekTrackL) / (audioSeekTrackR - audioSeekTrackL)).coerceIn(0f, 1f)
+                        com.sideroca.shinian.AudioNotePlayer.updateSeekPreview(path, (audioSeekDurationMs * frac).toInt())
+                    }
+                    return true
+                }
                 val pdir = pageSwipeNext
                 if (pdir != null) {
                     val dx = event.x - downX
@@ -1156,6 +1224,23 @@ class ShinianEditorView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                if (audioSeekDragging) {
+                    val path = audioSeekPath
+                    val title = audioSeekTitle
+                    val dur = audioSeekDurationMs
+                    val tl = audioSeekTrackL
+                    val tr = audioSeekTrackR
+                    audioSeekDragging = false
+                    audioSeekPath = null
+                    audioSeekTitle = null
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    if (path != null && dur > 0 && tr > tl) {
+                        val frac = ((localX(event.x) - tl) / (tr - tl)).coerceIn(0f, 1f)
+                        com.sideroca.shinian.AudioNotePlayer.finishSeekPreview(path, (dur * frac).toInt(), title)
+                    }
+                    invalidate()
+                    return true
+                }
                 cancelSelectionLongPress()
                 if (objectLongFired) {
                     objectLongFired = false
@@ -1276,6 +1361,12 @@ class ShinianEditorView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                if (audioSeekDragging) {
+                    audioSeekPath?.let { com.sideroca.shinian.AudioNotePlayer.cancelSeekPreview(it) }
+                    audioSeekDragging = false
+                    audioSeekPath = null
+                    audioSeekTitle = null
+                }
                 cancelSelectionLongPress()
                 if (draggingMedia != null) {
                     editorSession?.cancelMediaEdit()

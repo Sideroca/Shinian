@@ -13,8 +13,15 @@ import java.io.StringWriter
  */
 class App : Application() {
 
+    companion object {
+        /** 供进程级播放器启动后台音频服务使用（Application.onCreate 最早设置） */
+        @Volatile
+        var appContext: android.content.Context? = null
+    }
+
     override fun onCreate() {
         super.onCreate()
+        appContext = applicationContext
         Settings.init(this)
         AiApiServer.start(this)
         // 自定义模式（狙击镜）的跨页面入口球 + 自动还原 + 返回键拦截
