@@ -597,6 +597,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         // 顶部：第一排为页码 + 外观/画布/撤销重做（撤销重做只留图标，不要圆角气泡框），
         // 第二排单独放标题并下移，参考小米笔记的轻顶部布局；不保留“返回”文字按钮。
         val top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        UiControlTags.tag(top, "note.surface.topbar")
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -930,6 +931,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             addView(selRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         selectionBar = selHost
+        UiControlTags.tag(selHost, "note.surface.selectionbar")
         root.addView(selectionBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val panel = EditorToolPanel(this)

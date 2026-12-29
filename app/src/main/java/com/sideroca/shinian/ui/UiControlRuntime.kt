@@ -33,7 +33,8 @@ object UiControlRuntime {
         surface("home.surface.page", "页面底盘", "S02"),
         surface("home.card.surface", "笔记卡片底/壁纸", "S03"),
         surface("home.folder.surface", "文件夹按钮底/形状", "S04"),
-        surface("home.surface.search", "首页搜索层底色/壁纸", "S05")
+        surface("home.surface.search", "首页搜索层底色/壁纸", "S05"),
+        surface("home.surface.pagebar", "首页页面标签栏底", "S06")
     )
 
     private fun surface(controlId: String, name: String, code: String): UiControlDescriptor =
@@ -101,6 +102,22 @@ object UiControlRuntime {
         out.add(
             UiControlDescriptor(
                 controlId = "note.surface.panel", displayName = "底部操作面板底", shortCode = "N06",
+                page = NOTE_PAGE, actionId = "",
+                kind = com.sideroca.shinian.core.ui.UiControlKind.SURFACE,
+                defaultHit = UiHitRegion(UiHitKind.NONE)
+            )
+        )
+        out.add(
+            UiControlDescriptor(
+                controlId = "note.surface.topbar", displayName = "笔记顶栏底", shortCode = "N07",
+                page = NOTE_PAGE, actionId = "",
+                kind = com.sideroca.shinian.core.ui.UiControlKind.SURFACE,
+                defaultHit = UiHitRegion(UiHitKind.NONE)
+            )
+        )
+        out.add(
+            UiControlDescriptor(
+                controlId = "note.surface.selectionbar", displayName = "选区工具条底", shortCode = "N08",
                 page = NOTE_PAGE, actionId = "",
                 kind = com.sideroca.shinian.core.ui.UiControlKind.SURFACE,
                 defaultHit = UiHitRegion(UiHitKind.NONE)

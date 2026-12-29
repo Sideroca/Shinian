@@ -1756,6 +1756,7 @@ class MainActivity : AppCompatActivity() {
     // ===== 首页分页标签栏（选中胶囊用强调色实心高亮，切换状态一眼可见） =====
     private fun buildPageBar() {
         val row = findViewById<LinearLayout>(R.id.pageRow)
+        UiControlTags.tag(row, "home.surface.pagebar")
         row.removeAllViews()
         val pages = Repo.pages()
         val accent = Themes.color(this, R.attr.cAccent)
