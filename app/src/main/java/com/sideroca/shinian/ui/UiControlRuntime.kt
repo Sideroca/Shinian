@@ -360,166 +360,31 @@ object UiControlRuntime {
     /** 自动发现页面里还没手工登记的「可点击文本/图标按钮」，给稳定自动 id 并登记。
      *  只收 TextView/ImageView 类型的 clickable 控件，避免把整块容器/编辑器画布当按钮。 */
     fun autoDiscover(ctx: Context, page: String, root: android.view.View) {
-        autoDiscoverAt(ctx, page, root, "0")
+        UiControlAutoDiscovery.discover(ctx, page, root) { descriptor -> discoverControl(ctx, page, descriptor) }
     }
 
-    private fun autoDiscoverAt(ctx: Context, page: String, root: android.view.View, path: String) {
-        try {
-            if (UiControlTags.idOf(root) == null) {
-                val v = root
-                val interesting = (v.isClickable && (v is android.widget.TextView || v is android.widget.ImageView)) ||
-                    v is android.widget.SeekBar || v is android.widget.CompoundButton
-                if (interesting) {
-                    var id: String? = null
-                    var name: String? = null
-                    if (v.id != android.view.View.NO_ID) {
-                        val rid = try { ctx.resources.getResourceEntryName(v.id) } catch (_: Throwable) { "" }
-                        if (rid.isNotBlank()) {
-                            id = "$page.auto.id.$rid"
-                            name = (v as? android.widget.TextView)?.text?.toString()?.take(24)?.ifBlank { rid } ?: rid
-                        }
-                    }
-                    if (id == null && v is android.widget.TextView) {
-                        val label = v.text?.toString()?.trim().orEmpty()
-                        if (label.isNotEmpty() && label.length <= 24) {
-                            val slug = label.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fff]"), "").take(28)
-                            if (slug.isNotBlank()) {
-                                id = "$page.auto.txt.$slug"
-                                name = label
-                            }
-                        }
-                    }
-                    // 没 id / 没文字的图标按钮、滑条、开关也要能登记，按视图树路径给稳定回退 id
-                    if (id == null) {
-                        val desc = v.contentDescription?.toString()?.trim().orEmpty()
-                        if (desc.isNotEmpty() && desc.length <= 24) {
-                            val slug = desc.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fff]"), "").take(28)
-                            if (slug.isNotBlank()) {
-                                id = "$page.auto.desc.$slug"
-                                name = desc
-                            }
-                        }
-                    }
-                    if (id == null) {
-                        val p = path.replace('/', '_')
-                        id = "$page.auto.pos.$p"
-                        name = "未命名控件 $path"
-                    }
-                    if (id != null) {
-                        UiControlTags.tag(v, id)
-                        discoverControl(
-                            ctx, page,
-                            UiControlDescriptor(
-                                controlId = id,
-                                displayName = name ?: "",
-                                page = page
-                            )
-                        )
-                    }
-                }
-            }
-            if (root is android.view.ViewGroup) {
-                for (i in 0 until root.childCount) autoDiscoverAt(ctx, page, root.getChildAt(i), "$path.$i")
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun boundsFile(ctx: Context): File = File(ctx.filesDir, BOUNDS_FILE)
-
-    private fun loadBoundsAll(ctx: Context): JSONObject {
-        val f = boundsFile(ctx)
-        if (!f.exists() || f.length() <= 0L) return JSONObject()
-        return try { JSONObject(f.readText()) } catch (_: Throwable) { JSONObject() }
-    }
-
-    /** 记录控件真实布局位置/尺寸（相对页面根），供编辑器的活预览/命中框精确换算。 */
     fun recordBounds(ctx: Context, page: String, controlId: String, x: Int, y: Int, w: Int, h: Int) {
-        if (w <= 0 || h <= 0 || controlId.isBlank()) return
-        try {
-            val all = loadBoundsAll(ctx)
-            val pageObj = all.optJSONObject(page) ?: JSONObject().also { all.put(page, it) }
-            pageObj.put(controlId, JSONObject().put("x", x).put("y", y).put("w", w).put("h", h))
-            boundsFile(ctx).writeText(all.toString())
-        } catch (_: Throwable) {
-        }
+        UiControlBoundsStore.record(ctx, page, controlId, x, y, w, h)
     }
 
-    fun boundsRect(ctx: Context, page: String, controlId: String): IntArray? {
-        val o = loadBoundsAll(ctx).optJSONObject(page)?.optJSONObject(controlId) ?: return null
-        val w = o.optInt("w", 0)
-        val h = o.optInt("h", 0)
-        if (w <= 0 || h <= 0) return null
-        return intArrayOf(o.optInt("x", 0), o.optInt("y", 0), w, h)
-    }
+    fun boundsRect(ctx: Context, page: String, controlId: String): IntArray? =
+        UiControlBoundsStore.boundsRect(ctx, page, controlId)
 
-    fun bounds(ctx: Context, page: String, controlId: String): IntArray? {
-        val r = boundsRect(ctx, page, controlId) ?: return null
-        return intArrayOf(r[2], r[3])
-    }
+    fun bounds(ctx: Context, page: String, controlId: String): IntArray? =
+        UiControlBoundsStore.bounds(ctx, page, controlId)
 
-    fun pageSize(ctx: Context, page: String): IntArray? {
-        val r = boundsRect(ctx, page, "__page__") ?: return null
-        return intArrayOf(r[2], r[3])
-    }
+    fun pageSize(ctx: Context, page: String): IntArray? =
+        UiControlBoundsStore.pageSize(ctx, page)
 
     private fun recordBoundsTree(ctx: Context, page: String, root: android.view.View) {
-        try {
-            val f = boundsFile(ctx)
-            val oldText = if (f.exists() && f.length() > 0) try { f.readText() } catch (_: Throwable) { "" } else ""
-            val all = if (oldText.isBlank()) JSONObject() else try { JSONObject(oldText) } catch (_: Throwable) { JSONObject() }
-            val pageObj = all.optJSONObject(page) ?: JSONObject().also { all.put(page, it) }
-            fun put(id: String, x: Int, y: Int, w: Int, h: Int) {
-                if (id.isBlank() || w <= 0 || h <= 0) return
-                pageObj.put(id, JSONObject().put("x", x).put("y", y).put("w", w).put("h", h))
-            }
-            if (root.width > 0 && root.height > 0) put("__page__", 0, 0, root.width, root.height)
-            val rootLoc = IntArray(2)
-            root.getLocationOnScreen(rootLoc)
-            fun walk(v: android.view.View) {
-                val id = UiControlTags.idOf(v)
-                if (id != null && v.width > 0 && v.height > 0 && v.isShown) {
-                    val loc = IntArray(2)
-                    v.getLocationOnScreen(loc)
-                    put(id, loc[0] - rootLoc[0], loc[1] - rootLoc[1], v.width, v.height)
-                }
-                if (v is android.view.ViewGroup) {
-                    for (i in 0 until v.childCount) walk(v.getChildAt(i))
-                }
-            }
-            walk(root)
-            val newText = all.toString()
-            if (newText != oldText) f.writeText(newText)
-        } catch (_: Throwable) {
-        }
+        UiControlBoundsStore.recordTree(ctx, page, root)
     }
 
-    private fun previewDir(ctx: Context): File = File(ctx.filesDir, "ui_previews").apply { mkdirs() }
-
-    fun previewFile(ctx: Context, page: String): File = File(previewDir(ctx), "$page.png")
+    fun previewFile(ctx: Context, page: String): File = UiControlPreviewStore.previewFile(ctx, page)
 
     /** 保存当前页面截图给 UI 编辑器当实时预览底图（页面 onPause 时调用）。 */
     fun capturePreview(ctx: Context, page: String, root: android.view.View) {
-        try {
-            val w = root.width
-            val h = root.height
-            if (w <= 0 || h <= 0) return
-            val scale = minOf(1f, 1280f / maxOf(w, h))
-            val bw = (w * scale).toInt().coerceAtLeast(1)
-            val bh = (h * scale).toInt().coerceAtLeast(1)
-            val bmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(bmp)
-            canvas.scale(bw.toFloat() / w, bh.toFloat() / h)
-            root.draw(canvas)
-            try {
-                FileOutputStream(previewFile(ctx, page)).use { out ->
-                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
-                }
-            } finally {
-                bmp.recycle()
-            }
-        } catch (_: Throwable) {
-        }
+        UiControlPreviewStore.capture(ctx, page, root)
     }
 
     fun applyPage(ctx: Context, root: android.view.View, page: String) {
