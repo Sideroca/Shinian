@@ -365,7 +365,16 @@ class LookActivity : AppCompatActivity() {
         val pageRenderer = com.sideroca.shinian.ui.UiPageSpecRenderer(
             this, pageActions,
             slotProvider = { id, _ -> slotView(id) },
-            theme = this@LookActivity.shinianUiThemeTokens()
+            theme = this@LookActivity.shinianUiThemeTokens(),
+            controlTag = { v, id -> UiControlTags.tag(v, id) },
+            controlDiscovered = { id, label ->
+                UiControlRuntime.discoverControl(
+                    this, "look",
+                    com.sideroca.shinian.core.ui.UiControlDescriptor(
+                        controlId = id, displayName = label, page = "look"
+                    )
+                )
+            }
         )
         body.addView(pageRenderer.render(spec))
 

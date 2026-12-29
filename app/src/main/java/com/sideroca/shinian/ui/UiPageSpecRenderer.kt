@@ -33,7 +33,11 @@ class UiPageSpecRenderer(
     private val slotProvider: ((String, String) -> View?)? = null,
     private val controlProvider: ((String) -> View?)? = null,
     private val repeatCountProvider: ((String) -> Int?)? = null,
-    private val theme: UiThemeTokens = UiThemeTokens()
+    private val theme: UiThemeTokens = UiThemeTokens(),
+    /** 宿主注入：给生成的 View 打 controlId tag；引擎自身不知道拾念的 UiControlTags。 */
+    private val controlTag: ((View, String) -> Unit)? = null,
+    /** 宿主注入：把新发现的控件登记到目录；引擎自身不知道 UiControlRuntime。 */
+    private val controlDiscovered: ((String, String) -> Unit)? = null
 ) {
     private fun dp(v: Float): Int = (v * ctx.resources.displayMetrics.density).toInt()
     private fun ink() = theme.ink
@@ -124,11 +128,8 @@ class UiPageSpecRenderer(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         if (node.controlId.isNotBlank()) {
-            UiControlTags.tag(box, node.controlId)
-            if (currentPageId.isNotBlank()) UiControlRuntime.discoverControl(
-                ctx, currentPageId,
-                com.sideroca.shinian.core.ui.UiControlDescriptor(node.controlId, title, page = currentPageId)
-            )
+            controlTag?.invoke(box, node.controlId)
+            if (currentPageId.isNotBlank()) controlDiscovered?.invoke(node.controlId, title)
         }
         return box
     }
@@ -144,11 +145,8 @@ class UiPageSpecRenderer(
             }
         }
         if (node.controlId.isNotBlank()) {
-            UiControlTags.tag(sw, node.controlId)
-            if (currentPageId.isNotBlank()) UiControlRuntime.discoverControl(
-                ctx, currentPageId,
-                com.sideroca.shinian.core.ui.UiControlDescriptor(node.controlId, node.label, page = currentPageId)
-            )
+            controlTag?.invoke(sw, node.controlId)
+            if (currentPageId.isNotBlank()) controlDiscovered?.invoke(node.controlId, node.label)
         }
         return sw
     }
@@ -168,7 +166,7 @@ class UiPageSpecRenderer(
                 } else false
             }
         }
-        if (node.controlId.isNotBlank()) UiControlTags.tag(input, node.controlId)
+        if (node.controlId.isNotBlank()) controlTag?.invoke(input, node.controlId)
         return input
     }
 
@@ -407,17 +405,8 @@ class UiPageSpecRenderer(
             }
         }
         if (node.controlId.isNotBlank()) {
-            UiControlTags.tag(row, node.controlId)
-            if (currentPageId.isNotBlank()) {
-                UiControlRuntime.discoverControl(
-                    ctx, currentPageId,
-                    com.sideroca.shinian.core.ui.UiControlDescriptor(
-                        controlId = node.controlId,
-                        displayName = label,
-                        page = currentPageId
-                    )
-                )
-            }
+            controlTag?.invoke(row, node.controlId)
+            if (currentPageId.isNotBlank()) controlDiscovered?.invoke(node.controlId, label)
         }
         val color = when (node.style) {
             "danger" -> danger()
@@ -452,7 +441,7 @@ class UiPageSpecRenderer(
             textSize = 13f
             setTextColor(sub())
             setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
-            if (node.controlId.isNotBlank()) UiControlTags.tag(this, node.controlId)
+            if (node.controlId.isNotBlank()) controlTag?.invoke(this, node.controlId)
         }
     }
 
@@ -530,7 +519,9 @@ object UiPageReveal {
 /** Android 2D 后端适配器：把 PageSpec 渲染成 Android View，核心层只依赖 UiRenderBackend 接口。 */
 class UiAndroidPageBackend(
     private val ctx: Context,
-    private val theme: UiThemeTokens = UiThemeTokens()
+    private val theme: UiThemeTokens = UiThemeTokens(),
+    private val controlTag: ((View, String) -> Unit)? = null,
+    private val controlDiscovered: ((String, String) -> Unit)? = null
 ) : UiRenderBackend<View> {
     override fun render(page: UiPageSpec, env: UiRenderEnvironment): View {
         return UiPageSpecRenderer(
@@ -539,7 +530,9 @@ class UiAndroidPageBackend(
             slotProvider = { id, kind -> env.slotProvider?.invoke(id, kind) as? View },
             controlProvider = { id -> env.controlProvider?.invoke(id) as? View },
             repeatCountProvider = env.repeatCountProvider,
-            theme = theme
+            theme = theme,
+            controlTag = controlTag,
+            controlDiscovered = controlDiscovered
         ).render(page)
     }
 }
