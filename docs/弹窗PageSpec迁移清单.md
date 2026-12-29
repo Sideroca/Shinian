@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|---|---|---|
 | 4 | editor/ai/AiProviderSettingsDialog.kt · `show()` | 选择 AI 厂商 | 多厂商气泡式选择 + 配置档案芯片 + 搜索 + 厂商列表 | EditText 搜索；横向滚动可点 TextView 芯片（档案/新建/取消）；动态列表卡片（TextView） | 已补（是） | 部分适合：静态外壳可迁，列表需 NativeSlot | `dialog.ai_provider`：Column[Text 标题, ActionRef 档案芯片（Repeat）, SearchField, NativeSlot 厂商列表, ActionRef 取消] | 搜索框过滤会重建列表，自动发现只在 show 后跑一次；动态列表文字作 id 不稳定，后续用显式 controlId；搜索 EditText 需保留 IME |
 | 5 | editor/ai/AiProviderSettingsDialog.kt · `show()` 档案长按 | 删除配置档案？ | 删除当前/非当前配置档案确认 | Message + 按钮（删除/取消） | 已补（是） | 适合（文案含档案名，需动态参数） | `dialog.ai_profile_delete`：Column[Text 标题, Text 动态消息, Row[ActionRef 取消, ActionRef 删除]] | 文案随档案名变化；删除后 `dlg.dismiss()` 并重开选择器，注意动作执行顺序；✅已迁 PageSpec：`dialog.ai_profile_delete` |
-| 6 | editor/ai/AiProviderSettingsDialog.kt · `show()` ＋新建 | 新建 AI 配置档案 | 输入档案名创建配置档案 | EditText 单行 + 按钮（创建/取消） | 已补（是） | 暂不适合（缺 TextField 节点） | 若迁：`dialog.ai_profile_new`：Column[Text, NativeSlot 输入框, Row[ActionRef 取消, ActionRef 创建]] | IME 弹起输入；空名回落默认名；创建后重开选择器；`setView(input)` 直接贴边，迁移要补边距 |
+| 6 | editor/ai/AiProviderSettingsDialog.kt · `show()` ＋新建 | 新建 AI 配置档案 | 输入档案名创建配置档案 | EditText 单行 + 按钮（创建/取消） | 已补（是） | 暂不适合（缺 TextField 节点） | 若迁：`dialog.ai_profile_new`：Column[Text, NativeSlot 输入框, Row[ActionRef 取消, ActionRef 创建]] | IME 弹起输入；空名回落默认名；创建后重开选择器；`setView(input)` 直接贴边，迁移要补边距；✅已迁 PageSpec：`dialog.ai_profile_new` |
 | 7 | editor/ai/AiProviderSettingsDialog.kt · `showForm()` | AI 厂商参数 | 接口地址/Key/模型/思考档位/温度/max token/系统提示词 + 测试连接/保存/取消 | 7 个 EditText（含密码、多行、数字）、模型/档位候选芯片（横向滚动）、结果 TextView、3 按钮 | 已补（是） | 暂不适合（无 TextField/密码/多行节点，IME 重） | 若迁：`dialog.ai_provider_form`：Column[Text, NativeSlot 表单, ActionRef 测试, ActionRef 取消, ActionRef 保存] | `SOFT_INPUT_ADJUST_RESIZE`；保存前校验；测试连接是后台线程回调 `activity.runOnUiThread`；滚动容器内输入框需键盘避让 |
 | 8 | editor/panel/EditorPanelController.kt · `showParamDialog()` 非 Activity 兜底 | spec.label（动态，如「字色」「段距」等参数名） | 无 Activity 上下文时的参数输入兜底 | EditText 单行 + 确定/取消 | 已补（是，仅当 `ctx as? Activity`；非 Activity 不接也不崩） | 暂不适合（标题/提示动态 + EditText） | 正常路径已被 `EditorUiKit.showCard` 覆盖；不需单独 PageSpec | 正常路径走 `showCard`（已 attachPopup）；此分支基本不触发；`ctx` 非 Activity 时不能 attach |
 | 9 | editor/ai/AiChatDialog.kt · `show()` | 拾念 AI | 笔记内 AI 聊天：标题/模型/设置、消息气泡、截图开关、输入框、发送 | EditText 多行输入；可点 TextView（模型/设置/截图/发送/插入到笔记/复制）；动态气泡列表 | 已补（是） | 部分适合：固定顶栏/输入行可迁，消息区用 NativeSlot | `dialog.ai_chat`：Column[Row[Text 标题, ActionRef 模型, ActionRef 设置], NativeSlot 消息滚动区, Row[NativeSlot 输入框, ActionRef 发送]] | attach 时消息区为空，后续新增气泡不会被自动发现；若需换肤"发送/设置"，此两处 id 稳定；键盘 `ADJUST_RESIZE`；流式回复务必保留滚动与生命周期（dismiss 取消请求） |
@@ -60,12 +60,12 @@
 |---|---|---|---|---|---|---|---|---|
 | 24 | MainActivity.kt · `onCreate()` 工具菜单 | 拾念 · 工具 | 开发者/诊断入口（物理试验页、运行监测、运行日志） | 列表（setItems） | 已接 | 适合（隐藏入口，可低优先） | `dialog.home.tools`：Column[Text, Repeat(ActionRef)] | 内部调试入口；改文案/id 影响小 |
 | 25 | MainActivity.kt · `initRepoWithRecovery()` | 数据库打不开 | 数据库损坏且快照恢复失败时的致命提示 | Message + 退出（`setCancelable(false)`） | 已接（AppCompat AlertDialog） | 适合（静态长文） | `dialog.home.db_failed`：Column[Text 标题, Text 长文, ActionRef 退出] | **不可取消**；启动期 Activity 可能未完全就绪；点退出 `finish()`；绝不能因 attach 抛异常阻断 |
-| 26 | MainActivity.kt · `askNewPage()` | 新建页面 | 输入页面名新建 | EditText（自定义标题/输入区）+ 创建/取消 | 已接 | 暂不适合（EditText） | 若迁：`dialog.home.page_new`：Column[Text, NativeSlot 输入框, Row[ActionRef 创建/取消]] | IME；页面名最多 8 字且不能重复（校验 Toast）；创建后可能切换页面 |
+| 26 | MainActivity.kt · `askNewPage()` | 新建页面 | 输入页面名新建 | EditText（自定义标题/输入区）+ 创建/取消 | 已接 | 暂不适合（EditText） | 若迁：`dialog.home.page_new`：Column[Text, NativeSlot 输入框, Row[ActionRef 创建/取消]] | IME；页面名最多 8 字且不能重复（校验 Toast）；创建后可能切换页面；✅已迁 PageSpec：`dialog.home.page_new` |
 | 27 | MainActivity.kt · `pageMenu()` | 页面「$name」 | 页面操作菜单（重命名/删除） | 列表（setItems） | 已接 | 适合（动态标题） | `dialog.home.page_menu`：Column[Text, ActionRef 重命名, ActionRef 删除] | 标题动态；删除项会再弹确认；✅已迁 PageSpec：`dialog.home.page_menu` |
-| 28 | MainActivity.kt · `pageMenu()` 重命名 | 重命名页面 | 输入新页面名 | EditText + 确定/取消 | 已接 | 暂不适合（EditText） | `dialog.home.page_rename` | 同第 26 条校验；重名失败保留弹窗？当前是确定后校验 Toast |
+| 28 | MainActivity.kt · `pageMenu()` 重命名 | 重命名页面 | 输入新页面名 | EditText + 确定/取消 | 已接 | 暂不适合（EditText） | `dialog.home.page_rename` | 同第 26 条校验；重名失败保留弹窗？当前是确定后校验 Toast；✅已迁 PageSpec：`dialog.home.page_rename` |
 | 29 | MainActivity.kt · `pageMenu()` 删除 | 删除页面「$name」？ | 删除页面确认（笔记移到其他页面） | Message + 删除/取消 | 已接 | 适合（动态文案） | `dialog.home.page_delete` | 删除后若当前页不存在要切页并刷新首页；✅已迁 PageSpec：`dialog.home.page_delete` |
-| 30 | MainActivity.kt · `openBackNotePrototype()` | 背面笔记（原型） | 背面笔记原型说明 | Message + 按钮 | 已接 | 适合（静态） | `dialog.home.back_note_proto` | 原型占位；标题含笔记名动态；低优先 |
-| 31 | MainActivity.kt · `renameFolderDialog()` | 重命名文件夹 | 输入新文件夹名 | EditText + 确定/取消 | 已接 | 暂不适合（EditText） | `dialog.home.folder_rename` | IME；长度/重名校验；文件夹名与首页卡片/页面关联 |
+| 30 | MainActivity.kt · `openBackNotePrototype()` | 背面笔记（原型） | 背面笔记原型说明 | Message + 按钮 | 已接 | 适合（静态） | `dialog.home.back_note_proto` | 原型占位；标题含笔记名动态；低优先；✅已迁 PageSpec：`dialog.home.back_note_proto` |
+| 31 | MainActivity.kt · `renameFolderDialog()` | 重命名文件夹 | 输入新文件夹名 | EditText + 确定/取消 | 已接 | 暂不适合（EditText） | `dialog.home.folder_rename` | IME；长度/重名校验；文件夹名与首页卡片/页面关联；✅已迁 PageSpec：`dialog.home.folder_rename` |
 | 32 | MainActivity.kt · `confirmDeleteNote()` | 删除「$label」？ | 删除笔记（移入回收站）确认 | Message + 删除/取消 | 已接 | 适合（动态文案） | `dialog.home.note_delete` | 移入回收站可恢复；删除后刷新首页卡片和预览 |
 | 33 | MainActivity.kt · `showTidyModeDialog()` | 选择整理方式 | 选整理算法（经典/时间线/Flow 实验） | 列表（setItems） | 已接 | 适合 | `dialog.home.tidy_mode`：Column[Text, Repeat(ActionRef)] | 选项含实验项；选择后播整理动画（延迟落位 380ms+）；✅已迁 PageSpec：`dialog.home.tidy_mode` |
 | 34 | MainActivity.kt · `askNewFolder()` | 新建文件夹 / 新建子文件夹 / 新建笔记（动态标题） | 新建文件夹或笔记，自定义标题栏带下拉切换 | EditText + 自定义标题 TextView + 下拉 PopupMenu + 创建/取消 | 已接 | 部分适合（外壳可迁，标题下拉用 NativeSlot） | `dialog.home.new_item`：Column[Row[Text 类型, ActionRef 切换], NativeSlot 输入框, Row[ActionRef 创建/取消]] | 标题栏是自定义 View + PopupMenu；输入过滤长度 16/40；按当前是否在文件夹决定默认类型；低遮罩 `dimAmount=0.15` |
@@ -107,7 +107,7 @@
 | # | 文件 · 方法 | 弹窗标题 | 用途 | 控件类型 | 可安全直接 attach | 适合 UiPageSpecDialog | 建议 PageSpec 节点 | 特殊注意 |
 |---|---|---|---|---|---|---|---|---|
 | 47 | editor/FinalEditActivity.kt · `handleInlineObjectTap()` 折叠 | 折叠：$title（无标题则为「折叠」） | 点折叠胶囊：展开内容 / 修改标题 | 列表（setItems） | 已接 | 适合（动态标题） | `dialog.note.fold_menu`：Column[Text, ActionRef 展开, ActionRef 改标题] | 标题动态；展开需回到正文排版并刷新；改标题会再弹输入框；✅已迁 PageSpec：`dialog.note.fold_menu` |
-| 48 | editor/FinalEditActivity.kt · `handleInlineObjectTap()` 改标题 | 修改折叠标题 | 改折叠胶囊标题与宽度 | EditText + 确定/取消 | 已接 | 暂不适合（EditText） | `dialog.note.fold_title` | IME；改完按文字长度重算 width 并 `notifyDocumentMutated`；撤销栈 |
+| 48 | editor/FinalEditActivity.kt · `handleInlineObjectTap()` 改标题 | 修改折叠标题 | 改折叠胶囊标题与宽度 | EditText + 确定/取消 | 已接 | 暂不适合（EditText） | `dialog.note.fold_title` | IME；改完按文字长度重算 width 并 `notifyDocumentMutated`；撤销栈；✅已迁 PageSpec：`dialog.note.fold_title` |
 | 49 | editor/FinalEditActivity.kt · `handleCustomLongTool()` | 第 X 页 / 共 Y 页 | 长按新页：删除当前整个书页（仅 1 项） | 列表（setItems 1 项）+ 取消 | 已接 | 适合（动态页码） | `dialog.note.page_menu`：Column[Text, ActionRef 删除书页, ActionRef 取消] | 仅 1 页时删除会 Toast"至少要保留一页"；页码动态 |
 
 ### C8. 通用弹窗组件 EditorUiKit（2 条，含聚合）
@@ -183,3 +183,19 @@
 | `dialog.note.fold_menu` | #47 | editor/FinalEditActivity.kt · `handleInlineObjectTap()` 折叠 | 列表 | 动态标题；展开/改标题；改标题仍走原输入弹窗 |
 
 第二批未迁移注意：`#44 FolderActivity.actDel` 是 正/中/负 三按钮（移入/直接删除/取消），`PageSpecDialogs.confirm` 仅两按钮，后续需加三按钮 helper 或单独 spec；其余复杂弹窗仍按清单保留原生。
+
+
+### 第三批迁移（2026-12-30 B118 后 / sub/dialogs-1230）
+
+> 再迁 6 个低风险输入/提示弹窗，沿用 `DialogPageSpecs.input/confirm` + `PageSpecDialogs.input/confirm` + `UiPageSpecDialog`（`tagControls=true`）；`PageSpecDialogs.input` 新增可选 `maxLength`（弹窗显示后给 InputField 设 `LengthFilter`），保持原校验 Toast 与刷新/回调行为。
+
+| pageId | 清单编号 | 文件 · 方法 | 类型 | 备注 |
+|---|---|---|---|---|
+| `dialog.ai_profile_new` | #6 | editor/ai/AiProviderSettingsDialog.kt · `show()` ＋新建 | 输入 | 空名回落“配置 N”；创建后选择并在关闭选择器后重开 |
+| `dialog.home.page_new` | #26 | MainActivity.kt · `askNewPage()` | 输入 | 校验失败 Toast“名字不行…”不变；成功后切页 + fillRows |
+| `dialog.home.page_rename` | #28 | MainActivity.kt · `pageMenu()` 重命名 | 输入 | 预填旧名；失败 Toast 后仍 buildPageBar（与原逻辑一致） |
+| `dialog.home.folder_rename` | #31 | MainActivity.kt · `renameFolderDialog()` | 输入 | 预填旧名；maxLength=16 保留 InputFilter；成功回调 onRenamed + fillRows |
+| `dialog.note.fold_title` | #48 | editor/FinalEditActivity.kt · `handleInlineObjectTap()` 改标题 | 输入 | 预填旧标题；按文字长度重算 width 并通知文档变更 |
+| `dialog.home.back_note_proto` | #30 | MainActivity.kt · `openBackNotePrototype()` | 提示 | 单按钮“知道了”，无取消；标题/正文动态含笔记名 |
+
+第三批未迁移注意：`#44 FolderActivity.actDel` 三按钮仍未迁；`#25 MainActivity.initRepoWithRecovery()`（数据库启动致命弹窗）按要求保持原生；其余复杂颜色面板/AI 表单/聊天/导入预览/多行 JSON/长文本/Scope/全屏媒体仍留原生。

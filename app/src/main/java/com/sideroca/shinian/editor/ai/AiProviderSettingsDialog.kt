@@ -132,22 +132,17 @@ object AiProviderSettingsDialog {
             ).apply { marginEnd = dp(6f) })
         }
         profileRow.addView(chipButton(activity, "＋ 新建") {
-            val input = EditText(activity).apply {
-                hint = "新档案名称，如 DeepSeek 主力"
-                setSingleLine(true)
+            com.sideroca.shinian.ui.PageSpecDialogs.input(
+                activity, "dialog.ai_profile_new", "新建 AI 配置档案",
+                hint = "新档案名称，如 DeepSeek 主力",
+                confirmLabel = "创建"
+            ) { raw ->
+                val name = raw.ifBlank { "配置 ${profilesNow.size + 1}" }
+                val id = AiSettingsStore.addProfile(activity, name, current)
+                AiSettingsStore.selectProfile(activity, id)
+                dlg.dismiss()
+                show(activity, AiSettingsStore.load(activity), onSaved)
             }
-            android.app.AlertDialog.Builder(activity)
-                .setTitle("新建 AI 配置档案")
-                .setView(input)
-                .setPositiveButton("创建") { _, _ ->
-                    val name = input.text?.toString().orEmpty().ifBlank { "配置 ${profilesNow.size + 1}" }
-                    val id = AiSettingsStore.addProfile(activity, name, current)
-                    AiSettingsStore.selectProfile(activity, id)
-                    dlg.dismiss()
-                    show(activity, AiSettingsStore.load(activity), onSaved)
-                }
-                .setNegativeButton("取消", null)
-                .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(activity, it) }
         })
         val profileScroll = HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false

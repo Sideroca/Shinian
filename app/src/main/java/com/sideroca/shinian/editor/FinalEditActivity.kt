@@ -1728,23 +1728,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                             if (s.expandFold(blockId, obj.id)) editor.notifyDocumentMutated()
                         }
                         1 -> {
-                            val input = EditText(this).apply { setText(title); hint = "折叠标题" }
-                            AlertDialog.Builder(this)
-                                .setTitle("修改折叠标题")
-                                .setView(input)
-                                .setPositiveButton("确定") { _, _ ->
-                                    val nt = input.text?.toString().orEmpty()
-                                    val b = editor.baseFontPx
-                                    val labelLen = if (nt.isNotEmpty()) nt.length else 4
-                                    val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
-                                    if (s.updateInlineObject(blockId, obj.id) {
-                                            it.copy(payload = it.payload + ("title" to nt), width = width)
-                                        }) {
-                                        editor.notifyDocumentMutated()
-                                    }
+                            PageSpecDialogs.input(
+                                this, "dialog.note.fold_title", "修改折叠标题",
+                                value = title, hint = "折叠标题"
+                            ) { raw ->
+                                val nt = raw
+                                val b = editor.baseFontPx
+                                val labelLen = if (nt.isNotEmpty()) nt.length else 4
+                                val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
+                                if (s.updateInlineObject(blockId, obj.id) {
+                                        it.copy(payload = it.payload + ("title" to nt), width = width)
+                                    }) {
+                                    editor.notifyDocumentMutated()
                                 }
-                                .setNegativeButton("取消", null)
-                                .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, it) }
+                            }
                         }
                     }
                 }

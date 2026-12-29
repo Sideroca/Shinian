@@ -1852,37 +1852,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun askNewPage() {
-        val input = EditText(this).apply {
-            hint = "页面名（可留空，最多 8 个字）"
-            isSingleLine = true
-            setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
-            setHintTextColor(Themes.color(this@MainActivity, R.attr.cSub))
-        }
-        val wrap = LinearLayout(this)
-        wrap.setPadding(dp(20f), dp(10f), dp(20f), 0)
-        wrap.addView(
-            input,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-        AlertDialog.Builder(this)
-            .setTitle("新建页面")
-            .setView(wrap)
-            .setPositiveButton("创建") { _, _ ->
-                val id = Repo.addPage(input.text.toString())
-                if (id != null && id > 0) {
-                    curPage = id
-                    Settings.setCurrentPage(id)
-                    refreshHomeAmbient()
-                    fillRows()
-                } else {
-                    Toast.makeText(this, "名字不行（重复 / 超过 8 字）", Toast.LENGTH_SHORT).show()
-                }
+        PageSpecDialogs.input(
+            this, "dialog.home.page_new", "新建页面",
+            hint = "页面名（可留空，最多 8 个字）",
+            confirmLabel = "创建"
+        ) { raw ->
+            val id = Repo.addPage(raw)
+            if (id != null && id > 0) {
+                curPage = id
+                Settings.setCurrentPage(id)
+                refreshHomeAmbient()
+                fillRows()
+            } else {
+                Toast.makeText(this, "名字不行（重复 / 超过 8 字）", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+        }
     }
 
     private fun pageMenu(p: PageEntity) {
@@ -1892,22 +1876,15 @@ class MainActivity : AppCompatActivity() {
             cancelLabel = null
         ) { which ->
             if (which == 0) {
-                val et = EditText(this).apply {
-                    setText(p.name)
-                    isSingleLine = true
-                    setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
-                }
-                AlertDialog.Builder(this)
-                    .setTitle("重命名页面")
-                    .setView(et)
-                    .setPositiveButton("确定") { _, _ ->
-                        if (!Repo.renamePage(p.id, et.text.toString())) {
-                            Toast.makeText(this, "页面名最多 8 字且不能重复", Toast.LENGTH_SHORT).show()
-                        }
-                        buildPageBar()
+                PageSpecDialogs.input(
+                    this, "dialog.home.page_rename", "重命名页面",
+                    value = p.name, confirmLabel = "确定"
+                ) { raw ->
+                    if (!Repo.renamePage(p.id, raw)) {
+                        Toast.makeText(this, "页面名最多 8 字且不能重复", Toast.LENGTH_SHORT).show()
                     }
-                    .setNegativeButton("取消", null)
-                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+                    buildPageBar()
+                }
             } else {
                 PageSpecDialogs.confirm(
                     this, "dialog.home.page_delete", "删除页面「" + p.name + "」？",
@@ -3138,15 +3115,13 @@ class MainActivity : AppCompatActivity() {
 
     /** 背面点击的默认原型占位（后续由 onNoteBackFaceClick / 背面笔记替代）。 */
     private fun openBackNotePrototype(note: Note) {
-        AlertDialog.Builder(this)
-            .setTitle("背面笔记（原型）")
-            .setMessage(
-                "《" + note.title.trim().ifEmpty { "无标题" } + "》\n\n" +
-                    "背面自由文本区域已预留。\n" +
-                    "后续可通过 onNoteBackFaceClick 打开独立的背面笔记/自由文本编辑器。"
-            )
-            .setPositiveButton("知道了", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.home.back_note_proto", "背面笔记（原型）",
+            message = "《" + note.title.trim().ifEmpty { "无标题" } + "》\n\n" +
+                "背面自由文本区域已预留。\n" +
+                "后续可通过 onNoteBackFaceClick 打开独立的背面笔记/自由文本编辑器。",
+            confirmLabel = "知道了", cancelLabel = ""
+        ) {}
     }
 
     private fun beginDragNote(view: View, note: Note, rawX: Float, rawY: Float) {
@@ -3200,35 +3175,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renameFolderDialog(oldName: String, onRenamed: (String) -> Unit = {}) {
-        val input = EditText(this).apply {
-            setText(oldName)
-            hint = "文件夹名（可留空）"
-            isSingleLine = true
-            filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(16))
-            setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
-            setHintTextColor(Themes.color(this@MainActivity, R.attr.cSub))
-        }
-        val wrap = LinearLayout(this).apply {
-            setPadding(dp(20f), dp(10f), dp(20f), 0)
-            addView(input, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("重命名文件夹")
-            .setView(wrap)
-            .setPositiveButton("确定") { _, _ ->
-                val newName = input.text.toString()
-                if (!Repo.renameFolder(oldName, newName)) {
-                    Toast.makeText(this, "文件夹名最多 16 字且不能重复", Toast.LENGTH_SHORT).show()
-                } else {
-                    onRenamed(newName)
-                    fillRows()
-                }
+        PageSpecDialogs.input(
+            this, "dialog.home.folder_rename", "重命名文件夹",
+            value = oldName, hint = "文件夹名（可留空）",
+            confirmLabel = "确定", maxLength = 16
+        ) { raw ->
+            val newName = raw
+            if (!Repo.renameFolder(oldName, newName)) {
+                Toast.makeText(this, "文件夹名最多 16 字且不能重复", Toast.LENGTH_SHORT).show()
+            } else {
+                onRenamed(newName)
+                fillRows()
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+        }
     }
 
     private fun confirmDeleteNote(n: Note, restore: View? = null) {

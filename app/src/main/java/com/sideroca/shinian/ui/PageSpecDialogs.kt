@@ -88,6 +88,7 @@ object PageSpecDialogs {
         confirmLabel: String = "确定",
         cancelLabel: String = "取消",
         message: String = "",
+        maxLength: Int? = null,
         onConfirm: (String) -> Unit
     ): Dialog {
         var dlg: Dialog? = null
@@ -108,6 +109,12 @@ object PageSpecDialogs {
             actions,
             tagControls = true
         )
+        if (maxLength != null && maxLength > 0) {
+            try {
+                UiPageSpecDialog.inputView(dlg, "$pageId.input")?.filters =
+                    arrayOf(android.text.InputFilter.LengthFilter(maxLength))
+            } catch (_: Throwable) {}
+        }
         return dlg
     }
 }

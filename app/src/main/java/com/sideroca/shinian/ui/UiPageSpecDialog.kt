@@ -59,10 +59,10 @@ object UiPageSpecDialog {
         return dlg
     }
 
-    /** 按 InputField 的 controlId 从弹窗视图树取当前输入文本；找不到时回退 fallback。 */
-    fun inputText(dialog: Dialog?, controlId: String, fallback: String = ""): String {
+    /** 按 InputField 的 controlId 从弹窗视图树取输入框；找不到时返回 null。 */
+    fun inputView(dialog: Dialog?, controlId: String): android.widget.EditText? {
         try {
-            val root = dialog?.window?.decorView as? ViewGroup ?: return fallback
+            val root = dialog?.window?.decorView as? ViewGroup ?: return null
             fun find(v: android.view.View): android.widget.EditText? {
                 if (v is android.widget.EditText && UiControlTags.idOf(v) == controlId) return v
                 if (v is ViewGroup) {
@@ -72,9 +72,13 @@ object UiPageSpecDialog {
                 }
                 return null
             }
-            return find(root)?.text?.toString() ?: fallback
+            return find(root)
         } catch (_: Throwable) {
-            return fallback
+            return null
         }
     }
+
+    /** 按 InputField 的 controlId 从弹窗视图树取当前输入文本；找不到时回退 fallback。 */
+    fun inputText(dialog: Dialog?, controlId: String, fallback: String = ""): String =
+        inputView(dialog, controlId)?.text?.toString() ?: fallback
 }
