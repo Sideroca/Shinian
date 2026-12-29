@@ -1,7 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-29 B59）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B60）
 
-> 仓库 `/workspace/Shinian`；**B59 / 2.6.22，versionCode 224**；HEAD `66b7048`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B59.apk`（27,429,018 bytes，MD5 `2a62a552c2ddbfa9d399357d7573ff68`，versionCode 224 / 2.6.22-B59）。
+> 仓库 `/workspace/Shinian`；**B60 / 2.6.23，versionCode 225**；HEAD `4e06532`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B60.apk`（27,513,829 bytes，MD5 `b6b617cdea90a8dd5f69fb92808544a7`，versionCode 225 / 2.6.23-B60）。
+> B60 = UI 自由化第一阶段可测试版：新入口「外观 → UI 自由化 · 首页试点编辑器（换图/命中区/拆掉）」，首页/笔记/外观页控件登记 + 命中旁路 + 模板 PNG/A、pack ZIP+JSON/B、AI 目录/C 基础 + 表面 + 旧 ThemeMix 迁移 + 撤销备份。
 > **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
 > `http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 > （RikkaHub 8080 的 `/api/files/path/...`，不受 20MiB 上传限制；前提是 8080 Web 服务开启、工作区 uuid 不变）。
