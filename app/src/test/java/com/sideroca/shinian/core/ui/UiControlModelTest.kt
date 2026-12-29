@@ -203,6 +203,24 @@ class UiControlModelTest {
     }
 
     @Test
+    fun pageSpecCatalogExtractsActionAndControlRefs() {
+        val page = UiPageSpec(
+            "look",
+            root = UiNode.Column(children = listOf(
+                UiNode.Section(title = "s", children = listOf(
+                    UiNode.ActionRef(label = "主题", actionId = "look.theme", controlId = "look.entry.theme"),
+                    UiNode.Slider(label = "字号", actionId = "look.font_size", controlId = "look.entry.size")
+                ))
+            ))
+        )
+        val list = UiPageSpecCatalog.descriptors("look", page)
+        assertEquals(2, list.size)
+        assertEquals("look.entry.theme", list[0].controlId)
+        assertEquals("look.theme", list[0].actionId)
+        assertEquals("look.entry.size", list[1].controlId)
+    }
+
+    @Test
     fun xitingPaletteCodecParsesSlotsShapeEffectsDerivedAndMapsToThemeTokens() {
         val json = """
             {"palettes":[

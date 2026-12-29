@@ -161,6 +161,10 @@ object UiControlRuntime {
     fun descriptors(page: String): List<UiControlDescriptor> = when (page) {
         HOME_PAGE -> homeDescriptors()
         NOTE_PAGE -> noteDescriptors()
+        LOOK_PAGE -> com.sideroca.shinian.core.ui.UiPageSpecCatalog.descriptors(page, SettingsPageSpec.default())
+        "lab" -> com.sideroca.shinian.core.ui.UiPageSpecCatalog.descriptors(page, LabPageSpec.default())
+        "custom_home" -> com.sideroca.shinian.core.ui.UiPageSpecCatalog.descriptors(page, CustomHomePageSpec.default())
+        "theme_mix" -> com.sideroca.shinian.core.ui.UiPageSpecCatalog.descriptors(page, ThemeMixPageSpec.default())
         else -> emptyList()
     }
 
