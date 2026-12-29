@@ -16,6 +16,7 @@ import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.ui.UiActionRegistry
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
+import com.sideroca.shinian.core.ui.UiPageSpecTree
 import com.sideroca.shinian.core.ui.UiPageValidator
 import com.sideroca.shinian.core.ui.UiTabSpec
 import org.json.JSONObject
@@ -30,6 +31,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
     private lateinit var previewHost: LinearLayout
     private var previewVisible = false
     private var previewBuilt = false
+    private val collapsedPaths = mutableSetOf<String>()
 
     private fun pageName(page: String): String = when (page) {
         "look" -> "设置页"
@@ -151,7 +153,8 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         if (children.isEmpty()) {
             treeHost.addView(hint("页面树为空"))
         } else {
-            children.forEachIndexed { i, node -> treeHost.addView(nodeRow(node, i, children.size)) }
+            treeHost.addView(hint("点节点前箭头展开子节点；↑↓重排；删可删除该节点（会先确认）。"))
+            renderLevel(children, emptyList(), 0)
         }
         if (previewVisible) {
             treeHost.addView(hint("布局预览（占位，不执行动作）："))
@@ -182,67 +185,150 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun nodeRow(node: UiNode, index: Int, total: Int): LinearLayout {
-        val title = when (node) {
-            is UiNode.Section -> "Section · ${node.title}  (${node.children.size} 项)"
-            is UiNode.Tabs -> "Tabs · ${node.tabs.size} 个标签页"
-            is UiNode.ActionRef -> "ActionRef · ${node.label}"
-            is UiNode.NativeSlot -> "NativeSlot · ${node.slotId}"
-            is UiNode.Slider -> "Slider · ${node.label}"
-            is UiNode.Switch -> "Switch · ${node.label}"
-            is UiNode.Text -> "Text · ${node.text.take(20)}"
-            is UiNode.Grid -> "Grid · ${node.columns} 列 / ${node.children.size} 项"
-            is UiNode.Row -> "Row · ${node.children.size} 项"
-            is UiNode.Card -> "Card · ${node.title}"
-            is UiNode.Repeat -> "Repeat · ${node.templateId} × ${node.count}"
-            is UiNode.Condition -> "Condition · ${node.actionId.ifBlank { "?" }}"
-            is UiNode.SearchField -> "SearchField · ${node.hint}"
-            is UiNode.InputField -> "InputField · ${node.label.ifBlank { node.id }}"
-            is UiNode.ChoiceList -> "ChoiceList · ${node.label.ifBlank { node.id }}（${node.items.size} 项）"
-            is UiNode.Stack -> "Stack · ${node.children.size} 项"
-            is UiNode.Free -> "Free · ${node.children.size} 项"
-            is UiNode.Styled -> "Styled · ${node.children.size} 项"
-            is UiNode.ControlRef -> "ControlRef · ${node.controlId}"
-            is UiNode.Column -> "Column · ${node.children.size} 项"
-            is UiNode.Spacer -> "Spacer"
-            is UiNode.Divider -> "Divider"
-            is UiNode.Unknown -> "未知节点 · ${node.type}"
+    private fun renderLevel(list: List<UiNode>, parentPath: List<Int>, depth: Int) {
+        list.forEachIndexed { i, node ->
+            renderNode(node, parentPath + i, depth)
         }
+    }
+
+    private fun renderNode(node: UiNode, path: List<Int>, depth: Int) {
+        val children = UiPageSpecTree.children(node)
+        val key = path.joinToString(".")
+        val expanded = children != null && children.isNotEmpty() && key !in collapsedPaths
+        val siblings = siblingCount(path)
+        val index = path.lastOrNull() ?: -1
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
+            setPadding(dp(4f + depth * 12f), dp(5f), dp(4f), dp(5f))
         }
         row.addView(TextView(this).apply {
-            text = title
-            textSize = 13f
+            text = nodeTitle(node)
+            textSize = if (depth == 0) 13f else 12f
             setTextColor(Themes.color(this@UiPageSpecEditorActivity, R.attr.cInk))
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (children != null && children.isNotEmpty()) {
+            row.addView(small(if (expanded) "▾" else "▸") {
+                if (expanded) collapsedPaths.add(key) else collapsedPaths.remove(key)
+                rebuild()
+            })
+        }
         row.addView(small("↑") {
             if (index > 0) {
-                val list = rootChildren().toMutableList()
-                val t = list[index - 1]; list[index - 1] = list[index]; list[index] = t
-                setRootChildren(list)
-                rebuild()
+                if (movePath(path, -1)) rebuild()
             }
         })
         row.addView(small("↓") {
-            val list = rootChildren().toMutableList()
-            if (index < total - 1) {
-                val t = list[index + 1]; list[index + 1] = list[index]; list[index] = t
-                setRootChildren(list)
-                rebuild()
+            if (index in 0 until siblings - 1) {
+                if (movePath(path, 1)) rebuild()
             }
         })
         if (node is UiNode.Section) {
             row.addView(small(if (node.defaultOpen) "折叠" else "展开") {
-                val list = rootChildren().toMutableList()
-                list[index] = node.copy(collapsible = true, defaultOpen = !node.defaultOpen)
-                setRootChildren(list)
-                rebuild()
+                if (updatePath(path) { n -> (n as UiNode.Section).copy(collapsible = true, defaultOpen = !node.defaultOpen) }) {
+                    rebuild()
+                }
             })
         }
-        return row
+        row.addView(small("删") {
+            PageSpecDialogs.confirm(
+                this, "dialog.pagespec.node_delete", "删除节点？",
+                message = nodeTitle(node), confirmLabel = "删除", danger = true
+            ) {
+                if (deletePath(path)) rebuild()
+            }
+        })
+        treeHost.addView(row)
+        if (children != null && expanded) {
+            renderLevel(children, path, depth + 1)
+        }
+    }
+
+    private fun nodeTitle(node: UiNode): String = when (node) {
+        is UiNode.Section -> "Section · ${node.title} (${node.children.size} 项)"
+        is UiNode.Tabs -> "Tabs · ${node.tabs.size} 个标签页"
+        is UiNode.ActionRef -> "ActionRef · ${node.label}"
+        is UiNode.NativeSlot -> "NativeSlot · ${node.slotId}"
+        is UiNode.Slider -> "Slider · ${node.label}"
+        is UiNode.Switch -> "Switch · ${node.label}"
+        is UiNode.Text -> "Text · ${node.text.take(20)}"
+        is UiNode.Grid -> "Grid · ${node.columns} 列 / ${node.children.size} 项"
+        is UiNode.Row -> "Row · ${node.children.size} 项"
+        is UiNode.Card -> "Card · ${node.title}"
+        is UiNode.Repeat -> "Repeat · ${node.templateId} × ${node.count}"
+        is UiNode.Condition -> "Condition · ${node.actionId.ifBlank { "?" }}"
+        is UiNode.SearchField -> "SearchField · ${node.hint}"
+        is UiNode.InputField -> "InputField · ${node.label.ifBlank { node.id }}"
+        is UiNode.ChoiceList -> "ChoiceList · ${node.label.ifBlank { node.id }}（${node.items.size} 项）"
+        is UiNode.Stack -> "Stack · ${node.children.size} 项"
+        is UiNode.Free -> "Free · ${node.children.size} 项"
+        is UiNode.Styled -> "Styled · ${node.children.size} 项"
+        is UiNode.ControlRef -> "ControlRef · ${node.controlId}"
+        is UiNode.Column -> "Column · ${node.children.size} 项"
+        is UiNode.Spacer -> "Spacer"
+        is UiNode.Divider -> "Divider"
+        is UiNode.Unknown -> "未知节点 · ${node.type}"
+    }
+
+    private fun nodeAtPath(path: List<Int>): UiNode? {
+        if (path.isEmpty()) return spec.root
+        val first = rootChildren().getOrNull(path[0]) ?: return null
+        if (path.size == 1) return first
+        return UiPageSpecTree.nodeAt(first, path.drop(1))
+    }
+
+    private fun siblingCount(path: List<Int>): Int {
+        if (path.size <= 1) return rootChildren().size
+        val parent = nodeAtPath(path.dropLast(1)) ?: return 0
+        return UiPageSpecTree.children(parent)?.size ?: 0
+    }
+
+    private fun updatePath(path: List<Int>, transform: (UiNode) -> UiNode): Boolean {
+        if (path.isEmpty()) return false
+        if (spec.root is UiNode.Column) {
+            val next = UiPageSpecTree.updateAt(spec.root, path, transform) ?: return false
+            spec = spec.copy(root = next)
+            return true
+        }
+        if (path.size != 1) return false
+        val list = rootChildren().toMutableList()
+        val idx = path[0]
+        if (idx !in list.indices) return false
+        list[idx] = transform(list[idx])
+        setRootChildren(list)
+        return true
+    }
+
+    private fun movePath(path: List<Int>, delta: Int): Boolean {
+        if (path.isEmpty()) return false
+        if (spec.root is UiNode.Column) {
+            val next = UiPageSpecTree.moveChild(spec.root, path.dropLast(1), path.last(), delta) ?: return false
+            spec = spec.copy(root = next)
+            return true
+        }
+        if (path.size != 1) return false
+        val list = rootChildren().toMutableList()
+        val idx = path[0]
+        val to = idx + delta
+        if (idx !in list.indices || to !in list.indices) return false
+        val t = list[idx]; list[idx] = list[to]; list[to] = t
+        setRootChildren(list)
+        return true
+    }
+
+    private fun deletePath(path: List<Int>): Boolean {
+        if (path.isEmpty()) return false
+        if (spec.root is UiNode.Column) {
+            val next = UiPageSpecTree.removeChild(spec.root, path.dropLast(1), path.last()) ?: return false
+            spec = spec.copy(root = next)
+            return true
+        }
+        if (path.size != 1) return false
+        val list = rootChildren().toMutableList()
+        if (path[0] !in list.indices) return false
+        list.removeAt(path[0])
+        setRootChildren(list)
+        return true
     }
 
     private fun convertRootToTabs() {
