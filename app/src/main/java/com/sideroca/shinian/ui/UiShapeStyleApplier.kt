@@ -40,7 +40,26 @@ object UiShapeStyleApplier {
         style.visible?.let { view.visibility = if (it) View.VISIBLE else View.GONE }
         style.alpha?.let { view.alpha = it.coerceIn(0f, 1f) }
         val density = view.resources.displayMetrics.density
-        buildBackground(style, density)?.let { view.background = it }
+        var imageApplied = false
+        if (style.imagePath.isNotBlank()) {
+            try {
+                val f = java.io.File(style.imagePath).let {
+                    if (it.isAbsolute) it else java.io.File(view.context.filesDir, style.imagePath)
+                }
+                if (f.exists() && f.length() > 0) {
+                    val ext = f.extension.lowercase()
+                    if (ext == "gif" || ext == "webp" || ext == "apng") {
+                        UiMediaSkin.decode(f, view)?.let { view.background = it; imageApplied = true }
+                    } else {
+                        android.graphics.BitmapFactory.decodeFile(f.absolutePath)?.let {
+                            view.background = UiAssetDrawable(it, style.imageFit)
+                            imageApplied = true
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+        if (!imageApplied) buildBackground(style, density)?.let { view.background = it }
         style.elevationDp?.let { view.elevation = it * density }
         if (applyPadding) {
             val h = style.paddingHorizontalDp ?: style.paddingDp

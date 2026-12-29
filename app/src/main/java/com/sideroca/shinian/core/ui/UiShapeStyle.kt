@@ -9,6 +9,9 @@ import org.json.JSONObject
  */
 data class UiShapeStyle(
     val fillColor: Int? = null,
+    /** 背景图片（相对 filesDir 或绝对路径；支持静态 PNG/JPG/WebP 与动态 GIF/WebP） */
+    val imagePath: String = "",
+    val imageFit: UiImageFit = UiImageFit.FIT_CENTER,
     val gradientStartColor: Int? = null,
     val gradientEndColor: Int? = null,
     /** 0=上→下，90=左→右，180=下→上，270=右→左；对角按最近方向映射 */
@@ -27,6 +30,10 @@ data class UiShapeStyle(
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         fillColor?.let { put("fillColor", String.format("#%08X", it)) }
+        if (imagePath.isNotBlank()) {
+            put("imagePath", imagePath)
+            put("imageFit", imageFit.name)
+        }
         gradientStartColor?.let { put("gradientStartColor", String.format("#%08X", it)) }
         gradientEndColor?.let { put("gradientEndColor", String.format("#%08X", it)) }
         if (gradientStartColor != null || gradientEndColor != null) put("gradientAngleDeg", gradientAngleDeg.toDouble())
@@ -54,6 +61,8 @@ data class UiShapeStyle(
             }
             return UiShapeStyle(
                 fillColor = parseColor("fillColor"),
+                imagePath = o.optString("imagePath", ""),
+                imageFit = runCatching { UiImageFit.valueOf(o.optString("imageFit", "FIT_CENTER")) }.getOrDefault(UiImageFit.FIT_CENTER),
                 gradientStartColor = parseColor("gradientStartColor"),
                 gradientEndColor = parseColor("gradientEndColor"),
                 gradientAngleDeg = o.optDouble("gradientAngleDeg", 0.0).toFloat(),

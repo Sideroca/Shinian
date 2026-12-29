@@ -260,6 +260,8 @@ class UiControlModelTest {
     fun shapeStyleStyledNodeRoundTrips() {
         val style = UiShapeStyle(
             fillColor = 0xCCF7F3E8.toInt(),
+            imagePath = "images/card_bg.png",
+            imageFit = UiImageFit.FIT_CENTER,
             gradientStartColor = 0xFF33454F.toInt(), gradientEndColor = 0xFF5AA4AE.toInt(),
             gradientAngleDeg = 90f, cornerRadiusDp = 14f,
             cornerRadiiDp = listOf(4f, 8f, 8f, 4f),
@@ -271,6 +273,8 @@ class UiControlModelTest {
         val page = UiPageSpec("p", root = node)
         val copy = UiPageSpec.fromJson(page.toJson()).root as UiNode.Styled
         val s = copy.shapeStyle!!
+        assertEquals("images/card_bg.png", s.imagePath)
+        assertEquals(UiImageFit.FIT_CENTER, s.imageFit)
         assertEquals(14f, s.cornerRadiusDp)
         assertEquals(listOf(4f, 8f, 8f, 4f), s.cornerRadiiDp)
         assertEquals(0xFF33454F.toInt(), s.gradientStartColor)

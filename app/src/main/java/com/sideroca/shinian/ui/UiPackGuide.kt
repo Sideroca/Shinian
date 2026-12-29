@@ -59,7 +59,7 @@ object UiPackGuide {
         sb.appendLine("三、页面层级 pages（AI 可不打包重排 UI 层级）")
         sb.appendLine("- 节点类型：Column/Row/Grid/Card/Section/Tabs/Text/Slider/Switch/SearchField/Condition/Stack/Free/ActionRef/ControlRef/NativeSlot/Repeat/Spacer/Divider")
         sb.appendLine("- Text/ActionRef 可带 textStyle：fontFamily/fontSizeSp/fontWeight/italic/skewXDeg/textColor/letterSpacing/lineSpacingMult/lineSpacingAddDp/gravity/maxLines/ellipsize")
-        sb.appendLine("- Styled 外壳节点可包任意子树并加 shapeStyle：fillColor/gradientStartColor/gradientEndColor/gradientAngleDeg/cornerRadiusDp/cornerRadiiDp/strokeColor/strokeWidthDp/elevationDp/paddingDp/paddingHorizontalDp/paddingVerticalDp/alpha/visible")
+        sb.appendLine("- Styled 外壳节点可包任意子树并加 shapeStyle：fillColor/imagePath/imageFit/gradientStartColor/gradientEndColor/gradientAngleDeg/cornerRadiusDp/cornerRadiiDp/strokeColor/strokeWidthDp/elevationDp/paddingDp/paddingHorizontalDp/paddingVerticalDp/alpha/visible")
         sb.appendLine("- Styled 还可写布局约束：weight（在 Column/Row/Grid 父容器中占权重）、widthDp、heightDp；在 Stack/Free 父容器中可用 xDp/yDp 绝对定位，或用 anchorX/anchorY 百分比锚点（0=左/上，0.5=居中，1=右/下）")
         sb.appendLine("- Styled 可写 videoPath/videoLoop/videoMuted：PageSpec 内用 TextureView+MediaPlayer 播放短循环视频背景（静音默认；非硬限制，文件过大/过多会卡；生命周期离开页面释放）")
         sb.appendLine("- Styled 可写 spriteSheet：{image,columns,rows,frameCount,fps,loop,startFrame,endFrame}，作为节点背景逐帧动画播放")

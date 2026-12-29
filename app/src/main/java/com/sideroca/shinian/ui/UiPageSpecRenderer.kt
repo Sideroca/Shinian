@@ -321,43 +321,7 @@ class UiPageSpecRenderer(
     }
 
     private fun applyShapeStyle(view: View, style: UiShapeStyle?) {
-        if (style == null) return
-        style.visible?.let { view.visibility = if (it) View.VISIBLE else View.GONE }
-        style.alpha?.let { view.alpha = it.coerceIn(0f, 1f) }
-        val hasBg = style.fillColor != null ||
-            (style.gradientStartColor != null && style.gradientEndColor != null) ||
-            style.cornerRadiusDp != null || style.cornerRadiiDp != null ||
-            style.strokeColor != null || (style.strokeWidthDp ?: 0f) > 0f
-        if (hasBg) {
-            val d = GradientDrawable()
-            val gs = style.gradientStartColor
-            val ge = style.gradientEndColor
-            if (gs != null && ge != null) {
-                d.orientation = gradientOrientation(style.gradientAngleDeg)
-                d.colors = intArrayOf(gs, ge)
-            } else {
-                d.setColor(style.fillColor ?: Color.TRANSPARENT)
-            }
-            val radii = style.cornerRadiiDp
-            if (radii != null && radii.size == 4) {
-                val r = radii.map { dp(it).toFloat() }
-                d.cornerRadii = floatArrayOf(r[0], r[0], r[1], r[1], r[2], r[2], r[3], r[3])
-            } else {
-                style.cornerRadiusDp?.let { d.cornerRadius = dp(it).toFloat() }
-            }
-            style.strokeWidthDp?.let { sw ->
-                d.setStroke(dp(sw), style.strokeColor ?: Color.TRANSPARENT)
-            } ?: style.strokeColor?.let { sc ->
-                d.setStroke(dp(1f), sc)
-            }
-            view.background = d
-        }
-        style.elevationDp?.let { view.elevation = dp(it).toFloat() }
-        val h = style.paddingHorizontalDp ?: style.paddingDp
-        val v = style.paddingVerticalDp ?: style.paddingDp
-        if (h != null || v != null) {
-            view.setPadding(dp(h ?: 0f), dp(v ?: 0f), dp(h ?: 0f), dp(v ?: 0f))
-        }
+        UiShapeStyleApplier.apply(view, style)
     }
 
     private fun gradientOrientation(deg: Float): GradientDrawable.Orientation {
