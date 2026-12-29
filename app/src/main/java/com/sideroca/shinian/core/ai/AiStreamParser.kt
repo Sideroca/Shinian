@@ -20,11 +20,24 @@ class AiStreamParser {
     private val whole = StringBuilder()
     private var newlinePending = false
     private var sawStructured = false
+    private data class ToolAcc(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
+    private val toolAcc = LinkedHashMap<Int, ToolAcc>()
 
     var sawDone: Boolean = false
         private set
     var lastUsage: AiUsage? = null
         private set
+
+    fun finalToolCalls(): List<AiToolCall> =
+        toolAcc.entries.sortedBy { it.key }.mapNotNull { (idx, a) ->
+            val name = a.name.trim()
+            if (name.isEmpty()) return@mapNotNull null
+            AiToolCall(
+                id = a.id.ifBlank { "call_${idx + 1}" },
+                name = name,
+                arguments = a.args.toString().ifBlank { "{}" }
+            )
+        }
 
     /** 喂入一行原始响应文本；返回该行解析出的文本增量（可能为空串）。 */
     fun feedLine(rawLine: String): String {
@@ -51,7 +64,13 @@ class AiStreamParser {
         }
         if (data.isEmpty()) return ""
         parseUsageFromData(data)?.let { lastUsage = it }
+        parseToolCallsFromJson(data)
         return parseDelta(data)
+    }
+
+    private fun parseToolCallsFromJson(raw: String) {
+        val root = AiJson.obj(try { AiJson.parse(raw) } catch (_: Exception) { null }) ?: return
+        synchronized(toolAcc) { accumulateToolCalls(root, toolAcc) }
     }
 
     /** 读到 EOF 后调用：若整个响应都没有结构化行，则按整包 JSON 解析并返回全文。 */
@@ -60,6 +79,7 @@ class AiStreamParser {
         val raw = whole.toString()
         if (raw.isBlank()) return ""
         parseUsageFromData(raw)?.let { lastUsage = it }
+        parseToolCallsFromJson(raw)
         return parseFull(raw)
     }
 
@@ -83,6 +103,29 @@ class AiStreamParser {
                 null
             }) ?: return ""
             return extractText(root, preferDelta = false)
+        }
+
+        private fun accumulateToolCalls(root: Map<String, Any?>, acc: LinkedHashMap<Int, ToolAcc>) {
+            val choices = AiJson.arr(root["choices"]) ?: return
+            if (choices.isEmpty()) return
+            val c0 = AiJson.obj(choices[0]) ?: return
+            val holders = listOf(AiJson.obj(c0["delta"]), AiJson.obj(c0["message"]))
+            for (h in holders) {
+                val tcs = AiJson.arr(h?.get("tool_calls")) ?: continue
+                for ((i, item) in tcs.withIndex()) {
+                    val o = AiJson.obj(item) ?: continue
+                    val idx = AiJson.int(o, "index") ?: i
+                    val cur = acc.getOrPut(idx) { ToolAcc() }
+                    AiJson.str(o, "id")?.takeIf { it.isNotBlank() }?.let { cur.id = it }
+                    val fn = AiJson.obj(o["function"])
+                    AiJson.str(fn, "name")?.takeIf { it.isNotBlank() }?.let { cur.name = it }
+                    val argsPart = fn?.get("arguments")
+                    when (argsPart) {
+                        is String -> cur.args.append(argsPart)
+                        is Map<*, *>, is List<*> -> cur.args.append(AiJson.stringify(argsPart))
+                    }
+                }
+            }
         }
 
         fun parseUsageFromData(data: String): AiUsage? {

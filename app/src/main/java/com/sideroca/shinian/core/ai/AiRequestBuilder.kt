@@ -1,9 +1,21 @@
 package com.sideroca.shinian.core.ai
 
-/** 对话消息（OpenAI chat 格式）。 */
+/** OpenAI 兼容 tool_calls 单项。 */
+data class AiToolCall(
+    val id: String,
+    val name: String,
+    val arguments: String
+)
+
+/** 对话消息（OpenAI chat 格式，支持 assistant tool_calls 与 tool 结果消息）。 */
 data class AiMessage(
     val role: String,
-    val content: String
+    val content: String,
+    val toolCalls: List<AiToolCall> = emptyList(),
+    val toolCallId: String? = null,
+    val name: String? = null,
+    /** 多模态图片 data URL（data:image/jpeg;base64,...）；仅 user 消息使用。 */
+    val images: List<String> = emptyList()
 )
 
 /**
@@ -73,7 +85,8 @@ object AiRequestBuilder {
         tier: RequestTier = RequestTier.FULL,
         includeStreamOptions: Boolean = true,
         streamUsagePolicy: StreamUsagePolicy? = null,
-        maxTokensOverride: Int? = null
+        maxTokensOverride: Int? = null,
+        tools: List<Map<String, Any?>>? = null
     ): BuiltAiRequest = buildInternal(
         config = config,
         messages = messages,
@@ -82,7 +95,8 @@ object AiRequestBuilder {
         includeStreamOptions = includeStreamOptions,
         streamUsagePolicy = streamUsagePolicy,
         maxTokens = maxTokensOverride ?: config.maxTokens,
-        useSystemPrompt = true
+        useSystemPrompt = true,
+        tools = tools
     )
 
     /** 连接测试用：非流式、8 token 上限、只发一条 "hi"。 */
@@ -94,7 +108,8 @@ object AiRequestBuilder {
         includeStreamOptions = false,
         streamUsagePolicy = null,
         maxTokens = 8,
-        useSystemPrompt = false
+        useSystemPrompt = false,
+        tools = null
     )
 
     /** 400 后下一档退让；MINIMAL 后返回 null（不再重试）。 */
@@ -123,7 +138,8 @@ object AiRequestBuilder {
         includeStreamOptions: Boolean,
         streamUsagePolicy: StreamUsagePolicy?,
         maxTokens: Int,
-        useSystemPrompt: Boolean
+        useSystemPrompt: Boolean,
+        tools: List<Map<String, Any?>>? = null
     ): BuiltAiRequest {
         val url = config.chatCompletionsUrl()
         val isMt = config.isQwenMt()
@@ -181,10 +197,42 @@ object AiRequestBuilder {
             if (useSystemPrompt && config.systemPrompt.isNotBlank() && !hasSystemMessage) {
                 msgList.add(linkedMapOf("role" to "system", "content" to config.systemPrompt))
             }
-            messages.forEach {
-                msgList.add(linkedMapOf("role" to it.role, "content" to it.content))
+            messages.forEach { m ->
+                val o = linkedMapOf<String, Any?>("role" to m.role)
+                if (m.role == "tool") {
+                    o["content"] = m.content
+                    if (!m.toolCallId.isNullOrBlank()) o["tool_call_id"] = m.toolCallId
+                    if (!m.name.isNullOrBlank()) o["name"] = m.name
+                } else if (m.role == "assistant" && m.toolCalls.isNotEmpty()) {
+                    if (m.content.isNotEmpty()) o["content"] = m.content
+                    o["tool_calls"] = m.toolCalls.map { tc ->
+                        linkedMapOf(
+                            "id" to tc.id,
+                            "type" to "function",
+                            "function" to linkedMapOf("name" to tc.name, "arguments" to tc.arguments)
+                        )
+                    }
+                } else if (m.role == "user" && m.images.isNotEmpty()) {
+                    val parts = ArrayList<Map<String, Any?>>()
+                    if (m.content.isNotBlank()) parts.add(mapOf("type" to "text", "text" to m.content))
+                    for (img in m.images) {
+                        parts.add(
+                            mapOf(
+                                "type" to "image_url",
+                                "image_url" to mapOf("url" to img)
+                            )
+                        )
+                    }
+                    o["content"] = parts
+                } else {
+                    o["content"] = m.content
+                }
+                msgList.add(o)
             }
             body["messages"] = msgList
+            if (!tools.isNullOrEmpty() && tier != RequestTier.MINIMAL) {
+                body["tools"] = tools
+            }
         }
 
         return BuiltAiRequest(

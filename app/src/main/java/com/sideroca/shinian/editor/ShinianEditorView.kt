@@ -124,6 +124,7 @@ class ShinianEditorView @JvmOverloads constructor(
     private var previewLayoutScheduled = false
     private var appearStartMs = 0L
     private var previewMediaId: BlockId? = null
+    private var autoPaging = false
     private val previewMediaPlacements = HashMap<BlockId, MediaPlacement>()
     private var previewPage: PageLayoutResult? = null
     private var previewLayoutAtMs = 0L
@@ -432,6 +433,31 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     /** 取当前所有媒体的视图坐标规格（含编辑器自身 padding；外层 ScrollView 滚动自动一起走）。 */
+    /** 当前文字选区在编辑器 View 本地坐标中的包围矩形（用于燃烧/黑洞吞噬选区删除动画）。 */
+    fun selectionRectInView(): android.graphics.RectF? {
+        val p = buildPageIfNeeded() ?: return null
+        val s = editorSession ?: return null
+        val ranges = s.selectedTextRanges()
+        if (ranges.isEmpty()) return null
+        var l = Float.MAX_VALUE; var t = Float.MAX_VALUE
+        var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
+        for (st in p.streams) for (line in st.lines) {
+            val hit = ranges.any { rg ->
+                rg.blockId == line.blockId && rg.start < line.endOffset && rg.end > line.startOffset
+            }
+            if (!hit) continue
+            if (line.x0 < l) l = line.x0
+            if (line.x1 > r) r = line.x1
+            if (line.y < t) t = line.y
+            if (line.bottom > b) b = line.bottom
+        }
+        if (l >= r || t >= b) return null
+        return android.graphics.RectF(
+            paddingLeft + l, paddingTop + t,
+            paddingLeft + r, paddingTop + b
+        )
+    }
+
     fun mediaOverlaySpecs(): List<MediaOverlaySpec> {
         val p = buildPageIfNeeded() ?: return emptyList()
         val s = editorSession ?: return emptyList()
@@ -551,6 +577,23 @@ class ShinianEditorView @JvmOverloads constructor(
             }
         }
         return insertionY()
+    }
+
+    fun viewportHeightPx(): Float {
+        val sc = parent as? ScrollView
+        return (sc?.height ?: height).toFloat().coerceAtLeast(1f)
+    }
+
+    /** 当前页内容底部（文字/媒体最大 y）。 */
+    fun currentPageContentBottom(): Float {
+        val p = buildPageIfNeeded() ?: return 0f
+        var bottom = 0f
+        for (st in p.streams) for (l in st.lines) if (l.bottom > bottom) bottom = l.bottom
+        for (m in p.media) {
+            val b = m.placement.y + m.placement.height
+            if (b > bottom) bottom = b
+        }
+        return bottom
     }
 
     fun contentWidthForMedia(): Float = contentWidthPx()
@@ -1175,6 +1218,23 @@ class ShinianEditorView @JvmOverloads constructor(
 
     private fun afterDocumentChanged() {
         val s = editorSession ?: return
+        // 自动跨页：段落/文字超过当前页高度时，按越界行拆到下一页（媒体插入另在 FinalEditActivity 里触发）
+        if (!autoPaging) {
+            autoPaging = true
+            try {
+                val cfg = configFor(contentWidthPx())
+                var guard = 0
+                while (guard++ < 4) {
+                    val h = viewportHeightPx()
+                    if (h <= 1f) break
+                    val np = s.splitOverflowToNextPage(h, cfg, measurer) ?: break
+                    invalidatePageCache()
+                }
+            } catch (_: Throwable) {
+            } finally {
+                autoPaging = false
+            }
+        }
         invalidatePageCache()
         resetBlink()
         requestLayout()

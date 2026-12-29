@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -25,6 +26,7 @@ import com.sideroca.shinian.R
 import com.sideroca.shinian.core.ai.AiHttpClient
 import com.sideroca.shinian.core.ai.AiMessage
 import com.sideroca.shinian.core.ai.AiProviderConfig
+import com.sideroca.shinian.core.ai.AiToolCall
 import com.sideroca.shinian.core.ai.ProviderPresets
 import com.sideroca.shinian.editor.ui.EditorUiKit
 
@@ -38,7 +40,13 @@ import com.sideroca.shinian.editor.ui.EditorUiKit
 class AiChatDialog(
     private val activity: Activity,
     private val noteContextProvider: () -> String,
-    private val onInsertReply: (String) -> Unit
+    private val onInsertReply: (String) -> Unit,
+    /** 当前选中内容（供 AI 观察选区；空串 = 无选区）。 */
+    private val selectionContextProvider: () -> String = { "" },
+    /** 本地工具执行器（工具名 + JSON 参数 -> JSON 结果字符串）；null 时不向模型暴露工具。 */
+    private val onToolCall: ((String, String) -> String)? = null,
+    /** 当前画面截图提供器（视觉观察）；null = 不支持截图。 */
+    private val screenshotProvider: (() -> Bitmap?)? = null
 ) {
     private val client = AiHttpClient()
     private val main = Handler(Looper.getMainLooper())
@@ -48,6 +56,8 @@ class AiChatDialog(
     private var assistantBuffer = StringBuilder()
     private var lastAssistant = ""
     private var sending = false
+    private var attachScreenshot = false
+    private lateinit var screenshotBtn: TextView
     private var dialog: Dialog? = null
 
     private lateinit var scrollView: ScrollView
@@ -124,6 +134,16 @@ class AiChatDialog(
         }
         titleBox.addView(modelChip)
         top.addView(titleBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        screenshotBtn = pillButton("📷 画面", false) {
+            attachScreenshot = !attachScreenshot
+            screenshotBtn.text = if (attachScreenshot) "📷 画面✓" else "📷 画面"
+            screenshotBtn.background = if (attachScreenshot) roundBg(accent(), 12f)
+            else roundBg(withAlpha(ink(), 7), 12f, withAlpha(stroke(), 80), 1f)
+            screenshotBtn.setTextColor(if (attachScreenshot) Color.WHITE else ink())
+        }
+        top.addView(screenshotBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(6f) })
         val settingsBtn = pillButton("⚙ 设置", false) {
             AiProviderSettingsDialog.show(activity, config) { newCfg ->
                 config = newCfg
@@ -355,6 +375,59 @@ class AiChatDialog(
         sendBtn.setTextColor(if (isSending) ink() else Color.WHITE)
     }
 
+    private fun bitmapToDataUrl(src: Bitmap): String? {
+        return try {
+            val maxSide = maxOf(src.width, src.height)
+            val scaled = if (maxSide > 1280) {
+                val sc = 1280f / maxSide
+                Bitmap.createScaledBitmap(src, (src.width * sc).toInt().coerceAtLeast(1), (src.height * sc).toInt().coerceAtLeast(1), true)
+            } else src
+            val out = java.io.ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            if (scaled !== src) scaled.recycle()
+            "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        } catch (_: Throwable) { null }
+    }
+
+    private fun toolDefs(): List<Map<String, Any?>>? {
+        if (onToolCall == null) return null
+        fun fn(name: String, desc: String, props: Map<String, Any?>, required: List<String>) =
+            mapOf(
+                "type" to "function",
+                "function" to mapOf(
+                    "name" to name,
+                    "description" to desc,
+                    "parameters" to mapOf("type" to "object", "properties" to props, "required" to required)
+                )
+            )
+        return listOf(
+            fn("insert_text", "在当前笔记光标处插入文字", mapOf("text" to mapOf("type" to "string")), listOf("text")),
+            fn("set_title", "修改当前笔记标题", mapOf("text" to mapOf("type" to "string")), listOf("text")),
+            fn("invoke_tool", "执行底部面板工具（如 bold/italic/color/cleanup/undo/redo 等）",
+                mapOf("tool" to mapOf("type" to "string"), "arg" to mapOf("type" to "string")), listOf("tool")),
+            fn("measure_text", "测量一段文字在指定宽度下的行数/高度，便于排魔法报纸版式",
+                mapOf(
+                    "text" to mapOf("type" to "string"),
+                    "width" to mapOf("type" to "number"),
+                    "sizeScale" to mapOf("type" to "number"),
+                    "bold" to mapOf("type" to "boolean")
+                ), listOf("text")),
+            fn("newspaper_row", "魔法报纸版式：媒体放左/右侧，标题+正文排另一侧，自动换行/缩字号，下一行换侧即可左右交替",
+                mapOf(
+                    "side" to mapOf("type" to "string", "enum" to listOf("left", "right")),
+                    "media" to mapOf("type" to "string"),
+                    "asset" to mapOf("type" to "string"),
+                    "widthPct" to mapOf("type" to "number"),
+                    "title" to mapOf("type" to "string"),
+                    "titleStyle" to mapOf("type" to "object"),
+                    "text" to mapOf("type" to "string"),
+                    "style" to mapOf("type" to "object"),
+                    "maxLines" to mapOf("type" to "integer"),
+                    "autoShrink" to mapOf("type" to "boolean")
+                ), listOf("media"))
+        )
+    }
+
     private fun sendOrStop() {
         if (sending) {
             handle?.cancel()
@@ -368,24 +441,37 @@ class AiChatDialog(
         val text = input.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) return
         input.setText("")
-        addUserBubble(text)
-        history.add(AiMessage("user", text))
-        assistantBuffer = StringBuilder()
-        val pair = addAssistantBubble("思考中…", attachActions = false)
-        activeBlock = pair.first
-        activeBubble = pair.second
+        var shotUrl: String? = null
+        if (attachScreenshot && screenshotProvider != null) {
+            try { screenshotProvider.invoke()?.let { shotUrl = bitmapToDataUrl(it) } } catch (_: Throwable) {}
+        }
+        addUserBubble(if (shotUrl != null) "$text\n📷 已附当前画面" else text)
+        history.add(AiMessage("user", text, images = if (shotUrl != null) listOf(shotUrl!!) else emptyList()))
         setSendingUi(true)
         val ctx = noteContextProvider().take(6000)
         val sys = config.systemPrompt.ifBlank {
-            "你是拾念笔记 App 的 AI 助手。根据用户当前笔记内容协助写作、整理与排版建议；回答简洁实用，不编造未提供的内容。"
+            "你是拾念笔记 App 的 AI 助手。根据用户当前笔记内容协助写作、整理与排版建议；回答简洁实用，不编造未提供的内容。需要修改笔记时可调用提供的工具。"
         }
         val messages = ArrayList<AiMessage>()
         messages.add(AiMessage("system", sys))
         if (ctx.isNotBlank()) messages.add(AiMessage("system", "当前笔记内容（供参考）：\n$ctx"))
+        val sel = try { selectionContextProvider().trim().take(4000) } catch (_: Throwable) { "" }
+        if (sel.isNotEmpty()) messages.add(AiMessage("system", "当前选中内容（用户选区，供参考）：\n$sel"))
         messages.addAll(history.takeLast(12))
+        runAssistantRound(messages, 0)
+    }
+
+    private fun runAssistantRound(messages: ArrayList<AiMessage>, depth: Int) {
+        assistantBuffer = StringBuilder()
+        var roundToolCalls: List<AiToolCall> = emptyList()
+        val pair = addAssistantBubble(if (depth == 0) "思考中…" else "继续处理…", attachActions = false)
+        activeBlock = pair.first
+        activeBubble = pair.second
         handle = client.stream(
             config = config,
             messages = messages,
+            tools = toolDefs(),
+            onToolCalls = { calls -> roundToolCalls = calls },
             onDelta = { delta ->
                 assistantBuffer.append(delta)
                 main.post {
@@ -395,17 +481,42 @@ class AiChatDialog(
             },
             onDone = { err ->
                 main.post {
-                    setSendingUi(false)
                     handle = null
                     val bubble = activeBubble
                     val block = activeBlock
+                    val partial = assistantBuffer.toString()
                     if (bubble != null && err != null) {
-                        val partial = assistantBuffer.toString()
                         bubble.text = if (partial.isBlank()) "请求失败：${err.message ?: "未知错误"}"
                         else partial + "\n\n[错误] ${err.message ?: "请求失败"}"
                         attachActions(block ?: messagesBox, bubble)
-                    } else if (bubble != null) {
-                        val reply = assistantBuffer.toString()
+                        setSendingUi(false)
+                        activeBubble = null; activeBlock = null
+                        scrollToBottom()
+                        return@post
+                    }
+                    if (bubble != null && roundToolCalls.isNotEmpty() && onToolCall != null && depth < 5) {
+                        messages.add(AiMessage("assistant", partial, toolCalls = roundToolCalls))
+                        val names = ArrayList<String>()
+                        for (call in roundToolCalls) {
+                            val result = try {
+                                onToolCall.invoke(call.name, call.arguments)
+                            } catch (t: Throwable) {
+                                "{\"ok\":false,\"error\":" + "\"" + (t.message ?: "tool_failed").replace("\"", "'") + "\"}"
+                            }
+                            names.add(call.name)
+                            messages.add(AiMessage("tool", result, toolCallId = call.id, name = call.name))
+                        }
+                        val shown = if (partial.isNotBlank()) partial + "\n\n" else ""
+                        bubble.text = shown + "🔧 已调用工具：" + names.joinToString("、")
+                        addSystemHint("工具执行完成，AI 正在继续…")
+                        activeBubble = null; activeBlock = null
+                        scrollToBottom()
+                        runAssistantRound(messages, depth + 1)
+                        return@post
+                    }
+                    setSendingUi(false)
+                    if (bubble != null) {
+                        val reply = partial
                         lastAssistant = reply
                         bubble.text = reply.ifBlank { "（空回复）" }
                         if (reply.isNotBlank()) {
@@ -413,8 +524,7 @@ class AiChatDialog(
                             attachActions(block ?: messagesBox, bubble)
                         }
                     }
-                    activeBubble = null
-                    activeBlock = null
+                    activeBubble = null; activeBlock = null
                     scrollToBottom()
                 }
             }

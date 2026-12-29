@@ -100,6 +100,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var panelView: EditorToolPanel? = null
     private var lastImeBottomInset = 0
     private var lastImeOpen = false
+    private var outerRoot: FrameLayout? = null
+    private var pageTurnBusy = false
+    private var pageTurnOverlay: com.sideroca.shinian.PageTurnOverlayView? = null
+    private var magicPaperView: com.sideroca.shinian.magic.MagicPaperView? = null
     private var lastBarsBottomInset = 0
     private var videoLayer: EditorVideoLayer? = null
     private var themeBg: Int = 0xFFFBF8F0.toInt()
@@ -290,10 +294,188 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         themeCard = c(R.attr.cCard, 0xFFF7F4EC.toInt())
     }
 
+    /** 媒体矩形换算到 outerRoot 坐标（用于燃烧/黑洞吞噬局部动画）。 */
+    private fun mediaRectInOuter(blockId: BlockId): android.graphics.RectF? {
+        val outer = outerRoot ?: return null
+        val sp = editor.mediaOverlaySpecs().firstOrNull { it.blockId == blockId } ?: return null
+        val le = IntArray(2); val lo = IntArray(2)
+        editor.getLocationOnScreen(le); outer.getLocationOnScreen(lo)
+        val dx = (le[0] - lo[0]).toFloat()
+        val dy = (le[1] - lo[1]).toFloat()
+        return android.graphics.RectF(
+            dx + sp.rect.left, dy + sp.rect.top, dx + sp.rect.right, dy + sp.rect.bottom
+        )
+    }
+
+    /** 删除媒体：先捕获局部旧画面，再删除；用旧 BurnFx 播放燃烧删除（支持自定义导入贴图）。 */
+    private fun deleteMediaWithBurn(blockId: BlockId) {
+        val s = editor.currentSession() ?: return
+        val rect = mediaRectInOuter(blockId)
+        val shot = captureOuterBitmap()
+        if (!s.deleteMediaBlock(blockId)) {
+            try { shot?.recycle() } catch (_: Throwable) {}
+            return
+        }
+        editor.notifyDocumentMutated()
+        val root = outerRoot
+        if (root != null && shot != null && rect != null) {
+            val ov = BurnOverlayView(this)
+            root.addView(ov, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            ov.onFinished = { try { root.removeView(ov) } catch (_: Throwable) {} }
+            ov.start(shot, rect.left, rect.top, rect.right, rect.bottom)
+        } else {
+            try { shot?.recycle() } catch (_: Throwable) {}
+        }
+    }
+
+    /** 删除媒体：黑洞吞噬动画（HoleEatView 复用 HoleFx，支持自定义黑洞贴图）。 */
+    private fun deleteMediaWithHole(blockId: BlockId) {
+        val s = editor.currentSession() ?: return
+        val rect = mediaRectInOuter(blockId)
+        val shot = captureOuterBitmap()
+        if (!s.deleteMediaBlock(blockId)) {
+            try { shot?.recycle() } catch (_: Throwable) {}
+            return
+        }
+        editor.notifyDocumentMutated()
+        val root = outerRoot
+        if (root != null && shot != null && rect != null) {
+            val d = resources.displayMetrics.density
+            val r = (minOf(rect.width(), rect.height()) * 0.36f).coerceAtLeast(18f * d)
+            val view = com.sideroca.shinian.HoleEatView(this)
+            root.addView(view, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            view.onFinished = { try { root.removeView(view) } catch (_: Throwable) {} }
+            view.start(shot, rect, rect.centerX(), rect.centerY(), r)
+        } else {
+            try { shot?.recycle() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun viewRectInOuter(local: android.graphics.RectF): android.graphics.RectF? {
+        val outer = outerRoot ?: return null
+        val le = IntArray(2); val lo = IntArray(2)
+        editor.getLocationOnScreen(le); outer.getLocationOnScreen(lo)
+        val dx = (le[0] - lo[0]).toFloat()
+        val dy = (le[1] - lo[1]).toFloat()
+        return android.graphics.RectF(local.left + dx, local.top + dy, local.right + dx, local.bottom + dy)
+    }
+
+    private fun deleteSelectionWithBurn() {
+        val local = editor.selectionRectInView()
+        val rect = local?.let { viewRectInOuter(it) }
+        val shot = captureOuterBitmap()
+        if (!editor.deleteSelectionNow()) {
+            try { shot?.recycle() } catch (_: Throwable) {}
+            return
+        }
+        val root = outerRoot
+        if (root != null && shot != null && rect != null) {
+            val ov = BurnOverlayView(this)
+            root.addView(ov, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            ov.onFinished = { try { root.removeView(ov) } catch (_: Throwable) {} }
+            ov.start(shot, rect.left, rect.top, rect.right, rect.bottom)
+        } else {
+            try { shot?.recycle() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun deleteSelectionWithHole() {
+        val local = editor.selectionRectInView()
+        val rect = local?.let { viewRectInOuter(it) }
+        val shot = captureOuterBitmap()
+        if (!editor.deleteSelectionNow()) {
+            try { shot?.recycle() } catch (_: Throwable) {}
+            return
+        }
+        val root = outerRoot
+        if (root != null && shot != null && rect != null) {
+            val d = resources.displayMetrics.density
+            val r = (minOf(rect.width(), rect.height()) * 0.42f).coerceAtLeast(16f * d)
+            val view = com.sideroca.shinian.HoleEatView(this)
+            root.addView(view, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            view.onFinished = { try { root.removeView(view) } catch (_: Throwable) {} }
+            view.start(shot, rect, rect.centerX(), rect.centerY(), r)
+        } else {
+            try { shot?.recycle() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun captureOuterBitmap(): Bitmap? {
+        val v = outerRoot ?: return null
+        if (v.width <= 0 || v.height <= 0) return null
+        return try {
+            val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            v.draw(c)
+            bmp
+        } catch (_: Throwable) { null }
+    }
+
     /**
      * 操作栏显示条件：光标所在编辑区获得焦点 + 键盘已出现 + 当前没有文字选区。
      * 平时（未点击/键盘未出现/只有光标没键盘）底部操作按钮完全隐藏。
      */
+    /** 收集当前页视频/GIF 在 outerRoot 视口坐标下的实时媒体规格，供魔法报纸 GL 卷页网格使用。 */
+    private fun buildMagicLiveSpecs(): List<com.sideroca.shinian.magic.LiveMediaSpec> {
+        val outer = outerRoot ?: return emptyList()
+        if (outer.width <= 0 || outer.height <= 0) return emptyList()
+        val locE = IntArray(2)
+        val locO = IntArray(2)
+        editor.getLocationOnScreen(locE)
+        outer.getLocationOnScreen(locO)
+        val dx = (locE[0] - locO[0]).toFloat()
+        val dy = (locE[1] - locO[1]).toFloat()
+        val vw = outer.width.toFloat()
+        val vh = outer.height.toFloat()
+        val out = ArrayList<com.sideroca.shinian.magic.LiveMediaSpec>()
+        for (sp in editor.mediaOverlaySpecs()) {
+            val blk = sp.block
+            val isVideo = blk.kind == MediaKind.VIDEO
+            val isGif = blk.kind == MediaKind.GIF
+            if (!isVideo && !isGif) continue
+            val elL = dx + sp.rect.left
+            val elT = dy + sp.rect.top
+            val elR = dx + sp.rect.right
+            val elB = dy + sp.rect.bottom
+            val clL = elL.coerceAtLeast(0f)
+            val clT = elT.coerceAtLeast(0f)
+            val clR = elR.coerceAtMost(vw)
+            val clB = elB.coerceAtMost(vh)
+            if (clR <= clL + 0.5f || clB <= clT + 0.5f) continue
+            val mw = sp.placement.width.toInt().coerceAtLeast(1)
+            val mh = sp.placement.height.toInt().coerceAtLeast(1)
+            val shape = when (sp.placement.shape) {
+                com.sideroca.shinian.core.model.MediaShape.ROUND -> 1
+                com.sideroca.shinian.core.model.MediaShape.CIRCLE -> 2
+                else -> 0
+            }
+            val rot = ((if (blk.baseRotationDeg >= 0) blk.baseRotationDeg else 0) + blk.rotationOffsetDeg).let { ((it % 360) + 360) % 360 }
+            out.add(
+                com.sideroca.shinian.magic.LiveMediaSpec(
+                    kind = if (isVideo) com.sideroca.shinian.magic.LIVE_KIND_VIDEO else com.sideroca.shinian.magic.LIVE_KIND_GIF,
+                    path = blk.source,
+                    elL = elL, elT = elT, elR = elR, elB = elB,
+                    clL = clL, clT = clT, clR = clR, clB = clB,
+                    mediaW = mw, mediaH = mh,
+                    loop = true,
+                    volume = 0f,
+                    rotation = rot,
+                    shape = shape,
+                    cornerPx = sp.placement.cornerRadius
+                )
+            )
+        }
+        return out
+    }
+
     private fun updateEditingChrome(imeOpen: Boolean = lastImeOpen) {
         try {
             val editorActive = ::editor.isInitialized && editor.isFocused && editor.currentSession()?.caret != null
@@ -493,8 +675,70 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             onCaretChanged = { panelController?.refresh(); updatePageIndicator(); updateEditingChrome(lastImeOpen) }
             onPageTurn = { next ->
-                val target = editor.currentPage() + (if (next) 1 else -1)
-                if (editor.goToPage(target)) updatePageIndicator()
+                if (!pageTurnBusy) {
+                    val target = editor.currentPage() + (if (next) 1 else -1)
+                    val oldBmp = captureOuterBitmap()
+                    val oldLive = buildMagicLiveSpecs()
+                    if (oldBmp == null) {
+                        if (editor.goToPage(target)) updatePageIndicator()
+                    } else if (!editor.goToPage(target)) {
+                        try { oldBmp.recycle() } catch (_: Throwable) {}
+                    } else {
+                        pageTurnBusy = true
+                        updatePageIndicator()
+                        outerRoot?.post {
+                            outerRoot?.post {
+                                val newBmp = captureOuterBitmap()
+                                val newLive = buildMagicLiveSpecs()
+                                val root = outerRoot
+                                if (root != null && newBmp != null) {
+                                    try {
+                                        val magic = com.sideroca.shinian.magic.MagicPaperView(this@FinalEditActivity)
+                                        root.addView(magic, FrameLayout.LayoutParams(
+                                            FrameLayout.LayoutParams.MATCH_PARENT,
+                                            FrameLayout.LayoutParams.MATCH_PARENT
+                                        ))
+                                        magicPaperView = magic
+                                        magic.listener = object : com.sideroca.shinian.magic.MagicPaperView.Listener {
+                                            override fun onTurnFinished() {
+                                                try { root.removeView(magic) } catch (_: Throwable) {}
+                                                try { magic.shutdown() } catch (_: Throwable) {}
+                                                if (magicPaperView === magic) magicPaperView = null
+                                                pageTurnBusy = false
+                                            }
+                                            override fun onTurnCancelled() {
+                                                try { root.removeView(magic) } catch (_: Throwable) {}
+                                                try { magic.shutdown() } catch (_: Throwable) {}
+                                                if (magicPaperView === magic) magicPaperView = null
+                                                pageTurnBusy = false
+                                            }
+                                        }
+                                        magic.beginTurn(
+                                            com.sideroca.shinian.magic.TurnSpec(
+                                                oldPage = oldBmp,
+                                                newPage = newBmp,
+                                                forward = next,
+                                                oldLive = oldLive,
+                                                newLive = newLive,
+                                                durationMs = if (next) 420L else 380L,
+                                                paperColor = themeBg
+                                            )
+                                        )
+                                    } catch (_: Throwable) {
+                                        // 魔法报纸 GL 失败时退回静态卷页覆盖层
+                                        try { oldBmp.recycle() } catch (_: Throwable) {}
+                                        try { newBmp.recycle() } catch (_: Throwable) {}
+                                        pageTurnBusy = false
+                                    }
+                                } else {
+                                    try { oldBmp.recycle() } catch (_: Throwable) {}
+                                    try { newBmp?.recycle() } catch (_: Throwable) {}
+                                    pageTurnBusy = false
+                                }
+                            }
+                        }
+                    }
+                }
             }
             onSelectionChanged = {
                 panelController?.refresh()
@@ -551,6 +795,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             "剪切" to { copySelection(); editor.deleteSelectionNow() },
             "粘贴" to { pasteFromClipboard() },
             "删除" to { editor.deleteSelectionNow() },
+            "燃烧" to { deleteSelectionWithBurn() },
+            "吞噬" to { deleteSelectionWithHole() },
             "分享" to { shareSelection() }
         ).forEachIndexed { i, (label, action) ->
             val b = selButton(label, action)
@@ -565,6 +811,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         panelView = panel
         val cardPct = try { Settings.cardOpacity("note").coerceIn(0, 100) } catch (_: Throwable) { 100 }
         panel.applyTheme(withAlphaPct(themeCard, cardPct), themeInk, themeAccent)
+        try {
+            if (Settings.hasPanelWallpaper(this)) {
+                Settings.decode(Settings.panelWallpaperFile(this).absolutePath, 1600)?.let { panel.setPanelWallpaper(it) }
+            }
+        } catch (_: Throwable) {}
         val panelLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = if (lastImeBottomInset > lastBarsBottomInset + 1) 0
             else try { dp(Settings.flowPanelBottomMarginDp().toFloat()) } catch (_: Throwable) { dp(50f) }
@@ -582,6 +833,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         updateEditingChrome(lastImeOpen)
 
         val outer = FrameLayout(this).apply { setBackgroundColor(themeBg) }
+        outerRoot = outer
         val bgVideo = TextureView(this).apply {
             visibility = View.GONE
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -1232,7 +1484,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val cw = editor.contentWidthForMedia()
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * bh.toFloat() / bw.toFloat()
-            val slot = editor.mediaInsertionPlacement(width, height)
+            var slot = editor.mediaInsertionPlacement(width, height)
+            // 媒体超出当前页底部 → 自动翻到新页再插入
+            if (editor.currentPageContentBottom() > 0f && slot.y + slot.height > editor.viewportHeightPx()) {
+                if (editor.newPageAndSwitch() != null) {
+                    updatePageIndicator()
+                    slot = editor.mediaInsertionPlacement(width, height)
+                }
+            }
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, if (isGif) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
             val pl = MediaPlacement(0, slot.x, slot.y, slot.width, slot.height)
@@ -1390,6 +1649,49 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     onInsertReply = { text ->
                         editor.insertPlainText(text)
                         android.widget.Toast.makeText(this, "AI 回复已插入光标处", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    selectionContextProvider = {
+                        val sess = editor.currentSession()
+                        val ranges = sess?.selectedTextRanges().orEmpty()
+                        val sb = StringBuilder()
+                        for (r in ranges) {
+                            val b = sess?.article?.blocks?.get(r.blockId) as? com.sideroca.shinian.core.model.TextBlock ?: continue
+                            val st = r.start.coerceIn(0, b.text.length)
+                            val en = r.end.coerceIn(st, b.text.length)
+                            if (en > st) {
+                                if (sb.isNotEmpty()) sb.append('\n')
+                                sb.append(b.text.substring(st, en))
+                            }
+                        }
+                        sb.toString().take(4000)
+                    },
+                    screenshotProvider = {
+                        try {
+                            val w = editor.width
+                            val h = editor.height
+                            if (w > 0 && h > 0) {
+                                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                val c = android.graphics.Canvas(bmp)
+                                editor.draw(c)
+                                bmp
+                            } else null
+                        } catch (_: Throwable) { null }
+                    },
+                    onToolCall = { name, argsJson ->
+                        val args = try {
+                            org.json.JSONObject(argsJson.ifBlank { "{}" })
+                        } catch (_: Throwable) {
+                            org.json.JSONObject()
+                        }
+                        val res = when (name) {
+                            "insert_text" -> aiAction("insert_text", args)
+                            "set_title" -> aiAction("set_title", args)
+                            "invoke_tool" -> aiAction("invoke_tool", args)
+                            "measure_text" -> aiAction("measure_text", args)
+                            "newspaper_row" -> aiAction("newspaper_row", args)
+                            else -> org.json.JSONObject().put("ok", false).put("error", "unknown_tool")
+                        }
+                        res.toString()
                     }
                 )
                 aiChatDialog = d
@@ -1556,7 +1858,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val cw = editor.contentWidthForMedia()
             val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = width * dh.toFloat() / dw.toFloat()
-            val slot = editor.mediaInsertionPlacement(width, height)
+            var slot = editor.mediaInsertionPlacement(width, height)
+            if (editor.currentPageContentBottom() > 0f && slot.y + slot.height > editor.viewportHeightPx()) {
+                if (editor.newPageAndSwitch() != null) {
+                    updatePageIndicator()
+                    slot = editor.mediaInsertionPlacement(width, height)
+                }
+            }
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, MediaKind.VIDEO, srcPath, rotationOffsetDeg = 0, baseRotationDeg = rot)
             val pl = MediaPlacement(0, slot.x, slot.y, slot.width, slot.height)
@@ -1803,9 +2111,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
         })
         items.add("调整大小（面积）" to { showResizeMediaDialog(blockId) })
-        items.add("删除" to {
-            if (s.deleteMediaBlock(blockId)) editor.notifyDocumentMutated()
-        })
+        items.add("删除（燃烧特效）" to { deleteMediaWithBurn(blockId) })
+        items.add("黑洞吞噬删除" to { deleteMediaWithHole(blockId) })
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, if (media.kind == MediaKind.VIDEO) "视频" else "图片"))
         var popup: android.widget.PopupWindow? = null
@@ -2207,6 +2514,172 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     updatePageIndicator()
                     scheduleSave()
                     return out.put("ok", true).put("chars", txt.length)
+                }
+                "measure_text" -> {
+                    val txt = args.optString("text", "")
+                    val width = args.optDouble("width", 800.0).toFloat().coerceAtLeast(1f)
+                    val st = args.optJSONObject("style")
+                    val scale = (st?.optDouble("sizeScale", 1.0)?.toFloat() ?: 1f).coerceIn(0.2f, 5f)
+                    val bold = st?.optBoolean("bold", false) == true
+                    val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        textSize = editor.baseFontPx * scale
+                        typeface = if (bold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                    }
+                    val layout = android.text.StaticLayout.Builder
+                        .obtain(txt, 0, txt.length.coerceAtLeast(0), paint, width.toInt().coerceAtLeast(1))
+                        .setIncludePad(false)
+                        .build()
+                    val lines = layout.lineCount.coerceAtLeast(0)
+                    val height = layout.height
+                    val charsPerLine = if (lines > 0) txt.length / lines else 0
+                    return out.put("ok", true)
+                        .put("lines", lines)
+                        .put("height", height)
+                        .put("charsPerLine", charsPerLine)
+                        .put("fits", true)
+                }
+                "newspaper_row" -> {
+                    val side = args.optString("side", "left").lowercase().let { if (it == "right") "right" else "left" }
+                    val widthPct = args.optDouble("widthPct", 42.0).toFloat().coerceIn(15f, 70f)
+                    val gap = 3f * resources.displayMetrics.density
+                    val cw = editor.contentWidthForMedia()
+                    val mw = (cw * widthPct / 100f).coerceAtLeast(30f * resources.displayMetrics.density)
+                    val src = args.optString("media", args.optString("path", ""))
+                    val asset = args.optString("asset", "")
+                    val path = run {
+                        val cands = listOf(
+                            File(src),
+                            File(filesDir, "ai_assets" + File.separator + src),
+                            File(filesDir, "ai_assets" + File.separator + asset),
+                            File(filesDir, "media" + File.separator + src)
+                        )
+                        cands.firstOrNull { it.exists() && it.length() > 0L }?.absolutePath ?: ""
+                    }
+                    if (path.isEmpty()) return out.put("ok", false).put("error", "media_not_found")
+                    val ext = path.substringAfterLast('.', "").lowercase()
+                    val kind = when {
+                        args.optString("kind", "").lowercase() == "video" || ext in setOf("mp4", "webm", "mov", "mkv") -> MediaKind.VIDEO
+                        args.optString("kind", "").lowercase() == "gif" || ext == "gif" -> MediaKind.GIF
+                        else -> MediaKind.IMAGE
+                    }
+                    var vw = 0; var vh = 0
+                    if (kind == MediaKind.VIDEO) {
+                        var mmr: MediaMetadataRetriever? = null
+                        try {
+                            mmr = MediaMetadataRetriever(); mmr.setDataSource(path)
+                            vw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                            vh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                        } finally { try { mmr?.release() } catch (_: Throwable) {} }
+                    } else {
+                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(path, opts)
+                        vw = opts.outWidth; vh = opts.outHeight
+                    }
+                    if (vw <= 0 || vh <= 0) return out.put("ok", false).put("error", "media_invalid")
+                    val mh = mw * vh.toFloat() / vw.toFloat()
+                    val baseY = editor.insertionYForMedia()
+                    val mx = if (side == "right") (cw - mw).coerceAtLeast(0f) else 0f
+                    val pl = MediaPlacement(0, mx, baseY, mw, mh)
+                    val mid = BlockId("m_airow_${System.nanoTime()}")
+                    val media = MediaBlock(mid, kind, path)
+                    if (!editor.insertMediaAtCaret(media, pl)) return out.put("ok", false).put("error", "insert_media_failed")
+
+                    fun scaleOf(o: org.json.JSONObject?, def: Float): Float =
+                        (o?.optDouble("sizeScale", def.toDouble())?.toFloat() ?: def).coerceIn(0.3f, 3f)
+                    fun colorOf(o: org.json.JSONObject?): Int? =
+                        try { resolveAiColor(o?.opt("color")) } catch (_: Throwable) { null }
+                    val title = args.optString("title", "")
+                    val body = args.optString("text", "")
+                    val tStyle = args.optJSONObject("titleStyle")
+                    val bStyle = args.optJSONObject("style")
+                    var tScale = scaleOf(tStyle, 1.35f)
+                    var bScale = scaleOf(bStyle, 0.95f)
+                    val textW = (cw - mw - gap).coerceAtLeast(40f * resources.displayMetrics.density)
+                    val maxLines = args.optInt("maxLines", 0).let { if (it > 0) it else Int.MAX_VALUE }
+                    val autoShrink = args.optBoolean("autoShrink", true)
+                    val tBold = tStyle?.optBoolean("bold", false) == true
+                    val bBold = bStyle?.optBoolean("bold", false) == true
+                    fun measureHeight(txt: String, sc: Float, bold: Boolean): Int {
+                        if (txt.isEmpty()) return 0
+                        val p = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            textSize = editor.baseFontPx * sc
+                            typeface = if (bold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                        }
+                        return android.text.StaticLayout.Builder
+                            .obtain(txt, 0, txt.length, p, textW.toInt().coerceAtLeast(1))
+                            .setIncludePad(false).build().height
+                    }
+                    fun totalLines(tSc: Float, bSc: Float): Int {
+                        var n = 0
+                        if (title.isNotEmpty()) {
+                            val p = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                textSize = editor.baseFontPx * tSc
+                                typeface = if (tBold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                            }
+                            n += android.text.StaticLayout.Builder.obtain(title, 0, title.length, p, textW.toInt().coerceAtLeast(1)).setIncludePad(false).build().lineCount
+                        }
+                        if (body.isNotEmpty()) {
+                            val p = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                textSize = editor.baseFontPx * bSc
+                                typeface = if (bBold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                            }
+                            n += android.text.StaticLayout.Builder.obtain(body, 0, body.length, p, textW.toInt().coerceAtLeast(1)).setIncludePad(false).build().lineCount
+                        }
+                        return n
+                    }
+                    if (autoShrink && maxLines != Int.MAX_VALUE) {
+                        var guard = 0
+                        while (totalLines(tScale, bScale) > maxLines && guard++ < 12 &&
+                            (tScale > 0.55f || bScale > 0.55f)) {
+                            tScale = (tScale * 0.92f).coerceAtLeast(0.45f)
+                            bScale = (bScale * 0.92f).coerceAtLeast(0.45f)
+                        }
+                    }
+                    // 文本块：标题 + 换行 + 正文；样式按区间写入
+                    val combined = buildString {
+                        if (title.isNotEmpty()) append(title)
+                        if (title.isNotEmpty() && body.isNotEmpty()) append('\n')
+                        if (body.isNotEmpty()) append(body)
+                    }
+                    if (combined.isNotEmpty()) {
+                        val spans = ArrayList<com.sideroca.shinian.core.model.TextSpan>()
+                        if (title.isNotEmpty()) {
+                            spans.add(com.sideroca.shinian.core.model.TextSpan(
+                                0, title.length,
+                                com.sideroca.shinian.core.model.TextStyle(
+                                    fontScale = tScale,
+                                    bold = if (tBold) 0.45f else 0f,
+                                    color = colorOf(tStyle)
+                                )
+                            ))
+                        }
+                        if (body.isNotEmpty()) {
+                            val st = title.length + if (title.isNotEmpty()) 1 else 0
+                            spans.add(com.sideroca.shinian.core.model.TextSpan(
+                                st, st + body.length,
+                                com.sideroca.shinian.core.model.TextStyle(
+                                    fontScale = bScale,
+                                    bold = if (bBold) 0.45f else 0f,
+                                    color = colorOf(bStyle)
+                                )
+                            ))
+                        }
+                        val anchor = if (side == "left") {
+                            com.sideroca.shinian.core.model.StreamAnchor((cw - 1f).coerceAtLeast(1f), baseY + 1f)
+                        } else {
+                            com.sideroca.shinian.core.model.StreamAnchor(1f, baseY + 1f)
+                        }
+                        s?.addTextStreamBlock(editor.currentPage(), anchor, combined, spans)
+                    }
+                    editor.notifyDocumentMutated()
+                    updatePageIndicator()
+                    val textH = maxOf(measureHeight(title, tScale, tBold), measureHeight(body, bScale, bBold))
+                    return out.put("ok", true)
+                        .put("side", side)
+                        .put("media", path)
+                        .put("textWidth", textW)
+                        .put("lines", totalLines(tScale, bScale))
+                        .put("nextRowY", baseY + maxOf(mh, textH.toFloat()) + gap)
                 }
                 "insert_text" -> {
                     val txt = args.optString("text", "")

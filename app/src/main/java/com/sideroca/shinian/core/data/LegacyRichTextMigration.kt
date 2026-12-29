@@ -49,7 +49,105 @@ object LegacyRichTextMigration {
         val placement: MediaPlacement
     )
 
+    /**
+     * 旧 RichText → Article。若旧正文含分页符 '\u000C'（旧 Flow 的 \f 页边界），
+     * 按页拆分迁移：每页独立文字流/媒体页号，并在 logicalOrder 中插入 PageBreakBlock，
+     * 不再把 '\f' 当普通字符留在正文里。
+     */
     fun migrate(
+        noteId: String,
+        title: String,
+        legacyJson: String,
+        opts: Options = Options()
+    ): Article {
+        if (legacyJson.isBlank()) return emptyArticle(noteId, title)
+        val rawRoot = try { JSONObject(legacyJson) } catch (_: Throwable) { null } ?: return migrateSinglePage(noteId, title, legacyJson, opts)
+        val whole = rawRoot.optString("t", "")
+        if (whole.indexOf('\u000C') < 0) return migrateSinglePage(noteId, title, legacyJson, opts)
+        val parts = whole.split('\u000C')
+        val srcSpans = rawRoot.optJSONArray("s") ?: JSONArray()
+        val outBlocks = LinkedHashMap<BlockId, ContentBlock>()
+        val outOrder = ArrayList<BlockId>()
+        val outStreams = ArrayList<TextStream>()
+        val outPlacements = LinkedHashMap<BlockId, MediaPlacement>()
+        var base = 0
+        for ((pageIdx, pageText) in parts.withIndex()) {
+            val pageStart = base
+            val pageEnd = base + pageText.length
+            base = pageEnd + 1 // 跳过 
+            val pageSpans = JSONArray()
+            for (i in 0 until srcSpans.length()) {
+                val e = srcSpans.optJSONArray(i) ?: continue
+                val st = e.optInt(1, -1)
+                val en = e.optInt(2, -1)
+                if (st < 0 || en <= st) continue
+                val cs = maxOf(st, pageStart)
+                val ce = minOf(en, pageEnd)
+                if (ce <= cs) continue
+                val ne = JSONArray()
+                for (k in 0 until e.length()) ne.put(e.opt(k))
+                ne.put(1, cs - pageStart)
+                ne.put(2, ce - pageStart)
+                pageSpans.put(ne)
+            }
+            val pageRoot = JSONObject()
+            pageRoot.put("t", pageText)
+            pageRoot.put("s", pageSpans)
+            val part = migrateSinglePage(noteId, title, pageRoot.toString(), opts)
+            val prefix = "p${pageIdx}_"
+            val idMap = HashMap<BlockId, BlockId>()
+            fun mapId(id: BlockId): BlockId = idMap.getOrPut(id) { BlockId(prefix + id.value) }
+            val pBlocks = LinkedHashMap<BlockId, ContentBlock>()
+            for ((id, block) in part.blocks) {
+                val nid = mapId(id)
+                pBlocks[nid] = when (block) {
+                    is TextBlock -> block.copy(
+                        id = nid,
+                        objects = block.objects.map { o ->
+                            o.copy(
+                                id = BlockId(prefix + o.id.value),
+                                payload = if (o.kind == "fold") o.payload else o.payload
+                            )
+                        }
+                    )
+                    is com.sideroca.shinian.core.model.MediaBlock -> block.copy(id = nid)
+                    else -> block
+                }
+            }
+            val pOrder = ArrayList<BlockId>()
+            for (id in part.logicalOrder) pOrder.add(mapId(id))
+            val pStreams = part.streams.map { st ->
+                TextStream(
+                    id = StreamId(prefix + st.id.value),
+                    pageIndex = pageIdx,
+                    anchor = st.anchor,
+                    blockIds = st.blockIds.map { mapId(it) },
+                    home = null
+                )
+            }
+            val pPl = LinkedHashMap<BlockId, MediaPlacement>()
+            for ((id, pl) in part.mediaPlacements) pPl[mapId(id)] = pl.copy(pageIndex = pageIdx)
+            outBlocks.putAll(pBlocks)
+            outPlacements.putAll(pPl)
+            outStreams.addAll(pStreams)
+            outOrder.addAll(pOrder)
+            if (pageIdx < parts.lastIndex) {
+                val pb = BlockId("pb${pageIdx}")
+                outBlocks[pb] = com.sideroca.shinian.core.model.PageBreakBlock(pb)
+                outOrder.add(pb)
+            }
+        }
+        return Article(
+            id = noteId,
+            title = title,
+            blocks = outBlocks,
+            logicalOrder = outOrder,
+            streams = outStreams,
+            mediaPlacements = outPlacements
+        )
+    }
+
+    private fun migrateSinglePage(
         noteId: String,
         title: String,
         legacyJson: String,

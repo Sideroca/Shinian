@@ -218,6 +218,10 @@ object Settings {
     fun settingsWallFile(c: Context): File = File(c.filesDir, "settings_wall.jpg")
     fun hasSettingsWall(c: Context): Boolean =
         settingsWallFile(c).let { it.exists() && it.length() > 0L }
+    /** 底部操作面板壁纸（独立于首页/设置页壁纸；手动缩放截取后存 jpg）。 */
+    fun panelWallpaperFile(c: Context): File = File(c.filesDir, "panel_wallpaper.jpg")
+    fun hasPanelWallpaper(c: Context): Boolean =
+        panelWallpaperFile(c).let { it.exists() && it.length() > 0L }
 
     fun wallPanSpeed(): Int = sp.getInt("wall_pan_speed", 20).coerceIn(0, 100)
 

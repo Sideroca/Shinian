@@ -73,6 +73,7 @@ object AiProviderSettingsDialog {
         val surface = EditorUiKit.panel(activity)
         val stroke = EditorUiKit.cardStroke(activity)
 
+        lateinit var dlg: Dialog
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = roundBg(surface, 20f, withAlpha(stroke, 85), 1f, d)
@@ -93,6 +94,70 @@ object AiProviderSettingsDialog {
             setTextColor(withAlpha(sub, 90))
             setPadding(0, dp(5f), 0, dp(8f))
         })
+        // ── 配置档案（多厂商/多 Key/多模型 profile） ──
+        val profileRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(1f), 0, dp(8f))
+        }
+        val profilesNow = AiSettingsStore.profiles(activity)
+        val activeId = AiSettingsStore.activeProfileId(activity)
+        for (p in profilesNow) {
+            val selected = p.id == activeId
+            val chip = chipButton(activity, (if (selected) "✓ " else "") + p.name, primary = selected) {
+                AiSettingsStore.selectProfile(activity, p.id)
+                onSaved(p.config)
+                dlg.dismiss()
+            }
+            chip.setOnLongClickListener {
+                if (profilesNow.size > 1) {
+                    android.app.AlertDialog.Builder(activity)
+                        .setTitle("删除配置档案？")
+                        .setMessage("「${p.name}」${if (p.id == activeId) "（当前使用）" else ""}")
+                        .setPositiveButton("删除") { _, _ ->
+                            if (AiSettingsStore.deleteProfile(activity, p.id)) {
+                                dlg.dismiss()
+                                show(activity, AiSettingsStore.load(activity), onSaved)
+                            }
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                    true
+                } else {
+                    android.widget.Toast.makeText(activity, "至少保留一个配置档案", android.widget.Toast.LENGTH_SHORT).show()
+                    true
+                }
+            }
+            profileRow.addView(chip, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6f) })
+        }
+        profileRow.addView(chipButton(activity, "＋ 新建") {
+            val input = EditText(activity).apply {
+                hint = "新档案名称，如 DeepSeek 主力"
+                setSingleLine(true)
+            }
+            android.app.AlertDialog.Builder(activity)
+                .setTitle("新建 AI 配置档案")
+                .setView(input)
+                .setPositiveButton("创建") { _, _ ->
+                    val name = input.text?.toString().orEmpty().ifBlank { "配置 ${profilesNow.size + 1}" }
+                    val id = AiSettingsStore.addProfile(activity, name, current)
+                    AiSettingsStore.selectProfile(activity, id)
+                    dlg.dismiss()
+                    show(activity, AiSettingsStore.load(activity), onSaved)
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        })
+        val profileScroll = HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(profileRow)
+        }
+        root.addView(profileScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(6f) })
+
         val search = EditText(activity).apply {
             hint = "搜索厂商，如 deepseek / ds / 千问 / qwen"
             textSize = 13.5f
@@ -128,7 +193,7 @@ object AiProviderSettingsDialog {
             topMargin = dp(4f)
         })
 
-        val dlg = Dialog(activity)
+        dlg = Dialog(activity)
         dlg.setContentView(root)
         dlg.window?.let { w ->
             w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))

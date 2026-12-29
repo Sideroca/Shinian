@@ -3,6 +3,7 @@ package com.sideroca.shinian.core.edit
 import com.sideroca.shinian.core.layout.ArticleLayout
 import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
+import com.sideroca.shinian.core.layout.LineBox
 import com.sideroca.shinian.core.layout.MediaFit
 import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.layout.PageLayoutResult
@@ -911,6 +912,140 @@ class EditorSession(
         replaceBlock(newBlock)
         selectionAnchor = null
         return true
+    }
+
+    /**
+     * 自动跨页：当前页排版内容超过 pageHeight 时，把第一条越界视觉行之后的文字拆到下一页
+     * （同一段落从越界行处切开，保留样式/行内对象；在 logicalOrder 插入 PageBreakBlock）。
+     * 返回新页号；没有越界返回 null。
+     */
+    fun splitOverflowToNextPage(
+        pageHeight: Float,
+        config: StreamLayoutConfig,
+        measurer: TextMeasurer
+    ): Int? {
+        if (pageHeight <= 1f) return null
+        val page = layout(config, measurer)
+        var bestLine: LineBox? = null
+        var bestStream: TextStream? = null
+        for (st in article.streams.filter { it.pageIndex == pageIndex }) {
+            val res = page.stream(st.id) ?: continue
+            for (line in res.lines) {
+                if (line.bottom > pageHeight + 0.5f && line.y + 0.5f >= pageHeight - line.height) {
+                    if (bestLine == null || line.y < bestLine.y) {
+                        bestLine = line
+                        bestStream = st
+                    }
+                }
+            }
+        }
+        val line = bestLine ?: return null
+        val stream = bestStream ?: return null
+        val block = article.blocks[line.blockId] as? TextBlock ?: return null
+        if (block.text.isEmpty()) return null
+        val at = line.startOffset.coerceIn(0, block.text.length)
+        val newPage = pageCount()
+        val newStreamId = nextStreamId()
+        val newBlocks = LinkedHashMap(article.blocks)
+        val newStreams = ArrayList(article.streams)
+        val newOrder = article.logicalOrder.toMutableList()
+        pushUndo()
+        if (at > 0 && at < block.text.length) {
+            val prefix = TextStyleOps.clipPrefix(block, at)
+            val suffix = TextStyleOps.clipSuffix(block, at)
+            newBlocks[block.id] = prefix
+            val sid = nextBlockId("t")
+            newBlocks[sid] = suffix
+            val ns = TextStream(
+                id = newStreamId,
+                pageIndex = newPage,
+                anchor = stream.anchor,
+                blockIds = listOf(sid)
+            )
+            newStreams.add(ns)
+            val idx = newOrder.indexOf(block.id)
+            val pb = nextBlockId("pb")
+            newBlocks[pb] = com.sideroca.shinian.core.model.PageBreakBlock(pb)
+            val insertAt = if (idx >= 0) idx + 1 else newOrder.size
+            newOrder.add(insertAt.coerceIn(0, newOrder.size), pb)
+            newOrder.add((insertAt + 1).coerceIn(0, newOrder.size), sid)
+            val c = caret
+            if (c?.blockId == block.id && c.offsetInBlock >= at) {
+                pageIndex = newPage
+                caret = c.copy(
+                    pageIndex = newPage,
+                    streamId = newStreamId,
+                    blockId = sid,
+                    offsetInBlock = c.offsetInBlock - at,
+                    rowHint = -1
+                )
+            }
+        } else if (at == 0) {
+            // 整块移动到下一页
+            val idxStream = newStreams.indexOfFirst { it.id == stream.id }
+            if (idxStream >= 0) {
+                newStreams[idxStream] = stream.copy(blockIds = stream.blockIds.filter { it != block.id })
+            }
+            newStreams.add(
+                TextStream(
+                    id = newStreamId,
+                    pageIndex = newPage,
+                    anchor = stream.anchor,
+                    blockIds = listOf(block.id)
+                )
+            )
+            val idx = newOrder.indexOf(block.id)
+            val pb = nextBlockId("pb")
+            newBlocks[pb] = com.sideroca.shinian.core.model.PageBreakBlock(pb)
+            if (idx >= 0) newOrder.add(idx, pb) else newOrder.add(pb)
+            val c = caret
+            if (c?.blockId == block.id) {
+                pageIndex = newPage
+                caret = c.copy(pageIndex = newPage, streamId = newStreamId, rowHint = -1)
+            }
+        } else {
+            undoStack.removeLastOrNull()
+            return null
+        }
+        article = article.copy(blocks = newBlocks, logicalOrder = newOrder, streams = newStreams)
+        return newPage
+    }
+
+    /** 在当前页新增一条独立文字流 + 文字块（AI 魔法报纸 newspaper_row 用）。 */
+    fun addTextStreamBlock(
+        pageIndex: Int,
+        anchor: com.sideroca.shinian.core.model.StreamAnchor,
+        text: String,
+        spans: List<TextSpan> = emptyList()
+    ): BlockId? {
+        if (text.isEmpty()) return null
+        pushUndo()
+        val bid = nextBlockId("t")
+        val newBlocks = LinkedHashMap(article.blocks)
+        newBlocks[bid] = TextBlock(bid, text, spans)
+        val sid = nextStreamId()
+        val newStreams = article.streams + TextStream(
+            id = sid,
+            pageIndex = pageIndex,
+            anchor = anchor,
+            blockIds = listOf(bid)
+        )
+        article = article.copy(
+            blocks = newBlocks,
+            logicalOrder = article.logicalOrder + bid,
+            streams = newStreams
+        )
+        caret = CaretPosition(
+            pageIndex = pageIndex,
+            streamId = sid,
+            blockId = bid,
+            offsetInBlock = 0,
+            affinity = CaretAffinity.DOWNSTREAM,
+            rowHint = -1
+        )
+        selectedMedia = null
+        selectionAnchor = null
+        return bid
     }
 
     /** 把当前同一文字块选区折叠成一个折叠对象；隐藏内容原样存入 payload。 */

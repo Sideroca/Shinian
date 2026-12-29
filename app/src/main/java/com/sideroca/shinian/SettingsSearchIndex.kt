@@ -17,6 +17,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry("卡片浓度", "外观", "卡片浓度 卡片透明度 卡片不透明度 卡片 浓度 透明 opacity", scrollText = "卡片浓度"),
         SettingsSearchEntry("壁纸边缘平移 / 滑条停留时间", "外观", "壁纸平移 平移速度 滑条停留 自动隐藏 声音按钮停留 边缘触发 长按时间", scrollText = "壁纸边缘平移"),
         SettingsSearchEntry("首页氛围音乐", "外观", "氛围音乐 首页音乐 背景音乐 音乐 声音 音量 ambient", scrollText = "首页氛围音乐"),
+        SettingsSearchEntry("操作面板壁纸", "外观", "操作面板壁纸 面板背景 按钮面板壁纸 底部面板壁纸 panel wallpaper", scrollText = "操作面板壁纸"),
         SettingsSearchEntry("设置页背景 / 设置页壁纸", "外观", "设置页背景 设置页壁纸 跟随首页 自定义壁纸 settings wallpaper", scrollText = "设置页背景"),
         SettingsSearchEntry("首页声音按钮连线", "外观", "声音连线 拖拽连线 银线 连线 图片 自定义图片 线宽 粗细 光晕 参数 JSON 快捷连线", scrollText = "首页声音按钮连线"),
         SettingsSearchEntry("配色主题 · 64 套", "主题", "配色 主题 64套 颜色 皮肤 palette theme", activityClass = ThemeActivity::class.java),

@@ -58,6 +58,7 @@ class EditorToolPanel @JvmOverloads constructor(
     private val dots = ArrayList<TextView>()
     private var specs: List<PanelToolSpec> = emptyList()
     private var surfaceColor: Int = 0xFFF7F4EC.toInt()
+    private var panelWallBitmap: android.graphics.Bitmap? = null
     private var inkColor: Int = 0xFF3A342B.toInt()
     private var accentColor: Int = 0xFF9C7A54.toInt()
     private var onTap: ((PanelToolSpec) -> Unit)? = null
@@ -99,14 +100,29 @@ class EditorToolPanel @JvmOverloads constructor(
     private fun withAlpha(color: Int, alpha: Int): Int =
         (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
 
+    fun setPanelWallpaper(bmp: android.graphics.Bitmap?) {
+        panelWallBitmap = bmp
+        updateSurface()
+    }
+
     private fun updateSurface() {
-        setBackgroundColor(surfaceColor)
-        if (::drawer.isInitialized) {
-            drawer.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(surfaceColor)
-                val r = dp(20f).toFloat()
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        val wall = panelWallBitmap?.takeIf { !it.isRecycled }
+        if (wall != null) {
+            val scrimRoot = withAlpha(surfaceColor, (android.graphics.Color.alpha(surfaceColor) * 0.62f).toInt().coerceIn(40, 210))
+            background = PanelWallDrawable(wall, scrimRoot, 0f, 0f)
+            if (::drawer.isInitialized) {
+                val scrimDrawer = withAlpha(surfaceColor, (android.graphics.Color.alpha(surfaceColor) * 0.70f).toInt().coerceIn(50, 220))
+                drawer.background = PanelWallDrawable(wall, scrimDrawer, dp(20f).toFloat(), 0f)
+            }
+        } else {
+            setBackgroundColor(surfaceColor)
+            if (::drawer.isInitialized) {
+                drawer.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(surfaceColor)
+                    val r = dp(20f).toFloat()
+                    cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                }
             }
         }
         if (::grip.isInitialized) {
@@ -478,7 +494,7 @@ class EditorToolPanel @JvmOverloads constructor(
                 } catch (_: Throwable) {}
             }
         }
-        return ContextCompat.getDrawable(context, if (selected) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+        return ContextCompat.getDrawable(context, if (selected) R.drawable.bg_btn_line_on else R.drawable.bg_btn_line)
     }
 
     private fun makeButton(spec: PanelToolSpec, grid: Boolean, cellHeight: Int): TextView {
@@ -689,7 +705,10 @@ class EditorToolPanel @JvmOverloads constructor(
                 b.isEnabled = enabled
                 b.alpha = 1f
                 b.setTextColor(if (selected) accentColor else inkColor)
+                // 背景切换可能按 drawable padding 重置 TextView padding，先保存再恢复，保证选中不改变按钮大小
+                val pl = b.paddingLeft; val pt = b.paddingTop; val pr = b.paddingRight; val pb = b.paddingBottom
                 b.background = buttonBg(spec, selected)
+                b.setPadding(pl, pt, pr, pb)
             }
         }
     }

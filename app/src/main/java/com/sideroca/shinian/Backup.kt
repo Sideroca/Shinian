@@ -167,7 +167,7 @@ object Backup {
             name.startsWith("burn_custom.") || name.startsWith("burn_effect_custom.") ||
             name == "cursor_custom.png" || name == "bh_custom.png" || name == "bh_custom_orig.png" ||
             name == "folder_icon.png" || name == "video_sound_icon.png" || name == "home_audio_icon.img" ||
-            name == "home_audio_link.img" || name == "settings_wall.jpg" ||
+            name == "home_audio_link.img" || name == "settings_wall.jpg" || name == "panel_wallpaper.jpg" ||
             name == "final_scene.json"
 
     /** 导入备份；返回导入的笔记条数。同 ID 覆盖、新 ID 追加。 */

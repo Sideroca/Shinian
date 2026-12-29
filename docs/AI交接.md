@@ -1,7 +1,7 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-29 B49）
+# 拾念 · AI 交接（当前状态 / 2026-12-29 B50）
 
-> 仓库 `/workspace/Shinian`；**B49 / 2.6.12，versionCode 214**；HEAD `faee064`+B49，已 push `git@github.com:Sideroca/Shinian.git`（main）。
-> 最新 APK：`/workspace/拾念-B49.apk`；下载 `http://127.0.0.1:8787/拾念-B49.apk`。
+> 仓库 `/workspace/Shinian`；**B50 / 2.6.13，versionCode 215**；HEAD `bde3f36`+B50，已 push `git@github.com:Sideroca/Shinian.git`（main）。
+> 最新 APK：`/workspace/拾念-B50.apk`；下载 `http://127.0.0.1:8787/拾念-B50.apk`。
 > 云端构建：Codespace `shinian-build-pvrvr99gpw5hrrqw`（4核/15GiB，JDK17，SDK35，build-tools 34/35，Gradle8.9，sshd）；大 patch 用 `gh codespace ssh ... -- 'cat > /tmp/patch.gz' < patch.gz`（stdin，避免 Argument list too long），然后 `gunzip` + `git apply`。GitHub Actions `.github/workflows/android.yml` 也会构建 debug APK。
 > 子代理/会话纪律：AI 只可 `stop`，**禁止 rm/delete 子代理会话**；子代理 ≤2 同时，优先复用旧会话；不要通读全代码。消息总线 `/workspace/rikkahub-子代理/rikka_bus.py`。
 > 用户偏好：中文；称 AI「小鲸鱼」；禁用「铁律」；纯本地离线、无账号/云同步、不因体积削弱功能、三键导航；交互点击位置优先；老笔记原文绝不能丢；不维护双编辑器；UI/按钮/图标/位置/音乐/主题尽量设置里改；不降分辨率不降效果；不调用其他模型 API、不用本地小模型（只做纯静态工具）。
@@ -30,6 +30,7 @@
 - 构建/测试：B43 在 Codespace `:app:assembleDebug` 成功；核心/editor 单测（含 `MigrationGapsTest`、`MediaStreamRebalanceTest`、`PinchGestureTest`、`VideoMatrixRotatedTest`）通过；全量 `SmokeTest` 仍有 Robolectric SQLite 环境失败（非业务）。
 
 ## 最近已完成（B37–B44 要点）
+- B50（复杂迁移大收口）：旧笔记 `\u000C`（`\f`）分页迁移→`PageBreakBlock`/分页流；AI 多配置 profile（新建/切换/删除/兼容旧单配置）、选区文本观察、📷 完整画面截图（等比缩到最长边≤1280，不裁切）、多轮工具调用闭环（insert_text/set_title/invoke_tool/measure_text/newspaper_row）、`measure_text`、`newspaper_row` 左右交替布版（自动缩字号/nextRowY）；翻页改用 `MagicPaperView`+`LiveMediaSpec` 实时视频/GIF 随卷页网格弯曲；文字段落自动跨页（`EditorSession.splitOverflowToNextPage` 拆块/保留样式/PageBreakBlock/光标跟随）+ 图片视频超页自动新页；面板壁纸（外观页选图+`CropActivity` 手动截取、`PanelWallDrawable`、备份/搜索）；选区「燃烧」「吞噬」删除（`BurnOverlayView`/`HoleEatView`，复用 BurnFx/HoleFx 与自定义贴图设置）+ 媒体卡片燃烧/吞噬删除；面板选中按钮使用同构 `bg_btn_line_on` 并保留 padding，选中不改变按钮大小/气泡几何。
 - B49：设置页背景修复（系统状态/导航栏改纯主题纸色不再漏首页壁纸；新增「设置页背景」勾选项：跟随首页壁纸 / 设置页自定义壁纸，互斥，`settings_wall.jpg` 入备份与搜索）；最右边媒体窄缝/右内边距光标（`TextRegions` 尾部窄缝/零宽槽 `caretOnly`，不抢已有真实流分配，输入后靠 StreamHome 保持）；∞ 原型 orbit 方向修正 + 多指缩放抬指 reanchor 防角度跳；面板按钮拖拽松手不弹参数卡（`dragMoved`，仅原地长按松手弹卡）。
 - B48：合入 B站检索的 →∞ 盒子阵列 P2 隔离原型（`shinian/infinity/` 4 文件 + assets/infinity 3.3MB，GLES3/142槽/17材质 Instanced/LOD/HUD），外观页底部加入口「🧪 ∞ 盒子阵列 · 莱茵档案盒原型」，manifest 注册非 launcher Activity；未接 MainActivity/core，未动现有首页。
 - B47：修正键盘/光标/操作栏规则——点击后光标立刻出现；底部操作栏平时**完全隐藏**，只有光标已出现且键盘也出现（且无文字选区）时才显示；只有光标没有键盘时不显示；键盘收起隐藏。点击区域空白处光标→区域最后一行文字末尾（无文字→区域第1行最左）；笔记背景视频默认带声音循环；`ArticleLayoutTest/EditorSessionTest/EmptyRegionStreamTest` 更新，`MigrationGapsTest` 改 Robolectric 跑通。

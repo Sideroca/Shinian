@@ -56,6 +56,15 @@ class LookActivity : AppCompatActivity() {
     private val pickSettingsWallpaper = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) importSettingsWallpaper(uri)
     }
+    private val panelCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            toast("操作面板壁纸已设置")
+            settingsBgRefresh?.invoke()
+        }
+    }
+    private val pickPanelWallpaper = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) startPanelWallpaperCrop(uri)
+    }
     private val pickAudioLinkImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             if (Settings.importHomeAudioLinkImage(this, uri)) {
@@ -559,6 +568,39 @@ class LookActivity : AppCompatActivity() {
                 toast("已清除设置页自定义壁纸")
             }
         }
+        val panelTitle = TextView(this).apply {
+            text = "操作面板壁纸（底部操作按钮背景）"
+            textSize = 13.5f
+            setTextColor(ink)
+            setPadding(0, dp(14f), 0, dp(2f))
+        }
+        val panelChoose = TextView(this).apply {
+            text = "选择 / 更换操作面板壁纸…（手动缩放截取）"
+            textSize = 13f
+            setTextColor(ink)
+            background = ContextCompat.getDrawable(this@LookActivity, R.drawable.bg_btn_line)
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            isClickable = true
+            setOnClickListener { pickPanelWallpaper.launch("image/*") }
+            Touch.press(this, 0.96f)
+        }
+        val panelClear = TextView(this).apply {
+            text = "清除操作面板壁纸"
+            textSize = 12.5f
+            setTextColor(Themes.color(this@LookActivity, R.attr.cRed))
+            setPadding(dp(4f), dp(8f), 0, dp(2f))
+            isClickable = true
+            setOnClickListener {
+                try { Settings.panelWallpaperFile(this@LookActivity).delete() } catch (_: Throwable) {}
+                settingsBgRefresh?.invoke()
+                toast("已清除操作面板壁纸")
+            }
+        }
+        wrap.addView(panelTitle)
+        wrap.addView(panelChoose, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4f) })
+        wrap.addView(panelClear)
         fun refresh() {
             settingsBgRefreshing = true
             val mode = Settings.settingsWallMode()
@@ -572,6 +614,7 @@ class LookActivity : AppCompatActivity() {
                 else -> "当前：主题纸色"
             }
             clear.visibility = if (has) View.VISIBLE else View.GONE
+            panelClear.visibility = if (Settings.hasPanelWallpaper(this)) View.VISIBLE else View.GONE
             settingsBgRefreshing = false
         }
         settingsBgRefresh = { refresh() }
@@ -611,6 +654,24 @@ class LookActivity : AppCompatActivity() {
         wrap.addView(clear)
         refresh()
         return wrap
+    }
+
+    private fun startPanelWallpaperCrop(uri: Uri) {
+        try {
+            val src = File(cacheDir, "panel_wall_src.img")
+            contentResolver.openInputStream(uri)?.use { input ->
+                src.outputStream().use { out -> input.copyTo(out) }
+            } ?: return
+            panelCropResult.launch(
+                Intent(this, CropActivity::class.java)
+                    .putExtra("src", src.absolutePath)
+                    .putExtra("target", "panel")
+                    .putExtra("outPath", Settings.panelWallpaperFile(this).absolutePath)
+            )
+        } catch (t: Throwable) {
+            Logs.e("LookActivity", t, "面板壁纸读取失败")
+            toast("面板壁纸读取失败")
+        }
     }
 
     private fun importSettingsWallpaper(uri: Uri) {

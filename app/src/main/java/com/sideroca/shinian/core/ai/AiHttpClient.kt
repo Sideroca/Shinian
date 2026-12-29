@@ -75,11 +75,13 @@ class AiHttpClient(
         messages: List<AiMessage>,
         onDelta: (String) -> Unit,
         onUsage: (AiUsage) -> Unit = {},
-        onDone: (Throwable?) -> Unit
+        onDone: (Throwable?) -> Unit,
+        tools: List<Map<String, Any?>>? = null,
+        onToolCalls: (List<AiToolCall>) -> Unit = {}
     ): RequestHandle {
         val handle = RequestHandle()
         val thread = Thread({
-            runStream(handle, config, messages, onDelta, onUsage, onDone)
+            runStream(handle, config, messages, onDelta, onUsage, onDone, tools, onToolCalls)
         }, "shinian-ai-stream")
         thread.isDaemon = true
         thread.start()
@@ -92,7 +94,9 @@ class AiHttpClient(
         messages: List<AiMessage>,
         onDelta: (String) -> Unit,
         onUsage: (AiUsage) -> Unit,
-        onDone: (Throwable?) -> Unit
+        onDone: (Throwable?) -> Unit,
+        tools: List<Map<String, Any?>>?,
+        onToolCalls: (List<AiToolCall>) -> Unit
     ) {
         try {
             var tier = RequestTier.FULL
@@ -109,7 +113,8 @@ class AiHttpClient(
                     stream = true,
                     tier = tier,
                     includeStreamOptions = includeStreamOptions,
-                    streamUsagePolicy = streamUsagePolicy
+                    streamUsagePolicy = streamUsagePolicy,
+                    tools = tools
                 )
                 val conn = openConnection(req)
                 handle.attach(conn)
@@ -165,6 +170,7 @@ class AiHttpClient(
                     val tail = parser.finish()
                     if (tail.isNotEmpty()) onDelta(tail)
                     parser.lastUsage?.let { onUsage(it) }
+                    parser.finalToolCalls().takeIf { it.isNotEmpty() }?.let { onToolCalls(it) }
                     onDone(null)
                     return
                 } catch (e: IOException) {
