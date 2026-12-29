@@ -113,9 +113,11 @@ object UiControlApplier {
                             selected = stateBitmap(visual.selectedImage),
                             disabled = stateBitmap(visual.disabledImage)
                         )
-                        (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
-                        // 图标型按钮换图后隐藏原图标，避免旧图标叠在新图片上
-                        (v as? ImageView)?.setImageDrawable(null)
+                        if (!visual.backgroundOnly) {
+                            (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
+                            // 图标型按钮换图后隐藏原图标，避免旧图标叠在新图片上
+                            (v as? ImageView)?.setImageDrawable(null)
+                        }
                     }
                 } catch (_: Throwable) {
                 }

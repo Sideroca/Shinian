@@ -40,7 +40,8 @@ object UiPackZip {
             }
             root.optJSONObject("wallpapers")?.let { wp ->
                 for (key in wp.keys()) {
-                    val path = wp.optString(key, "")
+                    val specObj = wp.optJSONObject(key) ?: continue
+                    val path = specObj.optString("path", "")
                     if (path.isBlank()) continue
                     val f = File(path).let { if (it.isAbsolute) it else File(ctx.filesDir, path) }
                     if (!f.exists() || f.length() <= 0) continue
@@ -48,7 +49,7 @@ object UiPackZip {
                     val safeKey = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
                     val entryName = "wallpapers/${safeKey}.$ext"
                     entries[entryName] = f
-                    wp.put(key, entryName)
+                    specObj.put("path", entryName)
                 }
             }
             ZipOutputStream(FileOutputStream(zip)).use { zos ->
@@ -136,10 +137,14 @@ object UiPackZip {
             }
             root.optJSONObject("wallpapers")?.let { wp ->
                 for (key in wp.keys()) {
-                    val p = wp.optString(key, "")
-                    if (p.isBlank()) continue
-                    val resolved = copied[p] ?: copied[p.substringAfterLast('/')]
-                    if (resolved != null) wp.put(key, resolved)
+                    val raw = wp.opt(key)
+                    val spec = when (raw) {
+                        is String -> com.sideroca.shinian.core.ui.UiWallpaperSpec(path = raw)
+                        is JSONObject -> com.sideroca.shinian.core.ui.UiWallpaperSpec.fromJson(raw)
+                        else -> null
+                    } ?: continue
+                    val resolved = copied[spec.path] ?: copied[spec.path.substringAfterLast('/')]
+                    if (resolved != null) wp.put(key, spec.copy(path = resolved).toJson())
                 }
             }
             val pack = UiPack.fromJson(root)

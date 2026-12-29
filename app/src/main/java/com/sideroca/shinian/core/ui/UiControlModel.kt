@@ -137,7 +137,9 @@ data class UiVisualSpec(
     /** 已登记控件的声明式文字样式（字体/字号/斜体/倾斜角/颜色/字距/行距） */
     val textStyle: UiTextStyle? = null,
     /** 已登记控件的声明式外形样式（背景/渐变/圆角/边框/阴影） */
-    val shapeStyle: UiShapeStyle? = null
+    val shapeStyle: UiShapeStyle? = null,
+    /** true=图片只做背景纹理，保留原文字和图标；false=图片替换整个按钮皮肤（隐藏文字/图标） */
+    val backgroundOnly: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("normalImage", normalImage)
@@ -157,6 +159,7 @@ data class UiVisualSpec(
         put("effectJson", effectJson)
         textStyle?.let { put("textStyle", it.toJson()) }
         shapeStyle?.let { put("shapeStyle", it.toJson()) }
+        if (backgroundOnly) put("backgroundOnly", true)
     }
 
     companion object {
@@ -182,7 +185,8 @@ data class UiVisualSpec(
                 visible = o.optBoolean("visible", true),
                 effectJson = o.optString("effectJson", ""),
                 textStyle = UiTextStyle.fromJson(o.optJSONObject("textStyle")),
-                shapeStyle = UiShapeStyle.fromJson(o.optJSONObject("shapeStyle"))
+                shapeStyle = UiShapeStyle.fromJson(o.optJSONObject("shapeStyle")),
+                backgroundOnly = o.optBoolean("backgroundOnly", false)
             )
         }
     }
@@ -288,8 +292,8 @@ data class UiPack(
     val overrides: Map<String, UiControlOverride> = emptyMap(),
     /** 可被 AI 改写的页面层级树：pageId → PageSpec（例如 look 设置页）。 */
     val pages: Map<String, UiPageSpec> = emptyMap(),
-    /** 主题包携带的壁纸图片：key=home/settings/panel，value=包内相对路径或 filesDir 相对路径 */
-    val wallpapers: Map<String, String> = emptyMap()
+    /** 主题包携带的壁纸：key=home/settings/panel，值含路径/fit/crop */
+    val wallpapers: Map<String, UiWallpaperSpec> = emptyMap()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("formatVersion", formatVersion)
@@ -305,7 +309,7 @@ data class UiPack(
         }
         if (wallpapers.isNotEmpty()) {
             put("wallpapers", JSONObject().apply {
-                for ((k, v) in wallpapers) put(k, v)
+                for ((k, v) in wallpapers) put(k, v.toJson())
             })
         }
     }
@@ -328,11 +332,16 @@ data class UiPack(
                     pages[spec.pageId.ifBlank { key }] = spec
                 }
             }
-            val wallpapers = LinkedHashMap<String, String>()
+            val wallpapers = LinkedHashMap<String, UiWallpaperSpec>()
             o.optJSONObject("wallpapers")?.let { wp ->
                 for (k in wp.keys()) {
-                    val v = wp.optString(k, "")
-                    if (v.isNotBlank()) wallpapers[k] = v
+                    val raw = wp.opt(k)
+                    val spec = when (raw) {
+                        is String -> UiWallpaperSpec(path = raw)
+                        is JSONObject -> UiWallpaperSpec.fromJson(raw)
+                        else -> null
+                    }
+                    if (spec != null && spec.path.isNotBlank()) wallpapers[k] = spec
                 }
             }
             return UiPack(

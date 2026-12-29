@@ -175,9 +175,14 @@ class UiControlModelTest {
         assertEquals("look.ui_edit_ball", scene.children[1].actionId)
 
         // UiPack.pages 往返
-        val pack = UiPack(pages = mapOf("look" to page), wallpapers = mapOf("home" to "wallpapers/home.png"))
+        val pack = UiPack(
+            pages = mapOf("look" to page),
+            wallpapers = mapOf("home" to UiWallpaperSpec("wallpapers/home.png", fit = "COVER", crop = listOf(0.1f, 0.1f, 0.9f, 0.9f)))
+        )
         val pack2 = UiPack.fromJson(pack.toJson())
-        assertEquals("wallpapers/home.png", pack2.wallpapers["home"])
+        assertEquals("wallpapers/home.png", pack2.wallpapers["home"]?.path)
+        assertEquals("COVER", pack2.wallpapers["home"]?.fit)
+        assertEquals(listOf(0.1f, 0.1f, 0.9f, 0.9f), pack2.wallpapers["home"]?.crop)
         assertEquals("Column", pack2.pages["look"]?.root?.let { if (it is UiNode.Column) it.javaClass.simpleName else "" })
         assertEquals(UiPageCodec.nodeToJson(page.root).toString(), UiPageCodec.nodeToJson(pack2.pages["look"]!!.root).toString())
     }
