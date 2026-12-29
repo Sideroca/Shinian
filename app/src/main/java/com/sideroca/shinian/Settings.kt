@@ -882,7 +882,9 @@ object Settings {
                     spaceAfterEm = o.optDouble("a", 0.0).toFloat(),
                     offsetXEm = o.optDouble("x", 0.0).toFloat(),
                     offsetYEm = o.optDouble("y", 0.0).toFloat(),
-                    hangToPrevLine = o.optBoolean("h", false)
+                    hangToPrevLine = o.optBoolean("h", false),
+                    pitchDeg = o.optDouble("p", 0.0).toFloat(),
+                    rotationDeg = o.optDouble("r", 0.0).toFloat()
                 ).normalized()
                 if (ga != null) map[cat] = ga
             }
@@ -902,6 +904,8 @@ object Settings {
                 put("x", ga.offsetXEm.toDouble())
                 put("y", ga.offsetYEm.toDouble())
                 put("h", ga.hangToPrevLine)
+                if (ga.pitchDeg != 0f) put("p", ga.pitchDeg.toDouble())
+                if (ga.rotationDeg != 0f) put("r", ga.rotationDeg.toDouble())
             })
         }
         sp.edit().putString("glyph_defaults_json", root.toString()).apply()

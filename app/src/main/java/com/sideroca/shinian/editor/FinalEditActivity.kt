@@ -2449,13 +2449,17 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         var after = Math.round(base.spaceAfterEm * 100f).toInt().coerceIn(-100, 100)
         var offsetX = Math.round(base.offsetXEm * 100f).toInt().coerceIn(-100, 100)
         var offsetY = Math.round(base.offsetYEm * 100f).toInt().coerceIn(-100, 100)
+        var pitch = Math.round(base.pitchDeg).toInt().coerceIn(-60, 60)
+        var rotation = Math.round(base.rotationDeg).toInt().coerceIn(-180, 180)
         val count = ranges.sumOf { (it.end - it.start).coerceAtLeast(0) }
         fun currentAdjust(): GlyphAdjust? = GlyphAdjust(
             spaceBeforeEm = before / 100f,
             spaceAfterEm = after / 100f,
             offsetXEm = offsetX / 100f,
             offsetYEm = offsetY / 100f,
-            hangToPrevLine = base.hangToPrevLine
+            hangToPrevLine = base.hangToPrevLine,
+            pitchDeg = pitch.toFloat(),
+            rotationDeg = rotation.toFloat()
         ).normalized()
         fun previewNow() {
             s.previewGlyphAdjust(currentAdjust())
@@ -2463,11 +2467,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "字符间距"))
-        box.addView(EditorUiKit.hint(this, "批量作用于当前选中的 $count 个字：左/右间隔（相邻两字之间 = 左字的右间距 + 右字的左间距，会叠加）只改变视觉位置，不影响换行判定；左右/上下偏移也不撑行高。拖动滑条实时预览。"))
+        box.addView(EditorUiKit.hint(this, "批量作用于当前选中的 $count 个字：左/右间隔（相邻两字之间 = 左字的右间距 + 右字的左间距，会叠加）只改变视觉位置，不影响换行判定；偏移/朝向/旋转也不撑行高。拖动滑条实时预览。"))
         box.addView(EditorUiKit.sliderRow(this, "左间距（字前）", -100, 100, before, { String.format("%.2f em", it / 100f) }) { before = it; previewNow() })
         box.addView(EditorUiKit.sliderRow(this, "右间距（字后）", -100, 100, after, { String.format("%.2f em", it / 100f) }) { after = it; previewNow() })
         box.addView(EditorUiKit.sliderRow(this, "左右偏移", -100, 100, offsetX, { String.format("%.2f em", it / 100f) }) { offsetX = it; previewNow() })
         box.addView(EditorUiKit.sliderRow(this, "上下偏移", -100, 100, offsetY, { String.format("%.2f em", it / 100f) }) { offsetY = it; previewNow() })
+        box.addView(EditorUiKit.sliderRow(this, "立体朝向（正=朝用户 / 负=朝屏幕内）", -60, 60, pitch, { "${it}°" }) { pitch = it; previewNow() })
+        box.addView(EditorUiKit.sliderRow(this, "左右旋转（绕字中心）", -180, 180, rotation, { "${it}°" }) { rotation = it; previewNow() })
         var popup: android.widget.PopupWindow? = null
         var committed = false
         fun dismissCancel() { popup?.dismiss() }
@@ -2557,14 +2563,18 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             var a = Math.round(cur.spaceAfterEm * 100f).toInt().coerceIn(-100, 100)
             var x = Math.round(cur.offsetXEm * 100f).toInt().coerceIn(-100, 100)
             var y = Math.round(cur.offsetYEm * 100f).toInt().coerceIn(-100, 100)
+            var p = Math.round(cur.pitchDeg).toInt().coerceIn(-60, 60)
+            var r = Math.round(cur.rotationDeg).toInt().coerceIn(-180, 180)
             fun put() {
-                val adj = GlyphAdjust(b / 100f, a / 100f, x / 100f, y / 100f, cur.hangToPrevLine).normalized()
+                val adj = GlyphAdjust(b / 100f, a / 100f, x / 100f, y / 100f, cur.hangToPrevLine, p.toFloat(), r.toFloat()).normalized()
                 if (adj == null) map.remove(current) else map[current] = adj
             }
             slidersHost.addView(EditorUiKit.sliderRow(this, "左间距（字前）", -100, 100, b, { String.format("%.2f em", it / 100f) }) { b = it; put() })
             slidersHost.addView(EditorUiKit.sliderRow(this, "右间距（字后）", -100, 100, a, { String.format("%.2f em", it / 100f) }) { a = it; put() })
             slidersHost.addView(EditorUiKit.sliderRow(this, "左右偏移", -100, 100, x, { String.format("%.2f em", it / 100f) }) { x = it; put() })
             slidersHost.addView(EditorUiKit.sliderRow(this, "上下偏移", -100, 100, y, { String.format("%.2f em", it / 100f) }) { y = it; put() })
+            slidersHost.addView(EditorUiKit.sliderRow(this, "立体朝向（正=朝用户 / 负=朝屏幕内）", -60, 60, p, { "${it}°" }) { p = it; put() })
+            slidersHost.addView(EditorUiKit.sliderRow(this, "左右旋转（绕字中心）", -180, 180, r, { "${it}°" }) { r = it; put() })
         }
         render()
         val row = LinearLayout(this).apply {
@@ -3083,7 +3093,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                             spaceAfterEm = args.optDouble("space_after_em", args.optDouble("space_after", 0.0)).toFloat(),
                             offsetXEm = args.optDouble("offset_x_em", args.optDouble("offset_x", 0.0)).toFloat(),
                             offsetYEm = args.optDouble("offset_y_em", args.optDouble("offset_y", 0.0)).toFloat(),
-                            hangToPrevLine = args.optBoolean("hang_to_prev_line", false)
+                            hangToPrevLine = args.optBoolean("hang_to_prev_line", false),
+                            pitchDeg = args.optDouble("pitch_deg", args.optDouble("pitch", 0.0)).toFloat(),
+                            rotationDeg = args.optDouble("rotation_deg", args.optDouble("rotation", 0.0)).toFloat()
                         ).normalized()
                         s?.applyGlyphAdjust(adj) == true
                     }

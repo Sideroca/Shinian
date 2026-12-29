@@ -52,7 +52,11 @@ data class GlyphBox(
     val descent: Float,
     val inlineObjectId: BlockId? = null,
     /** 字形上下偏移（px），只影响绘制与命中盒，不撑行高/不改换行。 */
-    val baselineShiftY: Float = 0f
+    val baselineShiftY: Float = 0f,
+    /** 立体朝向（度）：正=朝用户，负=朝屏幕内，绕字中心水平轴带透视。 */
+    val pitchDeg: Float = 0f,
+    /** 左右旋转（度）：绕字中心平面内旋转。 */
+    val rotationDeg: Float = 0f
 )
 
 /** 一个视觉行。它引用原文块和字符范围，不复制文字。 */

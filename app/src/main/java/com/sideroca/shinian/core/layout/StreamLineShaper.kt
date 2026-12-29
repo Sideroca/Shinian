@@ -77,6 +77,8 @@ internal class StreamLineShaper(
             val after = (ga?.spaceAfterEm ?: 0f) * fs
             val dx = (ga?.offsetXEm ?: 0f) * fs
             val dy = (ga?.offsetYEm ?: 0f) * fs
+            val pitch = ga?.pitchDeg ?: 0f
+            val rotation = ga?.rotationDeg ?: 0f
             // 换行判定不能用字符间距：字符间距和字号是两回事，只挪视觉位置。
             if (glyphs.isNotEmpty() && wrapX + m.width > region.x1 + 0.01f) {
                 // 行首禁则：闭合标点允许时回挂到上一行末尾（只可在内容区右缘，紧挨媒体/对象时禁止）。
@@ -94,7 +96,9 @@ internal class StreamLineShaper(
                     width = m.width,
                     ascent = m.ascent,
                     descent = m.descent,
-                    baselineShiftY = dy
+                    baselineShiftY = dy,
+                    pitchDeg = pitch,
+                    rotationDeg = rotation
                 )
             )
             wrapX += m.width
@@ -118,7 +122,9 @@ internal class StreamLineShaper(
             glyphs.add(
                 GlyphBox(
                     block.id, off, end, x + before + dx, m.width, m.ascent, m.descent,
-                    baselineShiftY = dy
+                    baselineShiftY = dy,
+                    pitchDeg = ga?.pitchDeg ?: 0f,
+                    rotationDeg = ga?.rotationDeg ?: 0f
                 )
             )
             off = end

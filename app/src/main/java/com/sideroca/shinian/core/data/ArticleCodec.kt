@@ -273,6 +273,8 @@ object ArticleCodec {
                 put("offsetXEm", ga.offsetXEm.toDouble())
                 put("offsetYEm", ga.offsetYEm.toDouble())
                 if (ga.hangToPrevLine) put("hangToPrevLine", true)
+                if (ga.pitchDeg != 0f) put("pitchDeg", ga.pitchDeg.toDouble())
+                if (ga.rotationDeg != 0f) put("rotationDeg", ga.rotationDeg.toDouble())
             })
         }
     }
@@ -298,7 +300,9 @@ object ArticleCodec {
                 spaceAfterEm = ga.optDouble("spaceAfterEm", 0.0).toFloat(),
                 offsetXEm = ga.optDouble("offsetXEm", 0.0).toFloat(),
                 offsetYEm = ga.optDouble("offsetYEm", 0.0).toFloat(),
-                hangToPrevLine = ga.optBoolean("hangToPrevLine", false)
+                hangToPrevLine = ga.optBoolean("hangToPrevLine", false),
+                pitchDeg = ga.optDouble("pitchDeg", 0.0).toFloat(),
+                rotationDeg = ga.optDouble("rotationDeg", 0.0).toFloat()
             ).normalized()
         }
     )

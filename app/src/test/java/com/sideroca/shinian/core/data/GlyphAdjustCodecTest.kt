@@ -22,7 +22,7 @@ class GlyphAdjustCodecTest {
     @Test
     fun glyphAdjustRoundTripsInV2() {
         val b = BlockId("t0")
-        val adj = GlyphAdjust(0.25f, 0.5f, -0.1f, 0.3f)
+        val adj = GlyphAdjust(0.25f, 0.5f, -0.1f, 0.3f, pitchDeg = 20f, rotationDeg = -35f)
         val a = Article(
             id = "a",
             blocks = mapOf(b to TextBlock(b, "ab", spans = listOf(TextSpan(0, 1, TextStyle(glyphAdjust = adj))))),
