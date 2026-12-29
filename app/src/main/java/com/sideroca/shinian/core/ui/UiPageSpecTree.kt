@@ -151,4 +151,39 @@ object UiPageSpecTree {
         val nextChildren = (nextRoot as? UiNode.Column)?.children ?: return null
         return withTabChildren(tabs, tabIndex, nextChildren)
     }
+
+    // ───────── Tabs 标签页本身：改名/新增/删除/排序（删除后至少保留 1 个标签页） ─────────
+
+    fun renameTab(tabs: UiNode.Tabs, tabIndex: Int, newLabel: String): UiNode.Tabs? {
+        if (tabIndex !in tabs.tabs.indices) return null
+        val next = tabs.tabs.toMutableList()
+        next[tabIndex] = next[tabIndex].copy(label = newLabel)
+        return tabs.copy(tabs = next)
+    }
+
+    fun addTab(tabs: UiNode.Tabs, tab: UiTabSpec, index: Int = tabs.tabs.size): UiNode.Tabs? {
+        if (index !in 0..tabs.tabs.size) return null
+        val next = tabs.tabs.toMutableList()
+        next.add(index, tab)
+        return tabs.copy(tabs = next)
+    }
+
+    /** 删除标签页；至少保留 1 个标签页，最后一个不允许删除（返回 null）。 */
+    fun deleteTab(tabs: UiNode.Tabs, tabIndex: Int): UiNode.Tabs? {
+        if (tabs.tabs.size <= 1) return null
+        if (tabIndex !in tabs.tabs.indices) return null
+        val next = tabs.tabs.toMutableList()
+        next.removeAt(tabIndex)
+        return tabs.copy(tabs = next)
+    }
+
+    fun moveTab(tabs: UiNode.Tabs, tabIndex: Int, delta: Int): UiNode.Tabs? {
+        val to = tabIndex + delta
+        if (tabIndex !in tabs.tabs.indices || to !in tabs.tabs.indices) return null
+        val next = tabs.tabs.toMutableList()
+        val tmp = next[tabIndex]
+        next[tabIndex] = next[to]
+        next[to] = tmp
+        return tabs.copy(tabs = next)
+    }
 }

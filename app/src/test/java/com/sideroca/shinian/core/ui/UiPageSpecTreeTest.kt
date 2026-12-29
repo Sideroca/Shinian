@@ -99,4 +99,30 @@ class UiPageSpecTreeTest {
         assertNull(UiPageSpecTree.moveTabChild(tabs, 0, emptyList(), 1, 1))
         assertNull(UiPageSpecTree.removeTabChild(tabs, 0, emptyList(), 9))
     }
+
+    @Test
+    fun tabsRenameAddMoveDeleteKeepAtLeastOne() {
+        val tabs = sampleTabs()
+        val renamed = UiPageSpecTree.renameTab(tabs, 0, "改名A")!!
+        assertEquals("改名A", renamed.tabs[0].label)
+        assertEquals("B", renamed.tabs[1].label)
+        assertNull(UiPageSpecTree.renameTab(tabs, 9, "x"))
+
+        val moved = UiPageSpecTree.moveTab(tabs, 0, 1)!!
+        assertEquals(listOf("b", "a"), moved.tabs.map { it.id })
+        assertNull(UiPageSpecTree.moveTab(tabs, 0, -1))
+        assertNull(UiPageSpecTree.moveTab(tabs, 1, 1))
+
+        val added = UiPageSpecTree.addTab(tabs, UiTabSpec(id = "c", label = "C"))!!
+        assertEquals(listOf("a", "b", "c"), added.tabs.map { it.id })
+        val inserted = UiPageSpecTree.addTab(tabs, UiTabSpec(id = "c", label = "C"), 0)!!
+        assertEquals(listOf("c", "a", "b"), inserted.tabs.map { it.id })
+        assertNull(UiPageSpecTree.addTab(tabs, UiTabSpec(id = "c", label = "C"), 9))
+
+        val deleted = UiPageSpecTree.deleteTab(tabs, 0)!!
+        assertEquals(listOf("b"), deleted.tabs.map { it.id })
+        val single = UiNode.Tabs(id = "t", tabs = listOf(UiTabSpec(id = "only", label = "唯一")))
+        assertNull(UiPageSpecTree.deleteTab(single, 0))
+        assertNull(UiPageSpecTree.deleteTab(tabs, 9))
+    }
 }

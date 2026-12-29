@@ -250,6 +250,10 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
 
     /** 展开/收起 Tabs 下每个标签页，并把标签页内 children 按 [0, tabIndex, childPath...] 渲染。 */
     private fun renderTabsChildren(tabsNode: UiNode.Tabs, tabsPath: List<Int>, depth: Int) {
+        fun clearTabCollapseStates() {
+            val prefix = tabsPath.joinToString(".") + ":tab"
+            collapsedPaths.removeAll(collapsedPaths.filter { it.startsWith(prefix) }.toSet())
+        }
         tabsNode.tabs.forEachIndexed { tabIndex, tab ->
             val tabKey = tabsPath.joinToString(".") + ":tab" + tabIndex
             val tabExpanded = tabKey !in collapsedPaths
@@ -267,11 +271,91 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
                 if (tabExpanded) collapsedPaths.add(tabKey) else collapsedPaths.remove(tabKey)
                 rebuild()
             })
+            row.addView(small("改名") {
+                PageSpecDialogs.input(
+                    this, "dialog.pagespec.tab_rename", "重命名标签页",
+                    value = tab.label, confirmLabel = "保存"
+                ) { raw ->
+                    val label = raw.trim()
+                    if (label.isBlank()) {
+                        toast("标签页名称不能为空")
+                    } else if (updateTabsRoot { UiPageSpecTree.renameTab(it, tabIndex, label) }) {
+                        rebuild()
+                    }
+                }
+            })
+            row.addView(small("↑") {
+                if (tabIndex > 0 && updateTabsRoot { UiPageSpecTree.moveTab(it, tabIndex, -1) }) {
+                    clearTabCollapseStates()
+                    rebuild()
+                }
+            })
+            row.addView(small("↓") {
+                if (tabIndex in 0 until tabsNode.tabs.size - 1 &&
+                    updateTabsRoot { UiPageSpecTree.moveTab(it, tabIndex, 1) }
+                ) {
+                    clearTabCollapseStates()
+                    rebuild()
+                }
+            })
+            row.addView(small("删") {
+                if (tabsNode.tabs.size <= 1) {
+                    toast("至少保留 1 个标签页")
+                } else {
+                    PageSpecDialogs.confirm(
+                        this, "dialog.pagespec.tab_delete", "删除标签页？",
+                        message = "标签页「${tab.label.ifBlank { tab.id }}」含 ${tab.children.size} 项",
+                        confirmLabel = "删除", danger = true
+                    ) {
+                        if (updateTabsRoot { UiPageSpecTree.deleteTab(it, tabIndex) }) {
+                            clearTabCollapseStates()
+                            rebuild()
+                        } else {
+                            toast("至少保留 1 个标签页")
+                        }
+                    }
+                }
+            })
             treeHost.addView(row)
             if (tabExpanded && tab.children.isNotEmpty()) {
                 renderLevel(tab.children, tabsPath + tabIndex, depth + 2)
             }
         }
+        val addRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4f + (depth + 1) * 12f), dp(3f), dp(4f), dp(4f))
+        }
+        addRow.addView(small("＋ 新建标签页") {
+            val tab = nextNewTab(tabsNode)
+            if (updateTabsRoot { UiPageSpecTree.addTab(it, tab) }) {
+                clearTabCollapseStates()
+                rebuild()
+            }
+        })
+        treeHost.addView(addRow)
+    }
+
+    private fun updateTabsRoot(transform: (UiNode.Tabs) -> UiNode.Tabs?): Boolean {
+        val root = spec.root as? UiNode.Tabs ?: return false
+        val next = transform(root) ?: return false
+        spec = spec.copy(root = next)
+        return true
+    }
+
+    private fun nextNewTab(tabs: UiNode.Tabs): UiTabSpec {
+        var n = tabs.tabs.size
+        var id = "tab_$n"
+        while (tabs.tabs.any { it.id == id }) {
+            n++
+            id = "tab_$n"
+        }
+        var k = n + 1
+        var label = "标签 $k"
+        while (tabs.tabs.any { it.label == label }) {
+            k++
+            label = "标签 $k"
+        }
+        return UiTabSpec(id = id, label = label, children = emptyList())
     }
 
     private fun nodeTitle(node: UiNode): String = when (node) {
