@@ -46,6 +46,8 @@ class UiSceneBackend : UiRenderBackend<UiSceneNode> {
         is UiNode.Slider -> UiSceneNode("Slider", n.id, text = n.label, actionId = n.actionId, controlId = n.controlId, attrs = mapOf("min" to n.min.toString(), "max" to n.max.toString(), "value" to n.value.toString(), "unit" to n.unit))
         is UiNode.Switch -> UiSceneNode("Switch", n.id, text = n.label, actionId = n.actionId, controlId = n.controlId, attrs = mapOf("checked" to n.checked.toString()))
         is UiNode.SearchField -> UiSceneNode("SearchField", n.id, text = n.hint, actionId = n.actionId, controlId = n.controlId)
+        is UiNode.InputField -> UiSceneNode("InputField", n.id, text = n.label, actionId = n.actionId, controlId = n.controlId, attrs = mapOf("value" to n.value, "hint" to n.hint, "singleLine" to n.singleLine.toString()))
+        is UiNode.ChoiceList -> UiSceneNode("ChoiceList", n.id, text = n.label, actionId = n.actionId, controlId = n.controlId, attrs = mapOf("selectedIndex" to n.selectedIndex.toString(), "items" to n.items.joinToString("|")))
         is UiNode.Condition -> UiSceneNode("Condition", n.id, actionId = n.actionId, attrs = mapOf("whenSelected" to n.whenSelected.toString()), children = n.children.map(::map))
         is UiNode.Stack -> UiSceneNode("Stack", n.id, children = n.children.map(::map))
         is UiNode.Free -> UiSceneNode("Free", n.id, children = n.children.map(::map))

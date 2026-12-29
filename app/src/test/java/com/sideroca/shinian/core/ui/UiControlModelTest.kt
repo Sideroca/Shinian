@@ -203,6 +203,26 @@ class UiControlModelTest {
     }
 
     @Test
+    fun dialogInputAndChoiceNodesRoundTrip() {
+        val page = UiPageSpec(
+            "dialog.test",
+            root = UiNode.Column(children = listOf(
+                UiNode.InputField("name", "名字", "默认", "输入名字", "dialog.ok", "dialog.input", true),
+                UiNode.ChoiceList("pick", "选择", listOf("甲", "乙"), 1, "dialog.pick", "dialog.choice")
+            ))
+        )
+        val copy = UiPageSpec.fromJson(page.toJson())
+        val col = copy.root as UiNode.Column
+        val inp = col.children[0] as UiNode.InputField
+        val ch = col.children[1] as UiNode.ChoiceList
+        assertEquals("默认", inp.value)
+        assertEquals("dialog.ok", inp.actionId)
+        assertEquals(listOf("甲", "乙"), ch.items)
+        assertEquals(1, ch.selectedIndex)
+        assertEquals("dialog.pick", ch.actionId)
+    }
+
+    @Test
     fun pageSpecCatalogExtractsActionAndControlRefs() {
         val page = UiPageSpec(
             "look",

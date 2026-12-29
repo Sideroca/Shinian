@@ -25,6 +25,8 @@ object UiPageSpecCatalog {
                 is UiNode.Slider -> add(n.controlId, n.label, n.actionId)
                 is UiNode.Switch -> add(n.controlId, n.label, n.actionId)
                 is UiNode.SearchField -> add(n.controlId, n.controlId, n.actionId)
+                is UiNode.InputField -> add(n.controlId, n.label, n.actionId)
+                is UiNode.ChoiceList -> add(n.controlId, n.label, n.actionId)
                 is UiNode.ControlRef -> add(n.controlId, n.label, "")
                 is UiNode.Column -> n.children.forEach { walk(it) }
                 is UiNode.Row -> n.children.forEach { walk(it) }

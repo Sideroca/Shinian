@@ -32,6 +32,7 @@ object UiPageValidator {
                 is UiNode.Text -> n.id; is UiNode.ActionRef -> n.id; is UiNode.ControlRef -> n.id
                 is UiNode.NativeSlot -> n.id; is UiNode.Repeat -> n.id; is UiNode.Divider -> n.id
                 is UiNode.Slider -> n.id; is UiNode.Switch -> n.id; is UiNode.SearchField -> n.id
+                is UiNode.InputField -> n.id; is UiNode.ChoiceList -> n.id
                 is UiNode.Condition -> n.id; is UiNode.Stack -> n.id; is UiNode.Free -> n.id
                 is UiNode.Styled -> n.id; is UiNode.Unknown -> n.id; is UiNode.Spacer -> ""
             }

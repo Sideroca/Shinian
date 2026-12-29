@@ -92,6 +92,25 @@ sealed class UiNode {
         val controlId: String = ""
     ) : UiNode()
 
+    data class InputField(
+        val id: String = "",
+        val label: String = "",
+        val value: String = "",
+        val hint: String = "",
+        val actionId: String = "",
+        val controlId: String = "",
+        val singleLine: Boolean = true
+    ) : UiNode()
+
+    data class ChoiceList(
+        val id: String = "",
+        val label: String = "",
+        val items: List<String> = emptyList(),
+        val selectedIndex: Int = -1,
+        val actionId: String = "",
+        val controlId: String = ""
+    ) : UiNode()
+
     data class Condition(
         val id: String = "",
         val actionId: String = "",
@@ -253,6 +272,16 @@ object UiPageCodec {
                 put("type", "SearchField"); put("id", n.id); put("hint", n.hint)
                 put("actionId", n.actionId); put("controlId", n.controlId)
             }
+            is UiNode.InputField -> {
+                put("type", "InputField"); put("id", n.id); put("label", n.label); put("value", n.value)
+                put("hint", n.hint); put("actionId", n.actionId); put("controlId", n.controlId)
+                put("singleLine", n.singleLine)
+            }
+            is UiNode.ChoiceList -> {
+                put("type", "ChoiceList"); put("id", n.id); put("label", n.label)
+                put("items", JSONArray().apply { for (s in n.items) put(s) })
+                put("selectedIndex", n.selectedIndex); put("actionId", n.actionId); put("controlId", n.controlId)
+            }
             is UiNode.Condition -> {
                 put("type", "Condition"); put("id", n.id); put("actionId", n.actionId)
                 put("whenSelected", n.whenSelected); put("children", childrenToJson(n.children))
@@ -359,6 +388,20 @@ object UiPageCodec {
                 o.optString("id", ""), o.optString("hint", ""),
                 o.optString("actionId", ""), o.optString("controlId", "")
             )
+            "InputField" -> UiNode.InputField(
+                o.optString("id", ""), o.optString("label", ""), o.optString("value", ""),
+                o.optString("hint", ""), o.optString("actionId", ""), o.optString("controlId", ""),
+                o.optBoolean("singleLine", true)
+            )
+            "ChoiceList" -> {
+                val arr = o.optJSONArray("items") ?: JSONArray()
+                val items = ArrayList<String>()
+                for (i in 0 until arr.length()) items.add(arr.optString(i, ""))
+                UiNode.ChoiceList(
+                    o.optString("id", ""), o.optString("label", ""), items,
+                    o.optInt("selectedIndex", -1), o.optString("actionId", ""), o.optString("controlId", "")
+                )
+            }
             "Condition" -> UiNode.Condition(
                 o.optString("id", ""), o.optString("actionId", ""),
                 o.optBoolean("whenSelected", true), childrenFromJson(o.optJSONArray("children"))

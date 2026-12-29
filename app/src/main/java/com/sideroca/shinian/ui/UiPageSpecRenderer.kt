@@ -81,6 +81,8 @@ class UiPageSpecRenderer(
             is UiNode.Slider -> renderSlider(node)
             is UiNode.Switch -> renderSwitch(node)
             is UiNode.SearchField -> renderSearchField(node)
+            is UiNode.InputField -> renderInputField(node)
+            is UiNode.ChoiceList -> renderChoiceList(node)
             is UiNode.Condition -> renderCondition(node)
             is UiNode.Stack -> renderStackish(node.children)
             is UiNode.Free -> renderStackish(node.children)
@@ -183,6 +185,68 @@ class UiPageSpecRenderer(
         }
         if (node.controlId.isNotBlank()) controlTag?.invoke(input, node.controlId)
         return input
+    }
+
+    private fun renderInputField(node: UiNode.InputField): View {
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
+        }
+        if (node.label.isNotBlank()) box.addView(TextView(ctx).apply {
+            text = node.label
+            textSize = 12.5f
+            setTextColor(sub())
+        })
+        val input = EditText(ctx).apply {
+            setText(node.value)
+            hint = node.hint
+            textSize = 13.5f
+            isSingleLine = node.singleLine
+            setTextColor(ink())
+            setHintTextColor(sub())
+        }
+        box.addView(input, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        if (node.controlId.isNotBlank()) {
+            controlTag?.invoke(input, node.controlId)
+            if (currentPageId.isNotBlank()) controlDiscovered?.invoke(node.controlId, node.label)
+        }
+        return box
+    }
+
+    private fun renderChoiceList(node: UiNode.ChoiceList): View {
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
+        }
+        if (node.label.isNotBlank()) box.addView(TextView(ctx).apply {
+            text = node.label
+            textSize = 13f
+            setTextColor(sub())
+            setPadding(0, 0, 0, dp(4f))
+        })
+        node.items.forEachIndexed { i, item ->
+            val row = TextView(ctx).apply {
+                text = item
+                textSize = 14f
+                setTextColor(if (i == node.selectedIndex) accent() else ink())
+                setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+                isClickable = true
+                setOnClickListener {
+                    UiClickSound.play(ctx)
+                    actions.execute(node.actionId, JSONObject().put("index", i).put("item", item))
+                }
+            }
+            box.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        if (node.controlId.isNotBlank()) {
+            controlTag?.invoke(box, node.controlId)
+            if (currentPageId.isNotBlank()) controlDiscovered?.invoke(node.controlId, node.label)
+        }
+        return box
     }
 
     private fun renderCondition(node: UiNode.Condition): View {
