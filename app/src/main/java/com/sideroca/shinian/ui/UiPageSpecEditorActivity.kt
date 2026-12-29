@@ -197,6 +197,8 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             is UiNode.Repeat -> "Repeat · ${node.templateId} × ${node.count}"
             is UiNode.Condition -> "Condition · ${node.actionId.ifBlank { "?" }}"
             is UiNode.SearchField -> "SearchField · ${node.hint}"
+            is UiNode.InputField -> "InputField · ${node.label.ifBlank { node.id }}"
+            is UiNode.ChoiceList -> "ChoiceList · ${node.label.ifBlank { node.id }}（${node.items.size} 项）"
             is UiNode.Stack -> "Stack · ${node.children.size} 项"
             is UiNode.Free -> "Free · ${node.children.size} 项"
             is UiNode.Styled -> "Styled · ${node.children.size} 项"
