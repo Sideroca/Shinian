@@ -104,7 +104,14 @@ class ShinianEditorView @JvmOverloads constructor(
         typeface = baseTypeface
         textSize = baseFontPx
     }
-    private val measurer = AndroidTextMeasurer(basePaint, baseFontPx)
+    private val spanTypefaceCache = HashMap<String, Typeface>()
+    private fun typefaceFor(key: String?): Typeface? {
+        if (key.isNullOrBlank()) return baseTypeface
+        return spanTypefaceCache.getOrPut(key) {
+            try { com.sideroca.shinian.Fonts.typeface(context, key) } catch (_: Throwable) { baseTypeface ?: Typeface.DEFAULT }
+        }
+    }
+    private val measurer = AndroidTextMeasurer(basePaint, baseFontPx) { key -> typefaceFor(key) }
     private val pageRenderer = EditorPageRenderer()
 
     private var editorSession: EditorSession? = null
@@ -367,6 +374,7 @@ class ShinianEditorView @JvmOverloads constructor(
         accentColor = accentColor,
         mediaPlaceholderColor = mediaPlaceholderColor,
         baseTypeface = baseTypeface,
+        typefaceProvider = { key -> typefaceFor(key) },
         caretDrawable = cursorDrawableNow(),
         caretHotspot = if (cursorStyleNow() == "torch") 0.5f else 0f
     )

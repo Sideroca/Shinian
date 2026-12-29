@@ -15,6 +15,8 @@ data class EditorRenderTheme(
     val accentColor: Int,
     val mediaPlaceholderColor: Int,
     val baseTypeface: Typeface? = null,
+    /** 按 TextStyle.fontFamily 取 typeface（null=跟随 baseTypeface）。 */
+    val typefaceProvider: ((String?) -> Typeface?)? = null,
     val selectionColor: Int = 0x333B82F6,
     /** 火把/自定义光标图片；null 表示系统细线 */
     val caretDrawable: Drawable? = null,

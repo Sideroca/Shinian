@@ -698,6 +698,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         mediaCache = EditorMediaCache()
         formulaCache = EditorFormulaCache(this)
         editor = ShinianEditorView(this).apply {
+            baseTypeface = try {
+                com.sideroca.shinian.Fonts.typeface(this@FinalEditActivity, Settings.editorFont())
+            } catch (_: Throwable) { android.graphics.Typeface.DEFAULT }
             val baseSp = try {
                 Settings.noteFontBase(noteId).takeIf { it > 0f } ?: Settings.noteFontSize()
             } catch (_: Throwable) { 15f }
@@ -926,6 +929,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         val spacingChip = EditorUiKit.chip(this, "字距") { showCharSpacingCard() }
         selExtra.addView(spacingChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val fontChip = EditorUiKit.chip(this, "字体") { showFontCard() }
+        selExtra.addView(fontChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         val linkChip = EditorUiKit.chip(this, "打开链接", selected = true) { openSelectedLink() }
         val searchChip = EditorUiKit.chip(this, "搜索") { searchSelectedText() }
         selExtra.addView(linkChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
@@ -1973,6 +1978,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     android.widget.Toast.makeText(this, "请先长按/拖选要调整的文字", android.widget.Toast.LENGTH_SHORT).show()
                 } else showCharSpacingCard()
             }
+            "char_font" -> {
+                if (editor.currentSession()?.selectedTextRanges()?.isEmpty() != false) {
+                    android.widget.Toast.makeText(this, "请先长按/拖选要改字体的文字", android.widget.Toast.LENGTH_SHORT).show()
+                } else showFontCard()
+            }
             "ambient" -> showAmbientAudioMenu(panelView ?: editor)
             "ai" -> {
                 val d = AiChatDialog(
@@ -2430,6 +2440,45 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
         videoLayer?.onPause()
         MediaFullscreenDialog.show(this, media) { videoLayer?.onResume() }
+    }
+
+    /** 选区字体卡片：先选文字，再从操作按钮里切换这一段/这几个字的字体。 */
+    private fun showFontCard() {
+        val s = editor.currentSession() ?: return
+        val ranges = s.selectedTextRanges()
+        if (ranges.isEmpty()) {
+            Toast.makeText(this, "请先选择要改字体的文字", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cur = s.styleAtSelectionStart().fontFamily
+        val count = ranges.sumOf { (it.end - it.start).coerceAtLeast(0) }
+        val options = listOf<Pair<String?, String?>>(
+            null to "默认（跟随整篇）",
+            "sans" to "黑体（系统）",
+            "serif" to "宋体",
+            "mono" to "等宽",
+            "wenkai" to "文楷",
+            "xingshu" to "行书",
+            "xiaowei" to "小薇宋",
+            "smiley" to "得意黑"
+        )
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "字体"))
+        box.addView(EditorUiKit.hint(this, "批量应用到选中的 $count 个字；选中哪一段就改哪一段；默认=跟随整篇正文字体。"))
+        var popup: android.widget.PopupWindow? = null
+        for ((key, label) in options) {
+            val text = label + if (cur == key) "（当前）" else ""
+            box.addView(EditorUiKit.actionButton(this, text) {
+                if (s.applyTextStyle { it.copy(fontFamily = key) }) {
+                    editor.notifyDocumentMutated()
+                    Toast.makeText(this, "已切换字体：$label", Toast.LENGTH_SHORT).show()
+                }
+                popup?.dismiss()
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = EditorUiKit.dp(this@FinalEditActivity, 5f)
+            })
+        }
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
     }
 
     /** 长按选字后召唤的“字符间距”卡片：滑条实时预览，应用时只记一步撤销。 */
