@@ -1038,6 +1038,17 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 if (editor.redo()) updateUndoButtons()
                 true
             }
+            // 底部工具面板动作也登记到动作表：命中层/改绑动作时可执行（直接点击仍走原面板逻辑）
+            try {
+                for (spec in com.sideroca.shinian.editor.panel.EditorPanelSpecs.defaultTools()) {
+                    val actionId = "editor.tool.${spec.id}"
+                    if (!uiPageActions.has(actionId)) {
+                        uiPageActions.register(actionId) {
+                            panelController?.invokeTool(spec.id) == true
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
             UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE)
             UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE, uiPageActions)
             applyNotePaperSurfaceFromRuntime()
