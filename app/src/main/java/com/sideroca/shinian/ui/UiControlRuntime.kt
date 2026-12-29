@@ -252,6 +252,15 @@ object UiControlRuntime {
         }
         root.put("controls", controls)
         root.put("template", com.sideroca.shinian.core.ui.UiTemplateBuilder.build(page, descriptors(ctx, page)).toJson())
+        try {
+            if (page == LOOK_PAGE) {
+                root.put("defaultPageSpec", SettingsPageSpec.default().toJson())
+                root.put("actionIds", org.json.JSONArray().apply {
+                    for (id in SettingsPageSpec.actionIds) put(id)
+                })
+            }
+            loadPack(ctx).pages[page]?.let { root.put("currentPageSpec", it.toJson()) }
+        } catch (_: Throwable) {}
         root.put("packSchema", JSONObject().apply {
             put("formatVersion", 1)
             put("overrides", "map controlId -> {removed,hidden,actionId,zIndex,visual,hit}")
@@ -294,6 +303,22 @@ object UiControlRuntime {
 
     fun hasOverrides(ctx: Context): Boolean = loadPack(ctx).overrides.isNotEmpty()
 
+    /** 页面优先使用 UiPack.pages[page] 的自定义层级树；没有就用内置默认。 */
+    fun loadPageSpec(ctx: Context, page: String, default: com.sideroca.shinian.core.ui.UiPageSpec): com.sideroca.shinian.core.ui.UiPageSpec {
+        return try { loadPack(ctx).pages[page] ?: default } catch (_: Throwable) { default }
+    }
+
+    fun savePageSpec(ctx: Context, spec: com.sideroca.shinian.core.ui.UiPageSpec) {
+        val pack = loadPack(ctx)
+        savePack(ctx, pack.copy(pages = pack.pages + (spec.pageId to spec)))
+    }
+
+    fun resetPageSpec(ctx: Context, page: String) {
+        val pack = loadPack(ctx)
+        if (!pack.pages.containsKey(page)) return
+        savePack(ctx, pack.copy(pages = pack.pages - page))
+    }
+
     /** 只恢复某一个页面的 UI 覆盖，不动其他页面；先备份上一份 pack。 */
     fun resetPage(ctx: Context, page: String) {
         try {
@@ -312,7 +337,7 @@ object UiControlRuntime {
             val keep = pack.overrides.filterKeys { id ->
                 id !in ids && prefixes.none { id.startsWith(it) }
             }
-            savePack(ctx, pack.copy(overrides = keep))
+            savePack(ctx, pack.copy(overrides = keep, pages = pack.pages - page))
         } catch (_: Throwable) {
         }
     }

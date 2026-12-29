@@ -277,7 +277,9 @@ data class UiPack(
     val formatVersion: Int = 1,
     val name: String = "",
     val baseThemeId: String = "",
-    val overrides: Map<String, UiControlOverride> = emptyMap()
+    val overrides: Map<String, UiControlOverride> = emptyMap(),
+    /** 可被 AI 改写的页面层级树：pageId → PageSpec（例如 look 设置页）。 */
+    val pages: Map<String, UiPageSpec> = emptyMap()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("formatVersion", formatVersion)
@@ -286,6 +288,11 @@ data class UiPack(
         put("overrides", JSONObject().apply {
             for ((id, ov) in overrides) put(id, ov.toJson())
         })
+        if (pages.isNotEmpty()) {
+            put("pages", JSONObject().apply {
+                for ((id, spec) in pages) put(id, spec.toJson())
+            })
+        }
     }
 
     companion object {
@@ -298,11 +305,20 @@ data class UiPack(
                     ovs[ov.controlId.ifBlank { key }] = ov
                 }
             }
+            val pages = LinkedHashMap<String, UiPageSpec>()
+            o.optJSONObject("pages")?.let { ps ->
+                for (key in ps.keys()) {
+                    val p = ps.optJSONObject(key) ?: continue
+                    val spec = UiPageSpec.fromJson(p)
+                    pages[spec.pageId.ifBlank { key }] = spec
+                }
+            }
             return UiPack(
                 formatVersion = o.optInt("formatVersion", 1),
                 name = o.optString("name", ""),
                 baseThemeId = o.optString("baseThemeId", ""),
-                overrides = ovs
+                overrides = ovs,
+                pages = pages
             )
         }
     }

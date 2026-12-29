@@ -20,6 +20,20 @@ object UiPackGuide {
   "formatVersion": 1,
   "name": "我的主题",
   "baseThemeId": "",
+  "pages": {
+    "look": {
+      "pageId": "look", "title": "外观", "version": 1,
+      "root": { "type": "Column", "children": [
+        { "type": "Section", "title": "背景与声音", "collapsible": true, "defaultOpen": true,
+          "children": [ { "type": "NativeSlot", "slotId": "look.lookbar" } ] },
+        { "type": "Tabs", "tabs": [
+          { "id": "theme", "label": "主题", "children": [
+            { "type": "ActionRef", "label": "配色主题", "actionId": "look.theme" }
+          ] }
+        ] }
+      ] }
+    }
+  },
   "overrides": {
     "home.search": {
       "controlId": "home.search",
@@ -42,7 +56,16 @@ object UiPackGuide {
   }
 }""")
         sb.appendLine()
-        sb.appendLine("三、字段说明")
+        sb.appendLine("三、页面层级 pages（AI 可不打包重排 UI 层级）")
+        sb.appendLine("- 节点类型：Column/Row/Grid/Card/Section/Tabs/Text/ActionRef/ControlRef/NativeSlot/Repeat/Spacer/Divider")
+        sb.appendLine("- Section 可折叠：collapsible/defaultOpen；Tabs 标签页：tabs[{id,label,children}]")
+        sb.appendLine("- ActionRef：label + actionId + optional style(entry/button/primary/danger)；已有动作才可调用")
+        sb.appendLine("- NativeSlot：复杂原生区域插槽（look.lookbar/look.settings_bg/look.wall_pan/look.home_ambient/look.audio_link/look.font/look.size/look.stroke）")
+        sb.appendLine("- ControlRef：引用已登记 controlId；Repeat：动态列表模板；未知节点会被安全降级为空容器")
+        sb.appendLine("- 设置页可用动作 id：" + SettingsPageSpec.actionIds.joinToString(", "))
+        sb.appendLine("- 未在 pages 里写某页时继续用程序内置默认 PageSpec；改名/拆页/折叠/标签只改数据。")
+        sb.appendLine()
+        sb.appendLine("四、字段说明")
         sb.appendLine("- controlId：下面列出的稳定 id；override 的 key 也用 controlId")
         sb.appendLine("- visual.fit：FIT_CENTER（不裁剪保持原形）/ STRETCH / TILE / NINE_PATCH")
         sb.appendLine("- visual.fillColor / tintColor：颜色可写 #RRGGBB 或 #AARRGGBB")
@@ -51,17 +74,17 @@ object UiPackGuide {
         sb.appendLine("- removed=true 等于拆掉这个控件（不画、不命中、不占位）；hidden=true 仅隐藏")
         sb.appendLine("- actionId：可重绑已有动作；空字符串表示沿用默认动作")
         sb.appendLine()
-        sb.appendLine("四、图片/模板")
+        sb.appendLine("五、图片/模板")
         sb.appendLine("- A 模板图：短码条在上方，透明内容区放图；导入只切内容区，不裁剪、不强制形状；空白格跳过")
         sb.appendLine("- B 包：zip 内 manifest.json + images/ 下图片；图片字段用相对路径 images/xxx.png")
         sb.appendLine("- 任意透明 PNG 都可以当按钮，不会自动套取景框")
         sb.appendLine()
-        sb.appendLine("五、当前页面的控件（controlId · 短码 · 名称 · 类型）")
+        sb.appendLine("六、当前页面的控件（controlId · 短码 · 名称 · 类型）")
         for (d in controls) {
             sb.appendLine("${d.controlId}  ${d.shortCode}  ${d.displayName}  ${d.kind}")
         }
         sb.appendLine()
-        sb.appendLine("六、安全说明")
+        sb.appendLine("七、安全说明")
         sb.appendLine("- pack.json 只改数据（图片/布局/命中/已有动作绑定），不执行任意代码；")
         sb.appendLine("- 拆掉控件不会删除 Kotlin 功能；重置/撤销可恢复。")
         return sb.toString()

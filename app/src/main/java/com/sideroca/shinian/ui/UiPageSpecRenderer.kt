@@ -34,7 +34,10 @@ class UiPageSpecRenderer(
     private fun line() = Themes.color(ctx, R.attr.cLine)
     private fun danger() = try { Themes.color(ctx, R.attr.cRed) } catch (_: Throwable) { 0xFFB33A3A.toInt() }
 
+    private var currentPageId: String = ""
+
     fun render(page: UiPageSpec): View {
+        currentPageId = page.pageId
         val root = renderNode(page.root)
         root.tag = "ui_page_spec:${page.pageId}@${page.version}"
         return root
@@ -269,7 +272,19 @@ class UiPageSpecRenderer(
                 }
             }
         }
-        if (node.controlId.isNotBlank()) UiControlTags.tag(row, node.controlId)
+        if (node.controlId.isNotBlank()) {
+            UiControlTags.tag(row, node.controlId)
+            if (currentPageId.isNotBlank()) {
+                UiControlRuntime.discoverControl(
+                    ctx, currentPageId,
+                    com.sideroca.shinian.core.ui.UiControlDescriptor(
+                        controlId = node.controlId,
+                        displayName = label,
+                        page = currentPageId
+                    )
+                )
+            }
+        }
         val color = when (node.style) {
             "danger" -> danger()
             "primary" -> Color.WHITE

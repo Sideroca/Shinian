@@ -323,82 +323,8 @@ class LookActivity : AppCompatActivity() {
         pageActions.register("look.ui_edit_clear") { confirmClearUiEdit(); true }
         pageActions.register("look.lab") { startActivity(Intent(this, LabActivity::class.java)); true }
 
-        fun lookCid(label: String): String {
-            val slug = label.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fff]"), "").take(28)
-            return if (slug.isBlank()) "" else "look.entry.$slug"
-        }
-
-        val slotCache = HashMap<String, View>()
-        fun slotView(id: String): View? = when (id) {
-            "look.lookbar" -> inner
-            "look.settings_bg" -> slotCache.getOrPut(id) { settingsBgSection() }
-            "look.wall_pan" -> slotCache.getOrPut(id) { wallPanSpeedEntry() }
-            "look.home_ambient" -> slotCache.getOrPut(id) { homeAmbientEntry() }
-            "look.audio_link" -> slotCache.getOrPut(id) { audioLinkEntry() }
-            "look.font" -> slotCache.getOrPut(id) { fontEntry() }
-            "look.size" -> slotCache.getOrPut(id) { sizeEntry() }
-            "look.stroke" -> slotCache.getOrPut(id) { strokeEntry() }
-            else -> null
-        }
-
-        val spec = UiPageSpec(
-            pageId = "look",
-            title = "外观",
-            version = 1,
-            root = UiNode.Column(
-                children = listOf(
-                    UiNode.Section(
-                        title = "背景与声音",
-                        collapsible = true,
-                        defaultOpen = true,
-                        children = listOf(
-                            UiNode.NativeSlot(slotId = "look.lookbar"),
-                            UiNode.NativeSlot(slotId = "look.settings_bg"),
-                            UiNode.NativeSlot(slotId = "look.wall_pan"),
-                            UiNode.NativeSlot(slotId = "look.home_ambient"),
-                            UiNode.NativeSlot(slotId = "look.audio_link")
-                        )
-                    ),
-                    UiNode.Section(
-                        title = "主题与样式",
-                        collapsible = true,
-                        defaultOpen = true,
-                        children = listOf(
-                            UiNode.ActionRef(label = "配色主题 · 64 套", actionId = "look.theme", controlId = lookCid("配色主题 · 64 套")),
-                            UiNode.ActionRef(label = "主题与 UI · 配色 / 各页面按钮 / 自定义", actionId = "look.theme_mix", controlId = lookCid("主题与 UI · 配色 / 各页面按钮 / 自定义")),
-                            UiNode.ActionRef(label = "文件夹按钮 · 形状 / 大小 / 颜色", actionId = "look.folder_button", controlId = lookCid("文件夹按钮 · 形状 / 大小 / 颜色")),
-                            UiNode.ActionRef(label = "自定义外观 · 光标 / 音效 / 黑洞配色 / 卡片翻转", actionId = "look.custom_style", controlId = lookCid("自定义外观 · 光标 / 音效 / 黑洞配色 / 卡片翻转")),
-                            UiNode.NativeSlot(slotId = "look.font"),
-                            UiNode.NativeSlot(slotId = "look.size"),
-                            UiNode.NativeSlot(slotId = "look.stroke")
-                        )
-                    ),
-                    UiNode.Section(
-                        title = "数据与工具",
-                        collapsible = true,
-                        defaultOpen = true,
-                        children = listOf(
-                            UiNode.ActionRef(label = "备份与恢复", actionId = "look.backup", controlId = lookCid("备份与恢复")),
-                            UiNode.ActionRef(label = "回收站", actionId = "look.trash", controlId = lookCid("回收站")),
-                            UiNode.ActionRef(label = "运行日志 · 复制给 AI", actionId = "look.logs", controlId = lookCid("运行日志 · 复制给 AI"))
-                        )
-                    ),
-                    UiNode.Section(
-                        title = "界面与自定义模式",
-                        collapsible = true,
-                        defaultOpen = true,
-                        children = listOf(
-                            UiNode.ActionRef(label = "自定义模式 · 自由 UI 编辑（狙击镜）", actionId = "look.custom_mode", controlId = lookCid("自定义模式 · 自由 UI 编辑（狙击镜）")),
-                            UiNode.ActionRef(label = "自定义模式 · 悬浮球", actionId = "look.ui_edit_ball", controlId = lookCid("自定义模式 · 悬浮球")),
-                            UiNode.ActionRef(label = "布局方案", actionId = "look.layout_profiles", controlId = lookCid("布局方案")),
-                            UiNode.ActionRef(label = "界面自定义数据 · 复制 JSON（发给 AI）", actionId = "look.ui_json_export", controlId = lookCid("界面自定义数据 · 复制 JSON（发给 AI）")),
-                            UiNode.ActionRef(label = "界面自定义数据 · 导入 JSON", actionId = "look.ui_json_import", controlId = lookCid("界面自定义数据 · 导入 JSON")),
-                            UiNode.ActionRef(label = "清空全部界面自定义", actionId = "look.ui_edit_clear", controlId = lookCid("清空全部界面自定义"), style = "danger"),
-                            UiNode.ActionRef(label = "实验室 · 原型 / 效果预览", actionId = "look.lab", controlId = lookCid("实验室 · 原型 / 效果预览"))
-                        )
-                    )
-                )
-            )
+        val spec = UiControlRuntime.loadPageSpec(
+            this, "look", com.sideroca.shinian.ui.SettingsPageSpec.default()
         )
         val pageRenderer = com.sideroca.shinian.ui.UiPageSpecRenderer(
             this, pageActions,
