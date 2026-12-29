@@ -190,6 +190,10 @@ class EditorPanelController(
                     showPaperCard(act, 0xFFFFE8A3.toInt(), 35)
                     return
                 }
+                EditorActionIds.UNDERLINE -> {
+                    showUnderlineCard(act, s)
+                    return
+                }
                 EditorActionIds.BOLD -> {
                     val def = (defaultArgFor(spec).toFloatOrNull() ?: Settings.boldWeight()).coerceIn(0.1f, 1.6f)
                     val cur = s.styleAtSelectionStart().bold
@@ -350,6 +354,69 @@ class EditorPanelController(
             android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = EditorUiKit.dp(act, 8f) })
         box.addView(row)
+        popup = EditorUiKit.showCard(act, panel, box)
+    }
+
+    /** 下划线卡片：颜色（64 套预设 + 手动输入，走统一颜色盘）、离基线间距、粗细。 */
+    private fun showUnderlineCard(act: android.app.Activity, s: EditorSession) {
+        val cur = s.styleAtSelectionStart()
+        var color: Int? = cur.underlineColor
+        var offset = Math.round((cur.underlineOffsetEm ?: 0.14f) * 100f).toInt().coerceIn(0, 80)
+        var width = Math.round((cur.underlineWidthEm ?: 0.05f) * 100f).toInt().coerceIn(1, 30)
+        val box = EditorUiKit.box(act)
+        box.addView(EditorUiKit.title(act, "下划线"))
+        val colorBtn = EditorUiKit.actionButton(act, "") {}
+        fun colorText(): String = color?.let { String.format("下划线颜色：#%08X", it) } ?: "下划线颜色：跟随字色"
+        colorBtn.text = colorText()
+        colorBtn.setOnClickListener {
+            EditorUiKit.showColorPalette(act, "下划线颜色", color ?: cur.color ?: 0xFF1F2329.toInt()) { c ->
+                color = c
+                colorBtn.text = colorText()
+            }
+        }
+        box.addView(colorBtn, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = EditorUiKit.dp(act, 6f)
+        })
+        box.addView(EditorUiKit.sliderRow(act, "下划线间距（离基线）", 0, 80, offset, { String.format("%.2f em", it / 100f) }) { offset = it })
+        box.addView(EditorUiKit.sliderRow(act, "下划线粗细", 1, 30, width, { String.format("%.2f em", it / 100f) }) { width = it })
+        var popup: android.widget.PopupWindow? = null
+        val row = android.widget.LinearLayout(act).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END
+            setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(act, "取消") { popup?.dismiss() })
+        row.addView(EditorUiKit.chip(act, "跟随字色") {
+            color = null
+            colorBtn.text = colorText()
+        }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
+        row.addView(EditorUiKit.chip(act, "应用", selected = true) {
+            s.applyOrStoreStyle { st ->
+                st.copy(
+                    underline = true,
+                    underlineColor = color,
+                    underlineOffsetEm = offset / 100f,
+                    underlineWidthEm = width / 100f
+                )
+            }
+            onChanged()
+            popup?.dismiss()
+        }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
+        box.addView(row)
+        box.addView(EditorUiKit.actionButton(act, "关闭下划线") {
+            s.applyOrStoreStyle { st -> st.copy(underline = false, underlineColor = null, underlineOffsetEm = null, underlineWidthEm = null) }
+            onChanged()
+            popup?.dismiss()
+        }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = EditorUiKit.dp(act, 6f) })
         popup = EditorUiKit.showCard(act, panel, box)
     }
 

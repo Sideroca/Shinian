@@ -107,6 +107,7 @@ object BuiltInActions {
         object : EditorAction {
             override val id = EditorActionIds.UNDERLINE
             override val label = "U"
+            override val longPressDescription = "下划线颜色 / 间距"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().underline
             override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {

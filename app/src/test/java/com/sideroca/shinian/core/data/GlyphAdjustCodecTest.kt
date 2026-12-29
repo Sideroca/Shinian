@@ -25,7 +25,11 @@ class GlyphAdjustCodecTest {
         val adj = GlyphAdjust(0.25f, 0.5f, -0.1f, 0.3f, pitchDeg = 20f, rotationDeg = -35f)
         val a = Article(
             id = "a",
-            blocks = mapOf(b to TextBlock(b, "ab", spans = listOf(TextSpan(0, 1, TextStyle(glyphAdjust = adj, fontFamily = "wenkai"))))),
+            blocks = mapOf(b to TextBlock(b, "ab", spans = listOf(TextSpan(0, 1, TextStyle(
+                underline = true, underlineColor = 0xFFCC2222.toInt(),
+                underlineOffsetEm = 0.2f, underlineWidthEm = 0.08f,
+                glyphAdjust = adj, fontFamily = "wenkai"
+            ))))),
             logicalOrder = listOf(b),
             streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
             mediaPlacements = emptyMap()
@@ -36,5 +40,9 @@ class GlyphAdjustCodecTest {
         val block = decoded!!.blocks[b] as TextBlock
         assertEquals(adj, block.spans.single().style.glyphAdjust)
         assertEquals("wenkai", block.spans.single().style.fontFamily)
+        val st = block.spans.single().style
+        assertEquals(0xFFCC2222.toInt(), st.underlineColor)
+        assertEquals(0.2f, st.underlineOffsetEm!!, 0.001f)
+        assertEquals(0.08f, st.underlineWidthEm!!, 0.001f)
     }
 }

@@ -267,6 +267,9 @@ object ArticleCodec {
         put("paperAutoExclude", s.paperAutoExclude)
         put("paragraphGapPx", s.paragraphGapPx.toDouble())
         s.fontFamily?.takeIf { it.isNotBlank() }?.let { ff -> put("fontFamily", ff) }
+        s.underlineColor?.let { put("underlineColor", it) }
+        s.underlineOffsetEm?.let { put("underlineOffsetEm", it.toDouble()) }
+        s.underlineWidthEm?.let { put("underlineWidthEm", it.toDouble()) }
         s.glyphAdjust?.takeIf { !it.isDefault }?.let { ga ->
             put("glyphAdjust", JSONObject().apply {
                 put("spaceBeforeEm", ga.spaceBeforeEm.toDouble())
@@ -296,6 +299,9 @@ object ArticleCodec {
         paperAutoExclude = o.optBoolean("paperAutoExclude", false),
         paragraphGapPx = o.optDouble("paragraphGapPx", 0.0).toFloat(),
         fontFamily = o.optString("fontFamily", "").takeIf { it.isNotBlank() },
+        underlineColor = if (o.has("underlineColor") && !o.isNull("underlineColor")) o.optLong("underlineColor").toInt() else null,
+        underlineOffsetEm = if (o.has("underlineOffsetEm") && !o.isNull("underlineOffsetEm")) o.optDouble("underlineOffsetEm").toFloat() else null,
+        underlineWidthEm = if (o.has("underlineWidthEm") && !o.isNull("underlineWidthEm")) o.optDouble("underlineWidthEm").toFloat() else null,
         glyphAdjust = o.optJSONObject("glyphAdjust")?.let { ga ->
             GlyphAdjust(
                 spaceBeforeEm = ga.optDouble("spaceBeforeEm", 0.0).toFloat(),
