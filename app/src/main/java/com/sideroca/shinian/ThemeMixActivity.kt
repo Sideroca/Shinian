@@ -179,7 +179,7 @@ class ThemeMixActivity : AppCompatActivity() {
         val baseId = Settings.themeId()
         val base = if (baseId.isEmpty()) "拾念默认纸色" else (Themes.byId(this, baseId)?.name ?: baseId)
         body.addView(TextView(this).apply {
-            text = "基础配色：$base · 点击色块单独覆盖，未覆盖跟随基础"
+            text = "基础配色：$base · 点击色块可选 64 套配色预设或输入数值覆盖，未覆盖跟随基础"
             textSize = 12.5f
             setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cSub))
         })
@@ -452,38 +452,173 @@ class ThemeMixActivity : AppCompatActivity() {
         ).apply { topMargin = dp(12f) }
     }
 
-    private fun editColor(token: String, name: String, current: Int) {
-        val input = EditText(this).apply {
-            setText(String.format("#%08X", current))
-            hint = "#AARRGGBB 或 #RRGGBB"
-            textSize = 14f
-        }
-        AlertDialog.Builder(this)
-            .setTitle("覆盖色槽 · $name")
-            .setView(input)
-            .setPositiveButton("保存") { _, _ ->
-                val raw = input.text?.toString()?.trim().orEmpty()
-                val color = try {
-                    val h = raw.removePrefix("#")
-                    val full = if (h.length == 6) "FF$h" else h
-                    full.toLong(16).toInt()
-                } catch (_: Throwable) { null }
-                if (color != null) {
-                    val ov = SkinStore.load(this)
-                    val m = HashMap(ov.colors)
-                    m[token] = color
-                    SkinStore.save(this, ov.copy(colors = m))
-                    buildUi()
+    private fun parseColorInput(raw: String): Int? {
+        val t = raw.trim()
+        if (t.isEmpty()) return null
+        try {
+            if (t.startsWith("#")) {
+                val h = t.substring(1)
+                return when (h.length) {
+                    3 -> {
+                        val r = h[0].digitToInt(16) * 17
+                        val g = h[1].digitToInt(16) * 17
+                        val b = h[2].digitToInt(16) * 17
+                        (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                    4 -> {
+                        val a = h[0].digitToInt(16) * 17
+                        val r = h[1].digitToInt(16) * 17
+                        val g = h[2].digitToInt(16) * 17
+                        val b = h[3].digitToInt(16) * 17
+                        (a shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                    6 -> (0xFF000000L or h.toLong(16)).toInt()
+                    8 -> h.toLong(16).toInt()
+                    else -> null
                 }
             }
-            .setNeutralButton("跟随基础主题") { _, _ ->
+            if (t.startsWith("0x", true)) {
+                val h = t.substring(2)
+                return when (h.length) {
+                    6 -> (0xFF000000L or h.toLong(16)).toInt()
+                    8 -> h.toLong(16).toInt()
+                    else -> h.toLongOrNull(16)?.toInt()
+                }
+            }
+            if (t.contains(",")) {
+                val p = t.split(',').mapNotNull { it.trim().toIntOrNull() }
+                if (p.size == 3 && p.all { it in 0..255 }) return (0xFF shl 24) or (p[0] shl 16) or (p[1] shl 8) or p[2]
+                if (p.size == 4 && p.all { it in 0..255 }) return (p[0] shl 24) or (p[1] shl 16) or (p[2] shl 8) or p[3]
+                return null
+            }
+            return t.toLongOrNull()?.toInt()
+        } catch (_: Throwable) {
+            return null
+        }
+    }
+
+    private fun editColor(token: String, name: String, current: Int) {
+        val accent = Themes.color(this@ThemeMixActivity, R.attr.cAccent)
+        val ink = Themes.color(this@ThemeMixActivity, R.attr.cInk)
+        val sub = Themes.color(this@ThemeMixActivity, R.attr.cSub)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(12f), dp(16f), dp(6f))
+        }
+        val preview = View(this)
+        box.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42f)))
+        val presetLabel = TextView(this).apply {
+            text = "预设：来自 64 套传统配色（点色块直接选）"
+            textSize = 11.5f
+            setTextColor(sub)
+            setPadding(0, dp(8f), 0, dp(4f))
+        }
+        box.addView(presetLabel)
+        val input = EditText(this).apply {
+            setText(String.format("#%08X", current))
+            hint = "#RRGGBB / #AARRGGBB / 整数 / R,G,B"
+            textSize = 13.5f
+            isSingleLine = true
+        }
+        var chosen = current
+        fun showPreview(c: Int) {
+            preview.background = GradientDrawable().apply {
+                cornerRadius = dp(8f).toFloat()
+                setColor(c)
+                setStroke(dp(1f), Themes.color(this@ThemeMixActivity, R.attr.cLine))
+            }
+        }
+        showPreview(current)
+
+        // 64 套传统配色里该语义槽的预设色（去重，保留首个配色名）
+        val presets = LinkedHashMap<Int, String>()
+        try {
+            for (p in Themes.palettes(this)) {
+                val c = p.color(token, current)
+                if (!presets.containsKey(c)) presets[c] = p.name
+            }
+        } catch (_: Throwable) {}
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 8
+            setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
+        }
+        for ((color, presetName) in presets) {
+            val sw = TextView(this).apply {
+                text = ""
+                contentDescription = presetName
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color)
+                    setStroke(dp(1f), 0x55000000)
+                }
+                setOnClickListener {
+                    chosen = color
+                    input.setText(String.format("#%08X", color))
+                    presetLabel.text = "已选预设：$presetName · ${String.format("#%08X", color)}"
+                    showPreview(color)
+                }
+            }
+            grid.addView(sw, android.widget.GridLayout.LayoutParams().apply {
+                width = dp(28f); height = dp(28f)
+                marginEnd = dp(5f); bottomMargin = dp(5f)
+            })
+        }
+        val presetScroll = ScrollView(this).apply {
+            addView(grid)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(178f)
+            )
+        }
+        box.addView(presetScroll)
+        box.addView(TextView(this).apply {
+            text = "或输入数值指定颜色："
+            textSize = 11.5f
+            setTextColor(sub)
+            setPadding(0, dp(8f), 0, dp(2f))
+        })
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val c = parseColorInput(s?.toString().orEmpty())
+                if (c != null) {
+                    chosen = c
+                    showPreview(c)
+                }
+            }
+        })
+        box.addView(input)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("覆盖色槽 · $name（$token）")
+            .setView(box)
+            .setPositiveButton("保存", null)
+            .setNeutralButton("跟随基础主题", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val raw = input.text?.toString().orEmpty()
+                val parsed = parseColorInput(raw)
+                val color = parsed ?: chosen
+                if (parsed == null && raw.isNotBlank()) {
+                    Toast.makeText(this, "颜色格式不对，已使用当前预览色", Toast.LENGTH_SHORT).show()
+                }
+                val ov = SkinStore.load(this)
+                val m = HashMap(ov.colors)
+                m[token] = color
+                SkinStore.save(this, ov.copy(colors = m))
+                dlg.dismiss()
+                buildUi()
+            }
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val ov = SkinStore.load(this)
                 val m = HashMap(ov.colors)
                 m.remove(token)
                 SkinStore.save(this, ov.copy(colors = m))
+                dlg.dismiss()
                 buildUi()
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
+        dlg.show()
     }
 }
