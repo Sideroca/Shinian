@@ -27,6 +27,15 @@ object UiThemeAudio {
                         Settings.setBurnSound("custom")
                         applied.add("delete")
                     }
+                    "click", "click_sound" -> {
+                        val ext = src.extension.ifBlank { "ogg" }
+                        ctx.filesDir.listFiles()?.forEach { f ->
+                            if (f.name.startsWith("ui_click_sound.")) f.delete()
+                        }
+                        src.copyTo(File(ctx.filesDir, "ui_click_sound.$ext"), overwrite = true)
+                        UiClickSound.reset()
+                        applied.add("click")
+                    }
                     "ambient", "home_audio" -> {
                         val dir = File(ctx.filesDir, "ambient").apply { mkdirs() }
                         val ext = src.extension.ifBlank { "mp3" }

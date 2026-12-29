@@ -48,6 +48,7 @@ class UiHitOverlay(
                 val dx = event.rawX - downRawX
                 val dy = event.rawY - downRawY
                 if (dx * dx + dy * dy <= (slop * 2f) * (slop * 2f)) {
+                    UiClickSound.play(context)
                     val reg = UiControlRuntime.registry(context, page)
                     val actionId = reg.actionId(id) ?: ""
                     if (actionId.isNotBlank() && actions.has(actionId)) {

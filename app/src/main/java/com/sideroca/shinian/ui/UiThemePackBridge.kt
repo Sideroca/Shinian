@@ -23,7 +23,10 @@ object UiThemePackBridge {
             paletteId = try { Settings.themeId() } catch (_: Throwable) { "" },
             colors = sk.colors,
             shapes = sk.shapes,
-            effects = eff
+            effects = eff,
+            fontFamily = try { Settings.editorFont() } catch (_: Throwable) { "" },
+            noteFontSizeSp = try { Settings.noteFontSize() } catch (_: Throwable) { null },
+            bodyStrokePct = try { Settings.bodyStroke() } catch (_: Throwable) { null }
         )
     }
 
@@ -52,6 +55,18 @@ object UiThemePackBridge {
                     ctx,
                     cur.copy(colors = theme.colors, shapes = theme.shapes, effects = eff)
                 )
+                applied = true
+            }
+            if (theme.fontFamily.isNotBlank()) {
+                Settings.setEditorFont(theme.fontFamily)
+                applied = true
+            }
+            theme.noteFontSizeSp?.let {
+                Settings.setNoteFontSize(it.coerceIn(12f, 24f))
+                applied = true
+            }
+            theme.bodyStrokePct?.let {
+                Settings.setBodyStroke(it.coerceIn(0, 8))
                 applied = true
             }
         } catch (_: Throwable) {

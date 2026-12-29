@@ -601,7 +601,7 @@ class UiPageSpecRenderer(
             setPadding(dp(6f), dp(10f), dp(6f), dp(10f))
             isClickable = enabled
             alpha = if (enabled) 1f else 0.4f
-            setOnClickListener { if (enabled) actions.execute(node.actionId) }
+            setOnClickListener { if (enabled) { UiClickSound.play(ctx); actions.execute(node.actionId) } }
             when (node.style) {
                 "button", "primary" -> {
                     setPadding(dp(12f), dp(11f), dp(12f), dp(11f))

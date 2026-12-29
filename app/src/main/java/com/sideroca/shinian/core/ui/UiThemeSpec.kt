@@ -7,10 +7,17 @@ data class UiThemeSpec(
     val paletteId: String = "",
     val colors: Map<String, Int> = emptyMap(),
     val shapes: Map<String, Float> = emptyMap(),
-    val effects: Map<String, Boolean> = emptyMap()
+    val effects: Map<String, Boolean> = emptyMap(),
+    /** 主题细项：正文字体 id（拾念为 serif/sans/wenkai/xingshu/xiaowei/smiley/mono） */
+    val fontFamily: String = "",
+    val noteFontSizeSp: Float? = null,
+    val bodyStrokePct: Int? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         if (paletteId.isNotBlank()) put("paletteId", paletteId)
+        if (fontFamily.isNotBlank()) put("fontFamily", fontFamily)
+        noteFontSizeSp?.let { put("noteFontSizeSp", it.toDouble()) }
+        bodyStrokePct?.let { put("bodyStrokePct", it) }
         if (colors.isNotEmpty()) put("colors", JSONObject().apply {
             for ((k, v) in colors) put(k, String.format("#%08X", v))
         })
@@ -38,8 +45,13 @@ data class UiThemeSpec(
                 for (k in ef.keys()) effects[k] = ef.optBoolean(k, false)
             }
             val id = o.optString("paletteId", "")
-            if (id.isBlank() && colors.isEmpty() && shapes.isEmpty() && effects.isEmpty()) return null
-            return UiThemeSpec(id, colors, shapes, effects)
+            val font = o.optString("fontFamily", "")
+            val size = if (o.has("noteFontSizeSp") && !o.isNull("noteFontSizeSp")) o.optDouble("noteFontSizeSp", 15.0).toFloat() else null
+            val stroke = if (o.has("bodyStrokePct") && !o.isNull("bodyStrokePct")) o.optInt("bodyStrokePct", 0) else null
+            if (id.isBlank() && colors.isEmpty() && shapes.isEmpty() && effects.isEmpty() &&
+                font.isBlank() && size == null && stroke == null
+            ) return null
+            return UiThemeSpec(id, colors, shapes, effects, font, size, stroke)
         }
     }
 }
