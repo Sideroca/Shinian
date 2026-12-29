@@ -87,6 +87,66 @@ class UiControlModelTest {
     }
 
     @Test
+    fun pageSpecCanExpressSettingsPanelHomeAndDialogWithSameNodes() {
+        // 设置页：标签 + 折叠 + 滑条/条目
+        val settings = UiPageSpec(
+            pageId = "look",
+            title = "外观",
+            root = UiNode.Tabs(
+                tabs = listOf(
+                    UiTabSpec("appearance", "外观", listOf(
+                        UiNode.Section("look_bg", "背景", collapsible = true, children = listOf(
+                            UiNode.NativeSlot("slot_lookbar", "look.lookbar"),
+                            UiNode.ActionRef("e1", "主题与UI", actionId = "look.theme_mix", controlId = "look.entry.theme")
+                        ))
+                    )),
+                    UiTabSpec("data", "数据", listOf(
+                        UiNode.ActionRef("e2", "备份与恢复", actionId = "look.backup")
+                    ))
+                )
+            )
+        )
+        // 笔记底部操作面板：网格 + 动作引用
+        val notePanel = UiPageSpec(
+            pageId = "note",
+            root = UiNode.Grid(columns = 5, children = listOf(
+                UiNode.ActionRef("b", "B", actionId = "editor.bold", controlId = "editor.tool.bold"),
+                UiNode.ActionRef("i", "I", actionId = "editor.italic", controlId = "editor.tool.italic")
+            ))
+        )
+        // 首页：动态卡片重复模板 + 内容槽
+        val home = UiPageSpec(
+            pageId = "home",
+            root = UiNode.Column(children = listOf(
+                UiNode.NativeSlot("slot_canvas", "home.canvas"),
+                UiNode.Repeat("cards", "note_card", count = 3, children = listOf(
+                    UiNode.Card(children = listOf(UiNode.ControlRef("cover", "home.card.surface", "封面")))
+                ))
+            ))
+        )
+        // 弹窗卡片
+        val dialog = UiPageSpec(
+            pageId = "dialog.media",
+            root = UiNode.Card(children = listOf(
+                UiNode.Text("title", "视频", style = "title"),
+                UiNode.Row(children = listOf(
+                    UiNode.ActionRef("ok", "确定", actionId = "dialog.ok"),
+                    UiNode.ActionRef("cancel", "取消", actionId = "dialog.cancel")
+                ))
+            ))
+        )
+        for (p in listOf(settings, notePanel, home, dialog)) {
+            val copy = UiPageSpec.fromJson(p.toJson())
+            assertEquals(p.pageId, copy.pageId)
+            assertTrue(UiPageCodec.nodeToJson(p.root).toString().length > 20)
+            assertTrue(UiPageCodec.nodeToJson(copy.root).toString() == UiPageCodec.nodeToJson(p.root).toString())
+        }
+        // 未知节点安全降级
+        val unknown = UiPageCodec.nodeFromJson(org.json.JSONObject().put("type", "Future3DNode"))
+        assertTrue(unknown is UiNode.Column)
+    }
+
+    @Test
     fun templateBuilderLaysOutKnownDescriptorsWithoutOverlap() {
         val descs = listOf(
             UiControlDescriptor("home.search", "搜索", "A01", "home", "home.search"),

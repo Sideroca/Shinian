@@ -266,7 +266,6 @@ class LookActivity : AppCompatActivity() {
 
         // 壁纸条 + 遮罩 / 卡片浓度（LookBar 自己会建，含顶部实时预览）
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(inner)
         lookBar = LookBar(
             this,
             { Settings.wall(pageTarget) },
@@ -284,62 +283,127 @@ class LookActivity : AppCompatActivity() {
             cardOpTarget = pageTarget
         )
         lookBar.attach(inner)
-        body.addView(settingsBgSection())
-        body.addView(wallPanSpeedEntry())
-        body.addView(homeAmbientEntry())
-        body.addView(audioLinkEntry())
 
-        // 配色主题入口放在卡片浓度滑杆下方
-        body.addView(entry("配色主题 · 64 套", R.attr.cAccent) {
-            startActivity(Intent(this, ThemeActivity::class.java))
-        })
-        body.addView(entry("主题与 UI · 配色 / 各页面按钮 / 自定义", R.attr.cAccent) {
-            startActivity(Intent(this, ThemeMixActivity::class.java))
-        })
-        body.addView(entry("文件夹按钮 · 形状 / 大小 / 颜色", R.attr.cInk) {
-            startActivity(Intent(this, ButtonStyleActivity::class.java))
-        })
-        body.addView(entry("自定义外观 · 光标 / 音效 / 黑洞配色 / 卡片翻转", R.attr.cInk) {
-            startActivity(Intent(this, CustomStyleActivity::class.java))
-        })
-        body.addView(fontEntry())
-        body.addView(sizeEntry())
-        body.addView(strokeEntry())
-        body.addView(entry("备份与恢复", R.attr.cInk) { backupDialog() })
-        body.addView(entry("回收站", R.attr.cInk) {
-            startActivity(Intent(this, TrashActivity::class.java))
-        })
-        // 直接入口，不用再进「备份与恢复」里找
-        body.addView(entry("运行日志 · 复制给 AI", R.attr.cInk) {
-            startActivity(Intent(this, LogActivity::class.java))
-        })
-        body.addView(entry("自定义模式 · 自由 UI 编辑（狙击镜）", R.attr.cAccent) {
-            UiEditHost.startScope(this)
-        })
-        body.addView(entry(
-            if (Settings.uiEditEntryBall()) "自定义模式 · 已开启（显示悬浮球，点击关闭）"
-            else "自定义模式 · 已关闭（点击开启后显示悬浮球）",
-            R.attr.cAccent
+        // ── 设置页主体改为 PageSpec 驱动：AI 可改这份树来重排层级，不再写死长瀑布 ──
+        val pageActions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        pageActions.register("look.theme") { startActivity(Intent(this, ThemeActivity::class.java)); true }
+        pageActions.register("look.theme_mix") { startActivity(Intent(this, ThemeMixActivity::class.java)); true }
+        pageActions.register("look.folder_button") { startActivity(Intent(this, ButtonStyleActivity::class.java)); true }
+        pageActions.register("look.custom_style") { startActivity(Intent(this, CustomStyleActivity::class.java)); true }
+        pageActions.register("look.backup") { backupDialog(); true }
+        pageActions.register("look.trash") { startActivity(Intent(this, TrashActivity::class.java)); true }
+        pageActions.register("look.logs") { startActivity(Intent(this, LogActivity::class.java)); true }
+        pageActions.register("look.custom_mode") { UiEditHost.startScope(this); true }
+        pageActions.register(
+            "look.ui_edit_ball",
+            state = {
+                com.sideroca.shinian.core.ui.UiActionState(
+                    label = if (Settings.uiEditEntryBall()) "自定义模式 · 已开启（显示悬浮球，点击关闭）"
+                    else "自定义模式 · 已关闭（点击开启后显示悬浮球）"
+                )
+            }
         ) {
             Settings.setUiEditEntryBall(!Settings.uiEditEntryBall())
             UiEditHost.syncBall(this)
             recreate()
-        })
-        body.addView(entry("布局方案 · " + Settings.uiLayoutProfile() + "（点击切换 / 新建）", R.attr.cAccent) {
-            layoutProfilesDialog()
-        })
-        body.addView(entry("界面自定义数据 · 复制 JSON（发给 AI）", R.attr.cInk) {
-            exportUiEditJson()
-        })
-        body.addView(entry("界面自定义数据 · 导入 JSON", R.attr.cInk) {
-            importUiEditDialog()
-        })
-        body.addView(entry("清空全部界面自定义", R.attr.cRed) {
-            confirmClearUiEdit()
-        })
-        body.addView(entry("实验室 · 原型 / 效果预览", R.attr.cAccent) {
-            startActivity(Intent(this, LabActivity::class.java))
-        })
+            true
+        }
+        pageActions.register(
+            "look.layout_profiles",
+            state = {
+                com.sideroca.shinian.core.ui.UiActionState(
+                    label = "布局方案 · " + Settings.uiLayoutProfile() + "（点击切换 / 新建）"
+                )
+            }
+        ) { layoutProfilesDialog(); true }
+        pageActions.register("look.ui_json_export") { exportUiEditJson(); true }
+        pageActions.register("look.ui_json_import") { importUiEditDialog(); true }
+        pageActions.register("look.ui_edit_clear") { confirmClearUiEdit(); true }
+        pageActions.register("look.lab") { startActivity(Intent(this, LabActivity::class.java)); true }
+
+        fun lookCid(label: String): String {
+            val slug = label.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fff]"), "").take(28)
+            return if (slug.isBlank()) "" else "look.entry.$slug"
+        }
+
+        val slotCache = HashMap<String, View>()
+        fun slotView(id: String): View? = when (id) {
+            "look.lookbar" -> inner
+            "look.settings_bg" -> slotCache.getOrPut(id) { settingsBgSection() }
+            "look.wall_pan" -> slotCache.getOrPut(id) { wallPanSpeedEntry() }
+            "look.home_ambient" -> slotCache.getOrPut(id) { homeAmbientEntry() }
+            "look.audio_link" -> slotCache.getOrPut(id) { audioLinkEntry() }
+            "look.font" -> slotCache.getOrPut(id) { fontEntry() }
+            "look.size" -> slotCache.getOrPut(id) { sizeEntry() }
+            "look.stroke" -> slotCache.getOrPut(id) { strokeEntry() }
+            else -> null
+        }
+
+        val U = com.sideroca.shinian.core.ui
+        val spec = U.UiPageSpec(
+            pageId = "look",
+            title = "外观",
+            version = 1,
+            root = U.UiNode.Column(
+                children = listOf(
+                    U.UiNode.Section(
+                        title = "背景与声音",
+                        collapsible = true,
+                        defaultOpen = true,
+                        children = listOf(
+                            U.UiNode.NativeSlot(slotId = "look.lookbar"),
+                            U.UiNode.NativeSlot(slotId = "look.settings_bg"),
+                            U.UiNode.NativeSlot(slotId = "look.wall_pan"),
+                            U.UiNode.NativeSlot(slotId = "look.home_ambient"),
+                            U.UiNode.NativeSlot(slotId = "look.audio_link")
+                        )
+                    ),
+                    U.UiNode.Section(
+                        title = "主题与样式",
+                        collapsible = true,
+                        defaultOpen = true,
+                        children = listOf(
+                            U.UiNode.ActionRef(label = "配色主题 · 64 套", actionId = "look.theme", controlId = lookCid("配色主题 · 64 套")),
+                            U.UiNode.ActionRef(label = "主题与 UI · 配色 / 各页面按钮 / 自定义", actionId = "look.theme_mix", controlId = lookCid("主题与 UI · 配色 / 各页面按钮 / 自定义")),
+                            U.UiNode.ActionRef(label = "文件夹按钮 · 形状 / 大小 / 颜色", actionId = "look.folder_button", controlId = lookCid("文件夹按钮 · 形状 / 大小 / 颜色")),
+                            U.UiNode.ActionRef(label = "自定义外观 · 光标 / 音效 / 黑洞配色 / 卡片翻转", actionId = "look.custom_style", controlId = lookCid("自定义外观 · 光标 / 音效 / 黑洞配色 / 卡片翻转")),
+                            U.UiNode.NativeSlot(slotId = "look.font"),
+                            U.UiNode.NativeSlot(slotId = "look.size"),
+                            U.UiNode.NativeSlot(slotId = "look.stroke")
+                        )
+                    ),
+                    U.UiNode.Section(
+                        title = "数据与工具",
+                        collapsible = true,
+                        defaultOpen = true,
+                        children = listOf(
+                            U.UiNode.ActionRef(label = "备份与恢复", actionId = "look.backup", controlId = lookCid("备份与恢复")),
+                            U.UiNode.ActionRef(label = "回收站", actionId = "look.trash", controlId = lookCid("回收站")),
+                            U.UiNode.ActionRef(label = "运行日志 · 复制给 AI", actionId = "look.logs", controlId = lookCid("运行日志 · 复制给 AI"))
+                        )
+                    ),
+                    U.UiNode.Section(
+                        title = "界面与自定义模式",
+                        collapsible = true,
+                        defaultOpen = true,
+                        children = listOf(
+                            U.UiNode.ActionRef(label = "自定义模式 · 自由 UI 编辑（狙击镜）", actionId = "look.custom_mode", controlId = lookCid("自定义模式 · 自由 UI 编辑（狙击镜）")),
+                            U.UiNode.ActionRef(label = "自定义模式 · 悬浮球", actionId = "look.ui_edit_ball", controlId = lookCid("自定义模式 · 悬浮球")),
+                            U.UiNode.ActionRef(label = "布局方案", actionId = "look.layout_profiles", controlId = lookCid("布局方案")),
+                            U.UiNode.ActionRef(label = "界面自定义数据 · 复制 JSON（发给 AI）", actionId = "look.ui_json_export", controlId = lookCid("界面自定义数据 · 复制 JSON（发给 AI）")),
+                            U.UiNode.ActionRef(label = "界面自定义数据 · 导入 JSON", actionId = "look.ui_json_import", controlId = lookCid("界面自定义数据 · 导入 JSON")),
+                            U.UiNode.ActionRef(label = "清空全部界面自定义", actionId = "look.ui_edit_clear", controlId = lookCid("清空全部界面自定义"), style = "danger"),
+                            U.UiNode.ActionRef(label = "实验室 · 原型 / 效果预览", actionId = "look.lab", controlId = lookCid("实验室 · 原型 / 效果预览"))
+                        )
+                    )
+                )
+            )
+        )
+        val pageRenderer = com.sideroca.shinian.ui.UiPageSpecRenderer(
+            this, pageActions,
+            slotProvider = { id, _ -> slotView(id) }
+        )
+        body.addView(pageRenderer.render(spec))
 
         val resultsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
