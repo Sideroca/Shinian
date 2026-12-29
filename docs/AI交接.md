@@ -1,7 +1,7 @@
 # 拾念 · AI 交接（当前状态 / 2026-12-30 B118）
 
-> 仓库 `/workspace/Shinian`；**B139 / 2.7.2，versionCode 304**；HEAD `723e71b`（main，已 push）。
-> 最新已构建 APK：`/workspace/拾念-B139.apk`（28,058,741 bytes，MD5 `6fbb0a2e75be6bbc8f9e4c320c7e1d01`）；固定链接 `/workspace/update/拾念.apk` 同文件。
+> 仓库 `/workspace/Shinian`；**B140 / 2.7.3，versionCode 305**；HEAD `b250497`（main，已 push）。
+> 最新已构建 APK：`/workspace/拾念-B140.apk`（28,069,201 bytes，MD5 `59c0442b4471410edb1c273b45db4057`）；固定链接 `/workspace/update/拾念.apk` 同文件。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 > 构建：优先 Codespace `shinian-build-pvrvr99gpw5hrrqw`：
 > `export GH_TOKEN=$(cat /workspace/.keys/github_token); GH=/workspace/.tools/ghcli/bin/gh;`
@@ -33,7 +33,7 @@
 - **阶段 A（2D UI 系统）先做完并封板；阶段 B（3D）后置**：首页 3D 卡片房间 → 传送门 → 笔记 3D 展示 → 无限画布 3D；正文编辑仍 2D。M14 低优先；∞ 盒子 P2 仅原型；统一场景/相机目前仅数学。
 - 设计约束 §14：PageSpec 不绑定 Android View、不存屏幕像素、支持 backend 接口/ContentSlot/Repeat/动作表/校验/恢复/预览；不做必被删的临时系统。
 
-## 当前核心实现（B139 真实状态）
+## 当前核心实现（B140 真实状态）
 ### 纯 JVM `core/ui`
 - `UiControlModel.kt`：`UiVisualSpec`（四状态图、fit、alpha、scale、rotation、offset、tint、fill、visible、effectJson、textStyle、shapeStyle、backgroundOnly、spriteSheet、lottie）、`UiHitRegion`、`UiControlDescriptor`/`Override`/`Registry`、`UiPack`（overrides、pages、wallpapers、batch、theme、audio）、模板槽。
 - `UiPageSpec.kt`：节点 Column/Row/Grid/Card/Section/Tabs/Text/Slider/Switch/SearchField/InputField/ChoiceList/Condition/Stack/Free/Styled/ActionRef/ControlRef/NativeSlot/Repeat/Spacer/Divider/Unknown；`Styled` 支持 shapeStyle、weight/widthDp/heightDp、xDp/yDp、anchorX/anchorY、videoPath/videoLoop/videoMuted、spriteSheet、lottie。
@@ -67,8 +67,8 @@
 - A/B/C：A 模板导出/导入（合并进现有 UiPack，不再整包替换）；B pack.zip/json（含 pages/theme/wallpapers/audio/batch/动画/资产）；C AI 控件目录/说明 + pack.json 导入；目录静态控件 + 动态发现。
 
 ## 当前验证 / 已合并子代理
-- B139：Codespace `:app:testDebugUnitTest --tests "com.sideroca.shinian.core.*" :app:assembleDebug` 成功；APK B118 已下载、固定链接已更新。
-- 无真机自动化；B58–B139 大量功能等待用户真机测试。
+- B140：Codespace `:app:testDebugUnitTest --tests "com.sideroca.shinian.core.*" :app:assembleDebug` 成功；APK B118 已下载、固定链接已更新。
+- 无真机自动化；B58–B140 大量功能等待用户真机测试。
 - 子代理产出已合并：
   - bugfix `40a07b1`（动图扩展名/UiAnimatedAssetDrawable/导入摘要/按页恢复/模板合并/折叠选区/v2恢复；`UiBugfixTest`/`InlineObjectInsertTest`）；
   - 弹窗清单 `ec715e0`（`docs/弹窗PageSpec迁移清单.md` 57 条）与迁移 `36ef255`（14 弹窗）。
@@ -79,10 +79,10 @@
 2. **弹窗迁移续做**：已迁 51 个、6 条保留原生；按 `docs/弹窗PageSpec迁移清单.md` 让子代理续做剩余简单确认/列表/输入/单选（三按钮 #44 需扩 helper；颜色面板/AI 设置/导入预览/多行 JSON/长文本/Scope/全屏媒体暂留原实现或 NativeSlot）。
 3. **无限画布**：用户明确暂不动；等用户想法。现在只有 CANVAS_PAGE 常量/重置占位，FinalSceneActivity 未接 UI 系统。
 4. **最后控件/表面审计**：少量特殊控件/Surface 可能仍漏；`effectJson` 只有基础 alpha/elevation/textColor；selected 自动绑定只覆盖 PageSpec/命中层路径；旧页面仍有硬编码；zIndex 只影响命中不影响绘制顺序；ThemePack 里复杂动画/音频边界要真机验证。
-5. **真机回归**：`docs/第一阶段真机回归清单.md` 247 条（B94 基准；B95–B139 新功能需补测：ThemePack 音频/主题细项、Lottie、SpriteSheet、视频背景、InputField/ChoiceList/弹窗 PageSpec、按页恢复、模板合并等）；未跑前不能算第一阶段完成。
+5. **真机回归**：`docs/第一阶段真机回归清单.md` 247 条（B94 基准；B95–B140 新功能需补测：ThemePack 音频/主题细项、Lottie、SpriteSheet、视频背景、InputField/ChoiceList/弹窗 PageSpec、按页恢复、模板合并等）；未跑前不能算第一阶段完成。
 
 ## 关键文档索引
-- `docs/AI交接.md`（本文件，B139 当前状态）
+- `docs/AI交接.md`（本文件，B140 当前状态）
 - `docs/第一阶段真机回归清单.md`（247 条验收清单，B94 基准+补充说明）
 - `docs/弹窗PageSpec迁移清单.md`（57 条弹窗盘点，已迁 51、6 条保留原生）
 - `docs/主题配置能力盘点-给设计AI.md`（已更新到 B136：统一 ThemePack/样式/壁纸/音频/批量/PageSpec/动效边界与限制）
