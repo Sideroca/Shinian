@@ -869,13 +869,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             "剪切" to { copySelection(); editor.deleteSelectionNow() },
             "粘贴" to { pasteFromClipboard() },
             "删除" to { editor.deleteSelectionNow() },
-            "燃烧" to { deleteSelectionWithBurn() },
             "吞噬" to { deleteSelectionWithHole() },
             "分享" to { shareSelection() }
         ).forEachIndexed { i, (label, action) ->
             val b = selButton(label, action)
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            if (i > 0) lp.marginStart = dp(4f)
+            if (i > 0) lp.marginStart = dp(6f)
             selRow.addView(b, lp)
         }
         val selExtra = LinearLayout(this).apply {
@@ -1325,22 +1324,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             else -> "本笔记背景声 · 已关闭"
         }
         box.addView(navRow("♪", "氛围音乐", ambState, ambientOn) { showAmbientAudioMenu(anchor) })
-
-        box.addView(smallSection("书页"))
-        val bookOn = Settings.bookPageMode()
-        box.addView(navRow(
-            "▤",
-            "书页模式（分页 · 魔法翻页）",
-            if (bookOn) "已开启 · 屏幕最边缘左右滑翻整页" else "已关闭 · 开启后才有分页/翻页",
-            bookOn
-        ) {
-            val nv = !Settings.bookPageMode()
-            Settings.setBookPageMode(nv)
-            editor.bookModeEnabled = nv
-            updatePageIndicator()
-            android.widget.Toast.makeText(this, if (nv) "书页模式已开启" else "书页模式已关闭", android.widget.Toast.LENGTH_SHORT).show()
-            popup?.dismiss()
-        })
 
         popup = EditorUiKit.showCard(this, anchor, box)
     }
@@ -1847,7 +1830,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             "cleanup" -> showCleanupDialog()
             "new_page" -> {
                 if (!Settings.bookPageMode()) {
-                    android.widget.Toast.makeText(this, "请先在「外观 → 书页」开启书页模式", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(this, "请先在操作面板打开「书页」模式", android.widget.Toast.LENGTH_SHORT).show()
                 } else {
                     val p = editor.newPageAndSwitch()
                     if (p != null) {
@@ -1855,6 +1838,17 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                         android.widget.Toast.makeText(this, "已新建第 ${p + 1} 页", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
+            }
+            "book_mode" -> {
+                val nv = !Settings.bookPageMode()
+                Settings.setBookPageMode(nv)
+                editor.bookModeEnabled = nv
+                updatePageIndicator()
+                android.widget.Toast.makeText(
+                    this,
+                    if (nv) "书页模式已开启" else "书页模式已关闭",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
             }
             "ambient" -> showAmbientAudioMenu(panelView ?: editor)
             "ai" -> {
@@ -2344,10 +2338,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val initialPl = s.article.mediaPlacements[blockId] ?: return
         val cw = editor.contentWidthForMedia().coerceAtLeast(1f)
         val initialPct = ((initialPl.width / cw) * 100f).toInt().coerceIn(1, 100)
-        // 最小面积按旧版规则：保持比例缩到“高度约一行正文”（且宽度至少 10dp），不再写死 20%。
+        // 最小面积：约 3 行正文高度，同时宽度不小于内容宽 18% / 40dp（用户反馈原来一行高太小）
         val lineH = editor.baseFontPx * 1.25f
-        val minWidthByLine = lineH * initialPl.width / initialPl.height.coerceAtLeast(1f)
-        val minWidth = maxOf(minWidthByLine, dp(10f).toFloat())
+        val minWidthByLine = lineH * 3f * initialPl.width / initialPl.height.coerceAtLeast(1f)
+        val minWidth = maxOf(minWidthByLine, cw * 0.18f, dp(40f).toFloat())
         val minPct = kotlin.math.ceil((minWidth / cw * 100f).toDouble()).toInt().coerceIn(1, 99)
         val startPct = initialPct.coerceAtLeast(minPct)
         if (!s.beginMediaEdit(blockId)) return
@@ -2376,7 +2370,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 editor.updateMediaGesturePreview(blockId)
             }
         })
-        box.addView(EditorUiKit.hint(this, "最小可缩到约一行正文高度（宽度不低于 10dp）；滑动时实时预览"))
+        box.addView(EditorUiKit.hint(this, "最小可缩到约 3 行正文高度（宽度不低于内容宽 18% / 40dp）；滑动时实时预览"))
         var popup: android.widget.PopupWindow? = null
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

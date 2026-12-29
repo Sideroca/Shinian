@@ -56,6 +56,13 @@ class EditorPanelController(
             m.add(at, up)
             m.add(at + 1, down)
         }
+        val bookIdx = m.indexOfFirst { it.id == "book_mode" }
+        val newPageIdx = m.indexOfFirst { it.id == "new_page" }
+        if (bookIdx >= 0 && newPageIdx >= 0 && bookIdx != newPageIdx + 1) {
+            val book = m.removeAt(bookIdx)
+            val at = m.indexOfFirst { it.id == "new_page" }
+            m.add((at + 1).coerceIn(0, m.size), book)
+        }
         val mediaIds = listOf("image", "video", "audio")
         val media = mediaIds.mapNotNull { id -> m.firstOrNull { it.id == id } }
         if (media.isNotEmpty()) {
