@@ -323,6 +323,19 @@ class LookActivity : AppCompatActivity() {
         pageActions.register("look.ui_edit_clear") { confirmClearUiEdit(); true }
         pageActions.register("look.lab") { startActivity(Intent(this, LabActivity::class.java)); true }
 
+        val slotCache = HashMap<String, View>()
+        fun slotView(id: String): View? = when (id) {
+            "look.lookbar" -> inner
+            "look.settings_bg" -> slotCache.getOrPut(id) { settingsBgSection() }
+            "look.wall_pan" -> slotCache.getOrPut(id) { wallPanSpeedEntry() }
+            "look.home_ambient" -> slotCache.getOrPut(id) { homeAmbientEntry() }
+            "look.audio_link" -> slotCache.getOrPut(id) { audioLinkEntry() }
+            "look.font" -> slotCache.getOrPut(id) { fontEntry() }
+            "look.size" -> slotCache.getOrPut(id) { sizeEntry() }
+            "look.stroke" -> slotCache.getOrPut(id) { strokeEntry() }
+            else -> null
+        }
+
         val spec = UiControlRuntime.loadPageSpec(
             this, "look", com.sideroca.shinian.ui.SettingsPageSpec.default()
         )
