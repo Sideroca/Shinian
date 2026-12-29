@@ -474,7 +474,7 @@ class CustomStyleActivity : AppCompatActivity() {
                 if (which == 0) pickBhCircle.launch("image/*") else pickBhOriginal.launch("image/*")
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@CustomStyleActivity, it) }
     }
 
     private fun buildBlackHoleSection(body: LinearLayout) {
@@ -1041,6 +1041,7 @@ class CustomStyleActivity : AppCompatActivity() {
             )
         }
         dlg.show()
+        com.sideroca.shinian.ui.UiDialogControls.attach(this@CustomStyleActivity, dlg)
     }
 
     // ───────────────────────── 小工具 ─────────────────────────
