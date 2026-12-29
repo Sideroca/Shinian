@@ -97,8 +97,8 @@ object UiPageLayoutMath {
         var anchorX: Float? = null
         var anchorY: Float? = null
         if (child is UiNode.Styled) {
-            child.widthDp?.let { width = dp(it, density) }
-                ?: if (child.anchorX != null) width = WRAP_CONTENT
+            if (child.widthDp != null) width = dp(child.widthDp, density)
+            else if (child.anchorX != null) width = WRAP_CONTENT
             child.heightDp?.let { height = dp(it, density) }
             child.xDp?.let { left = dp(it, density) }
             child.yDp?.let { top = dp(it, density) }

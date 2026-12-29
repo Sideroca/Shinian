@@ -37,7 +37,7 @@ internal class UiPageSpecContainerAdapter(
     private fun linearParams(s: UiPageLayoutMath.ChildLayout): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(s.width, s.height, s.weight).apply {
             marginStart = s.marginStart
-            marginTop = s.marginTop
+            topMargin = s.marginTop
         }
 
     fun renderStackish(children: List<UiNode>): View {
