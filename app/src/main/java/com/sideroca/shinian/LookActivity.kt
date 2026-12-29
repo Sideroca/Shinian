@@ -340,23 +340,8 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("清空全部界面自定义", R.attr.cRed) {
             confirmClearUiEdit()
         })
-        body.addView(entry("版式预览 · 曲面实验", R.attr.cAccent) {
-            startActivity(Intent(this, LayoutPreviewActivity::class.java))
-        })
-        body.addView(entry("✨ 发光实验室 · 正文效果预览", R.attr.cAccent) {
-            startActivity(Intent(this, GlowLabActivity::class.java))
-        })
-        body.addView(entry("🧪 可读性实验室 · 壁纸文字自适应（四方案）", R.attr.cAccent) {
-            startActivity(Intent(this, ReadabilityLabActivity::class.java))
-        })
-        body.addView(entry("🧪 试验田 · 物理实验", R.attr.cAccent) {
-            startActivity(Intent(this, ExperimentActivity::class.java))
-        })
-        body.addView(entry("🧪 ∞ 盒子阵列 · 莱茵档案盒原型", R.attr.cAccent) {
-            startActivity(Intent(this, com.sideroca.shinian.infinity.InfinityProtoActivity::class.java))
-        })
-        body.addView(entry("🧪 M14 黑洞视频皮肤原型", R.attr.cAccent) {
-            startActivity(Intent(this, HoleVideoProtoActivity::class.java))
+        body.addView(entry("实验室 · 原型 / 效果预览", R.attr.cAccent) {
+            startActivity(Intent(this, LabActivity::class.java))
         })
 
         val resultsBox = LinearLayout(this).apply {

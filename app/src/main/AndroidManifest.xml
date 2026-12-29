@@ -112,6 +112,10 @@
             android:name=".ThemeActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".LabActivity"
+            android:exported="false" />
+
 
         <!-- M14 黑洞视频皮肤隔离原型（外观页入口，无桌面图标） -->
         <activity

@@ -36,6 +36,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry("布局方案", "界面", "布局方案 布局 profile", scrollText = "布局方案"),
         SettingsSearchEntry("界面自定义数据 · 复制 / 导入 JSON", "界面", "界面自定义数据 JSON 导入 导出 ui edit", scrollText = "界面自定义数据"),
         SettingsSearchEntry("清空全部界面自定义", "界面", "清空 重置 界面自定义", scrollText = "清空全部界面自定义"),
+        SettingsSearchEntry("实验室", "实验", "实验室 实验 原型 版式预览 发光 可读性 试验田 ∞盒子 M14 黑洞视频", activityClass = LabActivity::class.java),
         SettingsSearchEntry("版式预览 · 曲面实验", "实验", "版式预览 曲面 实验 layout preview", activityClass = LayoutPreviewActivity::class.java),
         SettingsSearchEntry("发光实验室", "实验", "发光 实验室 正文效果 glow", activityClass = GlowLabActivity::class.java),
         SettingsSearchEntry("可读性实验室", "实验", "可读性 壁纸文字 自适应 readability", activityClass = ReadabilityLabActivity::class.java),
