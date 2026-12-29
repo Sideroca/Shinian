@@ -1024,7 +1024,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         setContentView(outer)
         try {
             UiControlRuntime.migrateLegacySkinIfNeeded(this)
-            uiPageActions.register("note.appearance") { showWallpaperMenu(this@FinalEditActivity); true }
+            uiPageActions.register("note.appearance") { showWallpaperMenu(findViewById(android.R.id.content)); true }
             uiPageActions.register("note.canvas") {
                 flushSave()
                 startActivity(Intent(this@FinalEditActivity, com.sideroca.shinian.editor.scene.FinalSceneActivity::class.java).putExtra("focusId", noteId))
