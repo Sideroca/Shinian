@@ -8,8 +8,7 @@ import com.sideroca.shinian.core.ui.UiControlRegistryBuilder
 import com.sideroca.shinian.core.ui.UiHitKind
 import com.sideroca.shinian.core.ui.UiHitRegion
 import com.sideroca.shinian.core.ui.UiPack
-import com.sideroca.shinian.core.ui.UiPackMutations
-import org.json.JSONArray
+import com.sideroca.shinian.core.ui.UiPackStore
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -20,10 +19,6 @@ import java.io.FileOutputStream
  */
 object UiControlRuntime {
     const val HOME_PAGE = "home"
-    private const val PACK_FILE = "ui_pack.json"
-    private const val PACK_BACKUP_FILE = "ui_pack_backup.json"
-    private const val PACK_HISTORY_FILE = "ui_pack_history.json"
-    private const val HISTORY_LIMIT = 20
 
     fun homeDescriptors(): List<UiControlDescriptor> = listOf(
         home("home.search", "搜索", "A01", "home.search"),
@@ -193,79 +188,24 @@ object UiControlRuntime {
         return UiControlRegistryBuilder.mergeDescriptors(base, discovered)
     }
 
-    fun packFile(ctx: Context): File = File(ctx.filesDir, PACK_FILE)
+    private fun store(ctx: Context) = FileUiPackStore(ctx.filesDir)
 
-    fun loadPack(ctx: Context): UiPack {
-        val f = packFile(ctx)
-        if (!f.exists() || f.length() <= 0L) return UiPack()
-        return try {
-            UiPack.fromJson(JSONObject(f.readText()))
-        } catch (_: Throwable) {
-            UiPack()
-        }
-    }
+    fun packFile(ctx: Context): File = File(ctx.filesDir, UiPackStore.PACK_FILE)
+
+    fun loadPack(ctx: Context): UiPack = UiPackStore.loadPack(store(ctx))
 
     fun savePack(ctx: Context, pack: UiPack) {
-        try {
-            packFile(ctx).writeText(pack.toJson().toString())
-        } catch (_: Throwable) {
-        }
+        UiPackStore.savePack(store(ctx), pack)
     }
 
     /** 修改前备份上一份 pack，编辑器“撤销上一步”用。 */
-    private fun historyFile(ctx: Context): File = File(ctx.filesDir, PACK_HISTORY_FILE)
-
-    private fun loadHistory(ctx: Context): JSONArray {
-        val f = historyFile(ctx)
-        if (!f.exists() || f.length() <= 0) return JSONArray()
-        return try { JSONArray(f.readText()) } catch (_: Throwable) { JSONArray() }
-    }
-
     fun backupPack(ctx: Context) {
-        try {
-            val cur = packFile(ctx)
-            if (cur.exists() && cur.length() > 0) {
-                val text = cur.readText()
-                var arr = loadHistory(ctx)
-                if (arr.length() == 0 || arr.optString(arr.length() - 1, "") != text) {
-                    arr.put(text)
-                    while (arr.length() > HISTORY_LIMIT) {
-                        val trimmed = JSONArray()
-                        for (i in 1 until arr.length()) trimmed.put(arr.optString(i, ""))
-                        arr = trimmed
-                    }
-                    historyFile(ctx).writeText(arr.toString())
-                }
-                cur.copyTo(File(ctx.filesDir, PACK_BACKUP_FILE), overwrite = true)
-            }
-        } catch (_: Throwable) {
-        }
+        UiPackStore.backupPack(store(ctx))
     }
 
-    fun hasBackup(ctx: Context): Boolean {
-        if (loadHistory(ctx).length() > 0) return true
-        return File(ctx.filesDir, PACK_BACKUP_FILE).let { it.exists() && it.length() > 0 }
-    }
+    fun hasBackup(ctx: Context): Boolean = UiPackStore.hasBackup(store(ctx))
 
-    fun restoreBackup(ctx: Context): Boolean {
-        return try {
-            val arr = loadHistory(ctx)
-            if (arr.length() > 0) {
-                val last = arr.optString(arr.length() - 1, "")
-                if (last.isNotBlank()) {
-                    packFile(ctx).writeText(last)
-                    val remain = JSONArray()
-                    for (i in 0 until arr.length() - 1) remain.put(arr.optString(i, ""))
-                    historyFile(ctx).writeText(remain.toString())
-                    return true
-                }
-            }
-            val b = File(ctx.filesDir, PACK_BACKUP_FILE)
-            if (!b.exists() || b.length() <= 0) return false
-            b.copyTo(packFile(ctx), overwrite = true)
-            true
-        } catch (_: Throwable) { false }
-    }
+    fun restoreBackup(ctx: Context): Boolean = UiPackStore.restoreBackup(store(ctx))
 
     /** 兼容旧 ThemeMixActivity 写入的 shinian_skin_overrides 组件图片；只做一次迁移。 */
     fun migrateLegacySkinIfNeeded(ctx: Context) {
@@ -307,7 +247,7 @@ object UiControlRuntime {
         val root = JSONObject()
         root.put("formatVersion", 1)
         root.put("page", page)
-        root.put("packFile", PACK_FILE)
+        root.put("packFile", UiPackStore.PACK_FILE)
         val controls = org.json.JSONArray()
         for (d in descriptors(ctx, page)) {
             controls.put(JSONObject().apply {
@@ -358,59 +298,42 @@ object UiControlRuntime {
         return root.toString(2)
     }
 
-    fun exportPackJson(ctx: Context): String =
-        try { loadPack(ctx).toJson().toString(2) } catch (_: Throwable) { "{}" }
+    fun exportPackJson(ctx: Context): String = UiPackStore.exportPackJson(store(ctx))
 
     /** B 路线的纯 JSON 入口：导入后由调用页调用 applyPage 刷新；返回 false 不覆盖旧包。 */
-    fun importPackJson(ctx: Context, raw: String): Boolean {
-        return try {
-            val pack = UiPack.fromJson(JSONObject(raw))
-            savePack(ctx, pack)
-            true
-        } catch (_: Throwable) {
-            false
-        }
-    }
+    fun importPackJson(ctx: Context, raw: String): Boolean =
+        UiPackStore.importPackJson(store(ctx), raw)
 
     fun applyPack(ctx: Context, pack: UiPack) {
-        savePack(ctx, pack)
+        UiPackStore.applyPack(store(ctx), pack)
     }
 
     fun clearOverrides(ctx: Context) {
-        savePack(ctx, UiPack())
+        UiPackStore.clearOverrides(store(ctx))
     }
 
     /** 一键恢复软件初始界面：先备份当前 pack（可撤销），再清空所有用户覆盖。 */
     fun resetToDefault(ctx: Context) {
-        try {
-            backupPack(ctx)
-            savePack(ctx, UiPack())
-        } catch (_: Throwable) {
-        }
+        UiPackStore.resetToDefault(store(ctx))
     }
 
-    fun hasOverrides(ctx: Context): Boolean = loadPack(ctx).overrides.isNotEmpty()
+    fun hasOverrides(ctx: Context): Boolean = UiPackStore.hasOverrides(store(ctx))
 
     /** 页面优先使用 UiPack.pages[page] 的自定义层级树；没有就用内置默认。 */
-    fun loadPageSpec(ctx: Context, page: String, default: com.sideroca.shinian.core.ui.UiPageSpec): com.sideroca.shinian.core.ui.UiPageSpec {
-        return try { loadPack(ctx).pages[page] ?: default } catch (_: Throwable) { default }
-    }
+    fun loadPageSpec(ctx: Context, page: String, default: com.sideroca.shinian.core.ui.UiPageSpec): com.sideroca.shinian.core.ui.UiPageSpec =
+        UiPackStore.loadPageSpec(store(ctx), page, default)
 
     fun savePageSpec(ctx: Context, spec: com.sideroca.shinian.core.ui.UiPageSpec) {
-        val pack = loadPack(ctx)
-        savePack(ctx, pack.copy(pages = pack.pages + (spec.pageId to spec)))
+        UiPackStore.savePageSpec(store(ctx), spec)
     }
 
     fun resetPageSpec(ctx: Context, page: String) {
-        val pack = loadPack(ctx)
-        if (!pack.pages.containsKey(page)) return
-        savePack(ctx, pack.copy(pages = pack.pages - page))
+        UiPackStore.resetPageSpec(store(ctx), page)
     }
 
     /** 只恢复某一个页面的 UI 覆盖，不动其他页面；先备份上一份 pack。 */
     fun resetPage(ctx: Context, page: String) {
         try {
-            val pack = loadPack(ctx)
             val ids = descriptors(ctx, page).map { it.controlId }
             val prefixes = when (page) {
                 HOME_PAGE -> listOf("home.")
@@ -420,11 +343,7 @@ object UiControlRuntime {
                 DIALOG_PAGE -> listOf("dialog.")
                 else -> listOf("$page.")
             }
-            val next = com.sideroca.shinian.core.ui.UiPackMutations.withoutPage(pack, page, ids, prefixes)
-            // 只看 overrides 是否为空会漏掉"只改了 pages.look 页面结构"的情况；确实有东西被清掉才备份并写入。
-            if (next == pack) return
-            backupPack(ctx)
-            savePack(ctx, next)
+            UiPackStore.resetPage(store(ctx), page, ids, prefixes)
         } catch (_: Throwable) {
         }
     }
