@@ -93,6 +93,8 @@ class MainActivity : AppCompatActivity() {
     private var grabDY = 0f
     private var trashHot = false
     private var dragNote: Note? = null
+    /** 拖拽幽灵的实时视频会话（拖动中继续播放封面视频，松手释放） */
+    private var dragGhostLiveOwner: String? = null
     private val noteViews = mutableListOf<View>()
     /** 首页卡片翻转原型：记住已翻到背面的笔记 id（内存态，重建首页时保持当前面）。 */
     private val flippedNoteIds = HashSet<Long>()
@@ -128,6 +130,7 @@ class MainActivity : AppCompatActivity() {
 
     private val cardVideos = HashMap<Long, CardVideoHolder>()
     private val ghostFrameCache = HashMap<String, android.graphics.Bitmap?>()
+    private val firstFrameExec = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var homeAmbientConfig: AmbientConfig = AmbientConfig()
     private var homeAmbientKey: String = ""
     private var homeAmbientSig: String = ""
@@ -735,7 +738,10 @@ class MainActivity : AppCompatActivity() {
             lastAudibleCardId = playing.last().noteId
             cardAudioMutedByBlank = true
         }
-        playing.forEach { it.soundOn = false }
+        playing.forEach {
+            it.soundOn = false
+            Settings.setCardVideoSoundOn(it.noteId, false)
+        }
         syncCardVideoVolumes()
     }
 
@@ -749,6 +755,7 @@ class MainActivity : AppCompatActivity() {
         val h = cardVideos[id] ?: return false
         if (h.kind != "video" || !(h.visible || h.block.visibility == View.VISIBLE)) return false
         h.soundOn = true
+        Settings.setCardVideoSoundOn(h.noteId, true)
         cardAudioMutedByBlank = false
         syncCardVideoVolumes()
         return true
@@ -1084,6 +1091,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 if (visibleVid != null) {
                     visibleVid.value.soundOn = true
+                    Settings.setCardVideoSoundOn(visibleVid.key, true)
                     lastAudibleCardId = visibleVid.key
                     cardAudioMutedByBlank = false
                     syncCardVideoVolumes()
@@ -1202,6 +1210,7 @@ class MainActivity : AppCompatActivity() {
         // 只切换这张卡片自己的封面声音；不改其他卡片，也完全不碰氛围音乐
         val audible = h.soundOn
         h.soundOn = !audible
+        Settings.setCardVideoSoundOn(id, h.soundOn)
         if (audible) {
             lastAudibleCardId = id
             cardAudioMutedByBlank = !anyCardAudioPlaying()
@@ -2018,8 +2027,8 @@ class MainActivity : AppCompatActivity() {
                 b.animate()
                     .alpha(1f)
                     .y(ny)
-                    .setDuration(280)
-                    .setStartDelay((i * 46).toLong())
+                    .setDuration(160)
+                    .setStartDelay((minOf(i, 6) * 16).toLong())
                     .setInterpolator(android.view.animation.DecelerateInterpolator())
                     .start()
             } else {
@@ -2086,14 +2095,49 @@ class MainActivity : AppCompatActivity() {
                 b.animate()
                     .alpha(1f)
                     .y(ny)
-                    .setDuration(280)
-                    .setStartDelay((i * 46).toLong())
+                    .setDuration(160)
+                    .setStartDelay((minOf(i, 6) * 16).toLong())
                     .setInterpolator(android.view.animation.DecelerateInterpolator())
                     .start()
             } else {
                 b.alpha = 1f
                 b.x = nx
                 b.y = ny
+            }
+        }
+    }
+
+    private fun firstFrameKey(file: File, kind: String): String = file.absolutePath + "|" + kind
+
+    /** 取缓存的首帧缩略图；没有则返回 null（异步加载用）。 */
+    private fun cachedFirstFrame(file: File, kind: String): android.graphics.Bitmap? {
+        val key = firstFrameKey(file, kind)
+        return if (ghostFrameCache.containsKey(key)) ghostFrameCache[key] else null
+    }
+
+    /** 后台解一帧缩略图并缓存，绝不在主线程做视频解码（开屏/重建不卡）。 */
+    private fun loadFirstFrameAsync(file: File, kind: String, onDone: (android.graphics.Bitmap?) -> Unit) {
+        val key = firstFrameKey(file, kind)
+        if (ghostFrameCache.containsKey(key)) {
+            onDone(ghostFrameCache[key])
+            return
+        }
+        firstFrameExec.execute {
+            val raw = try { DynamicWall.firstFrame(file, kind) } catch (_: Throwable) { null }
+            val bmp = try {
+                if (raw != null && maxOf(raw.width, raw.height) > 512) {
+                    val sc = 512f / maxOf(raw.width, raw.height)
+                    val bw = (raw.width * sc).toInt().coerceAtLeast(1)
+                    val bh = (raw.height * sc).toInt().coerceAtLeast(1)
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(raw, bw, bh, true)
+                    if (scaled !== raw) raw.recycle()
+                    scaled
+                } else raw
+            } catch (_: Throwable) { raw }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                ghostFrameCache[key] = bmp
+                onDone(bmp)
             }
         }
     }
@@ -2201,21 +2245,76 @@ class MainActivity : AppCompatActivity() {
         if (cardMedia != null) {
             val (mf, mk) = cardMedia
             if (!registerVideo) {
-                // 拖拽幽灵只显示静态首帧，绝不能再往全局 cardVideos 注册/替换原卡片的视频会话
-                val iv = ImageView(this)
-                iv.scaleType = ImageView.ScaleType.CENTER_CROP
-                try {
-                    val key = mf.absolutePath + "|" + mk
-                    val bmp = if (ghostFrameCache.containsKey(key)) ghostFrameCache[key] else {
-                        val b = try { DynamicWall.firstFrame(mf, mk) } catch (_: Throwable) { null }
-                        ghostFrameCache[key] = b
-                        b
+                // 拖拽幽灵：先放首帧占位；视频用独立 ghost 会话继续播放（不占用也不抢原卡片的会话）
+                if (mk == "video") {
+                    val ph = ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(0xFF3A342B.toInt())
                     }
-                    if (bmp != null) iv.setImageBitmap(bmp) else iv.setBackgroundColor(0xFF3A342B.toInt())
-                } catch (_: Throwable) {}
-                block.front.addView(iv, FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-                ))
+                    val cached = cachedFirstFrame(mf, mk)
+                    if (cached != null) ph.setImageBitmap(cached)
+                    block.front.addView(ph, FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+                    ))
+                    val tv = android.view.TextureView(this)
+                    val owner = "ghostcard:${n.id}"
+                    var token = -1L
+                    var vw = 0
+                    var vh = 0
+                    val coverW = Settings.noteCoverWall(n.id)
+                    val useCover = DynamicWall.kind(coverW).isNotEmpty() &&
+                        DynamicWall.coverFile(filesDir, coverW, n.id).let { it.exists() && it.length() > 0 }
+                    val cx = if (useCover) Settings.noteCoverCropX(n.id) else Settings.noteCardVideoCropX(n.id)
+                    val cy = if (useCover) Settings.noteCoverCropY(n.id) else Settings.noteCardVideoCropY(n.id)
+                    val cz = if (useCover) Settings.noteCoverCropZ(n.id) else Settings.noteCardVideoCropZ(n.id)
+                    fun applyMatrix() {
+                        val w = tv.width
+                        val h = tv.height
+                        if (w <= 0 || h <= 0 || vw <= 0 || vh <= 0) return
+                        tv.setTransform(DynamicWall.videoMatrix(w, h, vw, vh, cz, cx, cy))
+                    }
+                    tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyMatrix() }
+                    tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                            token = VideoPlayback.bind(owner, mf.absolutePath, android.view.Surface(st),
+                                object : VideoPlayback.Listener {
+                                    override fun onVideoReady(vw0: Int, vh0: Int) {
+                                        vw = vw0; vh = vh0; applyMatrix()
+                                    }
+                                    override fun onVideoError(what: Int, extra: Int) {}
+                                }, DynamicWall.sourceKey(mf))
+                            VideoPlayback.setPlaying(owner, true)
+                        }
+                        override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                            applyMatrix()
+                        }
+                        override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                            if (token != -1L) VideoPlayback.detachSurface(owner, token)
+                            token = -1L
+                            return true
+                        }
+                        override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                    }
+                    block.front.addView(tv, FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+                    ))
+                    dragGhostLiveOwner = owner
+                } else {
+                    val iv = ImageView(this)
+                    iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                    try {
+                        val bmp = cachedFirstFrame(mf, mk) ?: try {
+                            val b = DynamicWall.firstFrame(mf, mk)
+                            val key = firstFrameKey(mf, mk)
+                            if (b != null) ghostFrameCache[key] = b
+                            b
+                        } catch (_: Throwable) { null }
+                        if (bmp != null) iv.setImageBitmap(bmp) else iv.setBackgroundColor(0xFF3A342B.toInt())
+                    } catch (_: Throwable) {}
+                    block.front.addView(iv, FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+                    ))
+                }
             } else {
             cardVideos.remove(n.id)?.let { releaseCardVideo(it) }
             val holder = CardVideoHolder(n.id, block, mf, mk)
@@ -2232,6 +2331,26 @@ class MainActivity : AppCompatActivity() {
                 holder.cropZ = if (useCover) Settings.noteCoverCropZ(n.id) else Settings.noteCardVideoCropZ(n.id)
             }
             cardVideos[n.id] = holder
+            // 恢复这张卡片上次的封面视频声音开关
+            holder.soundOn = Settings.cardVideoSoundOn(n.id)
+            // 视频/GIF 首帧占位：未加载前先铺一层（缓存首帧或深色底），避免开屏时露出白色再突然出现视频
+            val placeholder = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(0xFF3A342B.toInt())
+                isClickable = false
+                isFocusable = false
+            }
+            val cachedFrame = cachedFirstFrame(mf, mk)
+            if (cachedFrame != null) {
+                placeholder.setImageBitmap(cachedFrame)
+            } else {
+                loadFirstFrameAsync(mf, mk) { bmp ->
+                    if (placeholder.parent != null && bmp != null) placeholder.setImageBitmap(bmp)
+                }
+            }
+            block.front.addView(placeholder, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            ))
             if (mk == "video") {
                 val tv = android.view.TextureView(this)
                 holder.texture = tv
@@ -2786,6 +2905,7 @@ class MainActivity : AppCompatActivity() {
                     cardAudioMutedByBlank = false
                     cardVideos[note.id]?.takeIf { it.kind == "video" && !it.soundOn }?.let {
                         it.soundOn = true
+                        Settings.setCardVideoSoundOn(note.id, true)
                         syncCardVideoVolumes()
                     }
                     // 双指已经进入缩放时，不要再给这张卡加“按下缩小”反馈：
@@ -4013,6 +4133,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         dragGhost = null
+        dragGhostLiveOwner?.let { owner ->
+            try { VideoPlayback.release(owner, null) } catch (_: Throwable) {}
+        }
+        dragGhostLiveOwner = null
         directTarget = null
         chip.visibility = View.GONE
         resetTrashChip()
@@ -4657,7 +4781,10 @@ class MainActivity : AppCompatActivity() {
      * 画布移动/缩放、onResume、重建后都会调用。
      */
     private fun refreshCardVideos() {
-        if (cardVideos.isEmpty()) return
+        if (cardVideos.isEmpty()) {
+            syncCardVideoVolumes()
+            return
+        }
         if (!::canvasView.isInitialized) return
         val viewRect = android.graphics.Rect()
         val canvasVisible = canvasView.getGlobalVisibleRect(viewRect) &&
@@ -4689,12 +4816,16 @@ class MainActivity : AppCompatActivity() {
                 pauseCardVideo(h)
             }
         }
+        // 让 VideoPlayback 的出声集合跟当前卡片声音开关一致（重建/重开后恢复上次声音）
+        syncCardVideoVolumes()
     }
 
     // ───────────────────────── 首页动态壁纸（GIF / 视频） ─────────────────────────
 
     /** 离开首页时释放动态壁纸解码器（视频） */
     override fun onDestroy() {
+        dragGhostLiveOwner?.let { try { VideoPlayback.release(it, null) } catch (_: Throwable) {} }
+        dragGhostLiveOwner = null
         releaseAllCardVideos()
         DynamicWall.stopAnimated(animatedWall)
         animatedWall = null

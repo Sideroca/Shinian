@@ -811,6 +811,11 @@ object Settings {
     fun bookPageMode(): Boolean = sp.getBoolean("book_page_mode", false)
     fun setBookPageMode(v: Boolean) = sp.edit().putBoolean("book_page_mode", v).apply()
 
+    /** 首页卡片封面视频声音开关（按 noteId 持久化，重启后恢复）。 */
+    fun cardVideoSoundOn(noteId: Long): Boolean = sp.getBoolean("card_video_sound_$noteId", false)
+    fun setCardVideoSoundOn(noteId: Long, on: Boolean) =
+        sp.edit().putBoolean("card_video_sound_$noteId", on).apply()
+
     /** 首页单击后出现的声音按钮图标：a4 / m2 / m3 / custom（用户上传，支持 GIF/动态图）。 */
     fun homeAudioIconStyle(): String = sp.getString("home_audio_icon_style", "a4") ?: "a4"
     fun setHomeAudioIconStyle(v: String) = sp.edit().putString("home_audio_icon_style", v).apply()
