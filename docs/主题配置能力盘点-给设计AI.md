@@ -1,247 +1,121 @@
-# 拾念 · 主题配置能力盘点（给设计 AI / 未来统一主题）
+# 拾念 · 主题配置能力盘点（给设计 AI / 统一主题包）
 
-> ⚠️ 本文档是 **B75 时点的能力盘点快照**；B76–B117 又新增了：UiThemeSpec（64 palette/11 色槽/形状/质感/字体/字号/笔画）、统一 ThemePack、ThemePack wallpapers fit/crop、audio(delete/ambient/click)、批量涂装 batch、TextStyle/ShapeStyle/背景图、SpriteSheet、Lottie、PageSpec 视频背景、InputField/ChoiceList、弹窗 PageSpec、UiPageSpec 多页编辑器等。最新状态以 `docs/AI交接.md`（B117）为准；让 GPT 设计主题前需按最新代码重新盘点。
+> 版本口径：**B136 / 2.6.99 / versionCode 301（2026-12-30）**。本文基于当前真实代码；B75 旧快照已过时。
+> 设计主题/布局前请先看本文件 + `docs/AI交接.md` + `UiPackGuide` 导出的目录；不要写当前不存在的字段。
 
-> 依据：B75 当前真实代码；不是推测。设计中如果使用本文没有列出的字段，当前版本无法保证生效。
+## 0. 现在的统一层（先懂这个）
+拾念目前**不是一个 CSS 式完整主题系统**，但已经有统一入口 **UiPack / ThemePack**：
+- 一个 `pack.json` / `pack.zip` 可同时携带：控件覆盖 `overrides`、页面层级 `pages`、主题 `theme`、壁纸 `wallpapers`、音频 `audio`、批量涂装 `batch`、以及 zip 里的图片/动图/精灵/Lottie/视频/音频资产。
+- 导入前会显示预览，可分别勾选/应用：主题、壁纸、音频；模板导入会与现有 UiPack 合并，不再整包覆盖。
+- Android 内部仍保留旧 `SkinStore`（SharedPreferences）兼容层；`UiThemeAdapter` 会把 64 配色 + SkinStore 覆盖合流成 `UiThemeTokens` 给渲染层。`Settings` 里仍有字体/字号/笔画/壁纸等应用级设置。
+- `palettes.json`（64 套夕汀配色）仍是基础配色库：11 个语义色槽 + `shape`（cardRadius/btnRadius）+ `effects`（elev/solidBtn）+ 26 套浅色传统 `derived`（gen/ball/genText）；`derived` 目前保存但渲染层暂未消费。
 
-## 0. 重要前提
-目前拾念**没有唯一一份统一主题 JSON**，视觉配置分布在四层：
-1. `UiPack`（`ui_pack.json` / `pack.json` / `pack.zip`）：控件覆盖 + 部分 PageSpec 页面；
-2. `palettes.json`：夕汀 64 套基础配色（11 语义槽 + 形状/质感 + derived）；
-3. 旧 `SkinStore`（SharedPreferences `shinian_skin_overrides`）：11 色槽覆盖 + 旧组件皮肤；
-4. `Settings`（SharedPreferences）：壁纸、遮罩、卡片浓度、字体、字号、笔画等应用设置，不属于 UiPack。
-
----
-
-## 1. UiPack JSON
+## 1. UiPack JSON（B136 实际字段）
 
 ```json
 {
   "formatVersion": 1,
   "name": "主题名",
   "baseThemeId": "song",
-  "overrides": { "<controlId>": UiControlOverride },
-  "pages": { "<pageId>": UiPageSpec }
+  "overrides": { "<controlId>": { /* UiControlOverride */ } },
+  "pages": { "<pageId>": { /* UiPageSpec */ } },
+  "theme": { /* UiThemeSpec */ },
+  "wallpapers": { "home": { /* UiWallpaperSpec */ } },
+  "audio": { "delete": "ui_assets/delete.mp3", "ambient": "...", "click": "..." },
+  "batch": [ { /* UiBatchRule */ } ]
 }
 ```
-- `baseThemeId` 目前只是元数据，不会自动切换主题。
-- `pages` 目前只有 `look` 会被 `UiControlRuntime.loadPageSpec` 读取。
+注意：
+- `baseThemeId` 仍是元数据/兼容入口；真正切换配色用 `theme.paletteId` + `theme.colors`（`UiThemePackBridge.applyTheme` 会写 SkinStore/字体等）。
+- `pages` 当前读取：
+  - `look`、`lab`、`custom_home`、`theme_mix`：默认 PageSpec + `UiPack.pages[page]` 覆盖（B131/B133 结构编辑器可改深层节点与 Tabs）；
+  - `home`：首页安全切片（底部 search/fab、页面标签栏、顶栏、搜索层）可覆盖；CanvasView/卡片/视频/拖拽仍原生；
+  - `dialog.*`：`UiPageSpecDialog` 会读 `pages[pageId]` 覆盖该 PageSpec 弹窗（51 个弹窗已迁，6 个结构特殊保留原生）；
+  - 笔记正文编辑器、无限画布、首页动态卡片画布尚未整页 PageSpec 化。
 
+## 2. 控件覆盖 `overrides`
 ### UiControlOverride
-| 字段 | 类型 | 作用 |
-|---|---|---|
-| `controlId` | string | 稳定控件 id |
-| `removed` | bool | 拆掉：GONE、不命中、不占位 |
-| `hidden` | bool | 仅隐藏（INVISIBLE） |
-| `actionId` | string? | 只可改绑到已注册动作；未知则回退原点击 |
-| `zIndex` | int | 当前只是命中优先级，不改变绘制层叠 |
-| `visual` | UiVisualSpec | 外观 |
-| `hit` | UiHitRegion | 真实命中区 |
+| 字段 | 作用 |
+|---|---|
+| `controlId` | 稳定控件 id（catalog 可导出） |
+| `removed` | 拆掉：GONE、不命中、不占位 |
+| `hidden` | 仅隐藏（INVISIBLE） |
+| `actionId` | 改绑已注册动作；未知回退原点击 |
+| `zIndex` | 当前仅命中优先级，不改绘制层叠 |
+| `visual` | `UiVisualSpec` |
+| `hit` | `UiHitRegion` 真实命中区（与视觉分离） |
 
-### UiVisualSpec
-| 字段 | 类型 | 当前行为 |
-|---|---|---|
-| `normalImage` | string | 图片路径（绝对或相对 filesDir）；不裁剪 |
-| `pressedImage` | string | 按下态图 |
-| `selectedImage` | string | selected 态图 |
-| `disabledImage` | string | disabled 态图 |
-| `fit` | enum | `FIT_CENTER` / `STRETCH` / `TILE` / `NINE_PATCH`（NINE_PATCH 目前按拉伸实现） |
-| `alpha` | float | 0–1，乘原 alpha |
-| `scaleX` / `scaleY` | float | 相对于原 View 缩放 |
-| `rotationDeg` | float | 旋转角度 |
-| `offsetX` / `offsetY` | float | 位移 px |
-| `tintColor` | string? | `#RRGGBB` / `#AARRGGBB` 图片染色 |
-| `fillColor` | string? | 纯色背景；图片存在时图片优先 |
-| `visible` | bool | false→GONE |
-| `effectJson` | string | 只保存，当前没有渲染解释 |
+### UiVisualSpec（当前实际）
+- 图片：`normalImage / pressedImage / selectedImage / disabledImage`；任意本地图不裁剪；`fit` = FIT_CENTER / STRETCH / TILE / NINE_PATCH。
+- 变换/颜色：`alpha`、`scaleX/scaleY`、`rotationDeg`、`offsetX/offsetY`、`tintColor`、`fillColor`、`visible`。
+- 样式：`textStyle`（UiTextStyle）、`shapeStyle`（UiShapeStyle）、`backgroundOnly`（图只做背景，保留原文字/图标）。
+- 动画/动图：`spriteSheet`、`lottie`；普通图片路径可自动识别 GIF / 动态 WebP / APNG（`UiImageFormat` + `UiAnimatedAssetDrawable`，保留 fit/tint/四状态）。
+- `effectJson`：**只有基础解释**（alpha/elevationDp/textColor 等少量字段）；还不是完整发光/阴影/描边/滤镜系统。
+- 已登记控件可改四状态/命中/拆隐藏；旧页面仍有一些硬编码视觉。
 
 ### UiHitRegion
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `kind` | enum | `RECT` / `OVAL` / `POLYGON` / `NONE` |
-| `x`,`y` | float | 相对控件原点的偏移，可负数扩大 |
-| `width`,`height` | float | 0 表示沿用原控件尺寸 |
-| `rotationDeg` | float | 命中区旋转 |
-| `enabled` | bool | false 不命中 |
-| `points` | `[[x,y],...]` | POLYGON 用，归一化 0–1；不足 3 点按矩形 |
+`kind`（RECT / OVAL / POLYGON / NONE）、`x/y/width/height`、`rotationDeg`、`enabled`、`points`（归一化 0–1，多边形至少 3 点）。命中覆盖层支持 scale/rotation 逆变换；zIndex 只影响命中优先级。
 
-### UiPageSpec（`pages["look"]`）
-字段：`pageId, title, version, root, meta, enterMotion, transition`。
+## 3. 声明式样式
+### UiTextStyle（已可用）
+`fontFamily`（拾念暂用字体 id：serif/sans/wenkai/xingshu/xiaowei/smiley/mono）、`fontSizeSp`、`fontWeight`（100–900，粗略映射）、`italic`、`skewXDeg`、`textColor`、`letterSpacing`（em）、`lineSpacingMult`、`lineSpacingAddDp`、`gravity`（left/center/right）、`maxLines`、`ellipsize`。
 
-节点类型：
-- `Column`: `id, children[], spacingDp, paddingDp`
-- `Row`: `id, children[], spacingDp`
-- `Grid`: `id, columns, children[], spacingDp`
-- `Card`: `id, title, collapsible, paddingDp, children[]`
-- `Section`: `id, title, collapsible, defaultOpen, children[]`
-- `Tabs`: `id, defaultTab, tabs[{id,label,children[]}]`
-- `Text`: `id, text, style`（title/subtitle/hint/body）
-- `ActionRef`: `id, label, desc, actionId, controlId, style`（entry/button/primary/card/danger），`enabled`
-- `ControlRef`: `id, controlId, label`
-- `NativeSlot`: `id, slotId, kind`（原生复杂控件插槽）
-- `Repeat`: `id, templateId, count, children[]`（Android 后端有 repeatCountProvider 入口）
-- `Slider`: `id,label,desc,actionId,controlId,min,max,value,unit`
-- `Switch`: `id,label,desc,actionId,controlId,checked`
-- `SearchField`: `id,hint,actionId,controlId`
-- `Condition`: `id,actionId,whenSelected,children[]`（仅构建时判断）
-- `Stack` / `Free`: `id,children[]`
-- `Spacer`: `heightDp`
-- `Divider`: `id`
-- `Unknown`: 未知类型占位并报校验问题
+### UiShapeStyle（已可用）
+`fillColor`、`imagePath`、`imageFit`（含动图/静态图）、`gradientStartColor/EndColor` + `gradientAngleDeg`、`cornerRadiusDp` 或 `cornerRadiiDp[4]`、`strokeColor/strokeWidthDp`、`elevationDp`、`paddingDp` / `paddingHorizontalDp` / `paddingVerticalDp`、`alpha`、`visible`。
 
-### 动效/转场
-`UiMotionSpec`：`type`（fade/slideUp/slideDown/scale/fadeScale/rotate/spring/none）、`durationMs`、`delayMs`、`easing`（linear/easeInCubic/easeOutCubic/easeInOutCubic/easeOutBack/spring）、`fromAlpha/toAlpha`、`fromScale/toScale`、`fromX/toX`、`fromY/toY`、`fromRotation/toRotation`、`damping`、`stiffness`。
-- 当前只播放 PageSpec 的 `enterMotion`（及首页启动淡入）；`damping/stiffness` 还没有真实弹簧物理。
+### 字体/排版扩展（B126–B136）
+- 字符级 `GlyphAdjust`：左右字间距（视觉位置，不参与换行）、左右/上下偏移（不改行高）、`pitchDeg`（立体俯仰 ±60°）、`rotationDeg`（平面内旋转 ±180°）、`hangToPrevLine`。
+- 默认间距按 8 类字符独立：大写/小写/汉字/数字/中文标点/英文标点/空白/其他；优先级 单字 span > 类别默认 > 旧全局默认。
+- 标点回行：`PunctuationRules`，全局默认开，闭合标点行首可回挂上一行（仅内容区右缘；紧邻媒体/对象不挂）；行首标点退格手动回挂并进撤销。
+- 编辑器底部工具包含「字距」「回行」等；这些是笔记正文排版能力，不是 PageSpec 节点样式。
 
-`UiTransitionSpec`：`type`（none/fade/zoom/sharedElement/camera）、`durationMs`、`easing`、`sourceControlId`、`targetControlId`、`motion`。
-- 已能解析/校验，**还没有路由转场编排器**。
+## 4. UiPageSpec 节点（当前实际）
+页面字段：`pageId,title,version,root,meta,enterMotion,transition`。
 
----
+节点：
+- 布局/容器：`Column(id,children,spacingDp,paddingDp)`、`Row`、`Grid(columns)`、`Card(title,collapsible,paddingDp)`、`Section(title,collapsible,defaultOpen)`、`Tabs(defaultTab,tabs[{id,label,children}])`、`Stack`、`Free`、`Styled(id,shapeStyle,weight,widthDp,heightDp,xDp,yDp,anchorX,anchorY,videoPath,videoLoop,videoMuted,spriteSheet,lottie,children)`。
+- 内容/交互：`Text(style,textStyle)`、`Slider(min,max,value,unit,actionId,controlId)`、`Switch(checked)`、`SearchField`、`InputField(label,value,hint,singleLine,actionId,controlId)`、`ChoiceList(items,selectedIndex,actionId)`、`ActionRef(label,style,enabled,textStyle,actionId,controlId)`、`ControlRef`、`Condition`、`NativeSlot(slotId,kind)`、`Repeat(templateId,count)`、`Spacer`、`Divider`。
 
-## 2. palettes.json（64 套基础配色）
-字段：`id,name,section,sectionLabel,isDark,group,colors,shape,effects,derived,alphaClean`。
+已实现渲染能力：
+- `UiPageSpecRenderer` Android 2D 后端：全部节点、NativeSlot 注入、视频背景（TextureView+MediaPlayer）、SpriteSheet、Lottie、锚点、ActionRef selected 同步；
+- 弹窗 PageSpec：`DialogPageSpecs` + `PageSpecDialogs` + `UiPageSpecDialog`，支持确认/单选/输入/滑条/三按钮/外壳 + NativeSlot；
+- PageSpec 结构编辑器：顶层/Column 深层节点递归展开、重排、删除；Tabs 标签页展开、标签页内节点深层编辑、标签页改名/新增/移动/删除（至少保留 1 个）；JSON/校验/预览/恢复。
 
-示例（真实数值）：
-```json
-{
-  "id": "song",
-  "name": "宋代美学 · 天水碧",
-  "group": "chinese",
-  "isDark": false,
-  "section": "chineseLight",
-  "sectionLabel": "中国传统色 · 早期两套",
-  "colors": {
-    "bg": "#D6ECF0", "card": "#FFFFFF", "accent": "#5AA4AE",
-    "text": "#33454F", "subText": "#758A99",
-    "panelBg": "#FFFFFF", "panelText": "#33454F", "panelSub": "#758A99",
-    "barBg": "#F0C239", "barText": "#33454F", "cardStroke": "#9FBFBF"
-  },
-  "shape": { "cardRadius": 8, "btnRadius": 8 },
-  "effects": { "elev": 0, "solidBtn": true },
-  "alphaClean": true,
-  "derived": { "gen": "#86CBD5", "ball": "#B4DFE4", "genText": "#FFFFFF" }
-}
-```
-- 11 色槽/形状/质感/derived 均已解析。
-- `shape/effects` 当前只有新 PageSpec 渲染器（Card 圆角/阴影、按钮圆角、主按钮实心/描边）实际消费；旧页面仍有大量硬编码。
-- `derived` 已保存，渲染层暂未消费。
+## 5. 主题、壁纸、音频、批量
+### UiThemeSpec（theme）
+`paletteId`、`colors`（11 槽覆盖）、`shapes`（cardRadius/btnRadius 等）、`effects`（elev/solidBtn 等）、`fontFamily`、`noteFontSizeSp`、`bodyStrokePct`。
+- 支持 64 套夕汀 palette + 色槽覆盖；导出 ThemePack 会自动携带当前主题/壁纸/音频。
+- 当前消费边界：新 PageSpec 渲染器消费部分 shape/effects；旧页面仍有硬编码；`derived` 未消费；旧 SkinStore 色槽/新 UiThemeSpec 通过 `UiThemeAdapter` 合流 token。
 
----
+### UiWallpaperSpec（wallpapers）
+`path`、`fit`（COVER / CONTAIN / STRETCH / TILE）、`crop[4]` 归一化裁剪、`focalX/focalY`；key 支持 `home/settings/panel`。`UiThemeWallpapers` 按屏幕比例预处理并应用。
 
-## 3. 旧 SkinStore JSON
-```json
-{
-  "colors": { "accent": "#RRGGBB" },
-  "shapes": { "key": 0.0 },
-  "effects": { "key": "true" },
-  "components": {
-    "editor.tool.bold": {
-      "normalImage": "", "pressedImage": "", "selectedImage": "",
-      "tintColor": "#AARRGGBB", "pressEffect": ""
-    }
-  }
-}
-```
-- ThemeMix 的 11 色槽覆盖仍写这里；旧 EditorUiKit 等会读 colors；
-- 新 PageSpec 的 `UiThemeTokens` 目前直接读所选 palette，**还没合并 SkinStore 颜色覆盖**；
-- `shapes/effects` 没有完整 UI 编辑链路；
-- 旧 components 有一次性迁移到 UiPack。
+### audio
+`delete`（删除燃烧音效）、`ambient`（当前首页氛围音乐）、`click`（通用点击音效）。`UiClickSound` 只用于命中层/PageSpec ActionRef 等有限路径，旧按钮未全挂。
 
----
+### batch
+`UiBatchRule`：按规则把图片/底色批量涂到匹配控件（生成临时 override，显式 override 优先）；支持 fit/tint/fill/alpha/backgroundOnly；有 entry 在编辑器中管理。
 
-## 4. 当前能控制的 UI
-- 首页：`home.search / home.appearance / home.tidy / home.new_folder / home.new_search_folder`；Surface：`home.surface.base / home.surface.page / home.card.surface`
-- 笔记：`note.appearance / note.canvas / note.undo / note.redo / note.surface.paper / editor.tool.*`（28 个）
-- 设置页：`look.entry.*`、`look.*` 自动发现控件；`pages.look` 可改设置页主体结构（顶部标题/搜索是宿主固定 chrome）
-- 实验室：`lab.entry.0..5`
-- 自定义主题页：`custom.entry.*`
-- 访问过的页面自动发现 clickable TextView/ImageView/SeekBar/CompoundButton → `page.auto.*`
-- 每个已登记控件可改：图片/四状态/颜色底/染色、alpha/scale/rotation/offset、拆掉/隐藏、命中区、改绑已注册动作、命中优先级
+## 6. 动效/转场（当前真实边界）
+- `UiMotionSpec`：fade/slideUp/slideDown/scale/fadeScale/rotate/spring/none，duration/delay/easing/from-to 等；`UiMotionPlayer` 会播放 PageSpec `enterMotion` 和首页启动淡入；`spring` 不是真实弹簧物理。
+- `UiTransitionSpec`：`type(none/fade/zoom/sharedElement/camera)`、时长、缓动、source/target、motion；**仅解析/校验，尚无转场编排器**（关键缺口）。
+- 页面进入动画已用；跨页/共享元素/镜头转场尚未接线。
 
----
+## 7. 当前明确做不到 / 边界
+1. `effectJson` 只有基础 alpha/elevation/textColor 等；无完整辉光/模糊/玻璃/描边/阴影系统；无滤镜/背景模糊。
+2. `transition` 没有编排器；只有数据结构和校验。
+3. `zIndex` 仅命中优先级，不改绘制层叠。
+4. `derived` 色（gen/ball/genText）保存但未用于渲染。
+5. 笔记正文编辑器、首页动态卡片 CanvasView、无限画布仍有大量原生代码；笔记主体未整页 PageSpec 化，首页只接了 chrome 切片。
+6. 51 个弹窗已 PageSpec 化；6 个保留原生（全屏媒体手势、Scope 弹窗浮层、非 Activity 兜底、数据库致命弹窗、showCard 基础设施、showCard 聚合）。
+7. 颜色面板/AI 表单/聊天多使用 PageSpec 外壳 + NativeSlot；内部仍是原生控件。
+8. 旧按钮点击音效未全挂；视频按钮皮肤未覆盖所有旧控件；表格按用户安排暂不做。
+9. `UiPack.pages` 只对已列出的页面/弹窗生效；不存在“任意页面全字段都能靠 JSON 改”的现状。
 
-## 5. 当前不能靠主题 JSON 做到的
-1. 字体族、字号、字重、行高、字距、对齐（PageSpec 文本只有固定样式；笔记字体/字号是 Settings 全局设置）
-2. 每控件文字颜色（UiVisualSpec 无 textColor）
-3. 每控件边框/描边/圆角/阴影（只有 palette 全局 cardRadius/btnRadius/elev/solidBtn 在 PageSpec 少量使用）
-4. 每控件内边距/外边距/宽高/锚点/约束/自由定位（只有 offset/scale 和有限布局节点）
-5. 视觉绘制层叠顺序（zIndex 仅命中优先级）
-6. 渐变、模糊、玻璃、背景滤镜、图标字体/图标包
-7. effectJson 实际渲染
-8. UiPack.pages 全页面生效（目前只读取 look；实验室/自定义主题页 spec 仍写死在代码）
-9. 弹窗内部控件登记/主题化
-10. 新功能动作/脚本（只能改绑已有 actionId；`baseThemeId` 只存不用）
-11. 完整转场/镜头/共享元素编排
-12. Condition 实时刷新、Tabs/Section 状态持久化、SearchField/Switch/Slider theme token 定制、Repeat 实际动态列表接入
-13. 64 palette/新 token 与旧 SkinStore 的完全合流
-14. 壁纸/遮罩/卡片浓度/字体等 Settings 项进入 UiPack
-
----
-
-## 6. 可用完整示例
-```json
-{
-  "formatVersion": 1,
-  "name": "拾念示例主题包",
-  "baseThemeId": "song",
-  "overrides": {
-    "home.search": {
-      "controlId": "home.search",
-      "removed": false,
-      "hidden": false,
-      "actionId": "home.search",
-      "zIndex": 0,
-      "visual": {
-        "normalImage": "ui_assets/home_search.png",
-        "pressedImage": "", "selectedImage": "", "disabledImage": "",
-        "fit": "FIT_CENTER", "alpha": 1.0,
-        "scaleX": 1.0, "scaleY": 1.0, "rotationDeg": 0.0,
-        "offsetX": 0.0, "offsetY": 0.0,
-        "tintColor": "", "fillColor": "",
-        "visible": true, "effectJson": ""
-      },
-      "hit": {
-        "kind": "RECT", "x": 0, "y": 0, "width": 0, "height": 0,
-        "rotationDeg": 0.0, "enabled": true, "points": []
-      }
-    },
-    "note.surface.paper": {
-      "controlId": "note.surface.paper",
-      "removed": false, "hidden": false,
-      "visual": {
-        "normalImage": "", "fit": "FIT_CENTER", "alpha": 1.0,
-        "scaleX": 1.0, "scaleY": 1.0, "rotationDeg": 0.0,
-        "offsetX": 0.0, "offsetY": 0.0, "fillColor": "#F7F3E8",
-        "visible": true, "effectJson": ""
-      },
-      "hit": { "kind": "NONE", "x": 0, "y": 0, "width": 0, "height": 0, "rotationDeg": 0.0, "enabled": false, "points": [] }
-    }
-  },
-  "pages": {
-    "look": {
-      "pageId": "look", "title": "外观", "version": 1,
-      "meta": { "hostChrome": "look.topbar,look.search" },
-      "enterMotion": { "type": "fadeScale", "durationMs": 200, "delayMs": 0, "easing": "easeOutCubic" },
-      "root": {
-        "type": "Column", "spacingDp": 8.0, "paddingDp": 0.0,
-        "children": [
-          { "type": "Text", "text": "外观", "style": "title" },
-          {
-            "type": "Section", "title": "主题与样式", "collapsible": true, "defaultOpen": true,
-            "children": [
-              { "type": "ActionRef", "label": "主题与 UI", "desc": "", "actionId": "look.theme_mix", "controlId": "look.entry.theme", "style": "entry", "enabled": true },
-              { "type": "Slider", "label": "笔记默认字号", "actionId": "look.note_font_size", "controlId": "look.entry.fontsize", "min": 12, "max": 24, "value": 15, "unit": "sp", "desc": "只影响正文默认大小" }
-            ]
-          }
-        ]
-      }
-    }
-  }
-}
-```
-
-## 7. 给设计 AI 的建议
-- 当前不是 CSS 式完整主题系统；不要设计不存在的 fontFamily/fontSize/fontWeight/border/shadow/per-control radius/自由宽高坐标字段。
-- 如果只设计配色：输出 64 palette id 选择或 11 色槽覆盖（注意新旧主题层尚未合流）。
-- 如果设计控件主题：输出 `UiPack.overrides`（基于真实 controlId，最好先看 C 入口导出的 catalog）+ 需要时输出 `pages.look`。
-- 先做一个可验证的 pack.json/页面树，不要一次假定全能。
+## 8. 给设计 AI 的输出建议
+- 配色：输出 `theme.paletteId` 或 `theme.colors` 11 槽覆盖；需要新系统色时先确认 token 是否消费。
+- 控件主题：基于真实 `controlId` 输出 `overrides`；要批量换图/底色可给 `batch`。
+- 页面布局：只对已 PageSpec 化的页面（look/lab/custom_home/theme_mix/home chrome/已迁弹窗）输出 `pages`；不要假设能改笔记正文或无限画布内部。
+- 壁纸/音频：用 `wallpapers`（fit/crop/focal）与 `audio` 字段；文件放 zip 的 `wallpapers/`、`audio/`。
+- 样式：文字可写 `textStyle`，外形可写 `shapeStyle`，动图/精灵/Lottie 走对应字段；不要写不存在的 `boxShadow`、`blur`、`filter`、`zIndex drawing` 等。
+- 先做可导入的 `pack.json`/`pack.zip` 小样，在拾念“主题与 UI / 编辑器”里预览，再扩展；确保 `controlId`/`pageId` 来自真实 catalog。
