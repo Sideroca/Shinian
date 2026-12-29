@@ -90,7 +90,20 @@ object UiControlApplier {
                 try {
                     val bmp = BitmapFactory.decodeFile(f.absolutePath)
                     if (bmp != null) {
-                        v.background = UiAssetDrawable(bmp, visual.fit, visual.tintColor)
+                        fun stateBitmap(path: String): android.graphics.Bitmap? {
+                            if (path.isBlank()) return null
+                            val sf = resolveFile(filesDir, path) ?: return null
+                            if (!sf.exists() || sf.length() <= 0) return null
+                            return try { BitmapFactory.decodeFile(sf.absolutePath) } catch (_: Throwable) { null }
+                        }
+                        v.background = UiAssetDrawable(
+                            normal = bmp,
+                            fit = visual.fit,
+                            tint = visual.tintColor,
+                            pressed = stateBitmap(visual.pressedImage),
+                            selected = stateBitmap(visual.selectedImage),
+                            disabled = stateBitmap(visual.disabledImage)
+                        )
                         (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
                     }
                 } catch (_: Throwable) {
