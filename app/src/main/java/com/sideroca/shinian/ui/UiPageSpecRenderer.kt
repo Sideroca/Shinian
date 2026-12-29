@@ -52,6 +52,11 @@ class UiPageSpecRenderer(
         currentPageId = page.pageId
         val root = renderNode(page.root)
         root.tag = "ui_page_spec:${page.pageId}@${page.version}"
+        page.enterMotion?.let { motion ->
+            if (motion.type != "none" && motion.durationMs > 0) {
+                root.post { UiMotionPlayer.playEnter(root, motion) }
+            }
+        }
         return root
     }
 

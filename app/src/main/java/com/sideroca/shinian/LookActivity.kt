@@ -474,7 +474,7 @@ class LookActivity : AppCompatActivity() {
             com.sideroca.shinian.ui.UiHitOverlay.install(
                 findViewById(android.R.id.content),
                 UiControlRuntime.LOOK_PAGE,
-                com.sideroca.shinian.core.ui.UiActionRegistry()
+                pageActions
             )
         } catch (_: Throwable) {}
         try {

@@ -344,6 +344,14 @@ class MainActivity : AppCompatActivity() {
         }.start()
         Logs.i("App", "拾念启动 v" + BuildConfig.VERSION_NAME + " · 笔记 " + Repo.allNotes().size + " 条")
         setContentView(R.layout.activity_main)
+        findViewById<View>(android.R.id.content)?.post {
+            try {
+                com.sideroca.shinian.ui.UiMotionPlayer.playEnter(
+                    findViewById(android.R.id.content),
+                    com.sideroca.shinian.core.ui.UiMotionSpec(type = "fade", durationMs = 220)
+                )
+            } catch (_: Throwable) {}
+        }
         applyEdgeInsets()
         setupFolderScopeUi()
         // 长按首页标题「拾念」：开启自定义模式并召唤悬浮球（之后可拖到任意页面）

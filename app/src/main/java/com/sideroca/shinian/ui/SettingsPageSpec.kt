@@ -1,5 +1,6 @@
 package com.sideroca.shinian.ui
 
+import com.sideroca.shinian.core.ui.UiMotionSpec
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
 
@@ -15,6 +16,7 @@ object SettingsPageSpec {
         title = "外观",
         version = 1,
         meta = mapOf("hostChrome" to "look.topbar,look.search"),
+        enterMotion = UiMotionSpec(type = "fade", durationMs = 160),
         root = UiNode.Column(
             children = listOf(
                 UiNode.Section(

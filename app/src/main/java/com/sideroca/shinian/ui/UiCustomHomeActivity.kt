@@ -9,6 +9,7 @@ import com.sideroca.shinian.R
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.ui.UiActionRegistry
+import com.sideroca.shinian.core.ui.UiMotionSpec
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
 import com.sideroca.shinian.core.ui.UiRenderEnvironment
@@ -76,15 +77,29 @@ class UiCustomHomeActivity : AppCompatActivity() {
         val spec = UiPageSpec(
             pageId = "custom_home",
             title = "自定义主题",
-            root = UiNode.Column(children = children, spacingDp = 10f, paddingDp = 16f)
+            root = UiNode.Column(children = children, spacingDp = 10f, paddingDp = 16f),
+            enterMotion = UiMotionSpec(type = "fadeScale", durationMs = 200)
         )
         val scroll = ScrollView(this)
-        val content = UiAndroidPageBackend(this, shinianUiThemeTokens())
-            .render(spec, UiRenderEnvironment(actions))
+        val content = UiAndroidPageBackend(
+            this, shinianUiThemeTokens(),
+            controlTag = { v, id -> UiControlTags.tag(v, id) },
+            controlDiscovered = { id, label ->
+                UiControlRuntime.discoverControl(
+                    this, "custom_home",
+                    com.sideroca.shinian.core.ui.UiControlDescriptor(controlId = id, displayName = label, page = "custom_home")
+                )
+            }
+        ).render(spec, UiRenderEnvironment(actions))
         scroll.addView(content, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         scroll.setBackgroundColor(Settings.paperColor("note"))
         setContentView(scroll)
+        try {
+            UiControlRuntime.applyPage(this, content, "custom_home")
+            UiHitOverlay.install(scroll, "custom_home", actions)
+            scroll.post { try { UiControlRuntime.applyPage(this, content, "custom_home") } catch (_: Throwable) {} }
+        } catch (_: Throwable) {}
     }
 }

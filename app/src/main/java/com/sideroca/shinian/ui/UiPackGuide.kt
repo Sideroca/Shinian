@@ -66,6 +66,8 @@ object UiPackGuide {
         sb.appendLine("- ControlRef：引用已登记 controlId；Repeat：动态列表模板；未知节点会被安全降级为空容器")
         sb.appendLine("- 设置页可用动作 id：" + SettingsPageSpec.actionIds.joinToString(", "))
         sb.appendLine("- 未在 pages 里写某页时继续用程序内置默认 PageSpec；改名/拆页/折叠/标签只改数据。")
+        sb.appendLine("- 动效：pages.<页>.enterMotion = {type:fade/slideUp/slideDown/scale/fadeScale/rotate/spring/none, durationMs, delayMs, easing, fromAlpha/toAlpha, fromScale/toScale, fromX/toX, fromY/toY, fromRotation/toRotation}；")
+        sb.appendLine("- 转场：pages.<页>.transition = {type:none/fade/zoom/sharedElement/camera, durationMs, easing, sourceControlId, targetControlId, motion:{...}}；只允许已注册类型和参数，不执行代码。")
         sb.appendLine()
         sb.appendLine("四、字段说明")
         sb.appendLine("- controlId：下面列出的稳定 id；override 的 key 也用 controlId")

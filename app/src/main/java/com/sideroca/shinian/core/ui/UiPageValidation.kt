@@ -12,6 +12,14 @@ object UiPageValidator {
         val out = ArrayList<UiPageIssue>()
         if (page.pageId.isBlank()) out.add(UiPageIssue("error", "pageId", "pageId 为空"))
         if (page.version <= 0) out.add(UiPageIssue("error", "version", "version 必须 >= 1"))
+        page.enterMotion?.let { m ->
+            if (m.durationMs < 0) out.add(UiPageIssue("error", "enterMotion.durationMs", "时长不能为负"))
+            if (!UiEasing.isKnown(m.easing)) out.add(UiPageIssue("warning", "enterMotion.easing", "未知缓动：${m.easing}"))
+        }
+        page.transition?.let { t ->
+            if (t.durationMs < 0) out.add(UiPageIssue("error", "transition.durationMs", "时长不能为负"))
+            if (!UiEasing.isKnown(t.easing)) out.add(UiPageIssue("warning", "transition.easing", "未知缓动：${t.easing}"))
+        }
         val ids = HashSet<String>()
         fun walk(n: UiNode, path: String) {
             if (n is UiNode.Unknown) {

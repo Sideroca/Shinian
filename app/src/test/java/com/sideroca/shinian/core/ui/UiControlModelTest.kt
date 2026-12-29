@@ -213,6 +213,25 @@ class UiControlModelTest {
     }
 
     @Test
+    fun motionAndTransitionSpecRoundTripAndValidate() {
+        val m = UiMotionSpec(type = "slideUp", durationMs = 320, delayMs = 20, easing = "easeOutCubic", fromAlpha = 0f, fromY = 36f)
+        val copy = UiMotionSpec.fromJson(m.toJson())
+        assertEquals(m.type, copy.type)
+        assertEquals(m.durationMs, copy.durationMs)
+        assertEquals(m.fromY, copy.fromY)
+        assertTrue(UiEasing.isKnown(copy.easing))
+        assertTrue(UiEasing.value("easeOutCubic", 0.5f) > 0.5f)
+        val t = UiTransitionSpec(type = "fade", durationMs = 240, motion = m)
+        val page = UiPageSpec(pageId = "p", enterMotion = m, transition = t)
+        val round = UiPageSpec.fromJson(page.toJson())
+        assertEquals("slideUp", round.enterMotion?.type)
+        assertEquals("fade", round.transition?.type)
+        assertEquals("easeOutCubic", round.transition?.motion?.easing)
+        assertTrue(UiPageValidator.validate(UiPageSpec(pageId = "bad", enterMotion = UiMotionSpec(durationMs = -1))).any { it.severity == "error" })
+        assertTrue(UiPageValidator.validate(UiPageSpec(pageId = "bad2", enterMotion = UiMotionSpec(easing = "nope"))).any { it.severity == "warning" })
+    }
+
+    @Test
     fun templateBuilderLaysOutKnownDescriptorsWithoutOverlap() {
         val descs = listOf(
             UiControlDescriptor("home.search", "搜索", "A01", "home", "home.search"),

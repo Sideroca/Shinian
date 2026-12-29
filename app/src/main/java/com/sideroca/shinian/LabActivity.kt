@@ -6,10 +6,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.appcompat.app.AppCompatActivity
 import com.sideroca.shinian.core.ui.UiActionRegistry
+import com.sideroca.shinian.core.ui.UiMotionSpec
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
 import com.sideroca.shinian.core.ui.UiRenderEnvironment
 import com.sideroca.shinian.ui.UiAndroidPageBackend
+import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.shinianUiThemeTokens
 
 /**
@@ -44,15 +46,29 @@ class LabActivity : AppCompatActivity() {
         val spec = UiPageSpec(
             pageId = "lab",
             title = "实验室",
-            root = UiNode.Column(children = nodes, spacingDp = 10f, paddingDp = 16f)
+            root = UiNode.Column(children = nodes, spacingDp = 10f, paddingDp = 16f),
+            enterMotion = UiMotionSpec(type = "fadeScale", durationMs = 200)
         )
         val scroll = ScrollView(this)
-        val content = UiAndroidPageBackend(this, shinianUiThemeTokens())
-            .render(spec, UiRenderEnvironment(actions))
+        val content = UiAndroidPageBackend(
+            this, shinianUiThemeTokens(),
+            controlTag = { v, id -> com.sideroca.shinian.ui.UiControlTags.tag(v, id) },
+            controlDiscovered = { id, label ->
+                UiControlRuntime.discoverControl(
+                    this, "lab",
+                    com.sideroca.shinian.core.ui.UiControlDescriptor(controlId = id, displayName = label, page = "lab")
+                )
+            }
+        ).render(spec, UiRenderEnvironment(actions))
         scroll.addView(content, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         scroll.setBackgroundColor(Themes.color(this, R.attr.cBg))
         setContentView(scroll)
+        try {
+            UiControlRuntime.applyPage(this, content, "lab")
+            com.sideroca.shinian.ui.UiHitOverlay.install(scroll, "lab", actions)
+            scroll.post { try { UiControlRuntime.applyPage(this, content, "lab") } catch (_: Throwable) {} }
+        } catch (_: Throwable) {}
     }
 }

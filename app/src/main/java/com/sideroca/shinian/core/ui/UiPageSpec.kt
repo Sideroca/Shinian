@@ -151,7 +151,9 @@ data class UiPageSpec(
     val title: String = "",
     val version: Int = 1,
     val root: UiNode = UiNode.Column(),
-    val meta: Map<String, String> = emptyMap()
+    val meta: Map<String, String> = emptyMap(),
+    val enterMotion: UiMotionSpec? = null,
+    val transition: UiTransitionSpec? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("pageId", pageId)
@@ -159,20 +161,26 @@ data class UiPageSpec(
         put("version", version)
         put("root", UiPageCodec.nodeToJson(root))
         put("meta", JSONObject().apply { for ((k, v) in meta) put(k, v) })
+        enterMotion?.let { put("enterMotion", it.toJson()) }
+        transition?.let { put("transition", it.toJson()) }
     }
 
     companion object {
         fun fromJson(o: JSONObject): UiPageSpec {
             val meta = LinkedHashMap<String, String>()
-            o.optJSONObject("meta")?.let { m -> for (k in m.keys()) meta[k] = m.optString(k, "") }
+            o.optJSONObject("meta")?.let { m -> for (k in m.keys()) metadataPut(meta, k, m.optString(k, "")) }
             return UiPageSpec(
                 pageId = o.optString("pageId", ""),
                 title = o.optString("title", ""),
                 version = o.optInt("version", 1),
                 root = UiPageCodec.nodeFromJson(o.optJSONObject("root")),
-                meta = meta
+                meta = meta,
+                enterMotion = o.optJSONObject("enterMotion")?.let { UiMotionSpec.fromJson(it) },
+                transition = o.optJSONObject("transition")?.let { UiTransitionSpec.fromJson(it) }
             )
         }
+
+        private fun metadataPut(map: MutableMap<String, String>, k: String, v: String) { map[k] = v }
     }
 }
 
