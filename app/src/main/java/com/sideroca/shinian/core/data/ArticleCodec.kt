@@ -272,6 +272,7 @@ object ArticleCodec {
                 put("spaceAfterEm", ga.spaceAfterEm.toDouble())
                 put("offsetXEm", ga.offsetXEm.toDouble())
                 put("offsetYEm", ga.offsetYEm.toDouble())
+                if (ga.hangToPrevLine) put("hangToPrevLine", true)
             })
         }
     }
@@ -296,7 +297,8 @@ object ArticleCodec {
                 spaceBeforeEm = ga.optDouble("spaceBeforeEm", 0.0).toFloat(),
                 spaceAfterEm = ga.optDouble("spaceAfterEm", 0.0).toFloat(),
                 offsetXEm = ga.optDouble("offsetXEm", 0.0).toFloat(),
-                offsetYEm = ga.optDouble("offsetYEm", 0.0).toFloat()
+                offsetYEm = ga.optDouble("offsetYEm", 0.0).toFloat(),
+                hangToPrevLine = ga.optBoolean("hangToPrevLine", false)
             ).normalized()
         }
     )

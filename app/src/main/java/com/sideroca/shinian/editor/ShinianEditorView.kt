@@ -230,6 +230,14 @@ class ShinianEditorView @JvmOverloads constructor(
         }
     }
 
+    /** 滑条实时预览字符间距：只重排重绘，不写文章、不触发自动保存/撤销。 */
+    fun previewGlyphSpacingChanged() {
+        invalidatePageCache()
+        invalidate()
+        requestLayout()
+        postLayoutChanged()
+    }
+
     /** 外观改变（字号、字体、颜色、行距）后重建。 */
     /** 笔记纸张/底色 Surface 覆盖：图片按 centerCrop 铺在纸张层，fillColor 覆盖纸色。 */
     fun applyPaperSurface(bitmap: android.graphics.Bitmap?, fillColor: Int?) {
@@ -281,7 +289,9 @@ class ShinianEditorView @JvmOverloads constructor(
             lineSpacingExtra = lineSpacingExtraPx,
             textMediaGapPx = mediaGap,
             minTextWidth = baseFontPx * 0.7f,
-            mediaVerticalPad = lineSpacingExtraPx
+            mediaVerticalPad = lineSpacingExtraPx,
+            punctuationHangEnabled = try { Settings.punctuationHangEnabled() } catch (_: Throwable) { true },
+            defaultGlyphAdjust = try { Settings.defaultGlyphAdjust() } catch (_: Throwable) { null }
         )
     }
 
@@ -1556,6 +1566,32 @@ class ShinianEditorView @JvmOverloads constructor(
             composingText = if (before >= composingText.length) "" else composingText.dropLast(before)
             invalidate()
             return
+        }
+        // 行首闭合标点：光标停在它左边按删除/退格时，不删字，改为把它手动挂回上一行末尾。
+        if (before + after > 0 && !s.hasSelection()) {
+            val pos = s.caret
+            val bid = pos?.blockId
+            if (pos != null && bid != null) {
+                val block = s.article.blocks[bid] as? com.sideroca.shinian.core.model.TextBlock
+                val at = pos.offsetInBlock.coerceIn(0, block?.text?.length ?: 0)
+                if (block != null && at in block.text.indices) {
+                    val cp = Character.codePointAt(block.text, at)
+                    val cpLen = Character.charCount(cp)
+                    val beforeCharIsNewline = at > 0 && block.text[at - 1] == '\n'
+                    val p = buildPageIfNeeded()
+                    val line = p?.streams?.asSequence()?.flatMap { it.lines.asSequence() }
+                        ?.firstOrNull { it.blockId == bid && it.startOffset == at }
+                    if (line != null && line.rowIndex > 0 && !beforeCharIsNewline &&
+                        com.sideroca.shinian.core.layout.PunctuationRules.isHangable(cp)
+                    ) {
+                        if (s.setHangToPrevLine(bid, at, at + cpLen, true)) {
+                            afterDocumentChanged()
+                            invalidate()
+                            return
+                        }
+                    }
+                }
+            }
         }
         // 删字即焚：删除前先算好要删字符的屏幕位置，交给 Activity 叠粒子层
         if (before > 0) notifyTextDeleteFx(s, before, backward = true, codePoints = codePoints)

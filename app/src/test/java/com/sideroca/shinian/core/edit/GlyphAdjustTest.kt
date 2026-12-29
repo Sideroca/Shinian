@@ -77,6 +77,37 @@ class GlyphAdjustTest {
     }
 
     @Test
+    fun closingPunctuationHangsToPreviousLineWhenEnabled() {
+        val b = BlockId("t1")
+        val a = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(b, "ab。")),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val cfgOn = StreamLayoutConfig(25f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f, punctuationHangEnabled = true)
+        val on = ArticleLayout.layout(a, 0, cfgOn, M()).stream(StreamId("main"))!!.lines
+        assertEquals(1, on.size)
+        assertEquals(3, on[0].glyphs.size)
+        val cfgOff = StreamLayoutConfig(25f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f, punctuationHangEnabled = false)
+        val off = ArticleLayout.layout(a, 0, cfgOff, M()).stream(StreamId("main"))!!.lines
+        assertEquals(2, off.size)
+        assertEquals(2, off[0].glyphs.size)
+        assertEquals(1, off[1].glyphs.size)
+    }
+
+    @Test
+    fun defaultGlyphAdjustAppliesWhenNoSpanOverride() {
+        val a = article(TextStyle())
+        val cfg = StreamLayoutConfig(200f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f,
+            defaultGlyphAdjust = GlyphAdjust(spaceAfterEm = 0.5f))
+        val line = ArticleLayout.layout(a, 0, cfg, M()).stream(StreamId("main"))!!.lines.single()
+        assertEquals(0f, line.glyphs[0].x, 0.01f)
+        assertEquals(15f, line.glyphs[1].x, 0.01f)
+    }
+
+    @Test
     fun applyGlyphAdjustBatchToSelectionAndUndo() {
         val b = BlockId("t0")
         val a = Article(
@@ -99,6 +130,33 @@ class GlyphAdjustTest {
         assertEquals(3, block.spans.single().end)
         assertEquals(adj, block.spans.single().style.glyphAdjust)
         assertTrue(s.undo())
+        assertTrue((s.article.blocks[b] as TextBlock).spans.isEmpty())
+    }
+
+    @Test
+    fun previewGlyphAdjustCommitsOneUndoStepAndCancelRestores() {
+        val b = BlockId("t0")
+        val a = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(b, "abcd")),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(a, CaretPosition(0, StreamId("main"), b, 0))
+        s.setSelection(
+            CaretPosition(0, StreamId("main"), b, 0, com.sideroca.shinian.core.layout.CaretAffinity.UPSTREAM),
+            CaretPosition(0, StreamId("main"), b, 2, com.sideroca.shinian.core.layout.CaretAffinity.DOWNSTREAM)
+        )
+        assertTrue(s.previewGlyphAdjust(GlyphAdjust(0.1f, 0f, 0f, 0f)))
+        assertTrue(s.previewGlyphAdjust(GlyphAdjust(0.2f, 0f, 0f, 0f)))
+        assertTrue(s.commitGlyphAdjustPreview())
+        assertEquals(0.2f, (s.article.blocks[b] as TextBlock).spans.single().style.glyphAdjust!!.spaceBeforeEm, 0.01f)
+        assertTrue(s.undo())
+        assertTrue((s.article.blocks[b] as TextBlock).spans.isEmpty())
+        // 取消预览：改回原样且不进撤销
+        assertTrue(s.previewGlyphAdjust(GlyphAdjust(0.3f, 0f, 0f, 0f)))
+        s.cancelGlyphAdjustPreview()
         assertTrue((s.article.blocks[b] as TextBlock).spans.isEmpty())
     }
 }

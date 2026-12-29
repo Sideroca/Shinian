@@ -1956,6 +1956,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
+            "punct_hang" -> {
+                val nv = !Settings.punctuationHangEnabled()
+                Settings.setPunctuationHangEnabled(nv)
+                editor.refreshStyle()
+                android.widget.Toast.makeText(
+                    this,
+                    if (nv) "标点回上一行：已开启" else "标点回上一行：已关闭",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+            "char_spacing" -> {
+                if (editor.currentSession()?.selectedTextRanges()?.isEmpty() != false) {
+                    android.widget.Toast.makeText(this, "请先长按/拖选要调整的文字", android.widget.Toast.LENGTH_SHORT).show()
+                } else showCharSpacingCard()
+            }
             "ambient" -> showAmbientAudioMenu(panelView ?: editor)
             "ai" -> {
                 val d = AiChatDialog(
@@ -2415,53 +2430,85 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         MediaFullscreenDialog.show(this, media) { videoLayer?.onResume() }
     }
 
-    /** 长按选字后召唤的“字符间距”卡片：批量作用于当前选区里的每个字。 */
+    /** 长按选字后召唤的“字符间距”卡片：滑条实时预览，应用时只记一步撤销。 */
     private fun showCharSpacingCard() {
         val s = editor.currentSession() ?: return
         val ranges = s.selectedTextRanges()
         if (ranges.isEmpty()) return
-        val base = s.styleAtSelectionStart().glyphAdjust ?: GlyphAdjust()
+        val base = s.styleAtSelectionStart().glyphAdjust ?: Settings.defaultGlyphAdjust() ?: GlyphAdjust()
         var before = Math.round(base.spaceBeforeEm * 100f).toInt().coerceIn(-100, 100)
         var after = Math.round(base.spaceAfterEm * 100f).toInt().coerceIn(-100, 100)
         var offsetX = Math.round(base.offsetXEm * 100f).toInt().coerceIn(-100, 100)
         var offsetY = Math.round(base.offsetYEm * 100f).toInt().coerceIn(-100, 100)
         val count = ranges.sumOf { (it.end - it.start).coerceAtLeast(0) }
+        fun currentAdjust(): GlyphAdjust? = GlyphAdjust(
+            spaceBeforeEm = before / 100f,
+            spaceAfterEm = after / 100f,
+            offsetXEm = offsetX / 100f,
+            offsetYEm = offsetY / 100f,
+            hangToPrevLine = base.hangToPrevLine
+        ).normalized()
+        fun previewNow() {
+            s.previewGlyphAdjust(currentAdjust())
+            editor.previewGlyphSpacingChanged()
+        }
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "字符间距"))
-        box.addView(EditorUiKit.hint(this, "批量作用于当前选中的 $count 个字：左/右间隔（相邻两字之间 = 左字的右间距 + 右字的左间距，会叠加）只改变视觉位置，不影响换行判定（换行只看字号/字形宽度）；左右/上下偏移也不撑行高。"))
-        box.addView(EditorUiKit.sliderRow(this, "左间距（字前）", -100, 100, before, { String.format("%.2f em", it / 100f) }) { before = it })
-        box.addView(EditorUiKit.sliderRow(this, "右间距（字后）", -100, 100, after, { String.format("%.2f em", it / 100f) }) { after = it })
-        box.addView(EditorUiKit.sliderRow(this, "左右偏移", -100, 100, offsetX, { String.format("%.2f em", it / 100f) }) { offsetX = it })
-        box.addView(EditorUiKit.sliderRow(this, "上下偏移", -100, 100, offsetY, { String.format("%.2f em", it / 100f) }) { offsetY = it })
+        box.addView(EditorUiKit.hint(this, "批量作用于当前选中的 $count 个字：左/右间隔（相邻两字之间 = 左字的右间距 + 右字的左间距，会叠加）只改变视觉位置，不影响换行判定；左右/上下偏移也不撑行高。拖动滑条实时预览。"))
+        box.addView(EditorUiKit.sliderRow(this, "左间距（字前）", -100, 100, before, { String.format("%.2f em", it / 100f) }) { before = it; previewNow() })
+        box.addView(EditorUiKit.sliderRow(this, "右间距（字后）", -100, 100, after, { String.format("%.2f em", it / 100f) }) { after = it; previewNow() })
+        box.addView(EditorUiKit.sliderRow(this, "左右偏移", -100, 100, offsetX, { String.format("%.2f em", it / 100f) }) { offsetX = it; previewNow() })
+        box.addView(EditorUiKit.sliderRow(this, "上下偏移", -100, 100, offsetY, { String.format("%.2f em", it / 100f) }) { offsetY = it; previewNow() })
         var popup: android.widget.PopupWindow? = null
+        var committed = false
+        fun dismissCancel() { popup?.dismiss() }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setPadding(0, EditorUiKit.dp(this@FinalEditActivity, 10f), 0, 0)
         }
-        row.addView(EditorUiKit.chip(this, "取消") { popup?.dismiss() })
+        row.addView(EditorUiKit.chip(this, "取消") { dismissCancel() })
         row.addView(EditorUiKit.chip(this, "恢复默认") {
-            if (s.applyGlyphAdjust(null)) {
+            s.previewGlyphAdjust(null)
+            if (s.commitGlyphAdjustPreview()) {
                 editor.notifyDocumentMutated()
                 Toast.makeText(this, "已恢复选区字符间距", Toast.LENGTH_SHORT).show()
+            } else {
+                editor.previewGlyphSpacingChanged()
             }
+            committed = true
             popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
-        row.addView(EditorUiKit.chip(this, "应用", selected = true) {
-            val adj = GlyphAdjust(
-                spaceBeforeEm = before / 100f,
-                spaceAfterEm = after / 100f,
-                offsetXEm = offsetX / 100f,
-                offsetYEm = offsetY / 100f
-            ).normalized()
-            if (s.applyGlyphAdjust(adj)) {
-                editor.notifyDocumentMutated()
-                Toast.makeText(this, "已应用到选中的 $count 个字", Toast.LENGTH_SHORT).show()
-            }
-            popup?.dismiss()
+        row.addView(EditorUiKit.chip(this, "设为默认") {
+            Settings.setDefaultGlyphAdjust(currentAdjust())
+            editor.refreshStyle()
+            Toast.makeText(this, "已设为全局默认字符间距", Toast.LENGTH_SHORT).show()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
         box.addView(row)
-        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, EditorUiKit.dp(this@FinalEditActivity, 6f), 0, 0)
+        }
+        row2.addView(EditorUiKit.chip(this, "应用到选中的 $count 个字", selected = true) {
+            s.beginGlyphAdjustPreview()
+            s.previewGlyphAdjust(currentAdjust())
+            if (s.commitGlyphAdjustPreview()) {
+                editor.notifyDocumentMutated()
+                Toast.makeText(this, "已应用到选中的 $count 个字", Toast.LENGTH_SHORT).show()
+            } else {
+                editor.previewGlyphSpacingChanged()
+            }
+            committed = true
+            popup?.dismiss()
+        })
+        box.addView(row2)
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box, onDismiss = {
+            if (!committed) {
+                s.cancelGlyphAdjustPreview()
+                editor.previewGlyphSpacingChanged()
+            }
+        })
     }
 
     private fun showMediaCard(blockId: BlockId) {
@@ -2951,6 +2998,22 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 "undo" -> return out.put("ok", editor.undo())
                 "redo" -> return out.put("ok", editor.redo())
                 "save" -> { flushSave(); return out.put("ok", true) }
+                "set_glyph_adjust" -> {
+                    val ok = if (args.optBoolean("clear", false)) {
+                        s?.applyGlyphAdjust(null) == true
+                    } else {
+                        val adj = GlyphAdjust(
+                            spaceBeforeEm = args.optDouble("space_before_em", args.optDouble("space_before", 0.0)).toFloat(),
+                            spaceAfterEm = args.optDouble("space_after_em", args.optDouble("space_after", 0.0)).toFloat(),
+                            offsetXEm = args.optDouble("offset_x_em", args.optDouble("offset_x", 0.0)).toFloat(),
+                            offsetYEm = args.optDouble("offset_y_em", args.optDouble("offset_y", 0.0)).toFloat(),
+                            hangToPrevLine = args.optBoolean("hang_to_prev_line", false)
+                        ).normalized()
+                        s?.applyGlyphAdjust(adj) == true
+                    }
+                    if (ok) editor.notifyDocumentMutated()
+                    return out.put("ok", ok).also { if (!ok) it.put("error", "no_selection") }
+                }
                 "set_title" -> {
                     val txt = args.optString("text", args.optString("title", ""))
                     if (::titleEdit.isInitialized) titleEdit.setText(txt)

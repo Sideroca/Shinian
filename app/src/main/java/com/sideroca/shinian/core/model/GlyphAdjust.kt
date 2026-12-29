@@ -11,10 +11,13 @@ data class GlyphAdjust(
     val spaceBeforeEm: Float = 0f,
     val spaceAfterEm: Float = 0f,
     val offsetXEm: Float = 0f,
-    val offsetYEm: Float = 0f
+    val offsetYEm: Float = 0f,
+    /** 手动指定：该字若是行首闭合标点，允许回挂到上一行末尾（true=强制；false=跟随全局状态）。 */
+    val hangToPrevLine: Boolean = false
 ) {
     val isDefault: Boolean
-        get() = spaceBeforeEm == 0f && spaceAfterEm == 0f && offsetXEm == 0f && offsetYEm == 0f
+        get() = spaceBeforeEm == 0f && spaceAfterEm == 0f && offsetXEm == 0f &&
+            offsetYEm == 0f && !hangToPrevLine
 
     fun normalized(): GlyphAdjust? = if (isDefault) null else this
 }

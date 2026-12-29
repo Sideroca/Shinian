@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import com.sideroca.shinian.core.model.GlyphAdjust
 import java.io.File
 import kotlin.math.max
 
@@ -837,6 +838,30 @@ object Settings {
     /** 书页模式状态机：开启后才有分页 / 魔法翻页 / 书页页码。默认关闭。 */
     fun bookPageMode(): Boolean = sp.getBoolean("book_page_mode", false)
     fun setBookPageMode(v: Boolean) = sp.edit().putBoolean("book_page_mode", v).apply()
+
+    /** 标点回上一行状态机：默认开启；按钮切换不显示选中特效。 */
+    fun punctuationHangEnabled(): Boolean = sp.getBoolean("punctuation_hang_enabled", true)
+    fun setPunctuationHangEnabled(v: Boolean) = sp.edit().putBoolean("punctuation_hang_enabled", v).apply()
+
+    /** 全局默认字符微调（未单独设置 glyphAdjust 的字使用；null=无）。 */
+    fun defaultGlyphAdjust(): GlyphAdjust? {
+        val b = sp.getFloat("glyph_default_before_em", 0f)
+        val a = sp.getFloat("glyph_default_after_em", 0f)
+        val x = sp.getFloat("glyph_default_offset_x_em", 0f)
+        val y = sp.getFloat("glyph_default_offset_y_em", 0f)
+        val hang = sp.getBoolean("glyph_default_hang", false)
+        if (b == 0f && a == 0f && x == 0f && y == 0f && !hang) return null
+        return GlyphAdjust(b, a, x, y, hang)
+    }
+    fun setDefaultGlyphAdjust(ga: GlyphAdjust?) {
+        sp.edit()
+            .putFloat("glyph_default_before_em", ga?.spaceBeforeEm ?: 0f)
+            .putFloat("glyph_default_after_em", ga?.spaceAfterEm ?: 0f)
+            .putFloat("glyph_default_offset_x_em", ga?.offsetXEm ?: 0f)
+            .putFloat("glyph_default_offset_y_em", ga?.offsetYEm ?: 0f)
+            .putBoolean("glyph_default_hang", ga?.hangToPrevLine == true)
+            .apply()
+    }
 
     /** 首页卡片封面视频声音开关（按 noteId 持久化，重启后恢复）。 */
     fun cardVideoSoundOn(noteId: Long): Boolean = sp.getBoolean("card_video_sound_$noteId", false)
