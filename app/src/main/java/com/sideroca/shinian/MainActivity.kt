@@ -462,7 +462,7 @@ class MainActivity : AppCompatActivity() {
         UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE)
         setupHomeUiActions()
         UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE, uiActions)
-        findViewById(android.R.id.content).post {
+        findViewById<View>(android.R.id.content).post {
             try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE) } catch (_: Throwable) {}
         }
 
