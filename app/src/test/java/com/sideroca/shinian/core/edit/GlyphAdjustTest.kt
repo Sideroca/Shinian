@@ -142,6 +142,25 @@ class GlyphAdjustTest {
     }
 
     @Test
+    fun perCodePointDefaultOverridesCategory() {
+        val block = BlockId("t2")
+        val article2 = Article(
+            id = "a3",
+            blocks = mapOf(block to TextBlock(block, "汉字")),
+            logicalOrder = listOf(block),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(block))),
+            mediaPlacements = emptyMap()
+        )
+        val defaults = com.sideroca.shinian.core.model.GlyphDefaults(
+            byCategory = mapOf(com.sideroca.shinian.core.model.GlyphCategory.HAN to GlyphAdjust(spaceAfterEm = 0.1f)),
+            byCodePoint = mapOf('汉'.code to GlyphAdjust(spaceAfterEm = 0.5f))
+        )
+        val cfg = StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f, glyphDefaults = defaults)
+        val line = ArticleLayout.layout(article2, 0, cfg, M()).stream(StreamId("main"))!!.lines.single()
+        assertEquals(15f, line.glyphs[1].x, 0.01f)
+    }
+
+    @Test
     fun glyphCategoryClassification() {
         assertEquals(com.sideroca.shinian.core.model.GlyphCategory.UPPER, com.sideroca.shinian.core.model.GlyphCategory.of('A'.code))
         assertEquals(com.sideroca.shinian.core.model.GlyphCategory.LOWER, com.sideroca.shinian.core.model.GlyphCategory.of('a'.code))

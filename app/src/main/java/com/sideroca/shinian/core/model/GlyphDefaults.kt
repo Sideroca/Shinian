@@ -51,22 +51,33 @@ enum class GlyphCategory(val key: String, val label: String) {
     }
 }
 
-/** 各类别的默认字形微调；没有配置的类别返回 null（等于 0）。 */
+/**
+ * 默认字形微调；没有配置的返回 null（等于 0）。
+ * 优先级：byCodePoint（用户手动添加的某个字） > byCategory（字符类别默认）。
+ */
 data class GlyphDefaults(
-    val byCategory: Map<GlyphCategory, GlyphAdjust> = emptyMap()
+    val byCategory: Map<GlyphCategory, GlyphAdjust> = emptyMap(),
+    val byCodePoint: Map<Int, GlyphAdjust> = emptyMap()
 ) {
     fun forCodePoint(codePoint: Int): GlyphAdjust? =
-        byCategory[GlyphCategory.of(codePoint)]?.takeIf { !it.isDefault }
+        byCodePoint[codePoint]?.takeIf { !it.isDefault }
+            ?: byCategory[GlyphCategory.of(codePoint)]?.takeIf { !it.isDefault }
 
     fun forCategory(cat: GlyphCategory): GlyphAdjust? = byCategory[cat]?.takeIf { !it.isDefault }
 
     fun with(cat: GlyphCategory, adjust: GlyphAdjust?): GlyphDefaults {
         val m = LinkedHashMap(byCategory)
         if (adjust == null || adjust.isDefault) m.remove(cat) else m[cat] = adjust
-        return GlyphDefaults(m)
+        return GlyphDefaults(m, byCodePoint)
     }
 
-    val isEmpty: Boolean get() = byCategory.isEmpty()
+    fun withCodePoint(codePoint: Int, adjust: GlyphAdjust?): GlyphDefaults {
+        val m = LinkedHashMap(byCodePoint)
+        if (adjust == null || adjust.isDefault) m.remove(codePoint) else m[codePoint] = adjust
+        return GlyphDefaults(byCategory, m)
+    }
+
+    val isEmpty: Boolean get() = byCategory.isEmpty() && byCodePoint.isEmpty()
 
     companion object {
         val EMPTY = GlyphDefaults()
