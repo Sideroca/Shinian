@@ -44,6 +44,8 @@ class UiActionRegistry {
 
     fun execute(actionId: String, args: JSONObject? = null): Boolean {
         val e = entries[actionId] ?: return false
+        val st = runCatching { e.stateProvider() }.getOrDefault(UiActionState())
+        if (!st.enabled) return false
         return try {
             e.handler(args)
         } catch (_: Throwable) {
