@@ -1,5 +1,6 @@
 package com.sideroca.shinian.ui
 
+import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -33,8 +34,23 @@ class UiEditorActivity : AppCompatActivity() {
     private var pack: UiPack = UiPack()
     private var body: LinearLayout? = null
     private var pendingControlId: String? = null
+    private var pendingExportFile: File? = null
     private var currentPage: String = UiControlRuntime.HOME_PAGE
     private var fixedChildCount = 0
+
+    private val createDocument = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val f = pendingExportFile
+        pendingExportFile = null
+        val uri = res.data?.data
+        if (res.resultCode == RESULT_OK && f != null && uri != null && f.exists()) {
+            try {
+                contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
+                toast("已导出到所选位置")
+            } catch (t: Throwable) {
+                toast("保存失败：${t.message}")
+            }
+        }
+    }
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val id = pendingControlId
@@ -123,14 +139,14 @@ class UiEditorActivity : AppCompatActivity() {
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tools.addView(action("导出模板图") {
             val r = UiTemplateImage.export(this, currentPage)
-            toast(if (r != null) "模板已导出：\n${r.png.absolutePath}\n${r.json.absolutePath}" else "导出失败")
+            if (r != null) saveViaPicker(r.png, "image/png", "${currentPage}_template.png") else toast("导出失败")
         }, weight())
         tools.addView(action("导入模板图") { templatePicker.launch("image/*") }, weight())
         root.addView(tools)
         val tools2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tools2.addView(action("导出 pack.zip") {
             val f = UiPackZip.export(this)
-            toast(if (f != null) "已导出：${f.absolutePath}" else "导出失败")
+            if (f != null) saveViaPicker(f, "application/zip", "ui_pack.zip") else toast("导出失败")
         }, weight())
         tools2.addView(action("导入 pack.zip") { zipPicker.launch("*/*") }, weight())
         root.addView(tools2)
@@ -147,7 +163,7 @@ class UiEditorActivity : AppCompatActivity() {
                 val dir = File(filesDir, "ui_packs").apply { mkdirs() }
                 val f = File(dir, "catalog_${currentPage}.json")
                 f.writeText(UiControlRuntime.catalogJson(this, currentPage))
-                toast("已导出给 AI 的目录：\n${f.absolutePath}")
+                saveViaPicker(f, "application/json", "catalog_${currentPage}.json")
             } catch (t: Throwable) {
                 toast("目录导出失败：${t.message}")
             }
@@ -160,7 +176,7 @@ class UiEditorActivity : AppCompatActivity() {
                 val dir = File(filesDir, "ui_packs").apply { mkdirs() }
                 val f = File(dir, "pack.json")
                 f.writeText(UiControlRuntime.exportPackJson(this))
-                toast("已导出：${f.absolutePath}")
+                saveViaPicker(f, "application/json", "pack.json")
             } catch (t: Throwable) {
                 toast("导出失败：${t.message}")
             }
@@ -377,6 +393,21 @@ class UiEditorActivity : AppCompatActivity() {
         pack = pack.copy(overrides = pack.overrides + (ov.controlId to ov))
         UiControlRuntime.savePack(this, pack)
         rebuild()
+    }
+
+    private fun saveViaPicker(file: File, mime: String, name: String) {
+        try {
+            pendingExportFile = file
+            val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mime
+                putExtra(Intent.EXTRA_TITLE, name)
+            }
+            createDocument.launch(i)
+        } catch (t: Throwable) {
+            pendingExportFile = null
+            toast("无法打开保存位置：${t.message}")
+        }
     }
 
     private fun toast(msg: String) {
