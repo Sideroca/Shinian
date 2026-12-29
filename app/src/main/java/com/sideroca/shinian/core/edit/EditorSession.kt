@@ -67,6 +67,7 @@ class EditorSession(
     private var mediaGestureBlock: BlockId? = null
     private var lastLayoutConfig: StreamLayoutConfig? = null
     private var lastPage: PageLayoutResult? = null
+    private var glyphPreviewSnapshot: Snapshot? = null
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
@@ -422,22 +423,87 @@ class EditorSession(
     }
 
     /** 对当前选区应用样式变换（加粗、字号、颜色、引用、纸底等共用入口）。 */
-    fun applyTextStyle(transform: (TextStyle) -> TextStyle): Boolean {
+    fun applyTextStyle(transform: (TextStyle) -> TextStyle): Boolean =
+        applyTextStyleRanges(transform, push = true)
+
+    private fun applyTextStyleRanges(transform: (TextStyle) -> TextStyle, push: Boolean): Boolean {
         val ranges = selectedTextRanges()
         if (ranges.isEmpty()) return false
-        pushUndo()
+        if (push) pushUndo()
         val newBlocks = LinkedHashMap(article.blocks)
+        var changed = false
         for (r in ranges) {
             val block = newBlocks[r.blockId] as? TextBlock ?: continue
-            newBlocks[r.blockId] = TextStyleOps.applyStyleRange(block, r.start, r.end, transform)
+            val next = TextStyleOps.applyStyleRange(block, r.start, r.end, transform)
+            if (next != block) {
+                newBlocks[r.blockId] = next
+                changed = true
+            }
         }
-        article = article.copy(blocks = newBlocks)
-        return true
+        if (changed) article = article.copy(blocks = newBlocks)
+        return changed
     }
 
     /** 对当前选区批量设置字符/标点的字形微调（每个字都套同一份；null=清除）。进撤销。 */
     fun applyGlyphAdjust(adjust: GlyphAdjust?): Boolean =
         applyTextStyle { it.copy(glyphAdjust = adjust?.normalized()) }
+
+    /** 滑条实时预览：先记一份快照，预览修改不进撤销/不触发保存。 */
+    fun beginGlyphAdjustPreview() {
+        if (glyphPreviewSnapshot == null) {
+            glyphPreviewSnapshot = Snapshot(article, caret, selectionAnchor, selectedMedia, pageIndex)
+        }
+    }
+
+    fun previewGlyphAdjust(adjust: GlyphAdjust?): Boolean {
+        beginGlyphAdjustPreview()
+        return applyTextStyleRanges({ it.copy(glyphAdjust = adjust?.normalized()) }, push = false)
+    }
+
+    /** 应用预览：把开始预览前的快照压入撤销栈（一次修改只记一步）。 */
+    fun commitGlyphAdjustPreview(): Boolean {
+        val snap = glyphPreviewSnapshot ?: return false
+        glyphPreviewSnapshot = null
+        if (snap.article == article) return false
+        undoStack.addLast(snap)
+        while (undoStack.size > 100) undoStack.removeFirst()
+        redoStack.clear()
+        return true
+    }
+
+    /** 取消预览：还原到开始预览前，不进撤销。 */
+    fun cancelGlyphAdjustPreview() {
+        val snap = glyphPreviewSnapshot ?: return
+        glyphPreviewSnapshot = null
+        restoring = true
+        article = snap.article
+        caret = snap.caret
+        selectionAnchor = snap.selectionAnchor
+        selectedMedia = snap.selectedMedia
+        pageIndex = snap.pageIndex
+        restoring = false
+    }
+
+    /** 给指定文字范围设置“手动回上一行”状态（用于行首标点按退格时回挂）。 */
+    fun setHangToPrevLine(blockId: BlockId, start: Int, end: Int, enabled: Boolean = true): Boolean {
+        val block = article.blocks[blockId] as? TextBlock ?: return false
+        val s0 = start.coerceIn(0, block.text.length)
+        val e0 = end.coerceIn(s0, block.text.length)
+        if (e0 <= s0) return false
+        pushUndo()
+        val next = TextStyleOps.applyStyleRange(block, s0, e0) { st ->
+            val old = st.glyphAdjust ?: GlyphAdjust()
+            st.copy(glyphAdjust = old.copy(hangToPrevLine = enabled).normalized())
+        }
+        if (next == block) {
+            undoStack.removeLastOrNull()
+            return false
+        }
+        val newBlocks = LinkedHashMap(article.blocks)
+        newBlocks[blockId] = next
+        article = article.copy(blocks = newBlocks)
+        return true
+    }
 
     /** 有选区就改选区样式；无选区则把当前光标处样式改好后暂存为下一次输入的“待用样式快照”。 */
     fun applyOrStoreStyle(transform: (TextStyle) -> TextStyle): Boolean {

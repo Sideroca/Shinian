@@ -42,6 +42,8 @@ object EditorPanelSpecs {
         PanelToolSpec("cleanup", "清理", secondary = true),
         PanelToolSpec("new_page", "新页", secondary = true),
         PanelToolSpec("book_mode", "书页", secondary = true),
+        PanelToolSpec("punct_hang", "回行", secondary = true),
+        PanelToolSpec("char_spacing", "字距", secondary = true),
         PanelToolSpec("ai", "AI", secondary = true),
         PanelToolSpec("ambient", "氛围", secondary = true),
         PanelToolSpec("undo", "↶", EditorActionIds.UNDO),

@@ -168,13 +168,19 @@ internal object StreamLayoutEngine {
                     val st = styleAt(block, off)
                     val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
                     val m = measurer.measure(cp, fs, st)
-                    val ga = st.glyphAdjust
+                    val ga = st.glyphAdjust ?: cfg.defaultGlyphAdjust
                     val before = (ga?.spaceBeforeEm ?: 0f) * fs
                     val after = (ga?.spaceAfterEm ?: 0f) * fs
                     val dx = (ga?.offsetXEm ?: 0f) * fs
                     val dy = (ga?.offsetYEm ?: 0f) * fs
                     // 换行判定不能用字符间距：字符间距和字号是两回事，只挪视觉位置。
-                    if (glyphs.isNotEmpty() && wrapX + m.width > region.x1 + 0.01f) break
+                    if (glyphs.isNotEmpty() && wrapX + m.width > region.x1 + 0.01f) {
+                        // 行首禁则：闭合标点允许时回挂到上一行末尾（只可在内容区右缘，紧挨媒体/对象时禁止）。
+                        val edgeOk = region.x1 >= cfg.contentWidth - 0.5f
+                        val allowHang = edgeOk && PunctuationRules.isHangable(cp) &&
+                            (st.glyphAdjust?.hangToPrevLine == true || cfg.punctuationHangEnabled)
+                        if (!allowHang) break
+                    }
                     glyphs.add(
                         GlyphBox(
                             blockId = block.id,
@@ -201,7 +207,7 @@ internal object StreamLayoutEngine {
                     val st = styleAt(block, off)
                     val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
                     val m = measurer.measure(cp, fs, st)
-                    val ga = st.glyphAdjust
+                    val ga = st.glyphAdjust ?: cfg.defaultGlyphAdjust
                     val before = (ga?.spaceBeforeEm ?: 0f) * fs
                     val dx = (ga?.offsetXEm ?: 0f) * fs
                     val dy = (ga?.offsetYEm ?: 0f) * fs

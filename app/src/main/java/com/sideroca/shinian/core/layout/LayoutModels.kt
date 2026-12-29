@@ -1,6 +1,7 @@
 package com.sideroca.shinian.core.layout
 
 import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextStyle
@@ -17,7 +18,11 @@ data class StreamLayoutConfig(
     val textMediaGapPx: Float = baseFontPx * 0.25f,
     val minTextWidth: Float = baseFontPx * 0.7f,
     /** 媒体下方整行区与媒体底边的额外留白（默认等于行距额外量）。 */
-    val mediaVerticalPad: Float = lineSpacingExtra
+    val mediaVerticalPad: Float = lineSpacingExtra,
+    /** 全局：行首闭合标点自动回挂到上一行（默认开；按钮状态机控制）。 */
+    val punctuationHangEnabled: Boolean = true,
+    /** 全局默认字符微调（用户未单独设置的字使用；null=无）。 */
+    val defaultGlyphAdjust: GlyphAdjust? = null
 ) {
     init {
         require(contentWidth > 0f) { "contentWidth must > 0" }
