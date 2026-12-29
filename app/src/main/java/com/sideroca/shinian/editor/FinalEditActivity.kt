@@ -383,6 +383,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             try { shot?.recycle() } catch (_: Throwable) {}
             return
         }
+        try { com.sideroca.shinian.BurnSound.play(this) } catch (_: Throwable) {}
         editor.notifyDocumentMutated()
         val root = outerRoot
         if (root != null && shot != null && rect != null) {
@@ -439,6 +440,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             try { shot?.recycle() } catch (_: Throwable) {}
             return
         }
+        try { com.sideroca.shinian.BurnSound.play(this) } catch (_: Throwable) {}
         val root = outerRoot
         if (root != null && shot != null && rect != null) {
             val ov = BurnOverlayView(this)
@@ -835,6 +837,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             onTextDeleteFx = { snippet, items ->
                 val root = outerRoot
                 if (root != null && snippet.isNotEmpty() && items.isNotEmpty()) {
+                    try { com.sideroca.shinian.BurnSound.play(this@FinalEditActivity) } catch (_: Throwable) {}
                     val le = IntArray(2)
                     val lo = IntArray(2)
                     editor.getLocationOnScreen(le)
@@ -1621,8 +1624,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 return
             }
             val cw = editor.contentWidthForMedia()
-            val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
-            val height = width * bh.toFloat() / bw.toFloat()
+            // 空间足够时按媒体原先像素尺寸呈现；不够时由 mediaInsertionPlacement 等比缩小
+            val nat = MediaNaturalSize.forImage(file.absolutePath)
+            val width = nat?.width ?: minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
+            val height = nat?.height ?: (width * bh.toFloat() / bw.toFloat())
             val slot = editor.mediaInsertionPlacement(width, height)
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, if (isGif) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
@@ -2094,10 +2099,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val swap = rot == 90 || rot == 270
             val dw = if (swap) mh else mw
             val dh = if (swap) mw else mh
-            val cw = editor.contentWidthForMedia()
-            val width = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
-            val height = width * dh.toFloat() / dw.toFloat()
-            val slot = editor.mediaInsertionPlacement(width, height)
+            // 原先尺寸 = 视频像素宽高（已按朝向交换）；空间不够时由插入位置等比缩小
+            val slot = editor.mediaInsertionPlacement(dw.toFloat(), dh.toFloat())
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, MediaKind.VIDEO, srcPath, rotationOffsetDeg = 0, baseRotationDeg = rot)
             val pl = MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
@@ -2757,23 +2760,22 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         var mw = args.optDouble("width", 0.0).toFloat()
         var mh = 0f
         if (kind == MediaKind.VIDEO) {
-            var vw = 0; var vh = 0
-            var mmr: MediaMetadataRetriever? = null
-            try {
-                mmr = MediaMetadataRetriever(); mmr.setDataSource(path)
-                vw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-                vh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            } finally { try { mmr?.release() } catch (_: Throwable) {} }
-            if (vw <= 0 || vh <= 0) return false
-            if (mw <= 0f) mw = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
-            mh = mw * vh / vw
+            val rot = try { com.sideroca.shinian.VideoNormalizer.probeRotation(path) } catch (_: Throwable) { 0 }
+            val nat = MediaNaturalSize.forVideo(path, rot) ?: return false
+            if (mw <= 0f) {
+                mw = nat.width
+                mh = nat.height
+            } else {
+                mh = mw * nat.height / nat.width
+            }
         } else {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, opts)
-            val bw = opts.outWidth; val bh = opts.outHeight
-            if (bw <= 0 || bh <= 0) return false
-            if (mw <= 0f) mw = minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
-            mh = mw * bh / bw
+            val nat = MediaNaturalSize.forImage(path) ?: return false
+            if (mw <= 0f) {
+                mw = nat.width
+                mh = nat.height
+            } else {
+                mh = mw * nat.height / nat.width
+            }
         }
         val pl = if (args.has("x") && args.has("y")) {
             MediaPlacement(
@@ -3148,6 +3150,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         videoLayer?.onResume()
         gifLayer?.onResume()
         try { if (::editor.isInitialized) editor.refreshStyle() } catch (_: Throwable) {}
+        try { com.sideroca.shinian.BurnSound.warmUp(this) } catch (_: Throwable) {}
         startAmbient()
         try {
             if (bgVideoPrepared && bgVideoView?.visibility == View.VISIBLE && bgVideoPlayer?.isPlaying == false) {

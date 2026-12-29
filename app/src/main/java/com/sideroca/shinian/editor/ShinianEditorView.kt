@@ -562,7 +562,10 @@ class ShinianEditorView @JvmOverloads constructor(
         val cw = contentWidthForMedia()
         val safeW = mediaWidth.coerceAtLeast(1f)
         val safeH = mediaHeight.coerceAtLeast(1f)
-        val centerX = ((cw - safeW) / 2f).coerceAtLeast(0f)
+        // 自然尺寸很大时最多收窄到内容宽，保持比例；能放下时保持原像素尺寸
+        val fitW = minOf(safeW, cw)
+        val fitH = safeH * (fitW / safeW)
+        val fitCenterX = ((cw - fitW) / 2f).coerceAtLeast(0f)
         val gap = 3f * density
         val minW = (10f * density).coerceAtMost(cw.coerceAtLeast(1f))
         val p = buildPageIfNeeded()
@@ -598,23 +601,23 @@ class ShinianEditorView @JvmOverloads constructor(
                             (safeH * scale).coerceAtLeast(1f)
                         )
                     }
-                    return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), safeW, safeH)
+                    return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), fitW, fitH)
                 }
                 if (block != null && block.text.isNotEmpty() && !geo.isVirtual) {
                     val atEnd = pos.offsetInBlock >= block.text.length
                     val rightX = (geo.x + gap).coerceAtLeast(0f)
                     val avail = cw - rightX
                     if (atEnd && avail >= minW) {
-                        // 空间小就把新视频/图片等比缩小到能插进右侧为止
+                        // 空间够就按自然尺寸；不够才等比缩小到恰好放进右侧
                         val nw = minOf(safeW, avail)
                         val nh = safeH * (nw / safeW)
                         return MediaInsertPlacement(rightX, geo.top.coerceAtLeast(0f), nw, nh)
                     }
                     return MediaInsertPlacement(
-                        centerX,
+                        fitCenterX,
                         (geo.bottom + lineSpacingExtraPx).coerceAtLeast(0f),
-                        safeW,
-                        safeH
+                        fitW,
+                        fitH
                     )
                 }
                 if (geo.isVirtual) {
@@ -626,11 +629,11 @@ class ShinianEditorView @JvmOverloads constructor(
                         val nh = safeH * (nw / safeW)
                         return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), nw, nh)
                     }
-                    return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), safeW, safeH)
+                    return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), fitW, fitH)
                 }
             }
         }
-        return MediaInsertPlacement(centerX, insertionY(), safeW, safeH)
+        return MediaInsertPlacement(fitCenterX, insertionY(), fitW, fitH)
     }
 
     fun mediaInsertionXY(mediaWidth: Float, mediaHeight: Float): Pair<Float, Float> {
@@ -1424,6 +1427,8 @@ class ShinianEditorView @JvmOverloads constructor(
         val snippet = block.text.substring(start, end).replace("\n", "")
         if (snippet.isEmpty()) return
         val page = buildPageIfNeeded() ?: return
+        val padL = paddingLeft.toFloat()
+        val padT = paddingTop.toFloat()
         val items = ArrayList<com.sideroca.shinian.BurnFx.GlyphPos>()
         for (st in page.streams) for (line in st.lines) {
             if (line.blockId != bid) continue
@@ -1432,9 +1437,10 @@ class ShinianEditorView @JvmOverloads constructor(
                 val ge = minOf(g.to, end)
                 if (ge <= gs) continue
                 val denom = (g.to - g.from).coerceAtLeast(1).toFloat()
-                val centerFrac = ((gs - g.from) + (ge - gs) * 0.5f) / denom
-                val cx = g.x + g.width * centerFrac
-                val cy = line.baseline + (g.ascent + g.descent) * 0.5f
+                // 页面坐标从 View 的 padding 之后开始绘制；BurnFx 字符粒子按字形左边缘起笔
+                val leftFrac = (gs - g.from) / denom
+                val cx = padL + g.x + g.width * leftFrac
+                val cy = padT + line.baseline + (g.ascent + g.descent) * 0.5f
                 val size = (g.descent - g.ascent).coerceAtLeast(8f)
                 items.add(com.sideroca.shinian.BurnFx.GlyphPos(cx, cy, size))
             }
