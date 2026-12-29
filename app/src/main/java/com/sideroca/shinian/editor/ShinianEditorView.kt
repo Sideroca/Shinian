@@ -63,6 +63,9 @@ class ShinianEditorView @JvmOverloads constructor(
     var lineSpacingExtraPx: Float = 6f * resources.displayMetrics.density
     var textColor: Int = 0xFF26231F.toInt()
     var paperColor: Int = 0xFFFBF8F0.toInt()
+    private var paperSurfaceBitmap: android.graphics.Bitmap? = null
+    private var paperSurfaceFill: Int? = null
+    private var paperSurfacePaint: android.graphics.Paint? = null
     var caretColor: Int = 0xFFD65A31.toInt()
     var accentColor: Int = 0xFF9C7A54.toInt()
     var mediaPlaceholderColor: Int = 0xFFE7E1D7.toInt()
@@ -226,6 +229,13 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     /** 外观改变（字号、字体、颜色、行距）后重建。 */
+    /** 笔记纸张/底色 Surface 覆盖：图片按 centerCrop 铺在纸张层，fillColor 覆盖纸色。 */
+    fun applyPaperSurface(bitmap: android.graphics.Bitmap?, fillColor: Int?) {
+        paperSurfaceBitmap = bitmap
+        paperSurfaceFill = fillColor
+        invalidate()
+    }
+
     fun refreshStyle() {
         basePaint.typeface = baseTypeface
         basePaint.textSize = baseFontPx
@@ -350,7 +360,19 @@ class ShinianEditorView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (drawPaperBackground) canvas.drawColor(paperColor)
+        if (drawPaperBackground) {
+            canvas.drawColor(paperSurfaceFill ?: paperColor)
+            val bmp = paperSurfaceBitmap
+            if (bmp != null && !bmp.isRecycled && width > 0 && height > 0) {
+                val paint = paperSurfacePaint ?: android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).also { paperSurfacePaint = it }
+                val k = maxOf(width.toFloat() / bmp.width.coerceAtLeast(1), height.toFloat() / bmp.height.coerceAtLeast(1))
+                val dw = bmp.width * k
+                val dh = bmp.height * k
+                val left = (width - dw) / 2f
+                val top = (height - dh) / 2f
+                canvas.drawBitmap(bmp, null, android.graphics.RectF(left, top, left + dw, top + dh), paint)
+            }
+        }
         val p = buildPageIfNeeded() ?: return
         val s = editorSession ?: return
         var appearLayer = false

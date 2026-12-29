@@ -1024,8 +1024,27 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             UiControlRuntime.migrateLegacySkinIfNeeded(this)
             UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE)
             UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE, UiActionRegistry())
+            applyNotePaperSurfaceFromRuntime()
         } catch (_: Throwable) {}
         ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun applyNotePaperSurfaceFromRuntime() {
+        if (!::editor.isInitialized) return
+        val reg = UiControlRuntime.registry(this, UiControlRuntime.NOTE_PAGE)
+        val vis = reg.overrides["note.surface.paper"]?.visual
+        if (vis == null) {
+            editor.applyPaperSurface(null, null)
+            return
+        }
+        var bmp: android.graphics.Bitmap? = null
+        if (vis.normalImage.isNotBlank()) {
+            try {
+                val f = File(vis.normalImage).let { if (it.isAbsolute) it else File(filesDir, vis.normalImage) }
+                if (f.exists() && f.length() > 0) bmp = BitmapFactory.decodeFile(f.absolutePath)
+            } catch (_: Throwable) {}
+        }
+        editor.applyPaperSurface(bmp, vis.fillColor)
     }
 
     private fun applyNoteGifMatrix() {
@@ -3178,7 +3197,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     override fun onResume() {
         super.onResume()
-        try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE) } catch (_: Throwable) {}
+        try {
+            UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE)
+            applyNotePaperSurfaceFromRuntime()
+        } catch (_: Throwable) {}
         try {
             AudioNotePlayer.onStateChanged = {
                 try {

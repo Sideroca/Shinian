@@ -1960,6 +1960,7 @@ class MainActivity : AppCompatActivity() {
         // 清掉不属于当前页的卡片会话（比如从笔记返回后对应卡片已不在当前页，避免隐形播放）
         VideoPlayback.releaseCardSessionsNotIn(notes.map { it.id }.toSet())
         canvasView.post { refreshCardVideos() }
+        try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE) } catch (_: Throwable) {}
         Diagnostics.event("renderFolders children=" + box.childCount + " notes=" + noteViews.size + " folders=" + blockViews.size)
     }
 
@@ -2273,6 +2274,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         block.front.background = cardBg
+        UiControlTags.tag(block.front, "home.card.surface")
         block.back.background = (
             ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
                 ?.mutate() ?: android.graphics.drawable.GradientDrawable()

@@ -26,7 +26,8 @@ object UiControlRuntime {
         home("home.new_folder", "新建文件夹", "A04", "home.newFolder"),
         home("home.new_search_folder", "搜索页新建", "A05", "home.newFolder"),
         surface("home.surface.base", "首页底色/壁纸底", "S01"),
-        surface("home.surface.page", "页面底盘", "S02")
+        surface("home.surface.page", "页面底盘", "S02"),
+        surface("home.card.surface", "笔记卡片底/壁纸", "S03")
     )
 
     private fun surface(controlId: String, name: String, code: String): UiControlDescriptor =
@@ -78,6 +79,14 @@ object UiControlRuntime {
             UiControlDescriptor(
                 controlId = "note.redo", displayName = "重做", shortCode = "N04",
                 page = NOTE_PAGE, actionId = "note.redo"
+            )
+        )
+        out.add(
+            UiControlDescriptor(
+                controlId = "note.surface.paper", displayName = "笔记纸张/底色", shortCode = "N05",
+                page = NOTE_PAGE, actionId = "",
+                kind = com.sideroca.shinian.core.ui.UiControlKind.SURFACE,
+                defaultHit = UiHitRegion(UiHitKind.NONE)
             )
         )
         try {
