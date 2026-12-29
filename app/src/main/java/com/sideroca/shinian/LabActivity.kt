@@ -6,49 +6,37 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.appcompat.app.AppCompatActivity
 import com.sideroca.shinian.core.ui.UiActionRegistry
-import com.sideroca.shinian.core.ui.UiMotionSpec
-import com.sideroca.shinian.core.ui.UiNode
-import com.sideroca.shinian.core.ui.UiPageSpec
 import com.sideroca.shinian.core.ui.UiRenderEnvironment
+import com.sideroca.shinian.ui.LabPageSpec
 import com.sideroca.shinian.ui.UiAndroidPageBackend
 import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.shinianUiThemeTokens
 
-/**
- * 实验室总入口：也走 PageSpec 数据（Column + ActionRef），
- * 不再每个实验页在 Activity 里手写一行卡片；以后 AI 也能重排实验室层级。
- */
+/** 实验室总入口：PageSpec 驱动（默认 LabPageSpec，可被 UiPack.pages["lab"] 覆盖）。 */
 class LabActivity : AppCompatActivity() {
+    private var loadedSpecJson: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
         val actions = UiActionRegistry()
-        val labs = listOf(
-            Triple("版式预览 · 曲面实验", "内容 → 几何 → 排版 → 曲面渲染链路预览", LayoutPreviewActivity::class.java),
-            Triple("发光实验室 · 正文效果预览", "正文发光/描边等效果实验", GlowLabActivity::class.java),
-            Triple("可读性实验室 · 壁纸文字自适应（四方案）", "壁纸背景上的文字可读性方案实验", ReadabilityLabActivity::class.java),
-            Triple("试验田 · 物理实验", "物理交互实验", ExperimentActivity::class.java),
-            Triple("∞ 盒子阵列 · 莱茵档案盒原型", "∞ 盒子阵列 P2 隔离原型", com.sideroca.shinian.infinity.InfinityProtoActivity::class.java),
-            Triple("M14 黑洞视频皮肤原型", "M14 视频动态黑洞皮肤隔离原型", HoleVideoProtoActivity::class.java)
+        val classes = listOf(
+            LayoutPreviewActivity::class.java,
+            GlowLabActivity::class.java,
+            ReadabilityLabActivity::class.java,
+            ExperimentActivity::class.java,
+            com.sideroca.shinian.infinity.InfinityProtoActivity::class.java,
+            HoleVideoProtoActivity::class.java
         )
-        val nodes = ArrayList<UiNode>()
-        nodes.add(UiNode.Text(text = "实验室", style = "title"))
-        nodes.add(UiNode.Text(text = "原型、实验和预览页面集中放在这里；设置页不再从上到下铺一堆实验入口。", style = "subtitle"))
-        labs.forEachIndexed { i, (title, desc, cls) ->
-            val id = "lab.entry.$i"
-            actions.register(id) { startActivity(Intent(this, cls)); true }
-            nodes.add(UiNode.ActionRef(
-                label = title, desc = desc, actionId = id,
-                controlId = id, style = "card"
-            ))
+        LabPageSpec.actionIds.forEachIndexed { i, id ->
+            actions.register(id) {
+                startActivity(Intent(this, classes[i]))
+                true
+            }
         }
-        val spec = UiPageSpec(
-            pageId = "lab",
-            title = "实验室",
-            root = UiNode.Column(children = nodes, spacingDp = 10f, paddingDp = 16f),
-            enterMotion = UiMotionSpec(type = "fadeScale", durationMs = 200)
-        )
+        val spec = UiControlRuntime.loadPageSpec(this, "lab", LabPageSpec.default())
+        loadedSpecJson = spec.toJson().toString()
         val scroll = ScrollView(this)
         val content = UiAndroidPageBackend(
             this, shinianUiThemeTokens(),
@@ -69,6 +57,16 @@ class LabActivity : AppCompatActivity() {
             UiControlRuntime.applyPage(this, content, "lab")
             com.sideroca.shinian.ui.UiHitOverlay.install(scroll, "lab", actions)
             scroll.post { try { UiControlRuntime.applyPage(this, content, "lab") } catch (_: Throwable) {} }
+        } catch (_: Throwable) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        try {
+            val latest = UiControlRuntime.loadPageSpec(this, "lab", LabPageSpec.default()).toJson().toString()
+            if (loadedSpecJson != null && latest != loadedSpecJson) {
+                recreate()
+            }
         } catch (_: Throwable) {}
     }
 }

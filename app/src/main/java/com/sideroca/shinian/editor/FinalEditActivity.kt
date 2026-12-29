@@ -933,6 +933,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
         val panel = EditorToolPanel(this)
         panelView = panel
+        com.sideroca.shinian.ui.UiControlTags.tag(panel, "note.surface.panel")
         val cardPct = try { Settings.cardOpacity("note").coerceIn(0, 100) } catch (_: Throwable) { 100 }
         panel.applyTheme(withAlphaPct(themeCard, cardPct), themeInk, themeAccent)
         try {

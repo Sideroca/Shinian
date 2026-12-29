@@ -95,6 +95,14 @@ object UiControlRuntime {
                 defaultHit = UiHitRegion(UiHitKind.NONE)
             )
         )
+        out.add(
+            UiControlDescriptor(
+                controlId = "note.surface.panel", displayName = "底部操作面板底", shortCode = "N06",
+                page = NOTE_PAGE, actionId = "",
+                kind = com.sideroca.shinian.core.ui.UiControlKind.SURFACE,
+                defaultHit = UiHitRegion(UiHitKind.NONE)
+            )
+        )
         try {
             com.sideroca.shinian.editor.panel.EditorPanelSpecs.defaultTools().forEachIndexed { i, spec ->
                 out.add(
@@ -288,10 +296,22 @@ object UiControlRuntime {
         root.put("controls", controls)
         root.put("template", com.sideroca.shinian.core.ui.UiTemplateBuilder.build(page, descriptors(ctx, page)).toJson())
         try {
-            if (page == LOOK_PAGE) {
-                root.put("defaultPageSpec", SettingsPageSpec.default().toJson())
+            val defaultSpec = when (page) {
+                LOOK_PAGE -> SettingsPageSpec.default()
+                "lab" -> LabPageSpec.default()
+                "custom_home" -> CustomHomePageSpec.default()
+                else -> null
+            }
+            val ids = when (page) {
+                LOOK_PAGE -> SettingsPageSpec.actionIds
+                "lab" -> LabPageSpec.actionIds
+                "custom_home" -> CustomHomePageSpec.actionIds
+                else -> emptyList()
+            }
+            if (defaultSpec != null) {
+                root.put("defaultPageSpec", defaultSpec.toJson())
                 root.put("actionIds", org.json.JSONArray().apply {
-                    for (id in SettingsPageSpec.actionIds) put(id)
+                    for (id in ids) put(id)
                 })
             }
             loadPack(ctx).pages[page]?.let { root.put("currentPageSpec", it.toJson()) }
