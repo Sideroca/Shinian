@@ -1,8 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B69）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B70）
 
-> 仓库 `/workspace/Shinian`；**B69 / 2.6.32，versionCode 234**；HEAD `eebf3ae`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B69.apk`（27,605,645 bytes，MD5 `2eac0000ae7ff93d791ef45b3acb7d56`，versionCode 234 / 2.6.32-B69）。
-> B69：PageSpec 底座第一/二步——`UiRenderBackend` 接口+纯 JVM `UiSceneBackend` 映射桩；新增 `Slider/Switch/SearchField/Condition/Stack/Free/Unknown` 节点与 `UiPageValidator`；设置页字体动作化、字号/笔画改用通用 Slider；新增 `UiPageSpecEditorActivity`（顶层重排/折叠/顶层↔标签页/JSON/校验/布局预览）；搜索可展开 Section/切 Tab（`UiPageReveal`）；测试扩展。
+> 仓库 `/workspace/Shinian`；**B70 / 2.6.33，versionCode 235**；HEAD `435c944`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B70.apk`（27,606,133 bytes，MD5 `52a89832c73ce512321f6d04abd3bb4c`，versionCode 235 / 2.6.33-B70）。
+> B70：B69 PageSpec 底座（UiRenderBackend+UiSceneBackend/新节点/校验器/结构编辑器/字体滑块/搜索 reveal）+ Repeat 的宿主数据绑定入口 `repeatCountProvider`。
 > **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
 > `http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 > （RikkaHub 8080 的 `/api/files/path/...`，不受 20MiB 上传限制；前提是 8080 Web 服务开启、工作区 uuid 不变）。
