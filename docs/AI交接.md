@@ -1,66 +1,88 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-29 B51）
+# 拾念 · AI 交接（当前状态 / 2026-12-29 B57）
 
-> 仓库 `/workspace/Shinian`；**B51 / 2.6.14，versionCode 216**；HEAD `086bef7`，已 push `git@github.com:Sideroca/Shinian.git`（main），工作区 clean。
-> 最新 APK：`/workspace/拾念-B51.apk`（27,531,380 bytes，MD5 `aa6a9f83c72f4f2a90260000dedb2ec0`）；下载 `http://127.0.0.1:8787/拾念-B51.apk`（临时 serve_dl_once 若退出需重起：`python3 /workspace/serve_dl_once.py 8787 7200 3600` 后台）。
-> 构建：**优先用 GitHub Codespace 云电脑** `shinian-build-pvrvr99gpw5hrrqw`（增量约 10s；本机 proot 1.5–4min）。命令：先 deploy-key push → `$GH codespace ssh -c ... -- 'cd /workspaces/Shinian && git pull -q && gradle :app:assembleDebug --console=plain'`；大 patch 用 stdin：`$GH codespace ssh ... -- 'cat > /tmp/p.gz' < p.gz`；APK 用 `base64 -w0 ... | base64 -d > /workspace/拾念-Bxx.apk` 取回。环境/构建详情见 `/workspace/工作区信息/02-工具与构建.md`。
-> 子代理/会话纪律：只可 `stop`，**禁止 rm/delete 子代理会话**；子代理 ≤2 同时，优先复用旧会话；消息总线 `/workspace/rikkahub-子代理/rikka_bus.py`。B站检索 AI 会话 `8dbac89a-78da-4a05-b048-b0c77c7effff` 负责 RhineLab 调研/∞ 数据，已收到主助手边界：先做独立 P1/P2 原型，不碰 MainActivity/core；后续 core 接口由主助手定。
-> 用户偏好：中文；称 AI「小鲸鱼」；禁用「铁律」；纯本地离线、无账号/云同步、不因体积削弱功能、三键导航；交互点击位置优先；老笔记原文绝不能丢；不维护双编辑器；UI/按钮/图标/位置/音乐/主题尽量设置里改；不降分辨率/不降效果；不调用其他模型 API、不用本地小模型（只做纯静态工具）。
-> 本次开启新会话原因：M15 截图显示 RikkaHub 压缩历史 1250 条消息 / 789.5K / 1M，上下文接近上限。M15 本身是 RikkaHub 附件/工作区菜单截图（拍照/照片/草图/上传文件/网络搜索/工作区/压缩历史），无新增功能需求。
+> 仓库 `/workspace/Shinian`；**B57 / 2.6.20，versionCode 222**；HEAD `67322f5`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B57.apk`（27,420,110 bytes，MD5 `2c44e0b6d87006501897582bd29573b4`，versionCode 222 / 2.6.20-B57）。
+> **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
+> `http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
+> （RikkaHub 8080 的 `/api/files/path/...`，不受 20MiB 上传限制；前提是 8080 Web 服务开启、工作区 uuid 不变）。
+> 构建：**优先用 GitHub Codespace 云电脑** `shinian-build-pvrvr99gpw5hrrqw`（增量约 10s；本机 proot 1.5–4min）。流程：deploy-key push → `$GH codespace ssh -c shinian-build-pvrvr99gpw5hrrqw -- 'cd /workspaces/Shinian && git pull -q && gradle :app:testDebugUnitTest --tests "com.sideroca.shinian.core.*" :app:assembleDebug --console=plain'` → `base64 -w0 app-debug.apk | base64 -d > /workspace/拾念-Bxx.apk`。环境见 `/workspace/工作区信息/02-工具与构建.md`。
+> 子代理/会话纪律：只可 `stop`，**禁止 rm/delete 子代理会话**；子代理 ≤2 同时，优先复用旧会话；消息总线 `/workspace/rikkahub-子代理/rikka_bus.py`。当前无运行中的子代理（选区研究子代理已 stop）。
+> 用户偏好：中文；称 AI「小鲸鱼」；禁用「铁律」；纯本地离线、无账号/云同步、不因体积削弱功能、三键导航；交互点击位置优先；老笔记原文绝不能丢（旧结构/样式不重要，只要打开时文本还在）；UI/按钮/图标/位置/音乐/主题尽量设置里改；不降分辨率/不降效果；不调用其他模型 API、不用本地小模型（只做纯静态工具）；不要拿问题轰炸，一次收敛核心。
 
 ## 先读什么（防上下文压缩后迷路）
+
 1. `docs/架构讨论纪要-终局.md`（§16 3D 场景/镜头/∞ 盒子/控件皮肤）：文章内容唯一；多文字流区域排版；媒体固定空间对象；统一坐标链；3D 独立场景/投影/渲染层；镜头独立时间线。
-2. `docs/交互规则/拾念-交互规则总表.md`：现行交互规则（含 §14.7 氛围音乐、§14.8 文字弹性恢复、§14.11 Press-Drag-Release Target Tether、最右边狭缝光标、插入媒体后光标跟随、键盘/操作栏规则、面板壁纸、设置页背景等）。
-3. `docs/待办需求清单-2026-12-28.md`：历史 43 条 + 2026-12-29 进展。
-4. `docs/主题与皮肤混搭设计.md`（§6 控件级皮肤）、`docs/终局与镜头系统.md`、`docs/终局数据与排版模型.md`、`docs/AI助手接口约定.md`。
-5. `/workspace/工作区信息/02-工具与构建.md`、`13-图片中转站.md`（图片任务）；`/workspace/∞盒子阵列/`（P0/P1/P2 数据与草案）；B站 P2 隔离原型已并入 B48（外观页底部「🧪 ∞ 盒子阵列 · 莱茵档案盒原型」）。
+2. `docs/交互规则/拾念-交互规则总表.md`：现行交互规则（含 §14.12 书页模式/折叠按钮/新页/删页/空行插入/面积范围，以及 §14.7 氛围音乐、§14.8 文字弹性恢复、§14.11 Press-Drag-Release Target Tether、右缘窄缝光标、插入媒体后光标跟随、键盘/操作栏规则等）。
+3. `docs/待办需求清单-2026-12-28.md`：历史 43 条 + 2026-12-29 各批进展。
+4. `docs/主题与皮肤混搭设计.md`、`docs/终局与镜头系统.md`、`docs/终局数据与排版模型.md`、`docs/AI助手接口约定.md`。
+5. `/workspace/工作区信息/02-工具与构建.md`、`13-图片中转站.md`；`/workspace/∞盒子阵列/`。
+6. 旧文件 `/workspace/工作区信息/拾念-AI交接-2026-12-27.md` 是历史归档，已大幅过时；以本文件为准。
 
-## 架构与关键文件（当前）
-- `core/model/Article.kt`：Article / BlockId / TextBlock(TextSpan、InlineObject) / MediaBlock / MediaPlacement / TextStream(anchor、blockIds、**home: StreamHome?**、`StreamHome` 弹性原区域)。
-- `core/layout/`：`TextRegions`（媒体切区域；`TextRegion.caretOnly` 右上窄缝/零宽光标槽；满宽媒体不生成）；`ArticleLayout`（多流排版、home 恢复、同区栈式、`caretOnly` 不接管真实流）；`StreamLayoutEngine`；`LayoutModels`（点击已有文字精确、空白点击→区域最后一行文字末尾/空区域第 1 行最左；媒体优先命中）。
-- `core/edit/EditorSession.kt`：唯一可变会话；undo/redo；输入删除/跨流跨媒体选区；媒体插入/MediaFit/拖动事务；虚拟光标退格删左/上相邻媒体；折叠富文本快照；`resizeInlineObject`；`addTextStreamBlock`（newspaper_row）；**`splitOverflowToNextPage`**（段落自动跨页按越界视觉行拆块、保留样式/对象、插 PageBreakBlock、光标跟随）；layout 首次记录 StreamHome/lastPage。
-- `core/data/`：`ArticleCodec` v2（含 StreamHome homeX0/X1/Y0/Y1）；`LegacyRichTextMigration`（旧 RichText→v2；**按 `\u000C` 分页符拆页**，页前缀重映射、PageBreakBlock）；`ArticlePlainText`。
-- `core/ai/`：`AiRequestBuilder`（多模态 `AiMessage.images`→content image_url 数组；assistant tool_calls / tool 消息；`tools` schema 仅非 MINIMAL 发送）；`AiStreamParser`（流式 text + tool_calls 累积 `finalToolCalls()`）；`AiHttpClient.stream(..., tools, onToolCalls)`；`ProviderPresets`（2026-12 对齐，DeepSeek `deepseek-flash`=V4.1-Flash-1214、`deepseek-v4-pro`=V4-Pro-0813；不收中转站）。
-- `core/space/`：2D `SpaceMath`、`CameraTracks/CameraTimeline` 纯数学（无 3D/播放器/API）；`core/scene/Scene.kt` 2D 场景。
-- `editor/FinalEditActivity.kt`（大协调器）：新编辑器全部入口；**翻页用 `MagicPaperView` + `TurnSpec` + `buildMagicLiveSpecs()`（VIDEO/GIF 实时随卷页网格弯曲）**；`captureOuterBitmap`；自动跨页媒体插入触发；燃烧删除 `BurnOverlayView`/`deleteMediaWithBurn`、黑洞吞噬 `HoleEatView`/`deleteMediaWithHole`；选区燃烧/吞噬 `deleteSelectionWithBurn/Hole`；面板壁纸加载；AI 对话构造（工具回调/选区文本/截图）。
-- `editor/ShinianEditorView.kt`：触摸/IME/预览重排/文字浮现；**`mediaInsertionPlacement`**（文字末尾右侧放媒体，右侧不够按比例缩小新媒体；满宽/中间光标才回退下一行）；**`insertMediaAtCaret` 插入后光标自动移到媒体右边**；`selectionRectInView`；`viewportHeightPx/currentPageContentBottom`；`afterDocumentChanged` 自动跨页（最多 4 次）。
-- `editor/EditorPageRenderer.kt`（文字/媒体/折叠/公式/**音频条进度**）、`EditorVideoLayer`（声音图标默认 1.2s 隐藏可调）、`EditorMediaCache`、`VideoMediaNormalizer`、`MediaFullscreenDialog`；`editor/ui/EditorUiKit.kt`（`showCard` 全屏居中不受键盘影响）、`SkinStore`；`editor/panel/EditorToolPanel.kt`（4×5 抽屉、拖拽交换+挤压动画、`setInputActive` 平时 GONE、选中背景同构 `bg_btn_line_on` 不改大小、`PanelWallDrawable` 面板壁纸）；`EditorPanelController.kt`（参数卡当前值+持久化默认值、去纸底按钮、清理卡含富文本清格式、默认参数 `toolDefaultArg`）。
-- `editor/ai/`：`AiChatDialog`（气泡/复制/插入到笔记/选区文本/📷完整画面截图等比≤1280不裁切/工具循环最多5轮 tools=insert_text,set_title,invoke_tool,measure_text,newspaper_row；本地执行回调）；`AiProviderSettingsDialog`（气泡厂商选择/搜索/模型候选芯片/多档案 chips+新建+长按删除）；`AiSettingsStore`（profiles_json/active_profile_id，兼容旧 provider_config）。
-- 首页/外观：`MainActivity`（自由 View 画布/分页/卡片翻转/视频/黑洞/搜索/快捷面板/声音按钮+AudioLinkOverlay/HomeAudioLinkStyle）；`LookActivity`（外观页：LookBar 壁纸条、设置页背景两组勾选（跟随首页/自定义 `settings_wall.jpg`）、操作面板壁纸（`panel_wallpaper.jpg`，CropActivity 手动截取）、首页氛围音乐、声音连线参数、∞ 原型入口、**M14 黑洞视频原型入口**）；`SettingsSearchIndex`（拼音/首字母/多词；含设置页背景、操作面板壁纸）；`Settings`（含 tool_default_*、panelWallpaperFile、settingsWallWallMode、noteGifCrop、homeAudioLink*、videoSoundIconShowMs、burnEffectStyle、bhStyle/bhColor 等）；`CropActivity/VideoCropActivity`；`HomeCardSpec`（150×138 圆角12dp）。
-- 黑洞/魔法报纸资产：`HoleFx`（Canvas 程序化洞，sky/colors/custom `bh_custom.png`）、`HoleView`（首页固定黑洞，`Canvas.drawBitmapMesh` 引力透镜、suck 吞 View、拖动）、`HolePreviewView`（编辑器黑洞预览透镜）、`HoleEatView`（删除吞噬）；`BurnFx`/`BurnEffect`（燃烧删除+自定义导入贴图）、`PageTurnOverlayView`（静态卷页回退）、`magic/MagicPaperView+PageTurnRenderer+LiveMedia`（卷页+实时视频层）、`PagePaperBaker`。
-- **M14 原素材与原型（B51）**：原片 `/workspace/picker/275af1348057376e5eee0fe258b076e1e9f67c1d71a8eab5468f96a7deb55f7b.mp4`（1904×1072 / 24fps / 10.13s / H.264 3.57Mbps + AAC）；已原样拷入 `app/src/main/assets/bh/bh_m14.mp4`。新增 `HoleVideoView.kt`（GLSurfaceView + OES 视频循环，**逐像素动态 luma-key 抠黑底（非固定圆裁切）**，仅中心视界黑核强制不透明，当前保留原声 volume=1），`HoleVideoProtoActivity.kt`（纸色背景隔离原型），外观页底部入口「🧪 M14 黑洞视频皮肤原型」。**尚未接首页 `HoleView` 的拖动/吞卡/引力透镜**。
-- 构建/旧清理：`EditActivity/FlowEditActivity/FlowEditorView/FlowFormatPanel` 及旧测试/Manifest 入口已在 B43 删除；`NoteEditText/Cursors/MagicPaperView/HolePreviewView/InfiniteCanvas*` 等旧文件仍在（部分仍被复用/待清理）。
+## 终局愿景（我们想去的方向，别在查遗补漏里忘掉）
 
-## B43–B51 已完成摘要
-- B43：搜索拼音/首字母；面板清理卡含富文本清除格式；点击/长按/拖拽排序（父拦截解除+挤压动画+松手不弹卡 `dragMoved`）；参数卡当前值+持久化默认值；AI 聊天/厂商选择页重做+模型更新；视频声音图标 1.2s 自动隐藏；选中媒体续拖；虚拟光标右侧空白退格删左/上媒体；弹窗卡片全屏居中；媒体手势 33ms 实时文字重排+StreamHome 弹性恢复持久化；折叠富文本/行内对象完整展开、公式真实位图尺寸回写、音频条进度；旧编辑器主类删除；`MigrationGapsTest`。
-- B44→B45：文字右边插入媒体不再掉下一行——右侧空间够则贴光标右侧+行顶对齐；不够先按比例缩小新媒体到剩余空间（规则 §5）；右侧连 10dp 都不够/文字中间才回退下一行；图片/GIF/视频/AI 插入统一。
-- B46→B47：点击空白区域光标→区域文字末尾（无文字→区域第 1 行最左）；底部操作栏平时**完全隐藏**，只有光标+键盘同时存在（且无文字选区）时显示；点击后光标立刻出现；笔记背景视频默认带声（修封面/壁纸同视频进笔记静音）；设置页系统栏不再漏首页壁纸，设置页背景勾选「跟随首页/自定义」`settings_wall.jpg`。
-- B48：并入 B站 ∞盒子阵列 P2 原型（外观页入口；GLES3/142槽/17材质 Instanced/LOD/HUD；未接首页）。
-- B49：设置页背景/操作栏等修复；右缘窄缝/右内边距光标 `TextRegions.caretOnly`；∞ orbit 方向 + 多指 reanchor；面板按钮拖拽松手不弹参数卡。
-- B50：复杂迁移收口——旧 `\f` 分页迁移；AI 多配置 profile、选区文本观察、📷完整画面截图（等比≤1280不裁切）、工具循环、`measure_text`、`newspaper_row`；翻页 `MagicPaperView`+`LiveMediaSpec` 实时视频/GIF 弯曲；文字段落自动跨页+媒体超页自动新页；面板壁纸（外观页选图/CropActivity/`PanelWallDrawable`/备份/搜索）；选区「燃烧」「吞噬」删除 + 媒体卡片燃烧/吞噬；面板选中按钮同构背景不改大小。
-- B51：插入图片/视频/GIF/AI 媒体后光标自动移到媒体右边；M14 黑洞视频 GL 隔离原型（原素材、逐像素动态抠黑底、非圆裁切、外观页入口）。
+> 一句话：不是“能插图的记事本”，而是一个**纯本地、可玩可造、能长期住在里面的工具**。内容永远安全；用户点到哪儿光标就在哪儿；文字围绕固定媒体形成独立文字流并弹性恢复；文章本地坐标系 → 块变换 → 场景 → 相机 → 屏幕同一条坐标链；2D 编辑器是 3D 场景的一个视角，正文仍是 2D 排版纹理。
 
-## 已知缺口 / 下一步优先
-1. **M14 黑洞视频接入首页（当前最高优先）**：先用户确认 B51 原型观感；再：
-   - 将 `HoleVideoView` 与 `HoleView` 结合，复用现有位置/半径/拖动/吞卡片/引力透镜（透镜是独立系统，不改）；
-   - `HoleFx` 增加跳过画洞皮肤开关（video 模式走视频，GL 失败回退原 skin/首帧）；
-   - 对齐 M14 黑洞中心/大小（原 1904×1072，中心黑核约 13.5% 宽）与 `HoleView.hole` 半径；拖动/active 生命周期暂停/恢复视频；
-   - 用户明确：**先尽量 1:1 复刻原素材（原帧/原色/原声? 不要固定圆抠图），复刻到位后再做增强（bloom/色散/染色/粒子等）**；
-   - 后续把自定义黑洞视频皮肤导入（`bh_video.mp4`、缩放/偏移取景、首帧兜底、备份、CustomStyleActivity 入口）做齐；编辑器 `HolePreviewView`/`HoleEatView` 可共用视频层。
-2. **旧特效/迁移真机验收**：B50 的自动跨页（段落/媒体）、翻页实时视频层、面板壁纸、选区/媒体燃烧&吞噬删除、按钮选中不变大小、AI 新功能、设置页背景、右缘窄缝光标等均需真机测试；发现 bug 按轨道 A 修。
-3. **∞ 盒子阵列**：P2 原型已并入 B48（外观页入口，实时 142 槽假数据）。B站 AI 收到主助手边界：等正式 `core/space` 3D + `InfinitySlot3D/SceneObject3D` + 最小 `SceneRenderer` 接口再收 `InfinityRenderer`；P3 手势/View 合成/文字贴图/虚影/Note 绑定由主助手拍板。计划：P0收口→P1接口冻结→P2视觉垂直切片（材质/光/后期）与P2.5集成探针并行→P3全弧性能分级→P4内容层→P5正式接首页→P6统一场景；不要 1:1 追离线 path tracing，不为了原片 Amber shell 模型返工（archive-cassette 够用）。
-4. **剩余旧项**：旧折叠内嵌媒体恢复为真媒体块（当前 `media_fold` 路径占位不丢）；音频波形；媒体旋转/缩放边界与多流多媒体更多测试；旧文件残留清理；形状系统/标点字距/1楼2楼/3D 场景灯光粒子/∞接入/控件级皮肤 `UiControlRegistry`/设置页重构。
-5. **真机验证清单（B51）**：M14 原型入口在外观页最底；插入媒体后光标是否在右；自动跨页是否自然；翻页视频层、AI 截图/工具、多配置、面板壁纸、选区特效、设置页背景、∞ 原型 orbit/多指；B51 APK 27.5MB 比 B50 大约 4.5MB（M14 原素材）。
+- **M14 黑洞与动态皮肤**：原素材 `app/src/main/assets/bh/bh_m14.mp4`（1904×1072 / 24fps / 10.13s）已做 `HoleVideoView`（GL OES + 逐像素 luma-key 抠黑底 + 黑核保持）与隔离原型；尚未接首页 `HoleView`（拖动/吞卡/引力透镜/生命周期回退）。用户说**目前优先级不高，先放着**；以后：`HoleFx` 跳过画洞皮肤开关、与 `HoleView` 对齐中心/大小、复用引力透镜、自定义黑洞视频皮肤（`bh_video.mp4`、取景、首帧兜底、备份）、编辑器预览/吞噬共用视频层、复刻到位后再做 bloom/色散/染色/粒子。
+- **∞ 盒子阵列（RhineLab 档案盒）**：P2 原型已并入 B48（外观页入口，GLES3/142 槽/17 材质 Instanced/LOD/HUD，未接首页）。计划 P0 收口 → P1 接口冻结（`InfinitySlot3D/SceneObject3D/SceneRenderer/CameraState`）→ P2 视觉垂直切片与集成探针 → P3 性能分级 → P4 内容层（文字/封面/日期/竖排标签/虚影/绑定 Note）→ P5 接首页 → P6 统一场景；不做 1:1 离线路径追踪，不替 Amber shell 返工。
+- **统一场景 / 镜头系统**：首页、无限画布、笔记未来收敛到同一 Scene/Camera 内核；`CameraTimeline/CameraTracks` 目前只有纯数学，无播放器/脚本 UI/本地 AI API；3D 场景、灯光、材质、镜面反射、粒子、墨滴、1 楼/2 楼、空心房间分阶段；∞ 盒子可扩展为完整空心房间的一部分。
+- **书页模式（状态机）**：分页与魔法翻页是独立开关；页长可不等（可多屏）；翻页翻整页；屏幕最右缘往左滑=下一页，最后一页自动新建空白页；最左缘往右滑=上一页；右下角浮动小数字页码；长按操作面板「新页」可删除当前整页；跨页媒体拖到左缘自动翻页。魔法翻页=拟真卷页（QQ 浏览器看小说那种），视频/GIF 实时纹理随卷页网格弯曲，静态图随页位图弯曲（GL 网格伪 3D，无需 3D 建模）。
+- **笔记与内容上限**：形状系统（7–10 预设+统一弧角/自定义参数）；标点/字符间距（前后左右/上下偏移、行首禁则、句号视觉回上一行、单实例标点、字距与光标命中）；折叠内嵌媒体恢复真媒体块；音频波形；更多 AI 排版/工具能力；全部本地离线、老笔记原文不丢。
+- **控件级皮肤与自由 UI**：`UiControlRegistry` 覆盖整个 App 每个按钮/位置/气泡的图片/颜色/状态，设置页可逐控件改，不重打包；主题/卡片/面板/壁纸/图标/音效可 DIY。
+- **工程收尾**：逐步清掉旧编辑器残留；保持单一事实源；批量改完统一编译 + 真机回归；把拾念推进成“我们想长期住在里面的工具”。
 
-## 未来想做的事（终局愿景）
-- **M14 黑洞与动态皮肤**：先把 M14 原素材按原帧/原色/原声忠实接入首页 `HoleView`，复用独立引力透镜/拖动/吞卡系统；复刻到位后再做增强（bloom、色散、粒子、主题染色、自定义黑洞视频/图片导入、编辑器预览与吞噬共用视频层）。
-- **∞ 盒子阵列（RhineLab 档案盒）**：从当前 P2 骨架推进到真正的“拾念自己的 ∞ 档案馆”——统一 `core/space` 3D / `InfinitySlot3D` / `SceneObject3D` / `SceneRenderer` / `CameraState` 接口；GLES3 材质与光（透射玻璃近似、clearcoat、菲涅尔、预烘 IBL、暖冷双光带、bloom/AA/tonemap、可选 DOF）；文字/封面/日期贴到盒面、竖排标签/编号、空槽虚影；首页当前页前 N 槽绑定 Note、可拖可缩放可点开笔记；参数化槽数/间距/尺寸/自转/呼吸/配色/灯光（4 预设+64 色+任意 hex）；LOD 分级、60fps 默认/可选 120fps；与 RhineLabFilm 03:36 同机位对拍，但不做 1:1 离线路径追踪复刻，目标是有自己交互与灯光上限的“超越 100%”。
-- **统一场景/镜头内核**：首页、无限画布、笔记未来收敛到同一 Scene/Camera 内核；`CameraTimeline` 播放器/脚本/UI/API；3D 场景、灯光、材质、镜面反射、粒子、墨滴、1 楼/2 楼、空心房间（分阶段）；∞ 盒子可扩展为完整空心房间/3D 场景的一部分。
-- **笔记与内容上限**：形状系统（7–10 预设+统一弧角）；标点/字符间距（前后左右/上下偏移、行首禁则、句号视觉回上一行、单实例标点、字距与光标命中）；折叠内嵌媒体恢复真媒体块；音频波形；更多 AI 排版/工具能力；全部保持本地离线、老笔记原文不丢。
-- **控件级皮肤与自由 UI**：`UiControlRegistry` 覆盖整个 App 每个按钮/位置/气泡的图片/颜色/状态，设置页可逐控件改，不重打包；主题/卡片/面板/壁纸/图标/音效都可自由 DIY；保持“高上限、可玩、可造”的拾念。
-- **工程收尾**：清理剩余旧文件与残留旧路径；保持单一事实源与批量编译/真机回归节奏；把拾念从“能用的本地笔记”推进成“我们想长期住在里面的工具”。
+## 当前架构与关键文件（B57）
+
+- `core/model/Article.kt`：Article / BlockId / TextBlock(TextSpan、InlineObject) / MediaBlock / MediaPlacement / TextStream(anchor、blockIds、**home: StreamHome?**)；InlineObject payload 可带 fold 的 `title/hidden/hiddenArticle`、折叠样式 `shape/shapeParams/fill`。
+- `core/layout/`：
+  - `TextRegions`：媒体切左/中/右区域；`TextRegion.caretOnly` 右缘窄缝/零宽光标槽；满宽媒体不生成。
+  - `ArticleLayout`：多流排版、home 弹性恢复、同区栈式；**单流区域续排链**（没有其他流接住越界时：顶部整行→左列→下方整行，修“首次插媒体丢文字”）；**媒体旋转按旋转后外接矩形切区域（90° 宽高互换）**。
+  - `StreamLayoutEngine`；`LayoutModels`：`hitTest` 按流认领区域+行几何匹配（支持续排行），**点已有文字精确到字间；点空白行→该行最左（虚拟光标，可直接生成新段）；空区域→第 1 行最左**；媒体优先命中且支持旋转矩形。
+- `core/edit/EditorSession.kt`：唯一可变会话；undo/redo；选区/跨流跨媒体；`expandSelection`（词→自然段→整块；跨块/跨页扩焦点块）；`deletePage`（删整页，后续页号前移，至少留一页，进撤销）；`pendingStyle` **完整样式快照**（无选区点按钮 → 后续输入都带；清色/清格式也生效）；`setSelection` 零长清 anchor；`insertTextInternal` 清 anchor；`deleteBackwardUtf16`；`splitOverflowToNextPage` 仍存在但**已不再由输入自动调用**（旧问题：一次跨页一次撤销，将来做书页模式再处理）。
+- `core/edit/SmartSelection.kt` + `editor/AndroidWordSegmenter.kt`：长按智能选区：URL/邮箱/手机号 > 保守人名启发式（中文常见姓+上下文、英文双大写词）> ICU 分词（Android 端）> 旧 WordSelection 回退；句/段范围；扩选词→自然段→整块。
+- `core/edit/SelectionHandles.kt` + `SelectionMath.kt`：跨页两端手柄独立解析（当前页只画/命中本页端点）；`caretBeforeBlock/caretAfterBlock` 供拖手柄跨媒体吸附；手柄绘制改为**水滴/图钉实心强调色**。
+- `core/data/`：`ArticleCodec` v2（**只接受 formatVersion==2**，否则 null）；`LegacyRichTextMigration`（旧 RichText→v2，`\u000C` 分页拆页）；`ArticlePlainText`（含 media_fold 占位）。v2 损坏回退：`NoteArticleLoader` 从 blocks 捞纯文本；`FinalEditActivity.ensureLegacyBackupIfNeeded` 把损坏 v2 备份为 `legacy_note_backup/note_x_v2corrupt.json`。
+- `core/space/`：`SpaceMath`、`CameraTracks/CameraTimeline`（`CameraChannelTrack` 空轨道不再覆盖默认相机）；`core/scene/Scene.kt` 2D 场景；`PinchRotationGate`。
+- `editor/FinalEditActivity.kt`（大协调器）：新编辑器全入口；翻页 `MagicPaperView`+`TurnSpec`+`buildMagicLiveSpecs()`（VIDEO/GIF 实时随卷页网格弯曲）；**书页模式**：`Settings.bookPageMode()` 默认关，开关在**操作面板「书页」**（在「新页」旁；已从外观菜单移除）；右缘左滑到最后一页自动 `newPageAndSwitch()`；长按「新页」→ 删除当前整页；右下角 `bookPageBadge` 浮动页码；新页/翻页滚动到页顶；`deleteMediaWithBurn/Hole`、选区 `deleteSelectionWithBurn/Hole`（选区条已去掉「燃烧」按钮，只留「吞噬」）；**删字即焚**：`ShinianEditorView.onTextDeleteFx` → `BurnOverlayView.startTextBurn(BurnFx.fireAt)`；`BurnOverlayView` 结束移除改 `post`（修 onDraw 移除自身崩溃）；折叠长按卡片 `showFoldStyleCard`（长度 dp、形状 pill/rect/round/circle/diamond/parallelogram/custom、`shapeParams` JSON、导入图片取景 `fold_style/`、清除）；**字色卡重做**（预览+hex、色板、手动输入 `#RRGGBB/#AARRGGBB/0xAARRGGBB/整数/R,G,B[,A]`、透明度滑条 0–255、默认/取消/应用）；**面积滑条 1%–400% 内容宽**；旧 `EditorPanelController` 点按带 defaultArg 的按钮会用持久化默认值。
+- `editor/ShinianEditorView.kt`：触摸/IME/预览重排；`mediaInsertionPlacement`：文字块末尾右侧优先（空间不够等比缩），**空行（有行无 glyph）插入媒体时放在该行左/顶，并按 `min(1, 行剩余宽/原宽, 行高/原高)` 等比缩小塞进该行**；虚拟光标用所在区域右边界算可用宽；`insertMediaAtCaret` 插入后光标自动移到媒体右边；**长按选区后轻微抖动不塌陷**（touchSlop 内不改选区）；`onTextDeleteFx`、`onInlineObjectLongPress`；`viewportHeightPx` 沿父链找 ScrollView（自动跨页已停用）。
+- `core/edit` 待用样式：`applyOrStoreStyle` 以光标当前样式为基底生成完整快照，`insertTextInternal` 直接 `applyStyleRange { ps }`（可清除旧颜色/格式）。
+- `editor/EditorPageRenderer.kt`：文字/媒体/折叠/公式/音频条；**光标支持火把/自定义图片**（`EditorRenderTheme.caretDrawable/caretHotspot`，`ShinianEditorView.cursorDrawableNow()` 缓存；未出帧前/`default` 走细线）；`drawSelectionHandle` 水滴形。
+- `editor/EditorRenderTheme.kt`：加了 `caretDrawable`/`caretHotspot`。
+- `editor/panel/`：`EditorPanelSpec` 默认顺序 A+ 在 A- 左；图片/视频/音频相邻；新增 `book_mode`（书页）；`EditorPanelController.normalizeSpecialOrder` 会顺手纠正已保存旧顺序（A+/- 相邻、媒体三件相邻、book_mode 跟新页后）；`FormatRow`/`ToolPanel` 保留。
+- `editor/EditorUiKit.kt`：`showColorPalette(activity,title,initialColor?,onPick)` 新卡片；`showCard` 全屏居中；等。
+- 首页/外观：`MainActivity`：
+  - **卡片封面视频声音持久化** `Settings.cardVideoSoundOn/SetCardVideoSoundOn(noteId)`，holder 创建时恢复，所有 soundOn 切换点同步保存；`refreshCardVideos` 末尾 `syncCardVideoVolumes()`。
+  - **封面首帧缩略图**：`DynamicWall.firstFrameScaled`（视频 getScaledFrameAtTime 512px）、`card_thumbs/` 内存+磁盘缓存；视频 `TextureView` 第一帧前 alpha=0 露出占位（深色/首帧），`onSurfaceTextureUpdated` 后 alpha=1；GIF 同样有占位。
+  - **拖动卡片时封面视频继续播放**：`makeNoteBlock(registerVideo=false)` 的 `mk=="video"` 用独立 `VideoPlayback` owner `ghostcard:<id>` + TextureView，松手/销毁释放（原卡片会话/声音不断）。
+  - 入场动画缩短（160ms，间隔 min(i,6)*16）。
+  - 搜索框：LookActivity 搜索输入 `gravity=CENTER_VERTICAL`（N11 反馈的文字偏上）；首页搜索框原本就有 center_vertical。
+- `LookActivity`/`SettingsSearchIndex`：设置搜索新增 **「文本删除特效」**（关键词 燃烧/燃烧特效/删除燃烧/冷焰/赤焰/贴图/时长…）与 **「光标 / 光标样式」**（火把/系统默认/自定义…）；`CustomStyleActivity` 的 burn 区标题改成「文本删除特效」，从搜索进来自动滚到对应区。默认：光标 `torch`（软件默认火把；`Settings.init` 有 `cursor_torch_default_v2` 一次性把旧 default 恢复 torch；用户点「系统默认」才是系统细线）；burn 默认 `classic`。
+- 黑洞/魔法报纸：`HoleFx/HoleView/HolePreviewView/HoleEatView/HoleVideoView/HoleVideoProtoActivity`、`BurnFx/BurnEffect/BurnOverlayView`、`PageTurnOverlayView`、`magic/MagicPaperView+PageTurnRenderer+LiveMedia`、`PagePaperBaker`。
+- **旧代码清理（B57 已做）**：删除 `NoteEditText.kt`、`FlowLayout/FlowRegions/FlowRegionLayout/FlowBlockModel/FlowTextPainter/FlowVideoSpan/FlowGifSpan/FlowAudioSpan`、`AndroidFlowMeasurer`、`NoteLinkSpan/FoldSpan/RichImageSpan/FloatImageSpan`、`InfiniteCanvasActivity/View`（外观页入口/搜索/Manifest 一并删）、`VideoFullscreenDialog`、`VideoOrientationOracle`、旧 `MediaLayout`、`activity_edit.xml` 及 9 个旧编辑器测试；`RichText.kt` 精简成纯文本兼容层（v2 → ArticleCodec/ArticlePlainText；旧 JSON 只抽 t/FOLD/MATH；不再有旧 Span 渲染类）；`EditorSpans.kt` 仅保留仍被新工具栏/纸底引用的 `FormatRow`、`TextColorSpan`、`QuoteTextSpan`、`PaperBackdropSpan`、`PaperAutoExcludeSpan`。仍保留：`ScopeEditSession`（UiEdit 用）、`Doc/Pager/LayoutView/Geo/LayoutPreviewActivity`（版式预览实验室）、`MathSpan/MathRenderer`、`PageTurnOverlayView`、`Cursors`（新编辑器用 `Cursors.previewDrawable`）。
+
+## B52–B57 本轮修复/改动摘要
+
+- **B52**（内部批次）：`ArticleLayout` 单流区域续排链修“无媒体长文首次插媒体丢文字”；`hitTest` 按流区域+行几何重写；`EditorSession` selectionAnchor 零长清理/insert 回滚/expanded fold 对象裁剪/空流回收/UTF-16 删除；`MediaPlacement` 4 处 pageIndex 硬编码改正；去掉自动按可视高度拆页与媒体自动新页；v2 严格版本校验+损坏备份/纯文本兜底；`ArticlePlainText` 补 media_fold；`CameraChannelTrack` 空轨道；合成流 id 精确位模式；`ArticleCodec` 只接受 v2。
+- **B53**：折叠按钮长按自定义（长度/形状预设+参数/导入图片取景）；智能长按选区（URL/邮箱/手机/ICU 词/人名启发式/扩选）；`SelectionHandles` 跨页独立解析；`SelectionMath` 媒体前后光标；`EditorInputConnection` UTF-16 删除；待用样式完整快照；`EditorPanelController` 点按使用持久化 defaultArg。
+- **B54**：书页模式状态机（可开关、边缘翻整页、自动新页、删页、浮动页码、跨页媒体拖左缘自动翻页）；选区条加「扩选」+ URL/邮件/搜索按钮；跨页扩选；`SettingsSearchIndex` 补文本删除特效/光标样式；`ShinianEditorView` 长按选区抖动门限。
+- **B55**：首页封面视频声音持久化、首帧缩略图缓存与占位、拖动卡片实时 ghost 视频、缩短入场动画；面板顺序 A+/-、图/视频/音频相邻；点空白行落该行最左；选区条去掉燃烧、间距 6dp；面积范围（后 B57 改 1-400%）；旧手写页面/搜索/默认光标调整等。
+- **B56**：选区时底部操作面板不再隐藏（可与选区条同时用）；火把/自定义光标接入新编辑器；删字即焚（onTextDeleteFx）；字色卡重做；首页缩略图；空行插入媒体先做定位/宽度；搜索框文字居中。
+- **B57**：`BurnOverlayView` onDraw 移除自身崩溃（改 post）；面积滑条 1%–400%；空行插入媒体按行高+行剩余宽等比缩小；旋转媒体按旋转 AABB 避让与命中；清理旧编辑器死代码/旧测试（APK 体积略降）。
+
+## 已知缺口 / 下一步优先（按用户口径）
+
+1. **真机验收 B55–B57 新改动**（最重要）：选区时操作面板是否出现、选区条是否正常；火把/自定义光标；删字燃烧粒子；字色卡手动输入+透明度；首页封面首帧/拖动 ghost 视频；空行插入媒体；旋转媒体避让；书页模式自动新页/删页/跨页拖媒体/卷页视频层；设置搜索文本删除特效/光标样式；面板面序。
+2. **书页模式完整化**：目前是基础状态机；手指跟手卷页（`MagicPaperView.beginInteractive/dragTo` 未接）、整页/多屏页翻页快照语义、`splitOverflowToNextPage` 的撤销分组旧问题（当前已不自动调用，书页模式下再决定是否启用）、删页边界/空页/PageBreak 规则。
+3. **媒体插入/排版“彻底讨论”余项**：空行插入已按行高塞入，但 `insertMedia` 在空段处拆块可能多留一个空段，需用真机/测试确认第 3 行是否被顶；多列多媒体极端组合未大回归；`MediaFit` 与旋转外接框交互未全量验证。
+4. **旧笔记/迁移**：用户说旧笔记无所谓，只要打开文本在——`NoteArticleLoader` 保留旧 JSON 迁移（文本不丢）；旧折叠内嵌媒体仍 `media_fold` 占位不是真媒体块；`ArticleCodec` 不保留未来未知字段；无损坏 v2 备份恢复 UI。旧 `LayoutPreviewActivity/Doc/Pager` 实验室仍在（未删）。
+5. **M14 黑洞接首页（暂缓，优先级低）**：见终局愿景。
+6. **∞ 盒子阵列、统一场景/镜头、3D/1楼2楼/空心房间、形状系统、标点字距、音频波形、UiControlRegistry/设置页重构**：均未做；见终局愿景。
+7. **性能/测试**：2000 字删除卡顿未做；首页首次仍要异步生成缩略图；`SmokeTest` Robolectric 在云电脑/本机因 SQLite/指针环境失败（非核心业务），core 单测全过；UI 无自动化，靠真机。
+8. **文档维护**：`待办需求清单`/`交互规则` 已多轮追加，仍可能有旧条目跟新实现冲突（以本文件 + 最新代码为准）；`工作区信息/拾念-AI交接-2026-12-27.md` 已过时。
 
 ## 工作方式提醒
-- 用户强调：**批量改完再统一编译/打包**；但每次准备交付 APK 前要在 Codespace 跑 `assembleDebug` + core/editor 单测（必要时检查完整日志）。
-- 用户要的是可理解的中文沟通，少堆术语；说清“做什么/为什么/怎么测”。
-- 新会话开场先读本文件，再看本次要改的局部代码；不要把整个 6 万行仓库通读。
-- 老笔记原文绝不能丢；改规则要同步改 `交互规则/待办` 文档；不要把临时实现写进数据模型。
+
+- 批量改完再统一编译/打包；交付 APK 前在 Codespace 跑 `assembleDebug` + `core.*` 单测；本地 proot 慢，只作兜底。
+- 用户要可理解的中文、少术语；说清“做什么/为什么/怎么测”；能不问就不问，先按默认合理方案做，最多收敛 1–3 个核心问题。
+- 老笔记文本绝不能丢；改规则同步 `交互规则/待办`；新功能先写 core + 纯 JVM 测试，再接 Android UI。
+- 固定更新链接：`/workspace/update/拾念.apk` + 本机 8080 `/api/files/path/...`（见文件头）；每次构建后覆盖该文件即可，链接不变。
+- 用户当前重点：先把日常使用里的 bug（选区按钮、字色卡、燃烧闪退、媒体面积/空行插入、旋转避让、首页首帧）修顺；大方向（M14/∞/3D/皮肤）先挂着。
