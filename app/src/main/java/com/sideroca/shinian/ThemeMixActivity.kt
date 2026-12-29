@@ -390,7 +390,7 @@ class ThemeMixActivity : AppCompatActivity() {
                 val preview = FrameLayout(this).apply {
                     background = ContextCompat.getDrawable(this@ThemeMixActivity, R.drawable.bg_btn_line)
                 }
-                val p = ov?.visual?.normalImage?.orEmpty()
+                val p: String = ov?.visual?.normalImage ?: ""
                 val bmp = if (p.isNotBlank()) try { BitmapFactory.decodeFile(p) } catch (_: Throwable) { null } else null
                 if (bmp != null) {
                     preview.background = UiAssetDrawable(bmp, ov?.visual?.fit ?: UiImageFit.FIT_CENTER)
