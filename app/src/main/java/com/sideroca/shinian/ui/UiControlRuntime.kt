@@ -295,6 +295,10 @@ object UiControlRuntime {
     /** 自动发现页面里还没手工登记的「可点击文本/图标按钮」，给稳定自动 id 并登记。
      *  只收 TextView/ImageView 类型的 clickable 控件，避免把整块容器/编辑器画布当按钮。 */
     fun autoDiscover(ctx: Context, page: String, root: android.view.View) {
+        autoDiscoverAt(ctx, page, root, "0")
+    }
+
+    private fun autoDiscoverAt(ctx: Context, page: String, root: android.view.View, path: String) {
         try {
             if (UiControlTags.idOf(root) == null) {
                 val v = root
@@ -320,6 +324,22 @@ object UiControlRuntime {
                             }
                         }
                     }
+                    // 没 id / 没文字的图标按钮、滑条、开关也要能登记，按视图树路径给稳定回退 id
+                    if (id == null) {
+                        val desc = v.contentDescription?.toString()?.trim().orEmpty()
+                        if (desc.isNotEmpty() && desc.length <= 24) {
+                            val slug = desc.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fff]"), "").take(28)
+                            if (slug.isNotBlank()) {
+                                id = "$page.auto.desc.$slug"
+                                name = desc
+                            }
+                        }
+                    }
+                    if (id == null) {
+                        val p = path.replace('/', '_')
+                        id = "$page.auto.pos.$p"
+                        name = "未命名控件 $path"
+                    }
                     if (id != null) {
                         UiControlTags.tag(v, id)
                         discoverControl(
@@ -334,7 +354,7 @@ object UiControlRuntime {
                 }
             }
             if (root is android.view.ViewGroup) {
-                for (i in 0 until root.childCount) autoDiscover(ctx, page, root.getChildAt(i))
+                for (i in 0 until root.childCount) autoDiscoverAt(ctx, page, root.getChildAt(i), "$path.$i")
             }
         } catch (_: Throwable) {
         }
@@ -373,8 +393,14 @@ object UiControlRuntime {
         return intArrayOf(r[2], r[3])
     }
 
+    fun pageSize(ctx: Context, page: String): IntArray? {
+        val r = boundsRect(ctx, page, "__page__") ?: return null
+        return intArrayOf(r[2], r[3])
+    }
+
     private fun recordBoundsTree(ctx: Context, page: String, root: android.view.View) {
         try {
+            if (root.width > 0 && root.height > 0) recordBounds(ctx, page, "__page__", 0, 0, root.width, root.height)
             val rootLoc = IntArray(2)
             root.getLocationOnScreen(rootLoc)
             fun walk(v: android.view.View) {

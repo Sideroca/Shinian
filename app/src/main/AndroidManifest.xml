@@ -123,7 +123,10 @@
             android:name=".infinity.InfinityProtoActivity"
             android:exported="false" />
 
-        <!-- UI 自由化第一阶段：首页试点编辑器 -->
+        <!-- UI 自由化第一阶段：自定义主题入口 + 编辑器 -->
+        <activity
+            android:name=".ui.UiCustomHomeActivity"
+            android:exported="false" />
         <activity
             android:name=".ui.UiEditorActivity"
             android:exported="false" />

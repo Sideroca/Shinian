@@ -187,7 +187,8 @@ class UiEditorActivity : AppCompatActivity() {
             items.add(UiControlHotspotView.Item(d.controlId, "${d.shortCode} ${d.displayName}", r))
         }
         val hotspot = UiControlHotspotView(this)
-        hotspot.setData(bmp, items, selectedId)
+        val ps = UiControlRuntime.pageSize(this, currentPage)
+        hotspot.setData(bmp, items, selectedId, ps?.getOrNull(0) ?: 0, ps?.getOrNull(1) ?: 0)
         hotspot.onSelect = { id ->
             if (id != selectedId) {
                 selectedId = id
@@ -312,7 +313,43 @@ class UiEditorActivity : AppCompatActivity() {
         b.addView(row, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10f) })
-        b.addView(hintText("把 catalog_*.json 给 AI；让它输出 pack.json（overrides 里按 controlId 写外观/命中/布局），再从这里导入。图片可先用 B 路线的 zip 一起给。"))
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(action("查看数据包说明") { showGuideDialog() }, weight())
+        row2.addView(action("导出说明 .md") {
+            try {
+                val dir = File(filesDir, "ui_packs").apply { mkdirs() }
+                val f = File(dir, "ui_pack_guide.md")
+                f.writeText(UiPackGuide.text(this, currentPage))
+                saveViaPicker(f, "text/markdown", "ui_pack_guide.md")
+            } catch (t: Throwable) { toast("导出失败：${t.message}") }
+        }, weight())
+        b.addView(row2)
+        b.addView(hintText("把 catalog_*.json + 指南给 AI；让它输出 pack.json（overrides 里按 controlId 写外观/命中/布局），再从这里导入。图片可先用 B 路线的 zip 一起给。"))
+    }
+
+    private fun showGuideDialog() {
+        val text = UiPackGuide.text(this, currentPage)
+        val tv = TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
+            setTextIsSelectable(true)
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        val scroll = ScrollView(this).apply { addView(tv) }
+        AlertDialog.Builder(this)
+            .setTitle("UI 数据包说明 · $currentPage")
+            .setView(scroll)
+            .setPositiveButton("关闭", null)
+            .setNeutralButton("导出 .md") { _, _ ->
+                try {
+                    val f = File(File(filesDir, "ui_packs").apply { mkdirs() }, "ui_pack_guide.md")
+                    f.writeText(text)
+                    saveViaPicker(f, "text/markdown", "ui_pack_guide.md")
+                } catch (_: Throwable) {}
+            }
+            .show()
     }
 
     private fun addSelectedControlEditor(b: LinearLayout, d: UiControlDescriptor) {

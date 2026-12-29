@@ -40,11 +40,15 @@ class UiControlHotspotView(context: Context) : View(context) {
     }
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    fun setData(bmp: Bitmap?, list: List<Item>, selected: String?) {
+    /** pageW/pageH 是记录控件 bounds 时的页面根尺寸（真实 px）；截图可能缩放，热点按这个比例映射。 */
+    fun setData(bmp: Bitmap?, list: List<Item>, selected: String?, pageW: Int = 0, pageH: Int = 0) {
         bitmap = bmp
         items = list
         selectedId = selected
-        if (bmp != null) {
+        if (pageW > 0 && pageH > 0) {
+            contentW = pageW.toFloat()
+            contentH = pageH.toFloat()
+        } else if (bmp != null) {
             contentW = bmp.width.toFloat().coerceAtLeast(1f)
             contentH = bmp.height.toFloat().coerceAtLeast(1f)
         } else {
@@ -62,14 +66,16 @@ class UiControlHotspotView(context: Context) : View(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val ratio = if (contentH > 0) contentW / contentH else 1f
-        val h = (w / ratio.coerceIn(0.35f, 2.6f)).toInt().coerceAtMost((360f * resources.displayMetrics.density).toInt())
-        setMeasuredDimension(w, h.coerceAtLeast((120f * resources.displayMetrics.density).toInt()))
+        // 长设置页允许更高的预览；用户可用编辑器整体滚动查看热点
+        val h = (w / ratio.coerceIn(0.3f, 2.6f)).toInt().coerceAtMost((520f * resources.displayMetrics.density).toInt())
+        setMeasuredDimension(w, h.coerceAtLeast((150f * resources.displayMetrics.density).toInt()))
     }
 
     private fun imageRect(): RectF {
-        val bw = bitmap?.width?.toFloat() ?: contentW
-        val bh = bitmap?.height?.toFloat() ?: contentH
-        val k = minOf(width / bw.coerceAtLeast(1f), height / bh.coerceAtLeast(1f))
+        // 底图和坐标共用页面本地宽高；截图按页面比例铺到 stage 内
+        val bw = contentW.coerceAtLeast(1f)
+        val bh = contentH.coerceAtLeast(1f)
+        val k = minOf(width / bw, height / bh)
         val dw = bw * k
         val dh = bh * k
         val l = (width - dw) / 2f
@@ -85,8 +91,8 @@ class UiControlHotspotView(context: Context) : View(context) {
         if (bmp != null) {
             canvas.drawBitmap(bmp, null, stage, bmpPaint)
         }
-        val scaleX = stage.width() / (if (bmp != null) bmp.width.toFloat() else contentW)
-        val scaleY = stage.height() / (if (bmp != null) bmp.height.toFloat() else contentH)
+        val scaleX = stage.width() / contentW
+        val scaleY = stage.height() / contentH
         for (it in items) {
             if (it.bounds.size < 4) continue
             val r = RectF(

@@ -302,17 +302,8 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("自定义外观 · 光标 / 音效 / 黑洞配色 / 卡片翻转", R.attr.cInk) {
             startActivity(Intent(this, CustomStyleActivity::class.java))
         })
-        body.addView(entry("UI 自由化 · 逐控件编辑（实时预览）", R.attr.cAccent) {
-            startActivity(Intent(this, com.sideroca.shinian.ui.UiEditorActivity::class.java).putExtra("mode", "edit"))
-        })
-        body.addView(entry("UI 自由化 · A 模板图批量", R.attr.cAccent) {
-            startActivity(Intent(this, com.sideroca.shinian.ui.UiEditorActivity::class.java).putExtra("mode", "template"))
-        })
-        body.addView(entry("UI 自由化 · B 包导入导出（ZIP/JSON）", R.attr.cAccent) {
-            startActivity(Intent(this, com.sideroca.shinian.ui.UiEditorActivity::class.java).putExtra("mode", "pack"))
-        })
-        body.addView(entry("UI 自由化 · C AI 控件目录", R.attr.cAccent) {
-            startActivity(Intent(this, com.sideroca.shinian.ui.UiEditorActivity::class.java).putExtra("mode", "ai"))
+        body.addView(entry("自定义主题", R.attr.cAccent) {
+            startActivity(Intent(this, com.sideroca.shinian.ui.UiCustomHomeActivity::class.java))
         })
         body.addView(fontEntry())
         body.addView(sizeEntry())

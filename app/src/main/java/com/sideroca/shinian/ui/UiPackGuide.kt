@@ -1,0 +1,69 @@
+package com.sideroca.shinian.ui
+
+import android.content.Context
+
+/** 内置「UI 数据包说明」：设置项/编辑器里可以展示、也可导出给 AI 助手照着写参数。 */
+object UiPackGuide {
+    fun text(ctx: Context, page: String): String {
+        val controls = UiControlRuntime.descriptors(ctx, page)
+        val sb = StringBuilder()
+        sb.appendLine("拾念 · 自定义主题 / UI 数据包说明")
+        sb.appendLine("适用于页面：$page")
+        sb.appendLine()
+        sb.appendLine("一、你可以给 AI 助手什么")
+        sb.appendLine("1) 在 C 入口导出 catalog_${page}.json（控件 id / 中文名 / 短码 / 默认动作 + packSchema）")
+        sb.appendLine("2) 或直接把下面的数据包格式发给 AI 助手")
+        sb.appendLine("3) AI 输出纯 JSON 即可导入；图片另走 B 入口的 zip（manifest.json + images/）")
+        sb.appendLine()
+        sb.appendLine("二、pack.json 格式（导入后立即生效，不用重新打包）")
+        sb.appendLine("""{
+  "formatVersion": 1,
+  "name": "我的主题",
+  "baseThemeId": "",
+  "overrides": {
+    "home.search": {
+      "controlId": "home.search",
+      "removed": false,
+      "hidden": false,
+      "actionId": "",
+      "zIndex": 0,
+      "visual": {
+        "normalImage": "", "pressedImage": "", "selectedImage": "", "disabledImage": "",
+        "fit": "FIT_CENTER", "alpha": 1.0,
+        "scaleX": 1.0, "scaleY": 1.0, "rotationDeg": 0.0,
+        "offsetX": 0.0, "offsetY": 0.0,
+        "tintColor": "", "fillColor": "", "visible": true, "effectJson": ""
+      },
+      "hit": {
+        "kind": "RECT", "x": 0, "y": 0, "width": 0, "height": 0,
+        "rotationDeg": 0, "enabled": true, "points": []
+      }
+    }
+  }
+}""")
+        sb.appendLine()
+        sb.appendLine("三、字段说明")
+        sb.appendLine("- controlId：下面列出的稳定 id；override 的 key 也用 controlId")
+        sb.appendLine("- visual.fit：FIT_CENTER（不裁剪保持原形）/ STRETCH / TILE / NINE_PATCH")
+        sb.appendLine("- visual.fillColor / tintColor：颜色可写 #RRGGBB 或 #AARRGGBB")
+        sb.appendLine("- hit：真实命中区，独立于外观；width/height 为 0 时沿用原控件尺寸；kind 可选 RECT/OVAL/POLYGON/NONE")
+        sb.appendLine("- hit.points：POLYGON 时用归一化点数组 [[x,y],...]，例如 [[0.5,0],[1,1],[0,1]]")
+        sb.appendLine("- removed=true 等于拆掉这个控件（不画、不命中、不占位）；hidden=true 仅隐藏")
+        sb.appendLine("- actionId：可重绑已有动作；空字符串表示沿用默认动作")
+        sb.appendLine()
+        sb.appendLine("四、图片/模板")
+        sb.appendLine("- A 模板图：短码条在上方，透明内容区放图；导入只切内容区，不裁剪、不强制形状；空白格跳过")
+        sb.appendLine("- B 包：zip 内 manifest.json + images/ 下图片；图片字段用相对路径 images/xxx.png")
+        sb.appendLine("- 任意透明 PNG 都可以当按钮，不会自动套取景框")
+        sb.appendLine()
+        sb.appendLine("五、当前页面的控件（controlId · 短码 · 名称 · 类型）")
+        for (d in controls) {
+            sb.appendLine("${d.controlId}  ${d.shortCode}  ${d.displayName}  ${d.kind}")
+        }
+        sb.appendLine()
+        sb.appendLine("六、安全说明")
+        sb.appendLine("- pack.json 只改数据（图片/布局/命中/已有动作绑定），不执行任意代码；")
+        sb.appendLine("- 拆掉控件不会删除 Kotlin 功能；重置/撤销可恢复。")
+        return sb.toString()
+    }
+}
