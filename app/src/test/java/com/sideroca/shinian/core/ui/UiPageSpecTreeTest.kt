@@ -125,4 +125,92 @@ class UiPageSpecTreeTest {
         assertNull(UiPageSpecTree.deleteTab(single, 0))
         assertNull(UiPageSpecTree.deleteTab(tabs, 9))
     }
+
+    private fun nestedRoot(): UiNode.Column = UiNode.Column(
+        id = "root",
+        children = listOf(
+            UiNode.Text(id = "top", text = "top"),
+            UiNode.Column(
+                id = "outerCol",
+                children = listOf(
+                    UiNode.Text(id = "oc0", text = "oc0"),
+                    UiNode.Tabs(
+                        id = "outerTabs",
+                        tabs = listOf(
+                            UiTabSpec(
+                                id = "a", label = "A",
+                                children = listOf(
+                                    UiNode.Text(id = "a0", text = "a0"),
+                                    UiNode.Column(
+                                        id = "aCol",
+                                        children = listOf(
+                                            UiNode.Text(id = "a1", text = "a1"),
+                                            UiNode.Tabs(
+                                                id = "innerTabs",
+                                                tabs = listOf(
+                                                    UiTabSpec(id = "x", label = "X", children = listOf(UiNode.Text(id = "x0", text = "x0"))),
+                                                    UiTabSpec(id = "y", label = "Y", children = listOf(UiNode.Text(id = "y0", text = "y0")))
+                                                )
+                                            )
+                                        )
+                                    )
+                                )
+                            ),
+                            UiTabSpec(id = "b", label = "B", children = listOf(UiNode.Text(id = "b0", text = "b0")))
+                        )
+                    )
+                )
+            )
+        )
+    )
+
+    @Test
+    fun nestedTabsPathsDeepEditAndTabOperations() {
+        val root = nestedRoot()
+        val outerTabs = listOf(1, 1)
+        val innerTabs = listOf(1, 1, -1, 1, 1)
+        val y0 = innerTabs + listOf(-2, 0)
+
+        assertEquals("y0", (UiPageSpecTree.nodeAtPath(root, y0) as UiNode.Text).id)
+        assertEquals("x0", (UiPageSpecTree.nodeAtPath(root, innerTabs + listOf(-1, 0)) as UiNode.Text).id)
+
+        val updated = UiPageSpecTree.updateAtPath(root, y0) { (it as UiNode.Text).copy(text = "改y0") }!!
+        assertEquals("改y0", (UiPageSpecTree.nodeAtPath(updated, y0) as UiNode.Text).text)
+        assertEquals("x0", (UiPageSpecTree.nodeAtPath(updated, innerTabs + listOf(-1, 0)) as UiNode.Text).id)
+
+        // 外层标签页 A 内顶层节点重排：a0 与 aCol 交换
+        val a0 = listOf(1, 1, -1, 0)
+        val aCol = listOf(1, 1, -1, 1)
+        val moved = UiPageSpecTree.moveAtPath(root, a0, 1)!!
+        assertEquals("aCol", (UiPageSpecTree.nodeAtPath(moved, a0) as UiNode.Column).id)
+        assertEquals("a0", (UiPageSpecTree.nodeAtPath(moved, aCol) as UiNode.Text).id)
+        assertNull(UiPageSpecTree.moveAtPath(root, a0, -1))
+
+        // 删除与在标签页 children 中插入
+        val removed = UiPageSpecTree.removeAtPath(root, a0)!!
+        assertEquals(1, UiPageSpecTree.childrenAt(removed, listOf(1, 1, -1))!!.size)
+        val inserted = UiPageSpecTree.insertAtPath(root, listOf(1, 1, -1), 0, UiNode.Text(id = "new0", text = "新"))!!
+        assertEquals("new0", (UiPageSpecTree.nodeAtPath(inserted, listOf(1, 1, -1, 0)) as UiNode.Text).id)
+        assertEquals("new0", (UiPageSpecTree.childrenAt(inserted, listOf(1, 1, -1))!!.first() as UiNode.Text).id)
+
+        // 内层 Tabs 标签页改名/新增/移动/删除（至少保留 1 个）
+        val renamed = UiPageSpecTree.renameTabAt(root, innerTabs, 1, "Y2")!!
+        assertEquals("Y2", (UiPageSpecTree.nodeAtPath(renamed, innerTabs) as UiNode.Tabs).tabs[1].label)
+        val added = UiPageSpecTree.addTabAt(root, innerTabs, UiTabSpec(id = "z", label = "Z"))!!
+        assertEquals(listOf("x", "y", "z"), (UiPageSpecTree.nodeAtPath(added, innerTabs) as UiNode.Tabs).tabs.map { it.id })
+        val tabMoved = UiPageSpecTree.moveTabAt(added, innerTabs, 1, -1)!!
+        assertEquals(listOf("y", "x", "z"), (UiPageSpecTree.nodeAtPath(tabMoved, innerTabs) as UiNode.Tabs).tabs.map { it.id })
+        val tabDeleted = UiPageSpecTree.deleteTabAt(root, innerTabs, 0)!!
+        assertEquals(listOf("y"), (UiPageSpecTree.nodeAtPath(tabDeleted, innerTabs) as UiNode.Tabs).tabs.map { it.id })
+        assertNull(UiPageSpecTree.deleteTabAt(tabDeleted, innerTabs, 0)) // 至少保留 1 个
+        val rootTabDeleted = UiPageSpecTree.deleteTabAt(root, outerTabs, 0)!!
+        assertEquals("b", (UiPageSpecTree.nodeAtPath(rootTabDeleted, outerTabs) as UiNode.Tabs).tabs.single().id)
+
+        // 非法路径：非 Tabs 后接负段 / 越界 / 非节点段
+        assertNull(UiPageSpecTree.nodeAtPath(root, listOf(0, -1)))
+        assertNull(UiPageSpecTree.updateAtPath(root, listOf(0, -1), { it }))
+        assertNull(UiPageSpecTree.nodeAtPath(root, listOf(99)))
+        assertNull(UiPageSpecTree.removeAtPath(root, listOf(1, 1, -1)))
+        assertNull(UiPageSpecTree.renameTabAt(root, listOf(0), 0, "no"))
+    }
 }

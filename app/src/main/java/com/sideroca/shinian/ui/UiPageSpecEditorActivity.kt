@@ -239,7 +239,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             }
         })
         treeHost.addView(row)
-        if (node is UiNode.Tabs && path.size == 1 && path[0] == 0) {
+        if (node is UiNode.Tabs) {
             renderTabsChildren(node, path, depth)
             return
         }
@@ -279,20 +279,20 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
                     val label = raw.trim()
                     if (label.isBlank()) {
                         toast("标签页名称不能为空")
-                    } else if (updateTabsRoot { UiPageSpecTree.renameTab(it, tabIndex, label) }) {
+                    } else if (updateTabsAt(tabsPath) { UiPageSpecTree.renameTab(it, tabIndex, label) }) {
                         rebuild()
                     }
                 }
             })
             row.addView(small("↑") {
-                if (tabIndex > 0 && updateTabsRoot { UiPageSpecTree.moveTab(it, tabIndex, -1) }) {
+                if (tabIndex > 0 && updateTabsAt(tabsPath) { UiPageSpecTree.moveTab(it, tabIndex, -1) }) {
                     clearTabCollapseStates()
                     rebuild()
                 }
             })
             row.addView(small("↓") {
                 if (tabIndex in 0 until tabsNode.tabs.size - 1 &&
-                    updateTabsRoot { UiPageSpecTree.moveTab(it, tabIndex, 1) }
+                    updateTabsAt(tabsPath) { UiPageSpecTree.moveTab(it, tabIndex, 1) }
                 ) {
                     clearTabCollapseStates()
                     rebuild()
@@ -307,7 +307,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
                         message = "标签页「${tab.label.ifBlank { tab.id }}」含 ${tab.children.size} 项",
                         confirmLabel = "删除", danger = true
                     ) {
-                        if (updateTabsRoot { UiPageSpecTree.deleteTab(it, tabIndex) }) {
+                        if (updateTabsAt(tabsPath) { UiPageSpecTree.deleteTab(it, tabIndex) }) {
                             clearTabCollapseStates()
                             rebuild()
                         } else {
@@ -318,7 +318,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             })
             treeHost.addView(row)
             if (tabExpanded && tab.children.isNotEmpty()) {
-                renderLevel(tab.children, tabsPath + tabIndex, depth + 2)
+                renderLevel(tab.children, tabsPath + (-(tabIndex + 1)), depth + 2)
             }
         }
         val addRow = LinearLayout(this).apply {
@@ -327,7 +327,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         }
         addRow.addView(small("＋ 新建标签页") {
             val tab = nextNewTab(tabsNode)
-            if (updateTabsRoot { UiPageSpecTree.addTab(it, tab) }) {
+            if (updateTabsAt(tabsPath) { UiPageSpecTree.addTab(it, tab) }) {
                 clearTabCollapseStates()
                 rebuild()
             }
@@ -335,10 +335,15 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         treeHost.addView(addRow)
     }
 
-    private fun updateTabsRoot(transform: (UiNode.Tabs) -> UiNode.Tabs?): Boolean {
-        val root = spec.root as? UiNode.Tabs ?: return false
-        val next = transform(root) ?: return false
-        spec = spec.copy(root = next)
+    private fun toTreePath(path: List<Int>): List<Int> =
+        if (spec.root is UiNode.Tabs && path.isNotEmpty() && path[0] == 0) path.drop(1) else path
+
+    private fun updateTabsAt(tabsPath: List<Int>, transform: (UiNode.Tabs) -> UiNode.Tabs?): Boolean {
+        val tp = toTreePath(tabsPath)
+        val tabs = UiPageSpecTree.nodeAtPath(spec.root, tp) as? UiNode.Tabs ?: return false
+        val next = transform(tabs) ?: return false
+        val nextRoot = UiPageSpecTree.updateAtPath(spec.root, tp) { next } ?: return false
+        spec = spec.copy(root = nextRoot)
         return true
     }
 
@@ -386,97 +391,47 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
 
     private fun nodeAtPath(path: List<Int>): UiNode? {
         if (path.isEmpty()) return spec.root
-        val root = spec.root
-        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
-            return UiPageSpecTree.nodeAtTab(root, path[1], path.drop(2))
-        }
-        val first = rootChildren().getOrNull(path[0]) ?: return null
-        if (path.size == 1) return first
-        return UiPageSpecTree.nodeAt(first, path.drop(1))
+        return UiPageSpecTree.nodeAtPath(spec.root, toTreePath(path))
     }
 
     private fun siblingCount(path: List<Int>): Int {
-        val root = spec.root
-        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
-            val tabIndex = path[1]
-            if (path.size == 3) return UiPageSpecTree.tabChildren(root, tabIndex)?.size ?: 0
-            val parent = UiPageSpecTree.nodeAtTab(root, tabIndex, path.drop(2).dropLast(1)) ?: return 0
-            return UiPageSpecTree.children(parent)?.size ?: 0
-        }
         if (path.size <= 1) return rootChildren().size
-        val parent = nodeAtPath(path.dropLast(1)) ?: return 0
-        return UiPageSpecTree.children(parent)?.size ?: 0
+        val parentPath = toTreePath(path.dropLast(1))
+        return UiPageSpecTree.childrenAt(spec.root, parentPath)?.size ?: 0
     }
 
     private fun updatePath(path: List<Int>, transform: (UiNode) -> UiNode): Boolean {
         if (path.isEmpty()) return false
-        val root = spec.root
-        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
-            val next = UiPageSpecTree.updateTabNode(root, path[1], path.drop(2), transform) ?: return false
+        val tp = toTreePath(path)
+        if (tp.isEmpty()) {
+            val next = transform(spec.root)
             spec = spec.copy(root = next)
             return true
         }
-        if (root is UiNode.Column) {
-            val next = UiPageSpecTree.updateAt(root, path, transform) ?: return false
-            spec = spec.copy(root = next)
-            return true
-        }
-        if (path.size != 1) return false
-        val list = rootChildren().toMutableList()
-        val idx = path[0]
-        if (idx !in list.indices) return false
-        list[idx] = transform(list[idx])
-        setRootChildren(list)
+        val next = UiPageSpecTree.updateAtPath(spec.root, tp, transform) ?: return false
+        spec = spec.copy(root = next)
         return true
     }
 
     private fun movePath(path: List<Int>, delta: Int): Boolean {
         if (path.isEmpty()) return false
-        val root = spec.root
-        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
-            val childPath = path.drop(2)
-            val next = UiPageSpecTree.moveTabChild(
-                root, path[1], childPath.dropLast(1), childPath.last(), delta
-            ) ?: return false
-            spec = spec.copy(root = next)
-            return true
-        }
-        if (root is UiNode.Column) {
-            val next = UiPageSpecTree.moveChild(root, path.dropLast(1), path.last(), delta) ?: return false
-            spec = spec.copy(root = next)
-            return true
-        }
-        if (path.size != 1) return false
-        val list = rootChildren().toMutableList()
-        val idx = path[0]
-        val to = idx + delta
-        if (idx !in list.indices || to !in list.indices) return false
-        val t = list[idx]; list[idx] = list[to]; list[to] = t
-        setRootChildren(list)
+        val tp = toTreePath(path)
+        if (tp.isEmpty()) return false
+        val next = UiPageSpecTree.moveAtPath(spec.root, tp, delta) ?: return false
+        spec = spec.copy(root = next)
         return true
     }
 
     private fun deletePath(path: List<Int>): Boolean {
         if (path.isEmpty()) return false
-        val root = spec.root
-        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
-            val childPath = path.drop(2)
-            val next = UiPageSpecTree.removeTabChild(
-                root, path[1], childPath.dropLast(1), childPath.last()
-            ) ?: return false
-            spec = spec.copy(root = next)
+        val tp = toTreePath(path)
+        if (tp.isEmpty()) {
+            // 根 Tabs 节点（伪路径 [0]）删除：保留旧行为，落成空 Column
+            spec = spec.copy(root = UiNode.Column(children = emptyList()))
             return true
         }
-        if (root is UiNode.Column) {
-            val next = UiPageSpecTree.removeChild(root, path.dropLast(1), path.last()) ?: return false
-            spec = spec.copy(root = next)
-            return true
-        }
-        if (path.size != 1) return false
-        val list = rootChildren().toMutableList()
-        if (path[0] !in list.indices) return false
-        list.removeAt(path[0])
-        setRootChildren(list)
+        val next = UiPageSpecTree.removeAtPath(spec.root, tp) ?: return false
+        spec = spec.copy(root = next)
         return true
     }
 
