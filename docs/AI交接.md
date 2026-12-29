@@ -1,7 +1,7 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-29 B57）
+# 拾念 · AI 交接（当前状态 / 2026-12-29 B58）
 
-> 仓库 `/workspace/Shinian`；**B57 / 2.6.20，versionCode 222**；HEAD `67322f5`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B57.apk`（27,420,110 bytes，MD5 `2c44e0b6d87006501897582bd29573b4`，versionCode 222 / 2.6.20-B57）。
+> 仓库 `/workspace/Shinian`；**B58 / 2.6.21，versionCode 223**；HEAD `c0eeea4`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B58.apk`（28,095,449 bytes，MD5 `b2a1ebe4d00d73062275a692cbafde76`，versionCode 223 / 2.6.21-B58）。
 > **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
 > `http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 > （RikkaHub 8080 的 `/api/files/path/...`，不受 20MiB 上传限制；前提是 8080 Web 服务开启、工作区 uuid 不变）。
@@ -67,6 +67,7 @@
 - **B55**：首页封面视频声音持久化、首帧缩略图缓存与占位、拖动卡片实时 ghost 视频、缩短入场动画；面板顺序 A+/-、图/视频/音频相邻；点空白行落该行最左；选区条去掉燃烧、间距 6dp；面积范围（后 B57 改 1-400%）；旧手写页面/搜索/默认光标调整等。
 - **B56**：选区时底部操作面板不再隐藏（可与选区条同时用）；火把/自定义光标接入新编辑器；删字即焚（onTextDeleteFx）；字色卡重做；首页缩略图；空行插入媒体先做定位/宽度；搜索框文字居中。
 - **B57**：`BurnOverlayView` onDraw 移除自身崩溃（改 post）；面积滑条 1%–400%；空行插入媒体按行高+行剩余宽等比缩小；旋转媒体按旋转 AABB 避让与命中；清理旧编辑器死代码/旧测试（APK 体积略降）。
+- **B58**：删字燃烧坐标加 View padding 且按字形左边缘起笔；恢复燃烧音效（删字/媒体/选区燃烧 + onResume warmUp）；新媒体插入优先按文件原先像素尺寸（`MediaNaturalSize`：图片 BitmapFactory 边界、视频元数据+朝向），空间不够才等比缩小，不再用固定 55%/260dp 默认面积；小视频声音热区不再吞掉全屏单击；全屏媒体再次强制隐藏状态栏；行内对象（音频/折叠/公式）仅点击字形盒内才触发，点右侧空白不再误切音频；音频条进度条可拖拽定位（预览后松手 seek）；新增 `AudioNoteService` 前台服务 + `FOREGROUND_SERVICE(_MEDIA_PLAYBACK)`/通知，音频播放时切后台/锁屏继续播放，暂停/停止/播完/删除自动收起；点击空白/媒体右侧多次才弹键盘修复（面板隐藏同步收抽屉、去掉每次点击强制 restartInput、showSoftInput 失败 70ms 重试）。
 
 ## 已知缺口 / 下一步优先（按用户口径）
 
