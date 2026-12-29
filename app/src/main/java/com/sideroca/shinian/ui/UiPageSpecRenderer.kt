@@ -198,18 +198,39 @@ class UiPageSpecRenderer(
 
     private fun renderStackish(children: List<UiNode>): View {
         val box = FrameLayout(ctx)
+        val anchored = ArrayList<Pair<View, Pair<Float?, Float?>>>()
         for (child in children) {
             val v = renderNode(child)
             val lp = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
             )
             if (child is UiNode.Styled) {
-                child.widthDp?.let { lp.width = dp(it) }
-                child.heightDp?.let { lp.height = dp(it) }
+                if (child.widthDp != null) lp.width = dp(child.widthDp)
+                else if (child.anchorX != null) lp.width = FrameLayout.LayoutParams.WRAP_CONTENT
+                if (child.heightDp != null) lp.height = dp(child.heightDp)
                 child.xDp?.let { lp.leftMargin = dp(it) }
                 child.yDp?.let { lp.topMargin = dp(it) }
+                if (child.anchorX != null || child.anchorY != null) {
+                    anchored.add(v to (child.anchorX to child.anchorY))
+                }
             }
             box.addView(v, lp)
+        }
+        if (anchored.isNotEmpty()) {
+            box.addOnLayoutChangeListener { parent, _, _, _, _, _, _, _, _ ->
+                for ((child, anchors) in anchored) {
+                    val lp = child.layoutParams as? FrameLayout.LayoutParams ?: continue
+                    val ax = anchors.first
+                    val ay = anchors.second
+                    val nl = if (ax != null) ((parent.width - child.width).coerceAtLeast(0) * ax.coerceIn(0f, 1f)).toInt() else lp.leftMargin
+                    val nt = if (ay != null) ((parent.height - child.height).coerceAtLeast(0) * ay.coerceIn(0f, 1f)).toInt() else lp.topMargin
+                    if (lp.leftMargin != nl || lp.topMargin != nt) {
+                        lp.leftMargin = nl
+                        lp.topMargin = nt
+                        child.layoutParams = lp
+                    }
+                }
+            }
         }
         return box
     }

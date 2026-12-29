@@ -267,7 +267,7 @@ class UiControlModelTest {
             elevationDp = 3f, paddingDp = 10f, paddingHorizontalDp = 12f,
             paddingVerticalDp = 8f, alpha = 0.92f, visible = true
         )
-        val node = UiNode.Styled("card1", style, weight = 1.5f, widthDp = 120f, heightDp = 60f, children = listOf(UiNode.Text("t", "测试", "body")))
+        val node = UiNode.Styled("card1", style, weight = 1.5f, widthDp = 120f, heightDp = 60f, anchorX = 0.5f, anchorY = 1f, children = listOf(UiNode.Text("t", "测试", "body")))
         val page = UiPageSpec("p", root = node)
         val copy = UiPageSpec.fromJson(page.toJson()).root as UiNode.Styled
         val s = copy.shapeStyle!!
@@ -280,6 +280,8 @@ class UiControlModelTest {
         assertEquals(1.5f, copy.weight)
         assertEquals(120f, copy.widthDp)
         assertEquals(60f, copy.heightDp)
+        assertEquals(0.5f, copy.anchorX)
+        assertEquals(1f, copy.anchorY)
         assertTrue(copy.children.size == 1)
         val scene = UiSceneBackend().render(page, UiRenderEnvironment(UiActionRegistry()))
         assertEquals("Styled", scene.type)

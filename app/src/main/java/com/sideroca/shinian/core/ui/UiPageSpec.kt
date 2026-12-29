@@ -113,6 +113,9 @@ sealed class UiNode {
         val heightDp: Float? = null,
         val xDp: Float? = null,
         val yDp: Float? = null,
+        /** 在 Stack/Free 父容器内按比例定位：0=左/上，0.5=居中，1=右/下 */
+        val anchorX: Float? = null,
+        val anchorY: Float? = null,
         val videoPath: String = "",
         val videoLoop: Boolean = true,
         val videoMuted: Boolean = true,
@@ -263,6 +266,8 @@ object UiPageCodec {
                 n.heightDp?.let { put("heightDp", it.toDouble()) }
                 n.xDp?.let { put("xDp", it.toDouble()) }
                 n.yDp?.let { put("yDp", it.toDouble()) }
+                n.anchorX?.let { put("anchorX", it.toDouble()) }
+                n.anchorY?.let { put("anchorY", it.toDouble()) }
                 if (n.videoPath.isNotBlank()) {
                     put("videoPath", n.videoPath)
                     put("videoLoop", n.videoLoop)
@@ -364,6 +369,8 @@ object UiPageCodec {
                 if (o.has("heightDp") && !o.isNull("heightDp")) o.optDouble("heightDp", 0.0).toFloat() else null,
                 if (o.has("xDp") && !o.isNull("xDp")) o.optDouble("xDp", 0.0).toFloat() else null,
                 if (o.has("yDp") && !o.isNull("yDp")) o.optDouble("yDp", 0.0).toFloat() else null,
+                if (o.has("anchorX") && !o.isNull("anchorX")) o.optDouble("anchorX", 0.0).toFloat() else null,
+                if (o.has("anchorY") && !o.isNull("anchorY")) o.optDouble("anchorY", 0.0).toFloat() else null,
                 o.optString("videoPath", ""),
                 o.optBoolean("videoLoop", true),
                 o.optBoolean("videoMuted", true),

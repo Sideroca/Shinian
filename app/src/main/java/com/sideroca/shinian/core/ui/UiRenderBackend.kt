@@ -59,6 +59,8 @@ class UiSceneBackend : UiRenderBackend<UiSceneNode> {
             n.heightDp?.let { attrs["heightDp"] = it.toString() }
             n.xDp?.let { attrs["xDp"] = it.toString() }
             n.yDp?.let { attrs["yDp"] = it.toString() }
+            n.anchorX?.let { attrs["anchorX"] = it.toString() }
+            n.anchorY?.let { attrs["anchorY"] = it.toString() }
             if (n.videoPath.isNotBlank()) attrs["videoPath"] = n.videoPath
             UiSceneNode("Styled", n.id, children = n.children.map(::map), attrs = attrs)
         }
