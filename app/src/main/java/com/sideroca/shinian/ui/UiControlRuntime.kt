@@ -290,7 +290,54 @@ object UiControlRuntime {
         return UiControlRegistry(desc, overrides)
     }
 
+    /** 自动发现页面里还没手工登记的「可点击文本/图标按钮」，给稳定自动 id 并登记。
+     *  只收 TextView/ImageView 类型的 clickable 控件，避免把整块容器/编辑器画布当按钮。 */
+    fun autoDiscover(ctx: Context, page: String, root: android.view.View) {
+        try {
+            if (UiControlTags.idOf(root) == null) {
+                val v = root
+                if (v.isClickable && (v is android.widget.TextView || v is android.widget.ImageView)) {
+                    var id: String? = null
+                    var name: String? = null
+                    if (v.id != android.view.View.NO_ID) {
+                        val rid = try { ctx.resources.getResourceEntryName(v.id) } catch (_: Throwable) { "" }
+                        if (rid.isNotBlank()) {
+                            id = "$page.auto.id.$rid"
+                            name = (v as? android.widget.TextView)?.text?.toString()?.take(24)?.ifBlank { rid } ?: rid
+                        }
+                    }
+                    if (id == null && v is android.widget.TextView) {
+                        val label = v.text?.toString()?.trim().orEmpty()
+                        if (label.isNotEmpty() && label.length <= 24) {
+                            val slug = label.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fff]"), "").take(28)
+                            if (slug.isNotBlank()) {
+                                id = "$page.auto.txt.$slug"
+                                name = label
+                            }
+                        }
+                    }
+                    if (id != null) {
+                        UiControlTags.tag(v, id)
+                        discoverControl(
+                            ctx, page,
+                            UiControlDescriptor(
+                                controlId = id,
+                                displayName = name ?: "",
+                                page = page
+                            )
+                        )
+                    }
+                }
+            }
+            if (root is android.view.ViewGroup) {
+                for (i in 0 until root.childCount) autoDiscover(ctx, page, root.getChildAt(i))
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     fun applyPage(ctx: Context, root: android.view.View, page: String) {
+        autoDiscover(ctx, page, root)
         UiControlApplier.apply(root, registry(ctx, page), ctx.filesDir)
     }
 }
