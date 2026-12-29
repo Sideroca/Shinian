@@ -5,10 +5,13 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import com.sideroca.shinian.editor.audio.AmbientAudioController
+import com.sideroca.shinian.ui.HomePageSpec
 import com.sideroca.shinian.ui.PageSpecDialogs
 import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.UiControlTags
 import com.sideroca.shinian.ui.UiHitOverlay
+import com.sideroca.shinian.ui.UiPageSpecRenderer
+import com.sideroca.shinian.ui.shinianUiThemeTokens
 import com.sideroca.shinian.core.ui.UiActionRegistry
 import com.sideroca.shinian.editor.audio.AmbientConfig
 import com.sideroca.shinian.editor.audio.AmbientAudioStore
@@ -345,6 +348,7 @@ class MainActivity : AppCompatActivity() {
         }.start()
         Logs.i("App", "拾念启动 v" + BuildConfig.VERSION_NAME + " · 笔记 " + Repo.allNotes().size + " 条")
         setContentView(R.layout.activity_main)
+        applyHomeChromePageSpec()
         findViewById<View>(android.R.id.content)?.post {
             try {
                 com.sideroca.shinian.ui.UiMotionPlayer.playEnter(
@@ -4251,6 +4255,55 @@ class MainActivity : AppCompatActivity() {
         }
         hideTempHole()
         canvasView.post { refreshCardVideos() }
+    }
+
+    // ===== 首页底部 search/fab chrome：PageSpec 切片（NativeSlot 保留原 View）=====
+    private fun applyHomeChromePageSpec() {
+        val bottom = findViewById<LinearLayout>(R.id.bottomBar) ?: return
+        val search = findViewById<TextView>(R.id.btnSearchBar) ?: return
+        val fab = findViewById<TextView>(R.id.fabAdd) ?: return
+        val searchLp = search.layoutParams
+        val fabLp = fab.layoutParams
+        val minPx = dp(45f)
+        search.minimumHeight = minPx
+        fab.minimumWidth = minPx
+        fab.minimumHeight = minPx
+        // 先把原 View 从 bottomBar 摘下（addView 不允许已有 parent），渲染失败则原样放回
+        bottom.removeAllViews()
+        try {
+            val spec = UiControlRuntime.loadPageSpec(this, HomePageSpec.PAGE_ID, HomePageSpec.default())
+            val slots = mapOf(
+                HomePageSpec.SLOT_SEARCH to search,
+                HomePageSpec.SLOT_FAB to fab
+            )
+            val renderer = UiPageSpecRenderer(
+                this, uiActions,
+                theme = shinianUiThemeTokens(),
+                slotProvider = { id, _ -> slots[id] },
+                controlTag = { v, id -> UiControlTags.tag(v, id) },
+                controlDiscovered = { id, label ->
+                    try {
+                        UiControlRuntime.discoverControl(
+                            this, UiControlRuntime.HOME_PAGE,
+                            com.sideroca.shinian.core.ui.UiControlDescriptor(
+                                controlId = id, displayName = label, page = UiControlRuntime.HOME_PAGE
+                            )
+                        )
+                    } catch (_: Throwable) {}
+                }
+            )
+            val rendered = renderer.render(spec)
+            bottom.addView(rendered, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        } catch (t: Throwable) {
+            Logs.e("MainActivity", t, "首页底部栏 PageSpec 渲染失败，回退原布局")
+            listOf(search, fab).forEach { v -> (v.parent as? ViewGroup)?.removeView(v) }
+            bottom.removeAllViews()
+            try { bottom.addView(search, searchLp) } catch (_: Throwable) {}
+            try { bottom.addView(fab, fabLp) } catch (_: Throwable) {}
+        }
     }
 
     // ===== 首页内搜索（不切页）=====
