@@ -35,7 +35,19 @@ object ArticleLayout {
 
         val mediaRects = pageMedia.map {
             val pl = it.placement
-            MediaRect(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+            if (pl.rotationDeg == 0f) {
+                MediaRect(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+            } else {
+                // 媒体旋转后文字要按旋转后的实际外接矩形避让（90° 时宽高互换）
+                val rad = Math.toRadians(pl.rotationDeg.toDouble())
+                val c = kotlin.math.abs(kotlin.math.cos(rad)).toFloat()
+                val s = kotlin.math.abs(kotlin.math.sin(rad)).toFloat()
+                val cx = pl.x + pl.width / 2f
+                val cy = pl.y + pl.height / 2f
+                val halfW = (c * pl.width + s * pl.height) / 2f
+                val halfH = (s * pl.width + c * pl.height) / 2f
+                MediaRect(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+            }
         }
         val regions = TextRegions.compute(
             media = mediaRects,

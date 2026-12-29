@@ -138,6 +138,28 @@ class BugfixRegressionTest {
     }
 
     @Test
+    fun rotatedMediaUsesRotatedBoundsForTextAvoidance() {
+        val b = BlockId("t")
+        val m = BlockId("m")
+        val main = StreamId("main")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(
+                b to TextBlock(b, "hello"),
+                m to MediaBlock(m, MediaKind.VIDEO)
+            ),
+            logicalOrder = listOf(b, m),
+            streams = listOf(TextStream(main, 0, StreamAnchor(299f, 50f), listOf(b))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 40f, 100f, 40f, rotationDeg = 90f))
+        )
+        val cfg = StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f)
+        val page = ArticleLayout.layout(article, 0, cfg, M())
+        val region = page.stream(main)!!.region
+        // 90° 旋转后视觉宽 40（x=130..170），加上 5 pad，右区从 175 开始（未旋转时是 205）
+        assertEquals(175f, region.x0, 0.01f)
+    }
+
+    @Test
     fun deletePageRemovesItsContentAndRenumbersFollowingPages() {
         val s = EditorSession(com.sideroca.shinian.core.layout.ArticleBuilder.singleStream("a", "p0"))
         s.newPage()

@@ -257,9 +257,20 @@ class PageLayoutResult(
         // 先命中后绘制（视觉上在最上层）的媒体，重叠时点击/长按符合直觉。
         for (m in media.asReversed()) {
             val pl = m.placement
-            if (x >= pl.x - 0.01f && x <= pl.x + pl.width + 0.01f &&
-                y >= pl.y - 0.01f && y <= pl.y + pl.height + 0.01f
-            ) {
+            val hit = if (pl.rotationDeg == 0f) {
+                x >= pl.x - 0.01f && x <= pl.x + pl.width + 0.01f &&
+                    y >= pl.y - 0.01f && y <= pl.y + pl.height + 0.01f
+            } else {
+                val rad = Math.toRadians(-pl.rotationDeg.toDouble())
+                val c = kotlin.math.cos(rad).toFloat()
+                val s = kotlin.math.sin(rad).toFloat()
+                val dx = x - (pl.x + pl.width / 2f)
+                val dy = y - (pl.y + pl.height / 2f)
+                val lx = dx * c - dy * s
+                val ly = dx * s + dy * c
+                kotlin.math.abs(lx) <= pl.width / 2f + 0.01f && kotlin.math.abs(ly) <= pl.height / 2f + 0.01f
+            }
+            if (hit) {
                 return PageHit.Media(m.blockId, pl, x < pl.x + pl.width / 2f)
             }
         }
