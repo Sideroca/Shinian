@@ -101,6 +101,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var pageIndicator: TextView? = null
     private var bookPageBadge: TextView? = null
     private var panelController: EditorPanelController? = null
+    private val uiPageActions = com.sideroca.shinian.core.ui.UiActionRegistry()
     private var selectionBar: View? = null
     private var selectionLinkChip: TextView? = null
     private var selectionSearchChip: TextView? = null
@@ -1023,8 +1024,22 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         setContentView(outer)
         try {
             UiControlRuntime.migrateLegacySkinIfNeeded(this)
+            uiPageActions.register("note.appearance") { showWallpaperMenu(this@FinalEditActivity); true }
+            uiPageActions.register("note.canvas") {
+                flushSave()
+                startActivity(Intent(this@FinalEditActivity, com.sideroca.shinian.editor.scene.FinalSceneActivity::class.java).putExtra("focusId", noteId))
+                true
+            }
+            uiPageActions.register("note.undo") {
+                if (editor.undo()) updateUndoButtons()
+                true
+            }
+            uiPageActions.register("note.redo") {
+                if (editor.redo()) updateUndoButtons()
+                true
+            }
             UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE)
-            UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE, UiActionRegistry())
+            UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE, uiPageActions)
             applyNotePaperSurfaceFromRuntime()
         } catch (_: Throwable) {}
         try {
