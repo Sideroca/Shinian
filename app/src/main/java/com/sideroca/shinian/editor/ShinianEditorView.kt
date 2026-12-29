@@ -584,12 +584,19 @@ class ShinianEditorView @JvmOverloads constructor(
                 }
                 if (blankLine != null) {
                     val line = blankLine
-                    val x = geo.x.coerceIn(0f, (cw - minW).coerceAtLeast(0f))
-                    val avail = (minOf(cw, line.x1) - x).coerceAtLeast(0f)
-                    if (avail >= minW) {
-                        val nw = minOf(safeW, avail)
-                        val nh = safeH * (nw / safeW)
-                        return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), nw, nh)
+                    val x = geo.x.coerceIn(0f, cw.coerceAtLeast(1f))
+                    val availW = (minOf(cw, line.x1) - x).coerceAtLeast(0f)
+                    if (availW > 0.5f) {
+                        // 空行内插入：同时受“该行剩余宽度”和“该行行高”限制，缩到能塞进这一行为止
+                        val scaleW = availW / safeW
+                        val scaleH = line.height.coerceAtLeast(1f) / safeH
+                        val scale = minOf(1f, scaleW, scaleH).coerceAtLeast(0.01f)
+                        return MediaInsertPlacement(
+                            x,
+                            geo.top.coerceAtLeast(0f),
+                            (safeW * scale).coerceAtLeast(1f),
+                            (safeH * scale).coerceAtLeast(1f)
+                        )
                     }
                     return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), safeW, safeH)
                 }

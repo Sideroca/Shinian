@@ -40,7 +40,6 @@ object SettingsSearchIndex {
         SettingsSearchEntry("发光实验室", "实验", "发光 实验室 正文效果 glow", activityClass = GlowLabActivity::class.java),
         SettingsSearchEntry("可读性实验室", "实验", "可读性 壁纸文字 自适应 readability", activityClass = ReadabilityLabActivity::class.java),
         SettingsSearchEntry("试验田 · 物理实验", "实验", "试验田 物理 实验", activityClass = ExperimentActivity::class.java),
-        SettingsSearchEntry("无限画布 · Flow 块实验", "实验", "无限画布 画布 Flow 块实验", activityClass = InfiniteCanvasActivity::class.java),
 
         // 自定义外观子页内的重点设置（打开页面后自动滚动高亮匹配项）
         SettingsSearchEntry("卡片翻转 / 翻面", "自定义外观", "卡片翻转 翻面 3D 翻转 惯性", activityClass = CustomStyleActivity::class.java),

@@ -25,7 +25,7 @@ class BurnOverlayView(context: Context) : View(context) {
     fun start(bitmap: Bitmap?, left: Float, top: Float, right: Float, bottom: Float, durationMs: Long = -1L) {
         if (bitmap == null || right <= left || bottom <= top) {
             try { bitmap?.recycle() } catch (_: Throwable) {}
-            onFinished?.invoke()
+            post { onFinished?.invoke() }
             return
         }
         fx.fireRect(bitmap, left, top, right, bottom, durationMs)
@@ -36,7 +36,7 @@ class BurnOverlayView(context: Context) : View(context) {
     /** 删字即焚：不截屏，直接按字符位置叠文字粒子。 */
     fun startTextBurn(snippet: String, items: List<BurnFx.GlyphPos>) {
         if (snippet.isEmpty() || items.isEmpty()) {
-            onFinished?.invoke()
+            post { onFinished?.invoke() }
             return
         }
         fx.fireAt(snippet, items)
@@ -48,9 +48,13 @@ class BurnOverlayView(context: Context) : View(context) {
         super.onDraw(canvas)
         if (!active) return
         val more = try { fx.draw(canvas) } catch (_: Throwable) { false }
-        if (more) postInvalidateOnAnimation() else {
+        if (more) {
+            postInvalidateOnAnimation()
+        } else {
             active = false
-            onFinished?.invoke()
+            // 不能在自身 onDraw 里直接让父 View 移除自己（父级正在遍历子视图绘制），
+            // 否则 FrameLayout dispatchDraw 遍历到空引用会抛 IllegalStateException。
+            post { onFinished?.invoke() }
         }
     }
 }

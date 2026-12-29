@@ -2386,13 +2386,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val s = editor.currentSession() ?: return
         val initialPl = s.article.mediaPlacements[blockId] ?: return
         val cw = editor.contentWidthForMedia().coerceAtLeast(1f)
-        val initialPct = ((initialPl.width / cw) * 100f).toInt().coerceIn(1, 100)
-        // 最小面积：约 3 行正文高度，同时宽度不小于内容宽 18% / 40dp（用户反馈原来一行高太小）
-        val lineH = editor.baseFontPx * 1.25f
-        val minWidthByLine = lineH * 3f * initialPl.width / initialPl.height.coerceAtLeast(1f)
-        val minWidth = maxOf(minWidthByLine, cw * 0.18f, dp(40f).toFloat())
-        val minPct = kotlin.math.ceil((minWidth / cw * 100f).toDouble()).toInt().coerceIn(1, 99)
-        val startPct = initialPct.coerceAtLeast(minPct)
+        // 面积滑条范围放开：1% 内容宽（可小于一行高）到 400% 内容宽（可放到远超屏幕）
+        val minPct = 1
+        val maxPct = 400
+        val initialPct = ((initialPl.width / cw) * 100f).toInt().coerceIn(minPct, maxPct)
+        val startPct = initialPct
         if (!s.beginMediaEdit(blockId)) return
         editor.beginMediaGesturePreview(blockId)
         var finalized = false
@@ -2411,7 +2409,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "媒体面积（保持比例，位置不动）"))
-        box.addView(EditorUiKit.sliderRow(this, "面积调整", minPct, 100, startPct, { "$it%" }) { v ->
+        box.addView(EditorUiKit.sliderRow(this, "面积调整", minPct, maxPct, startPct, { "$it%" }) { v ->
             if (finalized) return@sliderRow
             val newW = cw * v / 100f
             val newH = newW * initialPl.height / initialPl.width
@@ -2419,7 +2417,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 editor.updateMediaGesturePreview(blockId)
             }
         })
-        box.addView(EditorUiKit.hint(this, "最小可缩到约 3 行正文高度（宽度不低于内容宽 18% / 40dp）；滑动时实时预览"))
+        box.addView(EditorUiKit.hint(this, "范围 1%–400% 内容宽（可小于一行高，也可远超屏幕）；滑动时实时预览"))
         var popup: android.widget.PopupWindow? = null
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
