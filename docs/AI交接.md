@@ -1,8 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B100）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B101）
 
-> 仓库 `/workspace/Shinian`；**B100 / 2.6.63，versionCode 265**；HEAD `88d5c2f`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B100.apk`（27,688,681 bytes；versionCode 265 / 2.6.63-B100）。
-> B100：Styled anchorX/anchorY 百分比锚点，在 Stack/Free 容器 layout 后按父尺寸定位；JSON/Scene/guide/测试；B99 编辑器弹窗等保留。
+> 仓库 `/workspace/Shinian`；**B101 / 2.6.64，versionCode 266**；HEAD `ba9a3ae`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B101.apk`（27,689,037 bytes；versionCode 266 / 2.6.64-B101）。
+> B101：editor.tool.* 动作登记进 UiActionRegistry（命中层/改绑可 invokeTool）；B100 anchorX/anchorY、B99 编辑器弹窗等保留。
 > B74：通用动效/转场地基：`UiMotionSpec/UiTransitionSpec/UiEasing`（PageSpec enterMotion/transition+校验）；`UiMotionPlayer` Android 2D 播放器（fade/slide/scale/rotate/spring）接入 PageSpec 渲染器、设置页、实验室、自定义主题、首页打开动画；Lab/CustomHome 接 controlTag/discover/applyPage/UiHitOverlay；Look overlay 接真实 pageActions；测试扩展。
 > B71：`UiThemeTokens` 解耦渲染器（去除 R/Themes 依赖）；LabActivity/UiCustomHomeActivity 迁 PageSpec；bounds 批量写文件优化；UiHitOverlay 增加视图 scale/rotation 逆变换。
 > B70：B69 PageSpec 底座（UiRenderBackend+UiSceneBackend/新节点/校验器/结构编辑器/字体滑块/搜索 reveal）+ Repeat 的宿主数据绑定入口 `repeatCountProvider`。
