@@ -64,6 +64,8 @@ import com.sideroca.shinian.core.edit.TextCleanupMode
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.GlyphAdjust
+import com.sideroca.shinian.core.model.GlyphCategory
+import com.sideroca.shinian.core.model.GlyphDefaults
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
@@ -2435,7 +2437,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val s = editor.currentSession() ?: return
         val ranges = s.selectedTextRanges()
         if (ranges.isEmpty()) return
-        val base = s.styleAtSelectionStart().glyphAdjust ?: Settings.defaultGlyphAdjust() ?: GlyphAdjust()
+        val firstCp = s.selectedTextRanges().firstNotNullOfOrNull { r ->
+            val b = s.article.blocks[r.blockId] as? com.sideroca.shinian.core.model.TextBlock
+            if (b != null && r.start in b.text.indices) Character.codePointAt(b.text, r.start) else null
+        } ?: '字'.code
+        val base = s.styleAtSelectionStart().glyphAdjust
+            ?: Settings.glyphDefaults().forCodePoint(firstCp)
+            ?: Settings.defaultGlyphAdjust()
+            ?: GlyphAdjust()
         var before = Math.round(base.spaceBeforeEm * 100f).toInt().coerceIn(-100, 100)
         var after = Math.round(base.spaceAfterEm * 100f).toInt().coerceIn(-100, 100)
         var offsetX = Math.round(base.offsetXEm * 100f).toInt().coerceIn(-100, 100)
@@ -2479,10 +2488,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             committed = true
             popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
-        row.addView(EditorUiKit.chip(this, "设为默认") {
-            Settings.setDefaultGlyphAdjust(currentAdjust())
-            editor.refreshStyle()
-            Toast.makeText(this, "已设为全局默认字符间距", Toast.LENGTH_SHORT).show()
+        row.addView(EditorUiKit.chip(this, "默认规则") {
+            val cat = GlyphCategory.of(firstCp)
+            committed = true
+            s.cancelGlyphAdjustPreview()
+            editor.previewGlyphSpacingChanged()
+            popup?.dismiss()
+            (panelView ?: editor).post { showGlyphDefaultsCard(cat) }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
         box.addView(row)
         val row2 = LinearLayout(this).apply {
@@ -2509,6 +2521,70 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 editor.previewGlyphSpacingChanged()
             }
         })
+    }
+
+    /** 默认字符间距：按字符类别（大写/小写/汉字/数字/中文标点/英文标点/空白/其他）独立设置。 */
+    private fun showGlyphDefaultsCard(initialCategory: GlyphCategory = GlyphCategory.HAN) {
+        var current = initialCategory
+        val map = LinkedHashMap<GlyphCategory, GlyphAdjust>()
+        map.putAll(Settings.glyphDefaults().byCategory)
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "默认字符间距"))
+        box.addView(EditorUiKit.hint(this, "按字符类别分别设置默认：大写字母、小写字母、汉字、数字、中文/英文标点、空白、其他互相独立；只改视觉位置，不影响换行。单个字/选区的单独设置优先于这里。"))
+        val chipsHost = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val chipsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chipsHost)
+        }
+        box.addView(chipsScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val slidersHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(slidersHost)
+        var popup: android.widget.PopupWindow? = null
+        fun render() {
+            chipsHost.removeAllViews()
+            for (cat in GlyphCategory.values()) {
+                val chip = EditorUiKit.chip(this, cat.label, selected = cat == current) {
+                    current = cat
+                    render()
+                }
+                chipsHost.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = EditorUiKit.dp(this@FinalEditActivity, 6f)
+                })
+            }
+            slidersHost.removeAllViews()
+            val cur = map[current] ?: GlyphAdjust()
+            var b = Math.round(cur.spaceBeforeEm * 100f).toInt().coerceIn(-100, 100)
+            var a = Math.round(cur.spaceAfterEm * 100f).toInt().coerceIn(-100, 100)
+            var x = Math.round(cur.offsetXEm * 100f).toInt().coerceIn(-100, 100)
+            var y = Math.round(cur.offsetYEm * 100f).toInt().coerceIn(-100, 100)
+            fun put() {
+                val adj = GlyphAdjust(b / 100f, a / 100f, x / 100f, y / 100f, cur.hangToPrevLine).normalized()
+                if (adj == null) map.remove(current) else map[current] = adj
+            }
+            slidersHost.addView(EditorUiKit.sliderRow(this, "左间距（字前）", -100, 100, b, { String.format("%.2f em", it / 100f) }) { b = it; put() })
+            slidersHost.addView(EditorUiKit.sliderRow(this, "右间距（字后）", -100, 100, a, { String.format("%.2f em", it / 100f) }) { a = it; put() })
+            slidersHost.addView(EditorUiKit.sliderRow(this, "左右偏移", -100, 100, x, { String.format("%.2f em", it / 100f) }) { x = it; put() })
+            slidersHost.addView(EditorUiKit.sliderRow(this, "上下偏移", -100, 100, y, { String.format("%.2f em", it / 100f) }) { y = it; put() })
+        }
+        render()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, EditorUiKit.dp(this@FinalEditActivity, 10f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(this, "取消") { popup?.dismiss() })
+        row.addView(EditorUiKit.chip(this, "清除当前类别") {
+            map.remove(current)
+            render()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
+        row.addView(EditorUiKit.chip(this, "应用", selected = true) {
+            Settings.setGlyphDefaults(GlyphDefaults(LinkedHashMap(map)))
+            editor.refreshStyle()
+            Toast.makeText(this, "已保存默认字符间距", Toast.LENGTH_SHORT).show()
+            popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
+        box.addView(row)
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
     }
 
     private fun showMediaCard(blockId: BlockId) {

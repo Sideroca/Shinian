@@ -2,6 +2,7 @@ package com.sideroca.shinian.core.layout
 
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.GlyphAdjust
+import com.sideroca.shinian.core.model.GlyphDefaults
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextStyle
@@ -21,8 +22,10 @@ data class StreamLayoutConfig(
     val mediaVerticalPad: Float = lineSpacingExtra,
     /** 全局：行首闭合标点自动回挂到上一行（默认开；按钮状态机控制）。 */
     val punctuationHangEnabled: Boolean = true,
-    /** 全局默认字符微调（用户未单独设置的字使用；null=无）。 */
-    val defaultGlyphAdjust: GlyphAdjust? = null
+    /** 全局默认字符微调（旧接口；一般由 glyphDefaults 按类别决定）。 */
+    val defaultGlyphAdjust: GlyphAdjust? = null,
+    /** 按字符类别（大写/小写/汉字/数字/中文标点/英文标点/空白/其他）独立的默认间距。 */
+    val glyphDefaults: GlyphDefaults = GlyphDefaults.EMPTY
 ) {
     init {
         require(contentWidth > 0f) { "contentWidth must > 0" }
@@ -283,26 +286,19 @@ class PageLayoutResult(
         }
         if (streams.isEmpty()) return PageHit.None
 
-        // 有上下偏移的字形可能越出本行 y 区间：先按视觉盒命中它们，再走普通行命中。
-        for (st in streams) for (line in st.lines) {
-            for (g in line.glyphs) {
-                if (g.inlineObjectId != null || kotlin.math.abs(g.baselineShiftY) < 0.01f) continue
-                val top = line.baseline + g.ascent + g.baselineShiftY
-                val bottom = line.baseline + g.descent + g.baselineShiftY
-                if (x >= g.x - 0.01f && x <= g.x + g.width + 0.01f && y >= top - 0.01f && y <= bottom + 0.01f) {
-                    val up = x < g.x + g.width / 2f
-                    return PageHit.Caret(
-                        CaretPosition(
-                            pageIndex = pageIndex,
-                            streamId = st.streamId,
-                            blockId = line.blockId,
-                            offsetInBlock = if (up) g.from else g.to,
-                            affinity = if (up) CaretAffinity.UPSTREAM else CaretAffinity.DOWNSTREAM,
-                            rowHint = line.rowIndex
-                        )
-                    )
-                }
-            }
+        // 有上下偏移的字形可能越出本行 y 区间：先按 PageVisualMap 的视觉盒命中它们，再走普通行命中。
+        val shiftedHit = PageVisualMap(this).hitShiftedGlyph(x, y)
+        if (shiftedHit != null) {
+            return PageHit.Caret(
+                CaretPosition(
+                    pageIndex = pageIndex,
+                    streamId = shiftedHit.streamId,
+                    blockId = shiftedHit.blockId,
+                    offsetInBlock = shiftedHit.offset,
+                    affinity = shiftedHit.affinity,
+                    rowHint = shiftedHit.rowIndex
+                )
+            )
         }
 
         // 先确定点击所在/最近的文字区域（同一区域可能临时栈式排列多条流，也可能有一条流跨多个区域续排）。

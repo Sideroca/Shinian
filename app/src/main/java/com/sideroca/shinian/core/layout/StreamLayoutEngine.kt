@@ -29,6 +29,7 @@ internal object StreamLayoutEngine {
             return StreamLayoutResult(streamId, region, emptyList())
         }
         val base = measurer.base(cfg.baseFontPx)
+        val shaper = StreamLineShaper(cfg, measurer)
         val baseHeight = ((base.descent - base.ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
             .coerceAtLeast(1f)
         var y = max(region.y0, initialMinY ?: region.y0)
@@ -128,104 +129,11 @@ internal object StreamLayoutEngine {
                 val lineStart = off
                 val style0 = styleAt(block, off)
                 val left = max(region.x0, style0.quoteIndent)
-                // 行判定只用原始字形宽度（与字号/字体有关）；字符间距只影响视觉 x，不改变换行。
-                var wrapX = left
-                var x = left
-                val glyphs = ArrayList<GlyphBox>()
-                var ascent = Float.MAX_VALUE
-                var descent = -Float.MAX_VALUE
-
-                while (off < frag.end) {
-                    val obj = block.objects.firstOrNull { off >= it.start && off < it.end }
-                    if (obj != null) {
-                        val objEnd = min(obj.end, frag.end).coerceAtLeast(off + 1).coerceAtMost(frag.end)
-                        if (objEnd <= off) break
-                        val w = obj.width.coerceAtLeast(0f)
-                        if (glyphs.isNotEmpty() && wrapX + w > region.x1 + 0.01f) break
-                        glyphs.add(
-                            GlyphBox(
-                                blockId = block.id,
-                                from = off,
-                                to = objEnd,
-                                x = x,
-                                width = w,
-                                ascent = obj.ascent,
-                                descent = obj.descent,
-                                inlineObjectId = obj.id
-                            )
-                        )
-                        wrapX += w
-                        x += w
-                        off = objEnd
-                        ascent = min(ascent, obj.ascent)
-                        descent = max(descent, obj.descent)
-                        continue
-                    }
-                    val cp = Character.codePointAt(block.text, off)
-                    val cpChars = Character.charCount(cp)
-                    val end = min(off + cpChars, frag.end)
-                    if (end <= off) break
-                    val st = styleAt(block, off)
-                    val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
-                    val m = measurer.measure(cp, fs, st)
-                    val ga = st.glyphAdjust ?: cfg.defaultGlyphAdjust
-                    val before = (ga?.spaceBeforeEm ?: 0f) * fs
-                    val after = (ga?.spaceAfterEm ?: 0f) * fs
-                    val dx = (ga?.offsetXEm ?: 0f) * fs
-                    val dy = (ga?.offsetYEm ?: 0f) * fs
-                    // 换行判定不能用字符间距：字符间距和字号是两回事，只挪视觉位置。
-                    if (glyphs.isNotEmpty() && wrapX + m.width > region.x1 + 0.01f) {
-                        // 行首禁则：闭合标点允许时回挂到上一行末尾（只可在内容区右缘，紧挨媒体/对象时禁止）。
-                        val edgeOk = region.x1 >= cfg.contentWidth - 0.5f
-                        val allowHang = edgeOk && PunctuationRules.isHangable(cp) &&
-                            (st.glyphAdjust?.hangToPrevLine == true || cfg.punctuationHangEnabled)
-                        if (!allowHang) break
-                    }
-                    glyphs.add(
-                        GlyphBox(
-                            blockId = block.id,
-                            from = off,
-                            to = end,
-                            x = x + before + dx,
-                            width = m.width,
-                            ascent = m.ascent,
-                            descent = m.descent,
-                            baselineShiftY = dy
-                        )
-                    )
-                    wrapX += m.width
-                    x += (before + m.width + after).coerceAtLeast(0.1f)
-                    off = end
-                    ascent = min(ascent, m.ascent)
-                    descent = max(descent, m.descent)
-                }
-
-                // 病态兜底：一行一个字形都没消费时强制推进一个码点，绝不死循环。
-                if (off == lineStart) {
-                    val cp = Character.codePointAt(block.text, off)
-                    val end = min(off + Character.charCount(cp), frag.end)
-                    val st = styleAt(block, off)
-                    val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
-                    val m = measurer.measure(cp, fs, st)
-                    val ga = st.glyphAdjust ?: cfg.defaultGlyphAdjust
-                    val before = (ga?.spaceBeforeEm ?: 0f) * fs
-                    val dx = (ga?.offsetXEm ?: 0f) * fs
-                    val dy = (ga?.offsetYEm ?: 0f) * fs
-                    glyphs.add(
-                        GlyphBox(
-                            block.id, off, end, x + before + dx, m.width, m.ascent, m.descent,
-                            baselineShiftY = dy
-                        )
-                    )
-                    off = end
-                    ascent = m.ascent
-                    descent = m.descent
-                }
-
-                if (glyphs.isEmpty()) {
-                    ascent = base.ascent
-                    descent = base.descent
-                }
+                val shaped = shaper.shapeLine(block, frag, lineStart, left, region)
+                val glyphs = shaped.glyphs
+                off = shaped.off
+                val ascent = shaped.ascent
+                val descent = shaped.descent
                 // 段距挂在每段最后一条视觉行的行尾（样式来自本行末尾字符），负值不能压过字形本身高度。
                 val paraGap = if (off >= frag.end && off > lineStart) {
                     styleAt(block, (off - 1).coerceAtLeast(lineStart)).paragraphGapPx

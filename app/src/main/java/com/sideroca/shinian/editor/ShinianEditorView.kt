@@ -291,7 +291,8 @@ class ShinianEditorView @JvmOverloads constructor(
             minTextWidth = baseFontPx * 0.7f,
             mediaVerticalPad = lineSpacingExtraPx,
             punctuationHangEnabled = try { Settings.punctuationHangEnabled() } catch (_: Throwable) { true },
-            defaultGlyphAdjust = try { Settings.defaultGlyphAdjust() } catch (_: Throwable) { null }
+            defaultGlyphAdjust = try { Settings.defaultGlyphAdjust() } catch (_: Throwable) { null },
+            glyphDefaults = try { Settings.glyphDefaults() } catch (_: Throwable) { com.sideroca.shinian.core.model.GlyphDefaults.EMPTY }
         )
     }
 
