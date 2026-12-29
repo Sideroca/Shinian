@@ -53,6 +53,9 @@ class UiHitOverlay(
                     val actionId = reg.actionId(id) ?: ""
                     if (actionId.isNotBlank() && actions.has(actionId)) {
                         actions.execute(actionId)
+                        findView(host, id)?.let { v ->
+                            v.isSelected = actions.state(actionId)?.selected == true
+                        }
                     } else {
                         findView(host, id)?.performClick()
                     }

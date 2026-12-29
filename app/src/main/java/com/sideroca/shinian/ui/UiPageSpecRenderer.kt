@@ -600,8 +600,15 @@ class UiPageSpecRenderer(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(6f), dp(10f), dp(6f), dp(10f))
             isClickable = enabled
+            isSelected = state?.selected == true
             alpha = if (enabled) 1f else 0.4f
-            setOnClickListener { if (enabled) { UiClickSound.play(ctx); actions.execute(node.actionId) } }
+            setOnClickListener {
+                if (enabled) {
+                    UiClickSound.play(ctx)
+                    actions.execute(node.actionId)
+                    isSelected = actions.state(node.actionId)?.selected == true
+                }
+            }
             when (node.style) {
                 "button", "primary" -> {
                     setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
