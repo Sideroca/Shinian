@@ -354,6 +354,7 @@ class MainActivity : AppCompatActivity() {
         applyHomePageBarPageSpec()
         applyHomeTopBarPageSpec()
         applyHomeSearchLayerPageSpec()
+        applyHomeCanvasPageSpec()
         findViewById<View>(android.R.id.content)?.post {
             try {
                 com.sideroca.shinian.ui.UiMotionPlayer.playEnter(
@@ -4405,6 +4406,33 @@ class MainActivity : AppCompatActivity() {
             (searchLayer.parent as? ViewGroup)?.removeView(searchLayer)
             try {
                 parent.addView(searchLayer, index.coerceIn(0, parent.childCount), lp)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun applyHomeCanvasPageSpec() {
+        val canvas = findViewById<FrameLayout>(R.id.rowsBox) ?: return
+        val parent = canvas.parent as? ViewGroup ?: return
+        val index = parent.indexOfChild(canvas)
+        val lp = canvas.layoutParams
+        parent.removeViewAt(index)
+        try {
+            val rendered = renderHomeSlice(
+                HomePageSpec.SLICE_CANVAS, HomePageSpec.canvasNode(),
+                mapOf(HomePageSpec.SLOT_CANVAS_VIEW to canvas)
+            )
+            // 安全切片约束：必须仍是原 CanvasView 且直接挂在原 parent 下（保持 mainContent 坐标/weight/监听依赖）
+            if (rendered !== canvas) {
+                throw IllegalStateException("canvas slice must keep native rowsBox as direct child")
+            }
+            parent.addView(rendered, index.coerceIn(0, parent.childCount), lp ?: LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            ).apply { topMargin = dp(6f) })
+        } catch (t: Throwable) {
+            Logs.e("MainActivity", t, "首页画布 PageSpec 渲染失败，回退原布局")
+            (canvas.parent as? ViewGroup)?.removeView(canvas)
+            try {
+                parent.addView(canvas, index.coerceIn(0, parent.childCount), lp)
             } catch (_: Throwable) {}
         }
     }
