@@ -87,6 +87,23 @@ class UiControlModelTest {
     }
 
     @Test
+    fun actionRegistryExecutesAndReportsState() {
+        val actions = UiActionRegistry()
+        var ran = 0
+        var enabled = false
+        actions.register("home.search", state = { UiActionState(enabled = enabled, label = "搜索") }) {
+            ran++
+            true
+        }
+        assertEquals("搜索", actions.state("home.search")?.label)
+        assertFalse(actions.execute("home.search"))
+        enabled = true
+        assertTrue(actions.execute("home.search"))
+        assertEquals(1, ran)
+        assertFalse(actions.execute("missing.action"))
+    }
+
+    @Test
     fun packJsonRoundTrip() {
         val pack = UiPack(
             name = "梵高主题",

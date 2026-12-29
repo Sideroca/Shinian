@@ -1,0 +1,112 @@
+package com.sideroca.shinian.ui
+
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Drawable
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import com.sideroca.shinian.R
+import com.sideroca.shinian.core.ui.UiControlRegistry
+import com.sideroca.shinian.core.ui.UiVisualSpec
+import java.io.File
+
+/**
+ * 把 UiControlRegistry 的外观覆盖应用到已按 controlId 标记的现有 View：
+ * 拆掉/隐藏、任意图片（不裁剪，fitCenter）、透明度/缩放/旋转/偏移。
+ * 命中区覆盖需要根布局触摸路由，后续由 UiHitRouter 接管；这里先把外观层跑通。
+ */
+object UiControlApplier {
+    private data class BaseState(
+        val visibility: Int,
+        val background: Drawable?,
+        val alpha: Float,
+        val scaleX: Float,
+        val scaleY: Float,
+        val rotation: Float,
+        val translationX: Float,
+        val translationY: Float,
+        val textColor: Int?,
+        val text: String?
+    )
+
+    fun apply(root: View, registry: UiControlRegistry, filesDir: File) {
+        walk(root, registry, filesDir)
+    }
+
+    private fun walk(v: View, registry: UiControlRegistry, filesDir: File) {
+        val id = UiControlTags.idOf(v)
+        if (id != null) applyOne(v, id, registry, filesDir)
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) walk(v.getChildAt(i), registry, filesDir)
+        }
+    }
+
+    private fun applyOne(v: View, controlId: String, registry: UiControlRegistry, filesDir: File) {
+        val base = (v.getTag(R.id.ui_control_base) as? BaseState) ?: BaseState(
+            visibility = v.visibility,
+            background = v.background,
+            alpha = v.alpha,
+            scaleX = v.scaleX,
+            scaleY = v.scaleY,
+            rotation = v.rotation,
+            translationX = v.translationX,
+            translationY = v.translationY,
+            textColor = (v as? TextView)?.currentTextColor,
+            text = (v as? TextView)?.text?.toString()
+        ).also { v.setTag(R.id.ui_control_base, it) }
+
+        // 先恢复默认，避免多次 apply 叠加
+        v.visibility = base.visibility
+        v.background = base.background
+        v.alpha = base.alpha
+        v.scaleX = base.scaleX
+        v.scaleY = base.scaleY
+        v.rotation = base.rotation
+        v.translationX = base.translationX
+        v.translationY = base.translationY
+        (v as? TextView)?.let { t ->
+            if (base.textColor != null) t.setTextColor(base.textColor)
+            if (base.text != null && t.text?.toString() != base.text) t.text = base.text
+        }
+
+        val ov = registry.overrides[controlId]
+        if (ov?.removed == true) {
+            v.visibility = View.GONE
+            return
+        }
+        if (ov?.hidden == true) {
+            v.visibility = View.INVISIBLE
+            return
+        }
+        val visual: UiVisualSpec = ov?.visual ?: registry.descriptor(controlId)?.defaultVisual ?: return
+        if (!visual.visible) {
+            v.visibility = View.GONE
+            return
+        }
+        if (visual.normalImage.isNotBlank()) {
+            val f = resolveFile(filesDir, visual.normalImage)
+            if (f != null && f.exists() && f.length() > 0) {
+                try {
+                    val bmp = BitmapFactory.decodeFile(f.absolutePath)
+                    if (bmp != null) {
+                        v.background = UiAssetDrawable(bmp, visual.fit, visual.tintColor)
+                        (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        v.alpha = (base.alpha * visual.alpha).coerceIn(0f, 1f)
+        v.scaleX = base.scaleX * visual.scaleX
+        v.scaleY = base.scaleY * visual.scaleY
+        v.rotation = base.rotation + visual.rotationDeg
+        v.translationX = base.translationX + visual.offsetX
+        v.translationY = base.translationY + visual.offsetY
+    }
+
+    private fun resolveFile(filesDir: File, path: String): File? {
+        val f = File(path)
+        return if (f.isAbsolute) f else File(filesDir, path)
+    }
+}

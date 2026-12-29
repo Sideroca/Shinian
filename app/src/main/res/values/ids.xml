@@ -11,4 +11,7 @@
     <item name="ui_edit_base_sx" type="id" />
     <item name="ui_edit_base_sy" type="id" />
     <item name="ui_edit_base_rot" type="id" />
+    <!-- UI 自由化：控件稳定 ID 与初始状态缓存 -->
+    <item name="ui_control_id" type="id" />
+    <item name="ui_control_base" type="id" />
 </resources>

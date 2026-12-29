@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import com.sideroca.shinian.editor.audio.AmbientAudioController
+import com.sideroca.shinian.ui.UiControlRuntime
+import com.sideroca.shinian.ui.UiControlTags
 import com.sideroca.shinian.editor.audio.AmbientConfig
 import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import android.view.Gravity
@@ -444,6 +446,14 @@ class MainActivity : AppCompatActivity() {
         }
         Touch.press(findViewById(R.id.btnTidy), 0.95f)
 
+        // UI 自由化首页试点：给 5 个入口挂稳定 controlId，后续由 UiControlRuntime 按 pack 覆盖
+        UiControlTags.tag(findViewById(R.id.btnSearchBar), "home.search")
+        UiControlTags.tag(findViewById(R.id.btnAppear), "home.appearance")
+        UiControlTags.tag(findViewById(R.id.btnTidy), "home.tidy")
+        UiControlTags.tag(findViewById(R.id.fabAdd), "home.new_folder")
+        UiControlTags.tag(findViewById(R.id.fabAdd2), "home.new_search_folder")
+        UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE)
+
         val box = findViewById<FrameLayout>(R.id.rowsBox)
 
         // 画布：恢复上次的缩放/位移
@@ -620,6 +630,7 @@ class MainActivity : AppCompatActivity() {
         applyCanvas()
         applyUiEdits()
         refreshHomeAmbient()
+        try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE) } catch (_: Throwable) {}
         if (Diagnostics.enabled) {
             Diagnostics.stats(this)
             diagInvariants("resume")

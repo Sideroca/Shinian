@@ -1,0 +1,76 @@
+package com.sideroca.shinian.ui
+
+import android.content.Context
+import com.sideroca.shinian.core.ui.UiControlDescriptor
+import com.sideroca.shinian.core.ui.UiControlOverride
+import com.sideroca.shinian.core.ui.UiControlRegistry
+import com.sideroca.shinian.core.ui.UiHitKind
+import com.sideroca.shinian.core.ui.UiHitRegion
+import com.sideroca.shinian.core.ui.UiPack
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * UI 自由化的运行时入口：控件目录 + 用户 UiPack 文件 + View 应用。
+ * 第一阶段先走首页 5 个按钮的试点，后续页面按同一接口登记。
+ */
+object UiControlRuntime {
+    const val HOME_PAGE = "home"
+    private const val PACK_FILE = "ui_pack.json"
+
+    fun homeDescriptors(): List<UiControlDescriptor> = listOf(
+        home("home.search", "搜索", "A01", "home.search"),
+        home("home.appearance", "外观", "A02", "home.appearance"),
+        home("home.tidy", "整理", "A03", "home.tidy"),
+        home("home.new_folder", "新建文件夹", "A04", "home.newFolder"),
+        home("home.new_search_folder", "搜索页新建", "A05", "home.newFolder")
+    )
+
+    private fun home(controlId: String, name: String, code: String, actionId: String): UiControlDescriptor =
+        UiControlDescriptor(
+            controlId = controlId,
+            displayName = name,
+            shortCode = code,
+            page = HOME_PAGE,
+            actionId = actionId,
+            defaultHit = UiHitRegion(UiHitKind.RECT, 0f, 0f, 0f, 0f)
+        )
+
+    fun descriptors(page: String): List<UiControlDescriptor> = when (page) {
+        HOME_PAGE -> homeDescriptors()
+        else -> emptyList()
+    }
+
+    fun packFile(ctx: Context): File = File(ctx.filesDir, PACK_FILE)
+
+    fun loadPack(ctx: Context): UiPack {
+        val f = packFile(ctx)
+        if (!f.exists() || f.length() <= 0L) return UiPack()
+        return try {
+            UiPack.fromJson(JSONObject(f.readText()))
+        } catch (_: Throwable) {
+            UiPack()
+        }
+    }
+
+    fun savePack(ctx: Context, pack: UiPack) {
+        try {
+            packFile(ctx).writeText(pack.toJson().toString())
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun registry(ctx: Context, page: String): UiControlRegistry {
+        val desc = descriptors(page).associateBy { it.controlId }
+        val pack = loadPack(ctx)
+        val overrides = LinkedHashMap<String, UiControlOverride>()
+        for ((id, ov) in pack.overrides) {
+            if (desc.containsKey(id)) overrides[id] = ov
+        }
+        return UiControlRegistry(desc, overrides)
+    }
+
+    fun applyPage(ctx: Context, root: android.view.View, page: String) {
+        UiControlApplier.apply(root, registry(ctx, page), ctx.filesDir)
+    }
+}
