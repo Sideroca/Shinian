@@ -38,6 +38,19 @@ object UiPackZip {
                     vis.put(field, entryName)
                 }
             }
+            root.optJSONArray("batch")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val bo = arr.optJSONObject(i) ?: continue
+                    val path = bo.optString("image", "")
+                    if (path.isBlank()) continue
+                    val f = File(path).let { if (it.isAbsolute) it else File(ctx.filesDir, path) }
+                    if (!f.exists() || f.length() <= 0) continue
+                    val ext = f.extension.ifBlank { "png" }
+                    val entryName = "images/batch_${i}.$ext"
+                    entries[entryName] = f
+                    bo.put("image", entryName)
+                }
+            }
             root.optJSONObject("wallpapers")?.let { wp ->
                 for (key in wp.keys()) {
                     val specObj = wp.optJSONObject(key) ?: continue
@@ -133,6 +146,15 @@ object UiPackZip {
                     if (p.isBlank()) continue
                     val resolved = copied[p] ?: copied[p.substringAfterLast('/')]
                     if (resolved != null) vis.put(field, resolved)
+                }
+            }
+            root.optJSONArray("batch")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val bo = arr.optJSONObject(i) ?: continue
+                    val p = bo.optString("image", "")
+                    if (p.isBlank()) continue
+                    val resolved = copied[p] ?: copied[p.substringAfterLast('/')]
+                    if (resolved != null) bo.put("image", resolved)
                 }
             }
             root.optJSONObject("wallpapers")?.let { wp ->

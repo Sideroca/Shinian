@@ -293,7 +293,9 @@ data class UiPack(
     /** 可被 AI 改写的页面层级树：pageId → PageSpec（例如 look 设置页）。 */
     val pages: Map<String, UiPageSpec> = emptyMap(),
     /** 主题包携带的壁纸：key=home/settings/panel，值含路径/fit/crop */
-    val wallpapers: Map<String, UiWallpaperSpec> = emptyMap()
+    val wallpapers: Map<String, UiWallpaperSpec> = emptyMap(),
+    /** 批量涂装规则：一张图片/底色应用到匹配控件（显式 override 优先） */
+    val batch: List<UiBatchRule> = emptyList()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("formatVersion", formatVersion)
@@ -311,6 +313,9 @@ data class UiPack(
             put("wallpapers", JSONObject().apply {
                 for ((k, v) in wallpapers) put(k, v.toJson())
             })
+        }
+        if (batch.isNotEmpty()) {
+            put("batch", JSONArray().apply { for (b in batch) put(b.toJson()) })
         }
     }
 
@@ -344,13 +349,20 @@ data class UiPack(
                     if (spec != null && spec.path.isNotBlank()) wallpapers[k] = spec
                 }
             }
+            val batch = ArrayList<UiBatchRule>()
+            o.optJSONArray("batch")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { batch.add(UiBatchRule.fromJson(it)) }
+                }
+            }
             return UiPack(
                 formatVersion = o.optInt("formatVersion", 1),
                 name = o.optString("name", ""),
                 baseThemeId = o.optString("baseThemeId", ""),
                 overrides = ovs,
                 pages = pages,
-                wallpapers = wallpapers
+                wallpapers = wallpapers,
+                batch = batch
             )
         }
     }

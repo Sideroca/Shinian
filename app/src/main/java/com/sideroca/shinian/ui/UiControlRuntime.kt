@@ -413,6 +413,23 @@ object UiControlRuntime {
         for ((id, ov) in pack.overrides) {
             if (desc.containsKey(id)) overrides[id] = ov
         }
+        // 批量涂装：只填充没有显式 override 的控件；显式 override 永远优先
+        for (d in desc.values) {
+            if (overrides.containsKey(d.controlId)) continue
+            val rule = pack.batch.lastOrNull { it.matches(d.controlId, page) } ?: continue
+            if (rule.image.isBlank() && rule.fillColor == null) continue
+            overrides[d.controlId] = UiControlOverride(
+                controlId = d.controlId,
+                visual = com.sideroca.shinian.core.ui.UiVisualSpec(
+                    normalImage = rule.image,
+                    fit = rule.fit,
+                    tintColor = rule.tintColor,
+                    fillColor = rule.fillColor,
+                    alpha = rule.alpha,
+                    backgroundOnly = rule.backgroundOnly
+                )
+            )
+        }
         return UiControlRegistry(desc, overrides)
     }
 

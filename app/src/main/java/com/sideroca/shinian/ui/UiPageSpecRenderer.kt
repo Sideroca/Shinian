@@ -196,9 +196,16 @@ class UiPageSpecRenderer(
         val box = FrameLayout(ctx)
         for (child in children) {
             val v = renderNode(child)
-            box.addView(v, FrameLayout.LayoutParams(
+            val lp = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
-            ))
+            )
+            if (child is UiNode.Styled) {
+                child.widthDp?.let { lp.width = dp(it) }
+                child.heightDp?.let { lp.height = dp(it) }
+                child.xDp?.let { lp.leftMargin = dp(it) }
+                child.yDp?.let { lp.topMargin = dp(it) }
+            }
+            box.addView(v, lp)
         }
         return box
     }

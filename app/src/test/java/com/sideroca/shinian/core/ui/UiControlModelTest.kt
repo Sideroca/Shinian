@@ -177,10 +177,14 @@ class UiControlModelTest {
         // UiPack.pages 往返
         val pack = UiPack(
             pages = mapOf("look" to page),
-            wallpapers = mapOf("home" to UiWallpaperSpec("wallpapers/home.png", fit = "COVER", crop = listOf(0.1f, 0.1f, 0.9f, 0.9f)))
+            wallpapers = mapOf("home" to UiWallpaperSpec("wallpapers/home.png", fit = "COVER", crop = listOf(0.1f, 0.1f, 0.9f, 0.9f))),
+            batch = listOf(UiBatchRule(id = "oil", targets = "home.*", exclude = "home.search", image = "images/oil.png", fit = UiImageFit.TILE, backgroundOnly = true))
         )
         val pack2 = UiPack.fromJson(pack.toJson())
         assertEquals("wallpapers/home.png", pack2.wallpapers["home"]?.path)
+        assertEquals("oil", pack2.batch.firstOrNull()?.id)
+        assertTrue(pack2.batch.first().matches("home.tidy", "home"))
+        assertFalse(pack2.batch.first().matches("home.search", "home"))
         assertEquals("COVER", pack2.wallpapers["home"]?.fit)
         assertEquals(listOf(0.1f, 0.1f, 0.9f, 0.9f), pack2.wallpapers["home"]?.crop)
         assertEquals("Column", pack2.pages["look"]?.root?.let { if (it is UiNode.Column) it.javaClass.simpleName else "" })

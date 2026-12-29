@@ -111,6 +111,8 @@ sealed class UiNode {
         val weight: Float? = null,
         val widthDp: Float? = null,
         val heightDp: Float? = null,
+        val xDp: Float? = null,
+        val yDp: Float? = null,
         val children: List<UiNode> = emptyList()
     ) : UiNode()
 
@@ -256,6 +258,8 @@ object UiPageCodec {
                 n.weight?.let { put("weight", it.toDouble()) }
                 n.widthDp?.let { put("widthDp", it.toDouble()) }
                 n.heightDp?.let { put("heightDp", it.toDouble()) }
+                n.xDp?.let { put("xDp", it.toDouble()) }
+                n.yDp?.let { put("yDp", it.toDouble()) }
                 put("children", childrenToJson(n.children))
             }
             is UiNode.Free -> {
@@ -350,6 +354,8 @@ object UiPageCodec {
                 if (o.has("weight") && !o.isNull("weight")) o.optDouble("weight", 1.0).toFloat() else null,
                 if (o.has("widthDp") && !o.isNull("widthDp")) o.optDouble("widthDp", 0.0).toFloat() else null,
                 if (o.has("heightDp") && !o.isNull("heightDp")) o.optDouble("heightDp", 0.0).toFloat() else null,
+                if (o.has("xDp") && !o.isNull("xDp")) o.optDouble("xDp", 0.0).toFloat() else null,
+                if (o.has("yDp") && !o.isNull("yDp")) o.optDouble("yDp", 0.0).toFloat() else null,
                 childrenFromJson(o.optJSONArray("children"))
             )
             "ActionRef" -> UiNode.ActionRef(
