@@ -96,6 +96,8 @@ object UiControlApplier {
                 } catch (_: Throwable) {
                 }
             }
+        } else if (visual.fillColor != null) {
+            v.background = android.graphics.drawable.ColorDrawable(visual.fillColor)
         }
         v.alpha = (base.alpha * visual.alpha).coerceIn(0f, 1f)
         v.scaleX = base.scaleX * visual.scaleX

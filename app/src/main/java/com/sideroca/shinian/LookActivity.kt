@@ -300,6 +300,9 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("自定义外观 · 光标 / 音效 / 黑洞配色 / 卡片翻转", R.attr.cInk) {
             startActivity(Intent(this, CustomStyleActivity::class.java))
         })
+        body.addView(entry("UI 自由化 · 首页试点编辑器（换图/命中区/拆掉）", R.attr.cAccent) {
+            startActivity(Intent(this, com.sideroca.shinian.ui.UiEditorActivity::class.java))
+        })
         body.addView(fontEntry())
         body.addView(sizeEntry())
         body.addView(strokeEntry())

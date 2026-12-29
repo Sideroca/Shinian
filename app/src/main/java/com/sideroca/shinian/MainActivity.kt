@@ -456,6 +456,8 @@ class MainActivity : AppCompatActivity() {
         UiControlTags.tag(findViewById(R.id.btnTidy), "home.tidy")
         UiControlTags.tag(findViewById(R.id.fabAdd), "home.new_folder")
         UiControlTags.tag(findViewById(R.id.fabAdd2), "home.new_search_folder")
+        UiControlTags.tag(findViewById(R.id.bgBase), "home.surface.base")
+        UiControlTags.tag(findViewById(R.id.mainContent), "home.surface.page")
         UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE)
         setupHomeUiActions()
         UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE, uiActions)

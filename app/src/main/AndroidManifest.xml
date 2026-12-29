@@ -123,6 +123,11 @@
             android:name=".infinity.InfinityProtoActivity"
             android:exported="false" />
 
+        <!-- UI 自由化第一阶段：首页试点编辑器 -->
+        <activity
+            android:name=".ui.UiEditorActivity"
+            android:exported="false" />
+
         <service
             android:name=".AudioNoteService"
             android:exported="false"

@@ -87,6 +87,21 @@ class UiControlModelTest {
     }
 
     @Test
+    fun templateBuilderLaysOutKnownDescriptorsWithoutOverlap() {
+        val descs = listOf(
+            UiControlDescriptor("home.search", "搜索", "A01", "home", "home.search"),
+            UiControlDescriptor("home.appearance", "外观", "A02", "home", "home.appearance"),
+            UiControlDescriptor("other.x", "其他", "B01", "other", "other.x")
+        )
+        val sheet = UiTemplateBuilder.build("home", descs, columns = 2)
+        assertEquals(2, sheet.slots.size)
+        assertEquals("home.search", sheet.slots[0].controlId)
+        assertEquals("A02", sheet.slots[1].code)
+        assertTrue(sheet.width > sheet.slots[1].x + sheet.slots[1].width)
+        assertTrue(UiTemplateBuilder.slotByCode(sheet, "A02") != null)
+    }
+
+    @Test
     fun actionRegistryExecutesAndReportsState() {
         val actions = UiActionRegistry()
         var ran = 0

@@ -1,0 +1,107 @@
+package com.sideroca.shinian.ui
+
+import android.content.Context
+import android.net.Uri
+import com.sideroca.shinian.core.ui.UiPack
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/** 路线 B：ZIP 包（manifest.json + images/）；也是 AI/外部工具生成主题包的标准格式。 */
+object UiPackZip {
+    private val IMAGE_FIELDS = arrayOf("normalImage", "pressedImage", "selectedImage", "disabledImage")
+
+    fun export(ctx: Context, name: String = "ui_pack.zip"): File? {
+        val pack = UiControlRuntime.loadPack(ctx)
+        val root = pack.toJson()
+        val overrides = root.optJSONObject("overrides") ?: JSONObject()
+        val dir = File(ctx.filesDir, "ui_packs").apply { mkdirs() }
+        val zip = File(dir, name)
+        val entries = LinkedHashMap<String, File>()
+        try {
+            for (id in overrides.keys()) {
+                val ov = overrides.optJSONObject(id) ?: continue
+                val vis = ov.optJSONObject("visual") ?: continue
+                for (field in IMAGE_FIELDS) {
+                    val path = vis.optString(field, "")
+                    if (path.isBlank()) continue
+                    val f = File(path).let { if (it.isAbsolute) it else File(ctx.filesDir, path) }
+                    if (!f.exists() || f.length() <= 0) continue
+                    val ext = f.extension.ifBlank { "png" }
+                    val safeId = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val entryName = "images/${safeId}_${field}.$ext"
+                    entries[entryName] = f
+                    vis.put(field, entryName)
+                }
+            }
+            ZipOutputStream(FileOutputStream(zip)).use { zos ->
+                zos.putNextEntry(ZipEntry("manifest.json"))
+                zos.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+                for ((entryName, f) in entries) {
+                    zos.putNextEntry(ZipEntry(entryName))
+                    FileInputStream(f).use { it.copyTo(zos) }
+                    zos.closeEntry()
+                }
+            }
+            return zip
+        } catch (_: Throwable) {
+            try { zip.delete() } catch (_: Throwable) {}
+            return null
+        }
+    }
+
+    fun importUri(ctx: Context, uri: Uri): Boolean {
+        return try {
+            val outDir = File(ctx.filesDir, "ui_assets").apply { mkdirs() }
+            val files = HashMap<String, ByteArray>()
+            ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                ZipInputStream(ins).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) {
+                        if (!e.isDirectory) {
+                            val nm = e.name
+                            if (nm == "manifest.json" || nm.startsWith("images/")) {
+                                val bytes = zis.readBytes()
+                                if (bytes.size <= 8 * 1024 * 1024) files[nm] = bytes
+                            }
+                        }
+                        zis.closeEntry()
+                        e = zis.nextEntry
+                    }
+                }
+            } ?: return false
+            val manifest = files["manifest.json"] ?: return false
+            val root = JSONObject(String(manifest, Charsets.UTF_8))
+            val copied = HashMap<String, String>()
+            for ((nm, bytes) in files) {
+                if (!nm.startsWith("images/")) continue
+                val base = nm.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+                if (base.isBlank()) continue
+                val out = File(outDir, base)
+                out.writeBytes(bytes)
+                copied[nm] = out.absolutePath
+                copied[base] = out.absolutePath
+            }
+            val overrides = root.optJSONObject("overrides") ?: JSONObject()
+            for (id in overrides.keys()) {
+                val vis = overrides.optJSONObject(id)?.optJSONObject("visual") ?: continue
+                for (field in IMAGE_FIELDS) {
+                    val p = vis.optString(field, "")
+                    if (p.isBlank()) continue
+                    val resolved = copied[p] ?: copied[p.substringAfterLast('/')]
+                    if (resolved != null) vis.put(field, resolved)
+                }
+            }
+            val pack = UiPack.fromJson(root)
+            UiControlRuntime.savePack(ctx, pack)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+}

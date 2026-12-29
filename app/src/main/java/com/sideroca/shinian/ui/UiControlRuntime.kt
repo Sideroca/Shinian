@@ -23,8 +23,21 @@ object UiControlRuntime {
         home("home.appearance", "外观", "A02", "home.appearance"),
         home("home.tidy", "整理", "A03", "home.tidy"),
         home("home.new_folder", "新建文件夹", "A04", "home.newFolder"),
-        home("home.new_search_folder", "搜索页新建", "A05", "home.newFolder")
+        home("home.new_search_folder", "搜索页新建", "A05", "home.newFolder"),
+        surface("home.surface.base", "首页底色/壁纸底", "S01"),
+        surface("home.surface.page", "页面底盘", "S02")
     )
+
+    private fun surface(controlId: String, name: String, code: String): UiControlDescriptor =
+        UiControlDescriptor(
+            controlId = controlId,
+            displayName = name,
+            shortCode = code,
+            page = HOME_PAGE,
+            actionId = "",
+            kind = com.sideroca.shinian.core.ui.UiControlKind.SURFACE,
+            defaultHit = UiHitRegion(UiHitKind.NONE)
+        )
 
     private fun home(controlId: String, name: String, code: String, actionId: String): UiControlDescriptor =
         UiControlDescriptor(
@@ -58,6 +71,28 @@ object UiControlRuntime {
             packFile(ctx).writeText(pack.toJson().toString())
         } catch (_: Throwable) {
         }
+    }
+
+    fun exportPackJson(ctx: Context): String =
+        try { loadPack(ctx).toJson().toString(2) } catch (_: Throwable) { "{}" }
+
+    /** B 路线的纯 JSON 入口：导入后由调用页调用 applyPage 刷新；返回 false 不覆盖旧包。 */
+    fun importPackJson(ctx: Context, raw: String): Boolean {
+        return try {
+            val pack = UiPack.fromJson(JSONObject(raw))
+            savePack(ctx, pack)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun applyPack(ctx: Context, pack: UiPack) {
+        savePack(ctx, pack)
+    }
+
+    fun clearOverrides(ctx: Context) {
+        savePack(ctx, UiPack())
     }
 
     fun registry(ctx: Context, page: String): UiControlRegistry {

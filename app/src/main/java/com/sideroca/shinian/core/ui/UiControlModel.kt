@@ -129,6 +129,8 @@ data class UiVisualSpec(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
     val tintColor: Int? = null,
+    /** 纯色填充（用于壁纸/底色等 Surface，或在无图片时做底色） */
+    val fillColor: Int? = null,
     val visible: Boolean = true,
     /** 声明式特效参数（发光/阴影/描边等由渲染层解释；不执行任意代码） */
     val effectJson: String = ""
@@ -146,6 +148,7 @@ data class UiVisualSpec(
         put("offsetX", offsetX.toDouble())
         put("offsetY", offsetY.toDouble())
         tintColor?.let { put("tintColor", String.format("#%08X", it)) }
+        fillColor?.let { put("fillColor", String.format("#%08X", it)) }
         put("visible", visible)
         put("effectJson", effectJson)
     }
@@ -154,6 +157,7 @@ data class UiVisualSpec(
         fun fromJson(o: JSONObject?): UiVisualSpec {
             if (o == null) return UiVisualSpec()
             val tint = o.optString("tintColor", "").takeIf { it.isNotBlank() }?.let { parseHexColor(it) }
+            val fill = o.optString("fillColor", "").takeIf { it.isNotBlank() }?.let { parseHexColor(it) }
             return UiVisualSpec(
                 normalImage = o.optString("normalImage", ""),
                 pressedImage = o.optString("pressedImage", ""),
@@ -168,6 +172,7 @@ data class UiVisualSpec(
                 offsetX = o.optDouble("offsetX", 0.0).toFloat(),
                 offsetY = o.optDouble("offsetY", 0.0).toFloat(),
                 tintColor = tint,
+                fillColor = fill,
                 visible = o.optBoolean("visible", true),
                 effectJson = o.optString("effectJson", "")
             )
@@ -292,8 +297,20 @@ data class UiTemplateSlot(
     val height: Int,
     val state: String = "normal",
     /** App 生成模板时的空白/占位指纹；导入时相同则跳过未修改格子 */
-    val placeholderHash: String = ""
+    val placeholderHash: String = "",
+    /** 格子内部真正放图片的矩形（避开编号条）；0 表示与格子相同 */
+    val contentX: Int = 0,
+    val contentY: Int = 0,
+    val contentWidth: Int = 0,
+    val contentHeight: Int = 0
 ) {
+    val contentRect: IntArray
+        get() = if (contentWidth > 0 && contentHeight > 0) {
+            intArrayOf(contentX, contentY, contentWidth, contentHeight)
+        } else {
+            intArrayOf(x, y, width, height)
+        }
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("code", code)
         put("controlId", controlId)
@@ -304,6 +321,10 @@ data class UiTemplateSlot(
         put("height", height)
         put("state", state)
         put("placeholderHash", placeholderHash)
+        put("contentX", contentX)
+        put("contentY", contentY)
+        put("contentWidth", contentWidth)
+        put("contentHeight", contentHeight)
     }
 
     companion object {
@@ -320,7 +341,11 @@ data class UiTemplateSlot(
                 width = o.optInt("width", 0),
                 height = o.optInt("height", 0),
                 state = o.optString("state", "normal"),
-                placeholderHash = o.optString("placeholderHash", "")
+                placeholderHash = o.optString("placeholderHash", ""),
+                contentX = o.optInt("contentX", 0),
+                contentY = o.optInt("contentY", 0),
+                contentWidth = o.optInt("contentWidth", 0),
+                contentHeight = o.optInt("contentHeight", 0)
             )
         }
     }
@@ -425,7 +450,7 @@ object UiControlHitTest {
 
     fun pick(registry: UiControlRegistry, x: Float, y: Float): String? {
         val candidates = registry.overrides.values.asSequence()
-            .filter { !it.removed && !it.hidden }
+            .filter { !it.removed && !it.hidden && registry.descriptor(it.controlId)?.kind != UiControlKind.SURFACE }
             .map { ov ->
                 val hit = if (ov.hit.width > 0f && ov.hit.height > 0f) ov.hit
                 else registry.descriptors[ov.controlId]?.defaultHit ?: ov.hit

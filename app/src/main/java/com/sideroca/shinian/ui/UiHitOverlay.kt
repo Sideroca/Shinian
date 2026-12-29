@@ -71,7 +71,7 @@ class UiHitOverlay(
         val loc = IntArray(2)
         getLocationOnScreen(loc)
         val candidates = reg.overrides.values.asSequence()
-            .filter { !it.removed && !it.hidden }
+            .filter { !it.removed && !it.hidden && reg.descriptor(it.controlId)?.kind != com.sideroca.shinian.core.ui.UiControlKind.SURFACE }
             .sortedByDescending { it.zIndex }
         for (ov in candidates) {
             val view = findView(host, ov.controlId) ?: continue
