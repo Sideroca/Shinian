@@ -872,23 +872,36 @@ object Settings {
         return try {
             val root = org.json.JSONObject(raw)
             val map = LinkedHashMap<GlyphCategory, GlyphAdjust>()
+            val charMap = LinkedHashMap<Int, GlyphAdjust>()
+            fun parseGa(o: org.json.JSONObject): GlyphAdjust? = GlyphAdjust(
+                spaceBeforeEm = o.optDouble("b", 0.0).toFloat(),
+                spaceAfterEm = o.optDouble("a", 0.0).toFloat(),
+                offsetXEm = o.optDouble("x", 0.0).toFloat(),
+                offsetYEm = o.optDouble("y", 0.0).toFloat(),
+                hangToPrevLine = o.optBoolean("h", false),
+                pitchDeg = o.optDouble("p", 0.0).toFloat(),
+                rotationDeg = o.optDouble("r", 0.0).toFloat()
+            ).normalized()
             val keys = root.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
+                if (k == "chars") {
+                    val co = root.optJSONObject("chars") ?: continue
+                    val ck = co.keys()
+                    while (ck.hasNext()) {
+                        val cpKey = ck.next()
+                        val cp = cpKey.toIntOrNull() ?: continue
+                        val ga = co.optJSONObject(cpKey)?.let { parseGa(it) } ?: continue
+                        charMap[cp] = ga
+                    }
+                    continue
+                }
                 val cat = GlyphCategory.fromKey(k) ?: continue
                 val o = root.optJSONObject(k) ?: continue
-                val ga = GlyphAdjust(
-                    spaceBeforeEm = o.optDouble("b", 0.0).toFloat(),
-                    spaceAfterEm = o.optDouble("a", 0.0).toFloat(),
-                    offsetXEm = o.optDouble("x", 0.0).toFloat(),
-                    offsetYEm = o.optDouble("y", 0.0).toFloat(),
-                    hangToPrevLine = o.optBoolean("h", false),
-                    pitchDeg = o.optDouble("p", 0.0).toFloat(),
-                    rotationDeg = o.optDouble("r", 0.0).toFloat()
-                ).normalized()
-                if (ga != null) map[cat] = ga
+                val ga = parseGa(o) ?: continue
+                map[cat] = ga
             }
-            GlyphDefaults(map)
+            GlyphDefaults(map, charMap)
         } catch (_: Throwable) {
             GlyphDefaults.EMPTY
         }
@@ -907,6 +920,22 @@ object Settings {
                 if (ga.pitchDeg != 0f) put("p", ga.pitchDeg.toDouble())
                 if (ga.rotationDeg != 0f) put("r", ga.rotationDeg.toDouble())
             })
+        }
+        if (defaults.byCodePoint.isNotEmpty()) {
+            val chars = org.json.JSONObject()
+            for ((cp, ga) in defaults.byCodePoint) {
+                if (ga.isDefault) continue
+                chars.put(cp.toString(), org.json.JSONObject().apply {
+                    put("b", ga.spaceBeforeEm.toDouble())
+                    put("a", ga.spaceAfterEm.toDouble())
+                    put("x", ga.offsetXEm.toDouble())
+                    put("y", ga.offsetYEm.toDouble())
+                    put("h", ga.hangToPrevLine)
+                    if (ga.pitchDeg != 0f) put("p", ga.pitchDeg.toDouble())
+                    if (ga.rotationDeg != 0f) put("r", ga.rotationDeg.toDouble())
+                })
+            }
+            root.put("chars", chars)
         }
         sp.edit().putString("glyph_defaults_json", root.toString()).apply()
     }
