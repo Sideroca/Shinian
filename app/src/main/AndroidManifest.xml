@@ -116,6 +116,11 @@
             android:exported="false" />
 
 
+        <!-- M14 黑洞视频皮肤隔离原型（外观页入口，无桌面图标） -->
+        <activity
+            android:name=".HoleVideoProtoActivity"
+            android:exported="false" />
+
         <!-- ∞ 盒子阵列 P2 原型（外观页入口，无桌面图标） -->
         <activity
             android:name=".infinity.InfinityProtoActivity"

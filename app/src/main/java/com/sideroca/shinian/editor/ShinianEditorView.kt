@@ -675,6 +675,28 @@ class ShinianEditorView @JvmOverloads constructor(
         )
         if (ok) {
             invalidatePageCache()
+            // 新需求：插入图片/视频/GIF/AI 媒体后，光标自动移到该媒体的右边（右侧空区/右侧文字流）；
+            // 优先用新布局里位于媒体右缘之后的文字区域（包括尾部窄缝/零宽 caretOnly 槽）。
+            try {
+                val pl = s.article.mediaPlacements[media.id]
+                val np = buildPageIfNeeded()
+                if (pl != null && np != null) {
+                    val mediaRight = pl.x + pl.width
+                    val rightRegion = np.regions
+                        .filter { it.x0 >= mediaRight - 0.5f && it.y0 < pl.y + pl.height - 0.5f && it.y1 > pl.y + 0.5f }
+                        .minByOrNull { it.x0 }
+                    if (rightRegion != null) {
+                        val tx = maxOf(rightRegion.x0, mediaRight) + 0.5f
+                        val ty = if (rightRegion.y1 > 1e6f) {
+                            (pl.y + baseFontPx * 0.5f).coerceAtLeast(rightRegion.y0 + 0.5f)
+                        } else {
+                            (pl.y + 1f).coerceIn(rightRegion.y0 + 0.5f, (rightRegion.y1 - 0.5f).coerceAtLeast(rightRegion.y0 + 0.6f))
+                        }
+                        s.placeCaretAt(np, tx, ty)
+                    }
+                }
+            } catch (_: Throwable) {}
+            invalidatePageCache()
             resetBlink()
             requestLayout()
             invalidate()

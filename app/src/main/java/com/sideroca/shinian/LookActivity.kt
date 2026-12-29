@@ -352,6 +352,9 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("🧪 ∞ 盒子阵列 · 莱茵档案盒原型", R.attr.cAccent) {
             startActivity(Intent(this, com.sideroca.shinian.infinity.InfinityProtoActivity::class.java))
         })
+        body.addView(entry("🧪 M14 黑洞视频皮肤原型", R.attr.cAccent) {
+            startActivity(Intent(this, HoleVideoProtoActivity::class.java))
+        })
 
         val resultsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
