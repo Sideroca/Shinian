@@ -26,13 +26,15 @@ data class TextStyle(
     val paperColor: Int? = null,
     val paperHeightPct: Int = 35,
     val paperAutoExclude: Boolean = false,
-    val paragraphGapPx: Float = 0f
+    val paragraphGapPx: Float = 0f,
+    /** 字符/标点级视觉微调（批量时每个字各有一份 TextStyle 区间）；null=无调整。 */
+    val glyphAdjust: GlyphAdjust? = null
 ) {
     val isDefault: Boolean
         get() = fontScale == 1f && quoteIndent == 0f && bold == 0f && italicSkew == 0f &&
             !underline && !strike && !shadow && color == null && alpha == 255 &&
             paragraphSizeHint == null && paperColor == null && paperHeightPct == 35 &&
-            !paperAutoExclude && paragraphGapPx == 0f
+            !paperAutoExclude && paragraphGapPx == 0f && glyphAdjust == null
 
     /** 叠加一层样式：只覆盖该层明确设置的非默认字段（类似旧版多 Span 叠加）。 */
     fun merged(overlay: TextStyle): TextStyle = TextStyle(
@@ -49,7 +51,8 @@ data class TextStyle(
         paperColor = overlay.paperColor ?: paperColor,
         paperHeightPct = if (overlay.paperHeightPct != 35) overlay.paperHeightPct else paperHeightPct,
         paperAutoExclude = paperAutoExclude || overlay.paperAutoExclude,
-        paragraphGapPx = if (overlay.paragraphGapPx != 0f) overlay.paragraphGapPx else paragraphGapPx
+        paragraphGapPx = if (overlay.paragraphGapPx != 0f) overlay.paragraphGapPx else paragraphGapPx,
+        glyphAdjust = overlay.glyphAdjust?.normalized() ?: glyphAdjust
     )
 }
 

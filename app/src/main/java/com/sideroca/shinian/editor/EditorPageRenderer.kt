@@ -182,7 +182,8 @@ class EditorPageRenderer {
                         if (g.to <= r.start || g.from >= r.end) continue
                         val x0 = if (g.from >= r.start) g.x else g.x + g.width * (r.start - g.from) / max(1, g.to - g.from)
                         val x1 = if (g.to <= r.end) g.x + g.width else g.x + g.width * (r.end - g.from) / max(1, g.to - g.from)
-                        canvas.drawRect(x0, line.y + 1f * d, x1, line.bottom - 0.5f * d, selectionPaint)
+                        val dy = g.baselineShiftY
+                        canvas.drawRect(x0, line.y + 1f * d + dy, x1, line.bottom - 0.5f * d + dy, selectionPaint)
                     }
                 }
             }
@@ -297,25 +298,26 @@ class EditorPageRenderer {
             val text = block.text.substring(g.from.coerceIn(0, block.text.length), g.to.coerceIn(g.from, block.text.length))
             if (text.isEmpty()) continue
             val st = TextStyleOps.styleAt(block, g.from)
+            val glyphBase = line.baseline + g.baselineShiftY
             val paper = st.paperColor
             if (paper != null) {
                 val pct = st.paperHeightPct.coerceIn(0, 100) / 100f
-                val top = line.bottom - line.height * pct
+                val top = line.bottom - line.height * pct + g.baselineShiftY
                 paperPaint.color = paper
-                canvas.drawRect(g.x, top, g.x + g.width, line.bottom, paperPaint)
+                canvas.drawRect(g.x, top, g.x + g.width, line.bottom + g.baselineShiftY, paperPaint)
             }
             applyTextStyle(st, theme)
-            canvas.drawText(text, g.x, line.baseline, textPaint)
+            canvas.drawText(text, g.x, glyphBase, textPaint)
             if (st.underline || st.strike) {
                 decorationPaint.color = textPaint.color
                 decorationPaint.strokeWidth = max(1f * d, textPaint.textSize * 0.05f)
                 val right = g.x + g.width
                 if (st.underline) {
-                    val y = line.baseline + 2f * d + decorationPaint.strokeWidth / 2f
+                    val y = glyphBase + 2f * d + decorationPaint.strokeWidth / 2f
                     canvas.drawLine(g.x, y, right, y, decorationPaint)
                 }
                 if (st.strike) {
-                    val y = line.baseline - textPaint.textSize * 0.30f
+                    val y = glyphBase - textPaint.textSize * 0.30f
                     canvas.drawLine(g.x, y, right, y, decorationPaint)
                 }
             }

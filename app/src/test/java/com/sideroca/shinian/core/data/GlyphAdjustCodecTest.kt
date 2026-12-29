@@ -1,0 +1,39 @@
+package com.sideroca.shinian.core.data
+
+import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.GlyphAdjust
+import com.sideroca.shinian.core.model.StreamAnchor
+import com.sideroca.shinian.core.model.StreamId
+import com.sideroca.shinian.core.model.TextBlock
+import com.sideroca.shinian.core.model.TextSpan
+import com.sideroca.shinian.core.model.TextStream
+import com.sideroca.shinian.core.model.TextStyle
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class GlyphAdjustCodecTest {
+    @Test
+    fun glyphAdjustRoundTripsInV2() {
+        val b = BlockId("t0")
+        val adj = GlyphAdjust(0.25f, 0.5f, -0.1f, 0.3f)
+        val a = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(b, "ab", spans = listOf(TextSpan(0, 1, TextStyle(glyphAdjust = adj))))),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val json = ArticleCodec.encode(a)
+        val decoded = ArticleCodec.decode(json)
+        assertNotNull(decoded)
+        val block = decoded!!.blocks[b] as TextBlock
+        assertEquals(adj, block.spans.single().style.glyphAdjust)
+    }
+}

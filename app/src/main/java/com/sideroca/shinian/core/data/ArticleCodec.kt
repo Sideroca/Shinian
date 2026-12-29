@@ -3,6 +3,7 @@ package com.sideroca.shinian.core.data
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.ContentBlock
+import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
@@ -265,6 +266,14 @@ object ArticleCodec {
         put("paperHeightPct", s.paperHeightPct)
         put("paperAutoExclude", s.paperAutoExclude)
         put("paragraphGapPx", s.paragraphGapPx.toDouble())
+        s.glyphAdjust?.takeIf { !it.isDefault }?.let { ga ->
+            put("glyphAdjust", JSONObject().apply {
+                put("spaceBeforeEm", ga.spaceBeforeEm.toDouble())
+                put("spaceAfterEm", ga.spaceAfterEm.toDouble())
+                put("offsetXEm", ga.offsetXEm.toDouble())
+                put("offsetYEm", ga.offsetYEm.toDouble())
+            })
+        }
     }
 
     private fun decodeStyle(o: JSONObject): TextStyle = TextStyle(
@@ -281,6 +290,14 @@ object ArticleCodec {
         paperColor = if (o.has("paperColor") && !o.isNull("paperColor")) o.optLong("paperColor").toInt() else null,
         paperHeightPct = o.optInt("paperHeightPct", 35),
         paperAutoExclude = o.optBoolean("paperAutoExclude", false),
-        paragraphGapPx = o.optDouble("paragraphGapPx", 0.0).toFloat()
+        paragraphGapPx = o.optDouble("paragraphGapPx", 0.0).toFloat(),
+        glyphAdjust = o.optJSONObject("glyphAdjust")?.let { ga ->
+            GlyphAdjust(
+                spaceBeforeEm = ga.optDouble("spaceBeforeEm", 0.0).toFloat(),
+                spaceAfterEm = ga.optDouble("spaceAfterEm", 0.0).toFloat(),
+                offsetXEm = ga.optDouble("offsetXEm", 0.0).toFloat(),
+                offsetYEm = ga.optDouble("offsetYEm", 0.0).toFloat()
+            ).normalized()
+        }
     )
 }

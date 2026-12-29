@@ -89,6 +89,8 @@ class ShinianEditorView @JvmOverloads constructor(
     var onPageTurn: ((Boolean) -> Unit)? = null
     /** 选区/光标变化后给面板刷新状态用。 */
     var onSelectionChanged: (() -> Unit)? = null
+    /** 长按选词/拖选松手后触发一次（用于召唤卡片）。 */
+    var onLongPressSelectionFinished: (() -> Unit)? = null
     /** 抽屉面板展开时轻点正文/空白：返回 true 表示这次点击被消费（关闭抽屉，不落光标、不唤键盘）。 */
     var onOutsidePanelTap: (() -> Boolean)? = null
     /** 图片/视频帧提供者；由页面层注入缓存，渲染器本身不碰文件/解码。 */
@@ -1327,6 +1329,7 @@ class ShinianEditorView @JvmOverloads constructor(
                     return true
                 }
                 if (draggingHandle != 0 || longPressSelecting) {
+                    val wasLongPress = longPressSelecting
                     draggingHandle = 0
                     longPressSelecting = false
                     fixedSelectionCaret = null
@@ -1334,6 +1337,7 @@ class ShinianEditorView @JvmOverloads constructor(
                     parent?.requestDisallowInterceptTouchEvent(false)
                     invalidate()
                     onSelectionChanged?.invoke()
+                    if (wasLongPress) onLongPressSelectionFinished?.invoke()
                     return true
                 }
                 val dx = event.x - downX
