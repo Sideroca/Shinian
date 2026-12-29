@@ -27,6 +27,7 @@ import com.sideroca.shinian.core.ui.UiPageSpec
 import com.sideroca.shinian.core.ui.UiRenderBackend
 import com.sideroca.shinian.core.ui.UiRenderEnvironment
 import com.sideroca.shinian.core.ui.UiShapeStyle
+import com.sideroca.shinian.core.ui.UiSpriteSheetSpec
 import com.sideroca.shinian.core.ui.UiTextStyle
 import com.sideroca.shinian.core.ui.UiThemeTokens
 import org.json.JSONObject
@@ -252,6 +253,7 @@ class UiPageSpecRenderer(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
             ))
             applyShapeStyle(content, node.shapeStyle)
+            applySpriteSheetBackground(content, node.spriteSheet)
             attachVideo(texture, node.videoPath, node.videoLoop, node.videoMuted)
             return root
         }
@@ -262,7 +264,18 @@ class UiPageSpecRenderer(
             ))
         }
         applyShapeStyle(box, node.shapeStyle)
+        applySpriteSheetBackground(box, node.spriteSheet)
         return box
+    }
+
+    private fun applySpriteSheetBackground(view: View, spec: UiSpriteSheetSpec?) {
+        if (spec == null || spec.image.isBlank()) return
+        try {
+            val f = java.io.File(spec.image).let { if (it.isAbsolute) it else java.io.File(ctx.filesDir, spec.image) }
+            if (!f.exists() || f.length() <= 0L) return
+            val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath) ?: return
+            view.background = UiSpriteSheetDrawable(bmp, spec)
+        } catch (_: Throwable) {}
     }
 
     private fun attachVideo(texture: TextureView, rawPath: String, loop: Boolean, muted: Boolean) {

@@ -119,6 +119,7 @@ sealed class UiNode {
         val videoPath: String = "",
         val videoLoop: Boolean = true,
         val videoMuted: Boolean = true,
+        val spriteSheet: UiSpriteSheetSpec? = null,
         val children: List<UiNode> = emptyList()
     ) : UiNode()
 
@@ -273,6 +274,7 @@ object UiPageCodec {
                     put("videoLoop", n.videoLoop)
                     put("videoMuted", n.videoMuted)
                 }
+                n.spriteSheet?.let { put("spriteSheet", it.toJson()) }
                 put("children", childrenToJson(n.children))
             }
             is UiNode.Free -> {
@@ -374,6 +376,7 @@ object UiPageCodec {
                 o.optString("videoPath", ""),
                 o.optBoolean("videoLoop", true),
                 o.optBoolean("videoMuted", true),
+                UiSpriteSheetSpec.fromJson(o.optJSONObject("spriteSheet")),
                 childrenFromJson(o.optJSONArray("children"))
             )
             "ActionRef" -> UiNode.ActionRef(
