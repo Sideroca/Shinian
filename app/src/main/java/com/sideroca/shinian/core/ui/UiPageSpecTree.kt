@@ -80,4 +80,75 @@ object UiPageSpecTree {
         list.add(index, child)
         return updateAt(root, parentPath) { p -> withChildren(p, list) ?: p }
     }
+
+    // ───────── Tabs 标签页深层操作（tabChildren 当作虚拟 Column children 复用上面的纯函数） ─────────
+
+    fun tabChildren(tabs: UiNode.Tabs, tabIndex: Int): List<UiNode>? =
+        tabs.tabs.getOrNull(tabIndex)?.children
+
+    fun withTabChildren(tabs: UiNode.Tabs, tabIndex: Int, newChildren: List<UiNode>): UiNode.Tabs? {
+        if (tabIndex !in tabs.tabs.indices) return null
+        val next = tabs.tabs.toMutableList()
+        next[tabIndex] = next[tabIndex].copy(children = newChildren)
+        return tabs.copy(tabs = next)
+    }
+
+    /** 取某个标签页内 path 指向的节点；path[0] 是该标签页 children 的下标。 */
+    fun nodeAtTab(tabs: UiNode.Tabs, tabIndex: Int, tabChildPath: List<Int>): UiNode? {
+        val list = tabChildren(tabs, tabIndex) ?: return null
+        if (tabChildPath.isEmpty()) return null
+        return nodeAt(UiNode.Column(children = list), tabChildPath)
+    }
+
+    fun updateTabNode(
+        tabs: UiNode.Tabs,
+        tabIndex: Int,
+        tabChildPath: List<Int>,
+        transform: (UiNode) -> UiNode
+    ): UiNode.Tabs? {
+        val list = tabChildren(tabs, tabIndex) ?: return null
+        if (tabChildPath.isEmpty()) return null
+        val nextRoot = updateAt(UiNode.Column(children = list), tabChildPath, transform) ?: return null
+        val nextChildren = (nextRoot as? UiNode.Column)?.children ?: return null
+        return withTabChildren(tabs, tabIndex, nextChildren)
+    }
+
+    /** 在某个标签页内重排同级节点：tabParentPath 是标签页 children 内的父路径（空=标签页顶层）。 */
+    fun moveTabChild(
+        tabs: UiNode.Tabs,
+        tabIndex: Int,
+        tabParentPath: List<Int>,
+        index: Int,
+        delta: Int
+    ): UiNode.Tabs? {
+        val list = tabChildren(tabs, tabIndex) ?: return null
+        val nextRoot = moveChild(UiNode.Column(children = list), tabParentPath, index, delta) ?: return null
+        val nextChildren = (nextRoot as? UiNode.Column)?.children ?: return null
+        return withTabChildren(tabs, tabIndex, nextChildren)
+    }
+
+    fun removeTabChild(
+        tabs: UiNode.Tabs,
+        tabIndex: Int,
+        tabParentPath: List<Int>,
+        index: Int
+    ): UiNode.Tabs? {
+        val list = tabChildren(tabs, tabIndex) ?: return null
+        val nextRoot = removeChild(UiNode.Column(children = list), tabParentPath, index) ?: return null
+        val nextChildren = (nextRoot as? UiNode.Column)?.children ?: return null
+        return withTabChildren(tabs, tabIndex, nextChildren)
+    }
+
+    fun insertTabChild(
+        tabs: UiNode.Tabs,
+        tabIndex: Int,
+        tabParentPath: List<Int>,
+        index: Int,
+        child: UiNode
+    ): UiNode.Tabs? {
+        val list = tabChildren(tabs, tabIndex) ?: return null
+        val nextRoot = insertChild(UiNode.Column(children = list), tabParentPath, index, child) ?: return null
+        val nextChildren = (nextRoot as? UiNode.Column)?.children ?: return null
+        return withTabChildren(tabs, tabIndex, nextChildren)
+    }
 }

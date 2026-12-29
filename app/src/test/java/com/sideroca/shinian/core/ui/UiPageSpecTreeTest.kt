@@ -50,4 +50,53 @@ class UiPageSpecTreeTest {
         assertNull(UiPageSpecTree.moveChild(root, listOf(0), 1, 1))
         assertNotNull(UiPageSpecTree.nodeAt(root, listOf(1)))
     }
+
+    private fun sampleTabs(): UiNode.Tabs = UiNode.Tabs(
+        id = "tabs",
+        tabs = listOf(
+            UiTabSpec(id = "a", label = "A", children = listOf(
+                UiNode.Text(id = "t1", text = "一"),
+                UiNode.Column(id = "col", children = listOf(
+                    UiNode.Text(id = "t2", text = "二"),
+                    UiNode.Text(id = "t3", text = "三")
+                ))
+            )),
+            UiTabSpec(id = "b", label = "B", children = listOf(
+                UiNode.Text(id = "t4", text = "四")
+            ))
+        )
+    )
+
+    @Test
+    fun tabsDeepNodeAccessUpdateMoveRemove() {
+        val tabs = sampleTabs()
+        assertEquals("t3", (UiPageSpecTree.nodeAtTab(tabs, 0, listOf(1, 1)) as UiNode.Text).id)
+        assertNull(UiPageSpecTree.nodeAtTab(tabs, 0, emptyList()))
+        assertNull(UiPageSpecTree.nodeAtTab(tabs, 9, listOf(0)))
+        assertNull(UiPageSpecTree.nodeAtTab(tabs, 0, listOf(9)))
+
+        val updated = UiPageSpecTree.updateTabNode(tabs, 0, listOf(1, 0)) {
+            (it as UiNode.Text).copy(text = "改二")
+        }!!
+        assertEquals("改二", (UiPageSpecTree.nodeAtTab(updated, 0, listOf(1, 0)) as UiNode.Text).text)
+        // 其它标签页不受影响
+        assertEquals("t4", (UiPageSpecTree.nodeAtTab(updated, 1, listOf(0)) as UiNode.Text).id)
+
+        // 标签页内二级节点重排（Column 下 t2,t3 -> t3,t2）
+        val movedDeep = UiPageSpecTree.moveTabChild(tabs, 0, listOf(1), 0, 1)!!
+        assertEquals("t3", (UiPageSpecTree.nodeAtTab(movedDeep, 0, listOf(1, 0)) as UiNode.Text).id)
+        assertEquals("t2", (UiPageSpecTree.nodeAtTab(movedDeep, 0, listOf(1, 1)) as UiNode.Text).id)
+
+        // 标签页顶层重排与删除
+        val movedTop = UiPageSpecTree.moveTabChild(tabs, 0, emptyList(), 0, 1)!!
+        assertEquals("col", (UiPageSpecTree.nodeAt(movedTop.tabs[0].children[0], emptyList()) as UiNode.Column).id)
+        val removed = UiPageSpecTree.removeTabChild(tabs, 0, emptyList(), 0)!!
+        assertEquals(1, removed.tabs[0].children.size)
+        assertEquals("b", removed.tabs[1].id)
+
+        val inserted = UiPageSpecTree.insertTabChild(tabs, 0, listOf(1), 0, UiNode.Text(id = "t0", text = "零"))!!
+        assertEquals("t0", (UiPageSpecTree.nodeAtTab(inserted, 0, listOf(1, 0)) as UiNode.Text).id)
+        assertNull(UiPageSpecTree.moveTabChild(tabs, 0, emptyList(), 1, 1))
+        assertNull(UiPageSpecTree.removeTabChild(tabs, 0, emptyList(), 9))
+    }
 }

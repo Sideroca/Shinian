@@ -239,8 +239,38 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             }
         })
         treeHost.addView(row)
+        if (node is UiNode.Tabs && path.size == 1 && path[0] == 0) {
+            renderTabsChildren(node, path, depth)
+            return
+        }
         if (children != null && expanded) {
             renderLevel(children, path, depth + 1)
+        }
+    }
+
+    /** 展开/收起 Tabs 下每个标签页，并把标签页内 children 按 [0, tabIndex, childPath...] 渲染。 */
+    private fun renderTabsChildren(tabsNode: UiNode.Tabs, tabsPath: List<Int>, depth: Int) {
+        tabsNode.tabs.forEachIndexed { tabIndex, tab ->
+            val tabKey = tabsPath.joinToString(".") + ":tab" + tabIndex
+            val tabExpanded = tabKey !in collapsedPaths
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4f + (depth + 1) * 12f), dp(4f), dp(4f), dp(4f))
+            }
+            row.addView(TextView(this).apply {
+                text = "标签页 · ${tab.label.ifBlank { tab.id }}（${tab.children.size} 项）"
+                textSize = 12f
+                setTextColor(Themes.color(this@UiPageSpecEditorActivity, R.attr.cAccent))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(small(if (tabExpanded) "▾" else "▸") {
+                if (tabExpanded) collapsedPaths.add(tabKey) else collapsedPaths.remove(tabKey)
+                rebuild()
+            })
+            treeHost.addView(row)
+            if (tabExpanded && tab.children.isNotEmpty()) {
+                renderLevel(tab.children, tabsPath + tabIndex, depth + 2)
+            }
         }
     }
 
@@ -272,12 +302,23 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
 
     private fun nodeAtPath(path: List<Int>): UiNode? {
         if (path.isEmpty()) return spec.root
+        val root = spec.root
+        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
+            return UiPageSpecTree.nodeAtTab(root, path[1], path.drop(2))
+        }
         val first = rootChildren().getOrNull(path[0]) ?: return null
         if (path.size == 1) return first
         return UiPageSpecTree.nodeAt(first, path.drop(1))
     }
 
     private fun siblingCount(path: List<Int>): Int {
+        val root = spec.root
+        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
+            val tabIndex = path[1]
+            if (path.size == 3) return UiPageSpecTree.tabChildren(root, tabIndex)?.size ?: 0
+            val parent = UiPageSpecTree.nodeAtTab(root, tabIndex, path.drop(2).dropLast(1)) ?: return 0
+            return UiPageSpecTree.children(parent)?.size ?: 0
+        }
         if (path.size <= 1) return rootChildren().size
         val parent = nodeAtPath(path.dropLast(1)) ?: return 0
         return UiPageSpecTree.children(parent)?.size ?: 0
@@ -285,8 +326,14 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
 
     private fun updatePath(path: List<Int>, transform: (UiNode) -> UiNode): Boolean {
         if (path.isEmpty()) return false
-        if (spec.root is UiNode.Column) {
-            val next = UiPageSpecTree.updateAt(spec.root, path, transform) ?: return false
+        val root = spec.root
+        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
+            val next = UiPageSpecTree.updateTabNode(root, path[1], path.drop(2), transform) ?: return false
+            spec = spec.copy(root = next)
+            return true
+        }
+        if (root is UiNode.Column) {
+            val next = UiPageSpecTree.updateAt(root, path, transform) ?: return false
             spec = spec.copy(root = next)
             return true
         }
@@ -301,8 +348,17 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
 
     private fun movePath(path: List<Int>, delta: Int): Boolean {
         if (path.isEmpty()) return false
-        if (spec.root is UiNode.Column) {
-            val next = UiPageSpecTree.moveChild(spec.root, path.dropLast(1), path.last(), delta) ?: return false
+        val root = spec.root
+        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
+            val childPath = path.drop(2)
+            val next = UiPageSpecTree.moveTabChild(
+                root, path[1], childPath.dropLast(1), childPath.last(), delta
+            ) ?: return false
+            spec = spec.copy(root = next)
+            return true
+        }
+        if (root is UiNode.Column) {
+            val next = UiPageSpecTree.moveChild(root, path.dropLast(1), path.last(), delta) ?: return false
             spec = spec.copy(root = next)
             return true
         }
@@ -318,8 +374,17 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
 
     private fun deletePath(path: List<Int>): Boolean {
         if (path.isEmpty()) return false
-        if (spec.root is UiNode.Column) {
-            val next = UiPageSpecTree.removeChild(spec.root, path.dropLast(1), path.last()) ?: return false
+        val root = spec.root
+        if (root is UiNode.Tabs && path.size >= 3 && path[0] == 0) {
+            val childPath = path.drop(2)
+            val next = UiPageSpecTree.removeTabChild(
+                root, path[1], childPath.dropLast(1), childPath.last()
+            ) ?: return false
+            spec = spec.copy(root = next)
+            return true
+        }
+        if (root is UiNode.Column) {
+            val next = UiPageSpecTree.removeChild(root, path.dropLast(1), path.last()) ?: return false
             spec = spec.copy(root = next)
             return true
         }
