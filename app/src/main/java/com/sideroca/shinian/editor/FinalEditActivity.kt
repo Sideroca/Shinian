@@ -1997,7 +1997,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 )
                 aiChatDialog = d
                 d.show()
-                com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, d)
             }
             else -> android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show()
         }
