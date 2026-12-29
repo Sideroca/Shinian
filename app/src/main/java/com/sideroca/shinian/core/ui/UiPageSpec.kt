@@ -108,6 +108,9 @@ sealed class UiNode {
     data class Styled(
         val id: String = "",
         val shapeStyle: UiShapeStyle? = null,
+        val weight: Float? = null,
+        val widthDp: Float? = null,
+        val heightDp: Float? = null,
         val children: List<UiNode> = emptyList()
     ) : UiNode()
 
@@ -250,6 +253,9 @@ object UiPageCodec {
             is UiNode.Styled -> {
                 put("type", "Styled"); put("id", n.id)
                 n.shapeStyle?.let { put("shapeStyle", it.toJson()) }
+                n.weight?.let { put("weight", it.toDouble()) }
+                n.widthDp?.let { put("widthDp", it.toDouble()) }
+                n.heightDp?.let { put("heightDp", it.toDouble()) }
                 put("children", childrenToJson(n.children))
             }
             is UiNode.Free -> {
@@ -341,6 +347,9 @@ object UiPageCodec {
             "Styled" -> UiNode.Styled(
                 o.optString("id", ""),
                 UiShapeStyle.fromJson(o.optJSONObject("shapeStyle")),
+                if (o.has("weight") && !o.isNull("weight")) o.optDouble("weight", 1.0).toFloat() else null,
+                if (o.has("widthDp") && !o.isNull("widthDp")) o.optDouble("widthDp", 0.0).toFloat() else null,
+                if (o.has("heightDp") && !o.isNull("heightDp")) o.optDouble("heightDp", 0.0).toFloat() else null,
                 childrenFromJson(o.optJSONArray("children"))
             )
             "ActionRef" -> UiNode.ActionRef(

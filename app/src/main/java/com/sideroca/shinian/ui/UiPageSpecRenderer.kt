@@ -275,9 +275,15 @@ class UiPageSpecRenderer(
         }
         node.children.forEachIndexed { i, child ->
             val v = renderNode(child)
-            box.addView(v, LinearLayout.LayoutParams(
+            val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { if (i > 0) topMargin = dp(node.spacingDp) })
+            ).apply { if (i > 0) topMargin = dp(node.spacingDp) }
+            if (child is UiNode.Styled) {
+                child.widthDp?.let { lp.width = dp(it) }
+                child.heightDp?.let { lp.height = dp(it) }
+                child.weight?.let { lp.height = 0; lp.weight = it.coerceAtLeast(0f) }
+            }
+            box.addView(v, lp)
         }
         return box
     }
@@ -291,6 +297,11 @@ class UiPageSpecRenderer(
             val v = renderNode(child)
             val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (i > 0) marginStart = dp(node.spacingDp)
+            }
+            if (child is UiNode.Styled) {
+                child.widthDp?.let { lp.width = dp(it); if (child.weight == null) lp.weight = 0f }
+                child.heightDp?.let { lp.height = dp(it) }
+                child.weight?.let { lp.width = 0; lp.weight = it.coerceAtLeast(0f) }
             }
             row.addView(v, lp)
         }
@@ -309,9 +320,15 @@ class UiPageSpecRenderer(
                 ).apply { if (i > 0) topMargin = dp(node.spacingDp) })
             }
             val v = renderNode(child)
-            row?.addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (i % cols != 0) marginStart = dp(node.spacingDp)
-            })
+            }
+            if (child is UiNode.Styled) {
+                child.widthDp?.let { lp.width = dp(it); if (child.weight == null) lp.weight = 0f }
+                child.heightDp?.let { lp.height = dp(it) }
+                child.weight?.let { lp.width = 0; lp.weight = it.coerceAtLeast(0f) }
+            }
+            row?.addView(v, lp)
         }
         return box
     }
