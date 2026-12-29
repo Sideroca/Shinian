@@ -63,6 +63,51 @@ sealed class UiNode {
         val style: String = "body" // title / subtitle / body / hint
     ) : UiNode()
 
+    data class Slider(
+        val id: String = "",
+        val label: String = "",
+        val desc: String = "",
+        val actionId: String = "",
+        val controlId: String = "",
+        val min: Int = 0,
+        val max: Int = 100,
+        val value: Int = 0,
+        val unit: String = ""
+    ) : UiNode()
+
+    data class Switch(
+        val id: String = "",
+        val label: String = "",
+        val desc: String = "",
+        val actionId: String = "",
+        val controlId: String = "",
+        val checked: Boolean = false
+    ) : UiNode()
+
+    data class SearchField(
+        val id: String = "",
+        val hint: String = "",
+        val actionId: String = "",
+        val controlId: String = ""
+    ) : UiNode()
+
+    data class Condition(
+        val id: String = "",
+        val actionId: String = "",
+        val whenSelected: Boolean = true,
+        val children: List<UiNode> = emptyList()
+    ) : UiNode()
+
+    data class Stack(
+        val id: String = "",
+        val children: List<UiNode> = emptyList()
+    ) : UiNode()
+
+    data class Free(
+        val id: String = "",
+        val children: List<UiNode> = emptyList()
+    ) : UiNode()
+
     data class ActionRef(
         val id: String = "",
         val label: String = "",
@@ -96,6 +141,9 @@ sealed class UiNode {
 
     data class Spacer(val heightDp: Float = 8f) : UiNode()
     data class Divider(val id: String = "") : UiNode()
+
+    /** 未知节点：保留类型名用于校验告警，渲染层显示占位，不再静默变成空容器。 */
+    data class Unknown(val id: String = "", val type: String = "") : UiNode()
 }
 
 data class UiPageSpec(
@@ -161,6 +209,29 @@ object UiPageCodec {
             is UiNode.Text -> {
                 put("type", "Text"); put("id", n.id); put("text", n.text); put("style", n.style)
             }
+            is UiNode.Slider -> {
+                put("type", "Slider"); put("id", n.id); put("label", n.label); put("desc", n.desc)
+                put("actionId", n.actionId); put("controlId", n.controlId)
+                put("min", n.min); put("max", n.max); put("value", n.value); put("unit", n.unit)
+            }
+            is UiNode.Switch -> {
+                put("type", "Switch"); put("id", n.id); put("label", n.label); put("desc", n.desc)
+                put("actionId", n.actionId); put("controlId", n.controlId); put("checked", n.checked)
+            }
+            is UiNode.SearchField -> {
+                put("type", "SearchField"); put("id", n.id); put("hint", n.hint)
+                put("actionId", n.actionId); put("controlId", n.controlId)
+            }
+            is UiNode.Condition -> {
+                put("type", "Condition"); put("id", n.id); put("actionId", n.actionId)
+                put("whenSelected", n.whenSelected); put("children", childrenToJson(n.children))
+            }
+            is UiNode.Stack -> {
+                put("type", "Stack"); put("id", n.id); put("children", childrenToJson(n.children))
+            }
+            is UiNode.Free -> {
+                put("type", "Free"); put("id", n.id); put("children", childrenToJson(n.children))
+            }
             is UiNode.ActionRef -> {
                 put("type", "ActionRef"); put("id", n.id); put("label", n.label); put("desc", n.desc)
                 put("actionId", n.actionId); put("controlId", n.controlId); put("style", n.style); put("enabled", n.enabled)
@@ -180,6 +251,9 @@ object UiPageCodec {
             }
             is UiNode.Divider -> {
                 put("type", "Divider"); put("id", n.id)
+            }
+            is UiNode.Unknown -> {
+                put("type", n.type.ifBlank { "Unknown" }); put("id", n.id); put("_unknown", true)
             }
         }
     }
@@ -218,6 +292,25 @@ object UiPageCodec {
                 UiNode.Tabs(o.optString("id", ""), tabs, o.optInt("defaultTab", 0))
             }
             "Text" -> UiNode.Text(o.optString("id", ""), o.optString("text", ""), o.optString("style", "body"))
+            "Slider" -> UiNode.Slider(
+                o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),
+                o.optString("actionId", ""), o.optString("controlId", ""),
+                o.optInt("min", 0), o.optInt("max", 100), o.optInt("value", 0), o.optString("unit", "")
+            )
+            "Switch" -> UiNode.Switch(
+                o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),
+                o.optString("actionId", ""), o.optString("controlId", ""), o.optBoolean("checked", false)
+            )
+            "SearchField" -> UiNode.SearchField(
+                o.optString("id", ""), o.optString("hint", ""),
+                o.optString("actionId", ""), o.optString("controlId", "")
+            )
+            "Condition" -> UiNode.Condition(
+                o.optString("id", ""), o.optString("actionId", ""),
+                o.optBoolean("whenSelected", true), childrenFromJson(o.optJSONArray("children"))
+            )
+            "Stack" -> UiNode.Stack(o.optString("id", ""), childrenFromJson(o.optJSONArray("children")))
+            "Free" -> UiNode.Free(o.optString("id", ""), childrenFromJson(o.optJSONArray("children")))
             "ActionRef" -> UiNode.ActionRef(
                 o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),
                 o.optString("actionId", ""), o.optString("controlId", ""), o.optString("style", "entry"),
@@ -231,7 +324,7 @@ object UiPageCodec {
             )
             "Spacer" -> UiNode.Spacer(o.optDouble("heightDp", 8.0).toFloat())
             "Divider" -> UiNode.Divider(o.optString("id", ""))
-            else -> UiNode.Column() // 未知节点安全降级为空容器
+            else -> UiNode.Unknown(o.optString("id", ""), o.optString("type", "Unknown"))
         }
     }
 

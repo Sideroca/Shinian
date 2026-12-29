@@ -293,6 +293,26 @@ class LookActivity : AppCompatActivity() {
         pageActions.register("look.theme_mix") { startActivity(Intent(this, ThemeMixActivity::class.java)); true }
         pageActions.register("look.folder_button") { startActivity(Intent(this, ButtonStyleActivity::class.java)); true }
         pageActions.register("look.custom_style") { startActivity(Intent(this, CustomStyleActivity::class.java)); true }
+        pageActions.register(
+            "look.font",
+            state = {
+                com.sideroca.shinian.core.ui.UiActionState(
+                    label = "正文字体 · " + Fonts.label(Settings.editorFont())
+                )
+            }
+        ) { fontDialog(); true }
+        pageActions.register("look.note_font_size") { args ->
+            val v = args?.optInt("value", Settings.noteFontSize().toInt()) ?: Settings.noteFontSize().toInt()
+            Settings.setNoteFontSize(v.coerceIn(12, 24).toFloat())
+            updateSizeLabel()
+            true
+        }
+        pageActions.register("look.body_stroke") { args ->
+            val v = args?.optInt("value", Settings.bodyStroke()) ?: Settings.bodyStroke()
+            Settings.setBodyStroke(v.coerceIn(0, 8))
+            updateStrokeLabel()
+            true
+        }
         pageActions.register("look.backup") { backupDialog(); true }
         pageActions.register("look.trash") { startActivity(Intent(this, TrashActivity::class.java)); true }
         pageActions.register("look.logs") { startActivity(Intent(this, LogActivity::class.java)); true }
@@ -1419,6 +1439,7 @@ class LookActivity : AppCompatActivity() {
                 updateFontLabel()
                 dlg.dismiss()
                 toast("已切换：" + options[which])
+                recreate()
             }
             .setNegativeButton("取消", null)
             .show()

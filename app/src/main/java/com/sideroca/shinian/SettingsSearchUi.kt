@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
 import android.widget.TextView
+import com.sideroca.shinian.ui.UiPageReveal
 
 /** 设置搜索的滚动/高亮工具（纯本地，不依赖模型）。 */
 object SettingsSearchUi {
@@ -36,7 +37,7 @@ object SettingsSearchUi {
     }
 
     fun scrollToText(activity: Activity, scroll: ScrollView, content: ViewGroup, keyword: String): Boolean {
-        val tv = findTextView(content, keyword) ?: return false
+        val tv = UiPageReveal.revealText(content, keyword) ?: findTextView(content, keyword) ?: return false
         val r = Rect()
         tv.getDrawingRect(r)
         content.offsetDescendantRectToMyCoords(tv, r)
@@ -56,7 +57,7 @@ object SettingsSearchUi {
         val root = activity.window?.decorView ?: activity.findViewById<View>(android.R.id.content) ?: return
         root.postDelayed({
             val scroll = findScrollView(root)
-            val tv = findTextView(root, q) ?: return@postDelayed
+            val tv = UiPageReveal.revealText(root, q) ?: findTextView(root, q) ?: return@postDelayed
             if (scroll != null) {
                 val loc = IntArray(2); val sloc = IntArray(2)
                 tv.getLocationInWindow(loc)

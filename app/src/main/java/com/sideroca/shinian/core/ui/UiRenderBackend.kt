@@ -1,0 +1,54 @@
+package com.sideroca.shinian.core.ui
+
+/** 渲染后端拿到的宿主环境：动作表 + 可选的原生槽/已有控件提供器（宿主自己注入，核心不依赖 Android/Activity）。 */
+data class UiRenderEnvironment(
+    val actions: UiActionRegistry,
+    val slotProvider: ((String, String) -> Any?)? = null,
+    val controlProvider: ((String) -> Any?)? = null
+)
+
+interface UiRenderBackend<T> {
+    fun render(page: UiPageSpec, env: UiRenderEnvironment): T
+}
+
+/** 未来 3D/Renderer 的中间场景节点（纯数据，不含 Android View）。 */
+data class UiSceneNode(
+    val type: String,
+    val id: String = "",
+    val text: String = "",
+    val actionId: String = "",
+    val controlId: String = "",
+    val children: List<UiSceneNode> = emptyList(),
+    val attrs: Map<String, String> = emptyMap()
+)
+
+/**
+ * 纯 JVM 场景映射桩：证明同一份 PageSpec 可以交给非 Android 后端。
+ * 以后 3D 后端把 UiSceneNode 投到墙面/面板/3D 场景即可；这里先保留节点、动作、控件、槽语义。
+ */
+class UiSceneBackend : UiRenderBackend<UiSceneNode> {
+    override fun render(page: UiPageSpec, env: UiRenderEnvironment): UiSceneNode = map(page.root)
+
+    private fun map(n: UiNode): UiSceneNode = when (n) {
+        is UiNode.Column -> UiSceneNode("Column", n.id, attrs = mapOf("spacingDp" to n.spacingDp.toString(), "paddingDp" to n.paddingDp.toString()), children = n.children.map(::map))
+        is UiNode.Row -> UiSceneNode("Row", n.id, attrs = mapOf("spacingDp" to n.spacingDp.toString()), children = n.children.map(::map))
+        is UiNode.Grid -> UiSceneNode("Grid", n.id, attrs = mapOf("columns" to n.columns.toString()), children = n.children.map(::map))
+        is UiNode.Card -> UiSceneNode("Card", n.id, text = n.title, children = n.children.map(::map))
+        is UiNode.Section -> UiSceneNode("Section", n.id, text = n.title, attrs = mapOf("collapsible" to n.collapsible.toString(), "defaultOpen" to n.defaultOpen.toString()), children = n.children.map(::map))
+        is UiNode.Tabs -> UiSceneNode("Tabs", n.id, children = n.tabs.map { UiSceneNode("Tab", it.id, text = it.label, children = it.children.map(::map)) })
+        is UiNode.Text -> UiSceneNode("Text", n.id, text = n.text, attrs = mapOf("style" to n.style))
+        is UiNode.ActionRef -> UiSceneNode("ActionRef", n.id, text = n.label, actionId = n.actionId, controlId = n.controlId, attrs = mapOf("desc" to n.desc, "style" to n.style))
+        is UiNode.ControlRef -> UiSceneNode("ControlRef", n.id, text = n.label, controlId = n.controlId)
+        is UiNode.NativeSlot -> UiSceneNode("NativeSlot", n.id, attrs = mapOf("slotId" to n.slotId, "kind" to n.kind))
+        is UiNode.Repeat -> UiSceneNode("Repeat", n.id, attrs = mapOf("templateId" to n.templateId, "count" to n.count.toString()), children = n.children.map(::map))
+        is UiNode.Slider -> UiSceneNode("Slider", n.id, text = n.label, actionId = n.actionId, controlId = n.controlId, attrs = mapOf("min" to n.min.toString(), "max" to n.max.toString(), "value" to n.value.toString(), "unit" to n.unit))
+        is UiNode.Switch -> UiSceneNode("Switch", n.id, text = n.label, actionId = n.actionId, controlId = n.controlId, attrs = mapOf("checked" to n.checked.toString()))
+        is UiNode.SearchField -> UiSceneNode("SearchField", n.id, text = n.hint, actionId = n.actionId, controlId = n.controlId)
+        is UiNode.Condition -> UiSceneNode("Condition", n.id, actionId = n.actionId, attrs = mapOf("whenSelected" to n.whenSelected.toString()), children = n.children.map(::map))
+        is UiNode.Stack -> UiSceneNode("Stack", n.id, children = n.children.map(::map))
+        is UiNode.Free -> UiSceneNode("Free", n.id, children = n.children.map(::map))
+        is UiNode.Spacer -> UiSceneNode("Spacer", attrs = mapOf("heightDp" to n.heightDp.toString()))
+        is UiNode.Divider -> UiSceneNode("Divider", n.id)
+        is UiNode.Unknown -> UiSceneNode("Unknown", n.id, attrs = mapOf("type" to n.type))
+    }
+}

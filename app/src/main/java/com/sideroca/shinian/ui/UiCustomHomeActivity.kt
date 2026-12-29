@@ -43,6 +43,29 @@ class UiCustomHomeActivity : AppCompatActivity() {
             "页面真实截图 + 热点框选；点哪个改哪个，外观与命中区分开调",
             "edit"
         ))
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            setBackgroundColor(Color.argb(20, 0, 0, 0))
+            isClickable = true
+            setOnClickListener {
+                startActivity(Intent(this@UiCustomHomeActivity, UiPageSpecEditorActivity::class.java))
+            }
+            addView(TextView(this@UiCustomHomeActivity).apply {
+                text = "页面结构编辑器（设置页层级）"
+                textSize = 16f
+                setTextColor(Themes.color(this@UiCustomHomeActivity, R.attr.cInk))
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            })
+            addView(TextView(this@UiCustomHomeActivity).apply {
+                text = "重排分组/折叠/标签页、校验 PageSpec、预览布局；写进 UiPack.pages.look"
+                textSize = 12f
+                setTextColor(Themes.color(this@UiCustomHomeActivity, R.attr.cSub))
+                setPadding(0, dp(5f), 0, 0)
+            })
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(9f) })
         root.addView(section("批量修改 · 三种方式"))
         root.addView(bigCard(
             "A · 模板图批量",

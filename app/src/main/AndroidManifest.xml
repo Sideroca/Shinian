@@ -132,6 +132,9 @@
             android:name=".ui.UiCustomHomeActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.UiPageSpecEditorActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.UiEditorActivity"
             android:exported="false" />
 

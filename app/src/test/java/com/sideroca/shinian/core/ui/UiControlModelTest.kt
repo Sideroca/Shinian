@@ -141,9 +141,44 @@ class UiControlModelTest {
             assertTrue(UiPageCodec.nodeToJson(p.root).toString().length > 20)
             assertTrue(UiPageCodec.nodeToJson(copy.root).toString() == UiPageCodec.nodeToJson(p.root).toString())
         }
-        // 未知节点安全降级
+        // 未知节点保留类型并交给校验器报错（不再静默变空容器）
         val unknown = UiPageCodec.nodeFromJson(org.json.JSONObject().put("type", "Future3DNode"))
-        assertTrue(unknown is UiNode.Column)
+        assertTrue(unknown is UiNode.Unknown)
+        val bad = UiPageSpec("x", root = unknown)
+        assertTrue(UiPageValidator.validate(bad).any { it.severity == "error" && it.message.contains("Future3DNode") })
+    }
+
+    @Test
+    fun extendedNodesValidateAndMapToSceneBackendWithoutAndroid() {
+        val page = UiPageSpec(
+            pageId = "look",
+            root = UiNode.Column(children = listOf(
+                UiNode.Slider("size", "字号", actionId = "look.note_font_size", min = 12, max = 24, value = 15, unit = "sp"),
+                UiNode.Switch("ball", "悬浮球", actionId = "look.ui_edit_ball", checked = true),
+                UiNode.SearchField("search", "搜索设置", actionId = "look.search"),
+                UiNode.Condition("cond", "look.ui_edit_ball", whenSelected = true, children = listOf(
+                    UiNode.Text("hint", "已开启")
+                )),
+                UiNode.Stack("stack", listOf(UiNode.Text("s", "叠层"))),
+                UiNode.Free("free", listOf(UiNode.Text("f", "自由")))
+            ))
+        )
+        val copy = UiPageSpec.fromJson(page.toJson())
+        assertEquals(UiPageCodec.nodeToJson(page.root).toString(), UiPageCodec.nodeToJson(copy.root).toString())
+        assertTrue(UiPageValidator.validate(page).isEmpty())
+
+        // 纯 JVM 3D/非 Android 后端映射桩：同一 PageSpec 不改就能交给另一个后端
+        val scene = UiSceneBackend().render(page, UiRenderEnvironment(UiActionRegistry()))
+        assertEquals("Column", scene.type)
+        assertEquals(listOf("Slider", "Switch", "SearchField", "Condition", "Stack", "Free"), scene.children.map { it.type })
+        assertEquals("look.note_font_size", scene.children[0].actionId)
+        assertEquals("look.ui_edit_ball", scene.children[1].actionId)
+
+        // UiPack.pages 往返
+        val pack = UiPack(pages = mapOf("look" to page))
+        val pack2 = UiPack.fromJson(pack.toJson())
+        assertEquals("Column", pack2.pages["look"]?.root?.let { if (it is UiNode.Column) it.javaClass.simpleName else "" })
+        assertEquals(UiPageCodec.nodeToJson(page.root).toString(), UiPageCodec.nodeToJson(pack2.pages["look"]!!.root).toString())
     }
 
     @Test

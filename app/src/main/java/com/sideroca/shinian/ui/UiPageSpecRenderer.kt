@@ -6,16 +6,23 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import com.sideroca.shinian.R
 import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.ui.UiActionRegistry
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
-import com.sideroca.shinian.core.ui.UiTabSpec
+import com.sideroca.shinian.core.ui.UiRenderBackend
+import com.sideroca.shinian.core.ui.UiRenderEnvironment
+import org.json.JSONObject
 
 /**
  * PageSpec 的 Android 2D 渲染后端。它是“一个后端”，不是 UI 数据的归属；
@@ -52,6 +59,12 @@ class UiPageSpecRenderer(
             is UiNode.Section -> renderSection(node)
             is UiNode.Tabs -> renderTabs(node)
             is UiNode.Text -> renderText(node)
+            is UiNode.Slider -> renderSlider(node)
+            is UiNode.Switch -> renderSwitch(node)
+            is UiNode.SearchField -> renderSearchField(node)
+            is UiNode.Condition -> renderCondition(node)
+            is UiNode.Stack -> renderStackish(node.children)
+            is UiNode.Free -> renderStackish(node.children)
             is UiNode.ActionRef -> renderAction(node)
             is UiNode.ControlRef -> renderControlRef(node)
             is UiNode.NativeSlot -> renderNativeSlot(node)
@@ -65,7 +78,123 @@ class UiPageSpecRenderer(
                     LinearLayout.LayoutParams.MATCH_PARENT, 1
                 ).apply { topMargin = dp(4f); bottomMargin = dp(4f) }
             }
+            is UiNode.Unknown -> TextView(ctx).apply {
+                text = "［未知页面节点：${node.type.ifBlank { "?" }}］"
+                textSize = 12f
+                setTextColor(danger())
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            }
         }
+    }
+
+    private fun renderSlider(node: UiNode.Slider): View {
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
+        }
+        val state = if (node.actionId.isNotBlank()) actions.state(node.actionId) else null
+        val title = state?.label?.takeIf { it.isNotBlank() } ?: node.label
+        val label = TextView(ctx).apply {
+            text = "$title：${node.value}${node.unit}"
+            textSize = 13.5f
+            setTextColor(ink())
+        }
+        box.addView(label)
+        if (node.desc.isNotBlank()) box.addView(TextView(ctx).apply {
+            text = node.desc
+            textSize = 11f
+            setTextColor(sub())
+        })
+        val range = (node.max - node.min).coerceAtLeast(1)
+        val seek = SeekBar(ctx).apply {
+            max = range
+            progress = (node.value - node.min).coerceIn(0, range)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val v = node.min + progress
+                    label.text = "$title：$v${node.unit}"
+                    if (fromUser) actions.execute(node.actionId, JSONObject().put("value", v))
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    val v = node.min + (sb?.progress ?: 0)
+                    actions.execute(node.actionId, JSONObject().put("value", v))
+                }
+            })
+        }
+        box.addView(seek, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        if (node.controlId.isNotBlank()) {
+            UiControlTags.tag(box, node.controlId)
+            if (currentPageId.isNotBlank()) UiControlRuntime.discoverControl(
+                ctx, currentPageId,
+                com.sideroca.shinian.core.ui.UiControlDescriptor(node.controlId, title, page = currentPageId)
+            )
+        }
+        return box
+    }
+
+    private fun renderSwitch(node: UiNode.Switch): View {
+        val sw = Switch(ctx).apply {
+            text = node.label + if (node.desc.isNotBlank()) " · ${node.desc}" else ""
+            textSize = 13.5f
+            setTextColor(ink())
+            isChecked = node.checked
+            setOnCheckedChangeListener { _, checked ->
+                actions.execute(node.actionId, JSONObject().put("checked", checked))
+            }
+        }
+        if (node.controlId.isNotBlank()) {
+            UiControlTags.tag(sw, node.controlId)
+            if (currentPageId.isNotBlank()) UiControlRuntime.discoverControl(
+                ctx, currentPageId,
+                com.sideroca.shinian.core.ui.UiControlDescriptor(node.controlId, node.label, page = currentPageId)
+            )
+        }
+        return sw
+    }
+
+    private fun renderSearchField(node: UiNode.SearchField): View {
+        val input = EditText(ctx).apply {
+            hint = node.hint
+            textSize = 13.5f
+            isSingleLine = true
+            setTextColor(ink())
+            setHintTextColor(sub())
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    actions.execute(node.actionId, JSONObject().put("query", text?.toString().orEmpty()))
+                    true
+                } else false
+            }
+        }
+        if (node.controlId.isNotBlank()) UiControlTags.tag(input, node.controlId)
+        return input
+    }
+
+    private fun renderCondition(node: UiNode.Condition): View {
+        val state = if (node.actionId.isNotBlank()) actions.state(node.actionId) else null
+        val show = (state?.selected ?: false) == node.whenSelected
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        if (show) for (child in node.children) {
+            box.addView(renderNode(child), LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2f) })
+        }
+        return box
+    }
+
+    private fun renderStackish(children: List<UiNode>): View {
+        val box = FrameLayout(ctx)
+        for (child in children) {
+            val v = renderNode(child)
+            box.addView(v, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        return box
     }
 
     private fun renderColumn(node: UiNode.Column): View {
@@ -167,6 +296,7 @@ class UiPageSpecRenderer(
             ).apply { topMargin = dp(2f) })
         }
         content.visibility = if (!node.collapsible || node.defaultOpen) View.VISIBLE else View.GONE
+        content.tag = RevealTag("section", header)
         box.addView(content)
         return box
     }
@@ -182,20 +312,8 @@ class UiPageSpecRenderer(
         val tabs = node.tabs
         var selected = node.defaultTab.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
         val chips = ArrayList<TextView>()
-        fun rebuildContent() {
-            content.removeAllViews()
-            val tab = tabs.getOrNull(selected) ?: return
-            val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            for (child in tab.children) {
-                col.addView(renderNode(child), LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(4f) })
-            }
-            content.addView(col, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
-            ))
-        }
-        fun refreshChips() {
+        val tabContents = ArrayList<LinearLayout>()
+        fun refreshTabs() {
             chips.forEachIndexed { i, chip ->
                 val active = i == selected
                 chip.setTextColor(if (active) accent() else sub())
@@ -205,6 +323,7 @@ class UiPageSpecRenderer(
                     if (active) setStroke(dp(1.2f), accent())
                 }
             }
+            tabContents.forEachIndexed { i, v -> v.visibility = if (i == selected) View.VISIBLE else View.GONE }
         }
         tabs.forEachIndexed { i, tab ->
             val chip = TextView(ctx).apply {
@@ -216,8 +335,7 @@ class UiPageSpecRenderer(
                 setOnClickListener {
                     if (selected != i) {
                         selected = i
-                        refreshChips()
-                        rebuildContent()
+                        refreshTabs()
                     }
                 }
             }
@@ -225,6 +343,18 @@ class UiPageSpecRenderer(
             tabRow.addView(chip, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(8f) })
+            val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            for (child in tab.children) {
+                col.addView(renderNode(child), LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4f) })
+            }
+            // 所有 tab 都保留在视图树中（隐藏），搜索 reveal 可以切到对应 tab；不再只渲染当前 tab
+            col.tag = RevealTag("tab", chip)
+            tabContents.add(col)
+            content.addView(col, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
         }
         box.addView(tabScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -232,8 +362,7 @@ class UiPageSpecRenderer(
         box.addView(content, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
-        refreshChips()
-        rebuildContent()
+        refreshTabs()
         return box
     }
 
@@ -341,5 +470,63 @@ class UiPageSpecRenderer(
             }
         }
         return box
+    }
+}
+
+private data class RevealTag(val kind: String, val header: TextView?)
+
+/** 供设置搜索使用：在 PageSpec 渲染的页面里找到目标文字，并自动展开折叠 Section / 切到对应 Tab。 */
+object UiPageReveal {
+    fun revealText(root: View, keyword: String): TextView? {
+        val target = findText(root, keyword) ?: return null
+        var cur: View? = target
+        while (cur != null && cur !== root) {
+            val tag = cur.tag as? RevealTag
+            if (cur.visibility != View.VISIBLE && tag != null) {
+                if (tag.kind == "section") {
+                    cur.visibility = View.VISIBLE
+                    tag.header?.let { h ->
+                        val title = h.text?.toString().orEmpty().removePrefix("▸ ").removePrefix("▾ ")
+                        h.text = "▾ $title"
+                    }
+                } else if (tag.kind == "tab") {
+                    (cur.parent as? ViewGroup)?.let { parent ->
+                        for (i in 0 until parent.childCount) {
+                            val sibling = parent.getChildAt(i)
+                            val st = sibling.tag as? RevealTag
+                            if (sibling !== cur && st?.kind == "tab") sibling.visibility = View.GONE
+                        }
+                    }
+                    cur.visibility = View.VISIBLE
+                }
+            }
+            val p = cur.parent
+            cur = if (p is View) p else null
+        }
+        return target
+    }
+
+    private fun findText(root: View, keyword: String): TextView? {
+        val q = keyword.trim().lowercase()
+        if (q.isEmpty()) return null
+        if (root is TextView && root.text?.toString()?.lowercase()?.contains(q) == true) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                findText(root.getChildAt(i), q)?.let { return it }
+            }
+        }
+        return null
+    }
+}
+
+/** Android 2D 后端适配器：把 PageSpec 渲染成 Android View，核心层只依赖 UiRenderBackend 接口。 */
+class UiAndroidPageBackend(private val ctx: Context) : UiRenderBackend<View> {
+    override fun render(page: UiPageSpec, env: UiRenderEnvironment): View {
+        return UiPageSpecRenderer(
+            ctx,
+            env.actions,
+            slotProvider = { id, kind -> env.slotProvider?.invoke(id, kind) as? View },
+            controlProvider = { id -> env.controlProvider?.invoke(id) as? View }
+        ).render(page)
     }
 }
