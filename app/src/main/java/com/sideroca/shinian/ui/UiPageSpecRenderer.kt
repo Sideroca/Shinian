@@ -321,10 +321,10 @@ class UiPageSpecRenderer(
             root.addView(content, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
             ))
-            applyShapeStyle(content, node.shapeStyle)
-            applySpriteSheetBackground(content, node.spriteSheet)
+            UiPageSpecMediaBinder.applyShapeStyle(content, node.shapeStyle)
+            UiPageSpecMediaBinder.applySpriteSheetBackground(ctx, content, node.spriteSheet)
             node.lottie?.let { UiLottieSkin.apply(content, it) }
-            attachVideo(texture, node.videoPath, node.videoLoop, node.videoMuted)
+            UiPageSpecMediaBinder.attachVideo(ctx, texture, node.videoPath, node.videoLoop, node.videoMuted)
             return root
         }
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -333,80 +333,10 @@ class UiPageSpecRenderer(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ))
         }
-        applyShapeStyle(box, node.shapeStyle)
-        applySpriteSheetBackground(box, node.spriteSheet)
+        UiPageSpecMediaBinder.applyShapeStyle(box, node.shapeStyle)
+        UiPageSpecMediaBinder.applySpriteSheetBackground(ctx, box, node.spriteSheet)
         node.lottie?.let { UiLottieSkin.apply(box, it) }
         return box
-    }
-
-    private fun applySpriteSheetBackground(view: View, spec: UiSpriteSheetSpec?) {
-        if (spec == null || spec.image.isBlank()) return
-        try {
-            val f = java.io.File(spec.image).let { if (it.isAbsolute) it else java.io.File(ctx.filesDir, spec.image) }
-            if (!f.exists() || f.length() <= 0L) return
-            val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath) ?: return
-            view.background = UiSpriteSheetDrawable(bmp, spec)
-        } catch (_: Throwable) {}
-    }
-
-    private fun attachVideo(texture: TextureView, rawPath: String, loop: Boolean, muted: Boolean) {
-        val file = java.io.File(rawPath).let { if (it.isAbsolute) it else java.io.File(ctx.filesDir, rawPath) }
-        if (!file.exists() || file.length() <= 0L) return
-        var player: MediaPlayer? = null
-        var surface: Surface? = null
-        fun release() {
-            try { player?.stop() } catch (_: Throwable) {}
-            try { player?.release() } catch (_: Throwable) {}
-            player = null
-            try { surface?.release() } catch (_: Throwable) {}
-            surface = null
-        }
-        fun start(st: SurfaceTexture) {
-            release()
-            try {
-                val s = Surface(st)
-                surface = s
-                val mp = MediaPlayer()
-                player = mp
-                mp.setDataSource(file.absolutePath)
-                mp.isLooping = loop
-                if (muted) mp.setVolume(0f, 0f)
-                mp.setSurface(s)
-                mp.setOnPreparedListener { p -> try { p.start() } catch (_: Throwable) {} }
-                mp.setOnErrorListener { _, _, _ -> true }
-                mp.prepareAsync()
-            } catch (_: Throwable) {
-                release()
-            }
-        }
-        texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { start(st) }
-            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { release(); return true }
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-        }
-        texture.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) {}
-            override fun onViewDetachedFromWindow(v: View) { release() }
-        })
-    }
-
-    private fun applyShapeStyle(view: View, style: UiShapeStyle?) {
-        UiShapeStyleApplier.apply(view, style)
-    }
-
-    private fun gradientOrientation(deg: Float): GradientDrawable.Orientation {
-        val a = ((deg % 360f) + 360f) % 360f
-        return when {
-            a < 22.5f || a >= 337.5f -> GradientDrawable.Orientation.TOP_BOTTOM
-            a < 67.5f -> GradientDrawable.Orientation.TL_BR
-            a < 112.5f -> GradientDrawable.Orientation.LEFT_RIGHT
-            a < 157.5f -> GradientDrawable.Orientation.BL_TR
-            a < 202.5f -> GradientDrawable.Orientation.BOTTOM_TOP
-            a < 247.5f -> GradientDrawable.Orientation.BR_TL
-            a < 292.5f -> GradientDrawable.Orientation.RIGHT_LEFT
-            else -> GradientDrawable.Orientation.TR_BL
-        }
     }
 
     private fun renderColumn(node: UiNode.Column): View {
@@ -607,58 +537,8 @@ class UiPageSpecRenderer(
             }
             setPadding(0, dp(4f), 0, dp(4f))
         }
-        applyTextStyle(tv, node.textStyle)
+        UiPageSpecTextStyleApplier.apply(ctx, tv, node.textStyle)
         return tv
-    }
-
-    private fun applyTextStyle(tv: TextView, style: UiTextStyle?) {
-        if (style == null) return
-        try {
-            val weight = (style.fontWeight ?: 400).coerceIn(100, 900)
-            val italic = style.italic == true
-            val wantStyle = when {
-                italic && weight >= 600 -> Typeface.BOLD_ITALIC
-                italic -> Typeface.ITALIC
-                weight >= 600 -> Typeface.BOLD
-                else -> Typeface.NORMAL
-            }
-            if (style.fontFamily.isNotBlank()) {
-                tv.typeface = Typeface.create(style.fontFamily, wantStyle)
-            } else if (style.italic != null || style.fontWeight != null) {
-                tv.typeface = Typeface.create(tv.typeface ?: Typeface.DEFAULT, wantStyle)
-            }
-            style.fontSizeSp?.let { if (it > 0f) tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, it) }
-            style.textColor?.let { tv.setTextColor(it) }
-            style.letterSpacing?.let { tv.letterSpacing = it }
-            if (style.lineSpacingMult != null || style.lineSpacingAddDp != null) {
-                tv.setLineSpacing(
-                    (style.lineSpacingAddDp ?: 0f) * ctx.resources.displayMetrics.density,
-                    (style.lineSpacingMult ?: 1f).coerceAtLeast(0.1f)
-                )
-            }
-            style.gravity?.let { g ->
-                tv.gravity = when (g.lowercase()) {
-                    "center" -> Gravity.CENTER
-                    "right" -> Gravity.END
-                    else -> Gravity.START
-                }
-            }
-            style.maxLines?.let { tv.maxLines = it.coerceAtLeast(1) }
-            style.ellipsize?.let { e ->
-                tv.ellipsize = when (e.lowercase()) {
-                    "start" -> TextUtils.TruncateAt.START
-                    "middle" -> TextUtils.TruncateAt.MIDDLE
-                    "marquee" -> TextUtils.TruncateAt.MARQUEE
-                    "end" -> TextUtils.TruncateAt.END
-                    else -> null
-                }
-            }
-            style.skewXDeg?.let { deg ->
-                // Android Paint.textSkewX 负值向右倾斜（斜体方向）
-                tv.paint.textSkewX = -kotlin.math.tan(Math.toRadians(deg.toDouble())).toFloat()
-            }
-        } catch (_: Throwable) {
-        }
     }
 
     private fun renderAction(node: UiNode.ActionRef): View {
@@ -719,7 +599,7 @@ class UiPageSpecRenderer(
                 Typeface.NORMAL
             )
         }
-        applyTextStyle(labelView, node.textStyle)
+        UiPageSpecTextStyleApplier.apply(ctx, labelView, node.textStyle)
         row.addView(labelView)
         if (node.desc.isNotBlank()) {
             row.addView(TextView(ctx).apply {
