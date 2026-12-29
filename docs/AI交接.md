@@ -1,8 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B67）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B68）
 
-> 仓库 `/workspace/Shinian`；**B67 / 2.6.30，versionCode 232**；HEAD `a344c21`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B67.apk`（27,544,625 bytes，MD5 `685836d317b9d3ba0520fd9b97ee3932`，versionCode 232 / 2.6.30-B67）。
-> B67：主题混搭色槽编辑加入 64 套传统配色预设色块（点击即选）+ 手动输入 #RRGGBB/#AARRGGBB/0x../整数/R,G,B 数值指定颜色；B66 页面标签/预览网格、主题与UI入口、实验室二级入口均包含。
+> 仓库 `/workspace/Shinian`；**B68 / 2.6.31，versionCode 233**；HEAD `62adb78`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B68.apk`（27,575,073 bytes，MD5 `aa3d8909b9b56773ff3499d0208899d4`，versionCode 233 / 2.6.31-B68）。
+> B68：新增 PageSpec 页面树模型/渲染器（四页型测试）；设置页 LookActivity 主体改为 PageSpec 驱动（分组/折叠/原生槽/ActionRegistry），UiPack.pages 可被 AI 改写设置页层级，返回时自动重建；guide 补充 pages/actionIds；B67 色槽预设+B66版式等均包含。
 > B61：UI 编辑器改为真实页面截图 + 热点框选 + 紧凑下拉 + 仅编辑选中控件；外观页拆为逐控件编辑 / A 模板图 / B ZIP/JSON / C AI 目录四个入口；ImageView 换图隐藏旧图标；命中拖动按真实控件尺寸精确换算；预览截图/尺寸记录。
 > B60 = UI 自由化第一阶段可测试版：新入口「外观 → UI 自由化 · 首页试点编辑器（换图/命中区/拆掉）」，首页/笔记/外观页控件登记 + 命中旁路 + 模板 PNG/A、pack ZIP+JSON/B、AI 目录/C 基础 + 表面 + 旧 ThemeMix 迁移 + 撤销备份。
 > **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
