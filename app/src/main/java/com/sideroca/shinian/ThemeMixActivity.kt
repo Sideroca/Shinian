@@ -37,6 +37,7 @@ class ThemeMixActivity : AppCompatActivity() {
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
     private var pendingToolId: String? = null
+    private var loadedSpecJson: String? = null
     private val pickComponentImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         val id = pendingToolId
         pendingToolId = null
@@ -109,32 +110,10 @@ class ThemeMixActivity : AppCompatActivity() {
             }
             holder
         }
-        val spec = com.sideroca.shinian.core.ui.UiPageSpec(
-            pageId = "theme_mix",
-            title = "主题混搭",
-            enterMotion = com.sideroca.shinian.core.ui.UiMotionSpec(type = "fade", durationMs = 160),
-            root = com.sideroca.shinian.core.ui.UiNode.Column(
-                spacingDp = 0f, paddingDp = 0f,
-                children = listOf(
-                    com.sideroca.shinian.core.ui.UiNode.Tabs(
-                        defaultTab = 0,
-                        tabs = listOf(
-                            com.sideroca.shinian.core.ui.UiTabSpec("theme", "配色", listOf(com.sideroca.shinian.core.ui.UiNode.NativeSlot(slotId = "theme.colors"))),
-                            com.sideroca.shinian.core.ui.UiTabSpec("home", "首页", listOf(com.sideroca.shinian.core.ui.UiNode.NativeSlot(slotId = "theme.home"))),
-                            com.sideroca.shinian.core.ui.UiTabSpec("note", "笔记", listOf(com.sideroca.shinian.core.ui.UiNode.NativeSlot(slotId = "theme.note"))),
-                            com.sideroca.shinian.core.ui.UiTabSpec("look", "设置页", listOf(com.sideroca.shinian.core.ui.UiNode.NativeSlot(slotId = "theme.look"))),
-                            com.sideroca.shinian.core.ui.UiTabSpec("canvas", "无限画布", listOf(com.sideroca.shinian.core.ui.UiNode.NativeSlot(slotId = "theme.canvas")))
-                        )
-                    ),
-                    com.sideroca.shinian.core.ui.UiNode.ActionRef(
-                        label = "高级编辑 / 模板图 / ZIP 包 / AI 数据包",
-                        actionId = "theme.advanced",
-                        controlId = "theme.entry.advanced",
-                        style = "button"
-                    )
-                )
-            )
+        val spec = com.sideroca.shinian.ui.UiControlRuntime.loadPageSpec(
+            this, "theme_mix", com.sideroca.shinian.ui.ThemeMixPageSpec.default()
         )
+        loadedSpecJson = spec.toJson().toString()
         val renderer = com.sideroca.shinian.ui.UiPageSpecRenderer(
             this, pageActions,
             slotProvider = { id, _ -> slot(id) },
@@ -160,6 +139,16 @@ class ThemeMixActivity : AppCompatActivity() {
             com.sideroca.shinian.ui.UiControlRuntime.applyPage(this, content, "theme_mix")
             com.sideroca.shinian.ui.UiHitOverlay.install(scroll, "theme_mix", pageActions)
             scroll.post { try { com.sideroca.shinian.ui.UiControlRuntime.applyPage(this, content, "theme_mix") } catch (_: Throwable) {} }
+        } catch (_: Throwable) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        try {
+            val latest = com.sideroca.shinian.ui.UiControlRuntime.loadPageSpec(
+                this, "theme_mix", com.sideroca.shinian.ui.ThemeMixPageSpec.default()
+            ).toJson().toString()
+            if (loadedSpecJson != null && latest != loadedSpecJson) recreate()
         } catch (_: Throwable) {}
     }
 

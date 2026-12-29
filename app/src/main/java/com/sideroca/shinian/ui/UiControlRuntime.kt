@@ -302,12 +302,14 @@ object UiControlRuntime {
                 LOOK_PAGE -> SettingsPageSpec.default()
                 "lab" -> LabPageSpec.default()
                 "custom_home" -> CustomHomePageSpec.default()
+                "theme_mix" -> ThemeMixPageSpec.default()
                 else -> null
             }
             val ids = when (page) {
                 LOOK_PAGE -> SettingsPageSpec.actionIds
                 "lab" -> LabPageSpec.actionIds
                 "custom_home" -> CustomHomePageSpec.actionIds
+                "theme_mix" -> ThemeMixPageSpec.actionIds
                 else -> emptyList()
             }
             if (defaultSpec != null) {
