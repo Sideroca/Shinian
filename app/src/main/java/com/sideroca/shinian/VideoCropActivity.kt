@@ -28,6 +28,7 @@ class VideoCropActivity : AppCompatActivity() {
     private var targetAspect = 1440f / 3200f
     private var targetShape = "roundrect"
     private var targetRadiusPx = 0f
+    private var targetRadiusDp = 0f
     private var zoom = 1f
     private var focusX = 0.5f
     private var focusY = 0.5f
@@ -47,7 +48,8 @@ class VideoCropActivity : AppCompatActivity() {
         val path = intent.getStringExtra("video") ?: ""
         targetAspect = intent.getFloatExtra("aspect", 1440f / 3200f).coerceIn(0.3f, 2.5f)
         targetShape = intent.getStringExtra("shape") ?: "roundrect"
-        targetRadiusPx = intent.getFloatExtra("radiusDp", 12f).coerceAtLeast(0f) * density
+        targetRadiusDp = intent.getFloatExtra("radiusDp", 12f).coerceAtLeast(0f)
+        targetRadiusPx = targetRadiusDp * density
         zoom = intent.getFloatExtra("zoom", 1f).coerceIn(1f, 3.5f)
         focusX = intent.getFloatExtra("focusX", 0.5f).coerceIn(0f, 1f)
         focusY = intent.getFloatExtra("focusY", 0.5f).coerceIn(0f, 1f)
@@ -124,6 +126,14 @@ class VideoCropActivity : AppCompatActivity() {
             lp.height = h.coerceAtLeast(1)
             lp.gravity = Gravity.CENTER
             preview.layoutParams = lp
+            // 预览框通常比真实卡片大：圆角必须按“卡片实际宽 150dp 上的 12dp”等比放大，
+            // 否则预览看起来接近直角，和首页真实圆角卡片形状不一致。
+            if (targetRadiusDp > 0f && targetShape == "roundrect") {
+                val baseW = (HomeCardSpec.WIDTH_DP * density).coerceAtLeast(1f)
+                preview.radiusPx = targetRadiusDp * density * (w.coerceAtLeast(1).toFloat() / baseW)
+            } else {
+                preview.radiusPx = targetRadiusPx
+            }
             decodeFirstFrame(path)
         }
 

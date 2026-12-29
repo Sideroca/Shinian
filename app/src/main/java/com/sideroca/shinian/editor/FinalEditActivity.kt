@@ -589,29 +589,75 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             insets
         }
 
-        val top = LinearLayout(this).apply {
+        // 顶部：第一排为页码 + 外观/画布/撤销重做（撤销重做只留图标，不要圆角气泡框），
+        // 第二排单独放标题并下移，参考小米笔记的轻顶部布局；不保留“返回”文字按钮。
+        val top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+            setPadding(dp(8f), dp(8f), dp(10f), 0)
         }
-        val back = TextView(this).apply {
-            text = "返回"
-            textSize = 14f
+        pageIndicator = TextView(this).apply {
+            text = "1/1"
+            textSize = 12f
             setTextColor(themeSub)
-            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
+        }
+        topRow.addView(pageIndicator, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        topRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+
+        val wallBtn = TextView(this).apply {
+            text = "外观"
+            textSize = 13f
+            setTextColor(themeSub)
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            setOnClickListener { showWallpaperMenu(this) }
+        }
+        topRow.addView(wallBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val canvasBtn = TextView(this).apply {
+            text = "画布"
+            textSize = 13f
+            setTextColor(themeSub)
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
             setOnClickListener {
                 flushSave()
-                finish()
+                startActivity(Intent(this@FinalEditActivity, FinalSceneActivity::class.java).putExtra("focusId", noteId))
             }
         }
+        topRow.addView(canvasBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        undoBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_undo)
+            setColorFilter(themeInk)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = null
+            setPadding(dp(9f), dp(9f), dp(9f), dp(9f))
+            setOnClickListener {
+                if (editor.undo()) updateUndoButtons()
+            }
+        }
+        redoBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_redo)
+            setColorFilter(themeInk)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = null
+            setPadding(dp(9f), dp(9f), dp(9f), dp(9f))
+            setOnClickListener {
+                if (editor.redo()) updateUndoButtons()
+            }
+        }
+        topRow.addView(undoBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
+        topRow.addView(redoBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
+        top.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         titleEdit = EditText(this).apply {
             hint = "标题"
-            textSize = 17f
+            textSize = 20f
             setTextColor(themeInk)
             setHintTextColor(themeSub)
             setBackgroundColor(Color.TRANSPARENT)
             isSingleLine = true
-            setPadding(dp(4f), 0, dp(4f), 0)
+            setPadding(dp(14f), dp(6f), dp(14f), dp(2f))
             setText(if (backMode) backTitleText else (note?.title ?: ""))
             hint = if (backMode) "背面标题" else "标题"
             addTextChangedListener(object : TextWatcher {
@@ -623,62 +669,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 }
             })
         }
-        top.addView(back, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         try {
             val tc = Settings.noteTitleColor(noteId)
             if (tc != 0) titleEdit.setTextColor(tc)
         } catch (_: Throwable) {}
-        top.addView(titleEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        pageIndicator = TextView(this).apply {
-            text = "1/1"
-            textSize = 12f
-            setTextColor(themeSub)
-            setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
-        }
-        top.addView(pageIndicator, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        val wallBtn = TextView(this).apply {
-            text = "外观"
-            textSize = 13f
-            setTextColor(themeSub)
-            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
-            setOnClickListener { showWallpaperMenu(this) }
-        }
-        top.addView(wallBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val canvasBtn = TextView(this).apply {
-            text = "画布"
-            textSize = 13f
-            setTextColor(themeSub)
-            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
-            setOnClickListener {
-                flushSave()
-                startActivity(Intent(this@FinalEditActivity, FinalSceneActivity::class.java).putExtra("focusId", noteId))
-            }
-        }
-        top.addView(canvasBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        undoBtn = ImageView(this).apply {
-            setImageResource(R.drawable.ic_undo)
-            setColorFilter(themeInk)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setBackgroundResource(R.drawable.bg_history_btn)
-            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
-            setOnClickListener {
-                if (editor.undo()) updateUndoButtons()
-            }
-        }
-        redoBtn = ImageView(this).apply {
-            setImageResource(R.drawable.ic_redo)
-            setColorFilter(themeInk)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setBackgroundResource(R.drawable.bg_history_btn)
-            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
-            setOnClickListener {
-                if (editor.redo()) updateUndoButtons()
-            }
-        }
-        top.addView(undoBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
-        top.addView(redoBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
+        top.addView(titleEdit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val scroll = ScrollView(this).apply {

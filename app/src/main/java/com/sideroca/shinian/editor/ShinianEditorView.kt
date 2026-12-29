@@ -126,6 +126,7 @@ class ShinianEditorView @JvmOverloads constructor(
     private var pressedMediaId: BlockId? = null
     private var mediaLongFired = false
     private var audioSeekDragging = false
+    private var audioTrackPending = false
     private var audioSeekPath: String? = null
     private var audioSeekTitle: String? = null
     private var audioSeekTrackL = 0f
@@ -1019,18 +1020,16 @@ class ShinianEditorView @JvmOverloads constructor(
                                 var dur = pObj.payload["durationMs"]?.toIntOrNull() ?: 0
                                 if (dur <= 0) dur = com.sideroca.shinian.AudioNotePlayer.durationMs(path)
                                 if (dur > 0) {
-                                    audioSeekDragging = true
+                                    // 先只记下“按在进度条上”，不立刻 seek：
+                                    // 单纯点击整条音频（包括进度条区域）应保持原来的播放/从头播放行为；
+                                    // 只有按住后拖动超过 touchSlop 才进入进度条拖拽。
+                                    audioTrackPending = true
+                                    audioSeekDragging = false
                                     audioSeekPath = path
                                     audioSeekTitle = pObj.payload["title"]
                                     audioSeekTrackL = track.left
                                     audioSeekTrackR = track.right
                                     audioSeekDurationMs = dur
-                                    val frac = ((lx - track.left) / (track.right - track.left).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                                    com.sideroca.shinian.AudioNotePlayer.beginSeekPreview(path, (dur * frac).toInt())
-                                    requestFocus()
-                                    parent?.requestDisallowInterceptTouchEvent(true)
-                                    invalidate()
-                                    return true
                                 }
                             }
                         }
@@ -1111,6 +1110,22 @@ class ShinianEditorView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (audioTrackPending && !audioSeekDragging) {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                        audioTrackPending = false
+                        audioSeekDragging = true
+                        cancelSelectionLongPress()
+                        val path = audioSeekPath
+                        if (path != null && audioSeekDurationMs > 0 && audioSeekTrackR > audioSeekTrackL) {
+                            val frac = ((localX(event.x) - audioSeekTrackL) / (audioSeekTrackR - audioSeekTrackL)).coerceIn(0f, 1f)
+                            com.sideroca.shinian.AudioNotePlayer.beginSeekPreview(path, (audioSeekDurationMs * frac).toInt())
+                        }
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        return true
+                    }
+                }
                 if (audioSeekDragging) {
                     val path = audioSeekPath
                     if (path != null && audioSeekDurationMs > 0 && audioSeekTrackR > audioSeekTrackL) {
@@ -1224,6 +1239,12 @@ class ShinianEditorView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                if (audioTrackPending) {
+                    audioTrackPending = false
+                    audioSeekPath = null
+                    audioSeekTitle = null
+                    // 不 return：让这次单击走普通音频按钮点击（未播放时从头播放，播放中切换暂停/继续）
+                }
                 if (audioSeekDragging) {
                     val path = audioSeekPath
                     val title = audioSeekTitle
@@ -1369,9 +1390,13 @@ class ShinianEditorView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                audioTrackPending = false
                 if (audioSeekDragging) {
                     audioSeekPath?.let { com.sideroca.shinian.AudioNotePlayer.cancelSeekPreview(it) }
                     audioSeekDragging = false
+                    audioSeekPath = null
+                    audioSeekTitle = null
+                } else {
                     audioSeekPath = null
                     audioSeekTitle = null
                 }
