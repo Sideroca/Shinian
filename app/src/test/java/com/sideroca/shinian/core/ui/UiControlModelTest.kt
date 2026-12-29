@@ -46,6 +46,42 @@ class UiControlModelTest {
     }
 
     @Test
+    fun templateSheetJsonRoundTripKeepsSlotBoxes() {
+        val sheet = UiTemplateSheet(
+            templateId = "home_v1",
+            page = "home",
+            width = 1080,
+            height = 720,
+            slots = listOf(
+                UiTemplateSlot("A01", "home.search", "home", 41, 32, 300, 120, placeholderHash = "abc")
+            )
+        )
+        val copy = UiTemplateSheet.fromJson(sheet.toJson())
+        assertEquals("home_v1", copy.templateId)
+        assertEquals(1, copy.slots.size)
+        assertEquals(300, copy.slots[0].width)
+        assertEquals("home.search", copy.slots[0].controlId)
+    }
+
+    @Test
+    fun surfaceDescriptorCanBeOverriddenWithoutHit() {
+        val desc = UiControlDescriptor(
+            controlId = "home.wallpaper",
+            displayName = "首页壁纸",
+            kind = UiControlKind.SURFACE,
+            defaultVisual = UiVisualSpec(fit = UiImageFit.STRETCH)
+        )
+        val registry = UiControlRegistry(descriptors = mapOf(desc.controlId to desc))
+            .apply(UiPack(overrides = mapOf(desc.controlId to UiControlOverride(
+                controlId = desc.controlId,
+                visual = UiVisualSpec(normalImage = "images/wall.png", fit = UiImageFit.STRETCH),
+                hit = UiHitRegion(UiHitKind.NONE)
+            ))))
+        assertEquals("images/wall.png", registry.visual(desc.controlId)?.normalImage)
+        assertNull(UiControlHitTest.pick(registry, 10f, 10f))
+    }
+
+    @Test
     fun packJsonRoundTrip() {
         val pack = UiPack(
             name = "梵高主题",

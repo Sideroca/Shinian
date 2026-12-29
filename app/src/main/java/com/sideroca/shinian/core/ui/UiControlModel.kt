@@ -112,6 +112,9 @@ data class UiHitRegion(
 
 enum class UiImageFit { FIT_CENTER, STRETCH, TILE, NINE_PATCH }
 
+/** CONTROL=按钮/可点控件；SURFACE=壁纸、纸张、卡片/面板底色等背景表面（通常无动作/命中为 NONE）。 */
+enum class UiControlKind { CONTROL, SURFACE }
+
 /** 外观与可调参数；图片不要求取景框，保持原图/透明通道。 */
 data class UiVisualSpec(
     val normalImage: String = "",
@@ -204,7 +207,9 @@ data class UiControlDescriptor(
     val defaultVisual: UiVisualSpec = UiVisualSpec(),
     val defaultHit: UiHitRegion = UiHitRegion(),
     /** 是否允许被用户移除（永久性入口如系统返回可留 false） */
-    val removable: Boolean = true
+    val removable: Boolean = true,
+    /** 区分按钮/可点控件与背景表面（壁纸、纸张、卡片底、面板底等） */
+    val kind: UiControlKind = UiControlKind.CONTROL
 )
 
 /** 某个用户布局/皮肤包对单个控件的覆盖。 */
@@ -276,6 +281,130 @@ data class UiPack(
     }
 }
 
+/** 批量模板图里一个控件格子的元数据；格子只是打包容器，不是最终按钮形状框。 */
+data class UiTemplateSlot(
+    val code: String,
+    val controlId: String,
+    val page: String = "",
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+    val state: String = "normal",
+    /** App 生成模板时的空白/占位指纹；导入时相同则跳过未修改格子 */
+    val placeholderHash: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("code", code)
+        put("controlId", controlId)
+        put("page", page)
+        put("x", x)
+        put("y", y)
+        put("width", width)
+        put("height", height)
+        put("state", state)
+        put("placeholderHash", placeholderHash)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): UiTemplateSlot? {
+            val code = o.optString("code", "")
+            val id = o.optString("controlId", "")
+            if (code.isBlank() || id.isBlank()) return null
+            return UiTemplateSlot(
+                code = code,
+                controlId = id,
+                page = o.optString("page", ""),
+                x = o.optInt("x", 0),
+                y = o.optInt("y", 0),
+                width = o.optInt("width", 0),
+                height = o.optInt("height", 0),
+                state = o.optString("state", "normal"),
+                placeholderHash = o.optString("placeholderHash", "")
+            )
+        }
+    }
+}
+
+data class UiTemplateSheet(
+    val templateId: String,
+    val version: Int = 1,
+    val page: String = "",
+    val width: Int,
+    val height: Int,
+    val slots: List<UiTemplateSlot> = emptyList()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("templateId", templateId)
+        put("version", version)
+        put("page", page)
+        put("width", width)
+        put("height", height)
+        put("slots", JSONArray().apply { for (s in slots) put(s.toJson()) })
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): UiTemplateSheet {
+            val arr = o.optJSONArray("slots") ?: JSONArray()
+            val slots = ArrayList<UiTemplateSlot>()
+            for (i in 0 until arr.length()) {
+                val so = arr.optJSONObject(i) ?: continue
+                slots.add(UiTemplateSlot.fromJson(so) ?: continue)
+            }
+            return UiTemplateSheet(
+                templateId = o.optString("templateId", ""),
+                version = o.optInt("version", 1),
+                page = o.optString("page", ""),
+                width = o.optInt("width", 0),
+                height = o.optInt("height", 0),
+                slots = slots
+            )
+        }
+    }
+}
+
+/** 默认值与用户覆盖合并后的运行期解析结果。 */
+class UiControlRegistry(
+    val descriptors: Map<String, UiControlDescriptor> = emptyMap(),
+    val overrides: Map<String, UiControlOverride> = emptyMap()
+) {
+    fun descriptor(id: String): UiControlDescriptor? = descriptors[id]
+
+    fun visual(id: String): UiVisualSpec? {
+        val ov = overrides[id]
+        if (ov?.removed == true || ov?.hidden == true) return null
+        return ov?.visual ?: descriptors[id]?.defaultVisual
+    }
+
+    fun hit(id: String): UiHitRegion? {
+        val ov = overrides[id]
+        if (ov?.removed == true || ov?.hidden == true) return null
+        return ov?.hit ?: descriptors[id]?.defaultHit
+    }
+
+    fun actionId(id: String): String? =
+        overrides[id]?.actionId ?: descriptors[id]?.actionId
+
+    fun isRemoved(id: String): Boolean = overrides[id]?.removed == true
+
+    /** 冲突合并：descriptor 表不在这里变，只叠加 override；空 override 可清除恢复默认。 */
+    fun apply(pack: UiPack): UiControlRegistry {
+        val merged = LinkedHashMap(overrides)
+        merged.putAll(pack.overrides)
+        return UiControlRegistry(descriptors, merged)
+    }
+
+    fun clearOverride(id: String): UiControlRegistry {
+        if (!overrides.containsKey(id)) return this
+        val next = LinkedHashMap(overrides)
+        next.remove(id)
+        return UiControlRegistry(descriptors, next)
+    }
+
+    fun toVisualOverrideMap(): Map<String, UiVisualSpec> =
+        overrides.mapValues { it.value.visual }
+}
+
 /** 命中判定：按 zIndex 高到低、再按给定顺序，找第一个真正命中的、未被移除/隐藏/禁用的控件。 */
 object UiControlHitTest {
     fun pick(
@@ -291,6 +420,20 @@ object UiControlHitTest {
         for (ov in candidates) {
             if (ov.hit.contains(x, y)) return ov.controlId
         }
+        return null
+    }
+
+    fun pick(registry: UiControlRegistry, x: Float, y: Float): String? {
+        val candidates = registry.overrides.values.asSequence()
+            .filter { !it.removed && !it.hidden }
+            .map { ov ->
+                val hit = if (ov.hit.width > 0f && ov.hit.height > 0f) ov.hit
+                else registry.descriptors[ov.controlId]?.defaultHit ?: ov.hit
+                ov.copy(hit = hit)
+            }
+            .filter { it.hit.enabled && it.hit.kind != UiHitKind.NONE }
+            .sortedByDescending { it.zIndex }
+        for (ov in candidates) if (ov.hit.contains(x, y)) return ov.controlId
         return null
     }
 }
