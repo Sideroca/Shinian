@@ -27,7 +27,8 @@ object UiControlApplier {
         val translationX: Float,
         val translationY: Float,
         val textColor: Int?,
-        val text: String?
+        val text: String?,
+        val imageDrawable: Drawable?
     )
 
     fun apply(root: View, registry: UiControlRegistry, filesDir: File) {
@@ -53,7 +54,8 @@ object UiControlApplier {
             translationX = v.translationX,
             translationY = v.translationY,
             textColor = (v as? TextView)?.currentTextColor,
-            text = (v as? TextView)?.text?.toString()
+            text = (v as? TextView)?.text?.toString(),
+            imageDrawable = (v as? ImageView)?.drawable
         ).also { v.setTag(R.id.ui_control_base, it) }
 
         // 先恢复默认，避免多次 apply 叠加
@@ -69,6 +71,7 @@ object UiControlApplier {
             if (base.textColor != null) t.setTextColor(base.textColor)
             if (base.text != null && t.text?.toString() != base.text) t.text = base.text
         }
+        (v as? ImageView)?.setImageDrawable(base.imageDrawable)
 
         val ov = registry.overrides[controlId]
         if (ov?.removed == true) {
@@ -105,6 +108,8 @@ object UiControlApplier {
                             disabled = stateBitmap(visual.disabledImage)
                         )
                         (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
+                        // 图标型按钮换图后隐藏原图标，避免旧图标叠在新图片上
+                        (v as? ImageView)?.setImageDrawable(null)
                     }
                 } catch (_: Throwable) {
                 }

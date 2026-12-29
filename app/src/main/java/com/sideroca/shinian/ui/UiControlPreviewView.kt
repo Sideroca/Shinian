@@ -3,7 +3,6 @@ package com.sideroca.shinian.ui
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
@@ -16,25 +15,32 @@ import com.sideroca.shinian.core.ui.UiImageFit
 import com.sideroca.shinian.core.ui.UiVisualSpec
 
 /**
- * 编辑卡片里的控件预览：画出当前外观 + 真实命中框（虚线），命中框可以直接拖动。
- * 让“外观小、命中大”这种不等对映射在没有进入真实页面前也能直观看见。
+ * 编辑卡片里的控件预览：按真实控件尺寸等比缩放画出外观 + 真实命中框（虚线）。
+ * 命中框可以直接拖动，拖动位移会按缩放比例换算回模型像素，保证精确。
  */
 class UiControlPreviewView(context: Context) : View(context) {
     private var label: String = ""
     private var visual: UiVisualSpec? = null
     private var hit: UiHitRegion? = null
     private var removed = false
-    private var dragging = false
+    private var baseW = 0
+    private var baseH = 0
+    private var drag = false
     private var dragDx = 0f
     private var dragDy = 0f
     private var downX = 0f
     private var downY = 0f
-    var onHitMoved: ((Float, Float) -> Unit)? = null
+    var onHitMoved: ((Float, Float, Float, Float) -> Unit)? = null
 
     private val bgPaint = Paint().apply { color = 0xFFF2F2F2.toInt() }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF333333.toInt()
-        textSize = 14f
+        textSize = 13f
+    }
+    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * resources.displayMetrics.density
+        color = 0xFFBBBBBB.toInt()
     }
     private val hitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -44,26 +50,48 @@ class UiControlPreviewView(context: Context) : View(context) {
     }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    fun setData(label: String, visual: UiVisualSpec?, hit: UiHitRegion?, removed: Boolean) {
+    fun setData(label: String, visual: UiVisualSpec?, hit: UiHitRegion?, removed: Boolean, width: Int = 0, height: Int = 0) {
         this.label = label
         this.visual = visual
         this.hit = hit
         this.removed = removed
+        this.baseW = width
+        this.baseH = height
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = (96f * resources.displayMetrics.density).toInt()
+        val h = (118f * resources.displayMetrics.density).toInt()
         setMeasuredDimension(w, h)
+    }
+
+    private fun scaleValue(): Float {
+        val bw = if (baseW > 0) baseW else width.coerceAtLeast(1)
+        val bh = if (baseH > 0) baseH else height.coerceAtLeast(1)
+        if (baseW <= 0 || baseH <= 0) return 1f
+        return minOf(width.toFloat() / bw, height.toFloat() / bh).coerceAtLeast(0.01f)
+    }
+
+    private fun stageRect(): RectF {
+        val bw = if (baseW > 0) baseW else width
+        val bh = if (baseH > 0) baseH else height
+        val s = if (baseW > 0 && baseH > 0) scaleValue() else 1f
+        val dw = bw * s
+        val dh = bh * s
+        val left = (width - dw) / 2f
+        val top = (height - dh) / 2f
+        return RectF(left, top, left + dw, top + dh)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+        val stage = stageRect()
+        canvas.drawRect(stage, basePaint)
         if (removed) {
-            textPaint.color = 0xFFAAAAAA.toInt()
-            canvas.drawText("已拆掉（编辑模式幽灵）", 12f, height / 2f + 5f, textPaint)
+            textPaint.color = 0xFF999999.toInt()
+            canvas.drawText("已拆掉（编辑模式幽灵）", stage.left + 8f, stage.centerY() + 5f, textPaint)
             textPaint.color = 0xFF333333.toInt()
             return
         }
@@ -73,20 +101,20 @@ class UiControlPreviewView(context: Context) : View(context) {
             try {
                 val bmp = BitmapFactory.decodeFile(v.normalImage)
                 if (bmp != null) {
-                    val pad = 8f * resources.displayMetrics.density
-                    val aw = width - pad * 2
-                    val ah = height - pad * 2
+                    val pad = 4f * resources.displayMetrics.density
+                    val aw = (stage.width() - pad * 2).coerceAtLeast(1f)
+                    val ah = (stage.height() - pad * 2).coerceAtLeast(1f)
                     val k = when (v.fit) {
                         UiImageFit.STRETCH, UiImageFit.NINE_PATCH -> 0f
                         else -> minOf(aw / bmp.width, ah / bmp.height)
                     }
                     if (k == 0f) {
-                        canvas.drawBitmap(bmp, null, RectF(pad, pad, width - pad, height - pad), bitmapPaint)
+                        canvas.drawBitmap(bmp, null, RectF(stage.left + pad, stage.top + pad, stage.right - pad, stage.bottom - pad), bitmapPaint)
                     } else {
                         val dw = bmp.width * k
                         val dh = bmp.height * k
-                        val l = pad + (aw - dw) / 2f
-                        val t = pad + (ah - dh) / 2f
+                        val l = stage.left + (stage.width() - dw) / 2f
+                        val t = stage.top + (stage.height() - dh) / 2f
                         canvas.drawBitmap(bmp, null, RectF(l, t, l + dw, t + dh), bitmapPaint)
                     }
                     drewBitmap = true
@@ -95,23 +123,28 @@ class UiControlPreviewView(context: Context) : View(context) {
             }
         }
         if (!drewBitmap) {
-            canvas.drawText("${label}（暂无图片/默认外观）", 12f, height / 2f + 5f, textPaint)
+            textPaint.color = 0xFF333333.toInt()
+            canvas.drawText("${label}（暂无图/默认外观）", stage.left + 8f, stage.centerY() + 5f, textPaint)
         }
         val h = hit
         if (h != null && h.enabled && h.kind != UiHitKind.NONE) {
-            val x = if (h.width > 0f) h.x else 0f
-            val y = if (h.height > 0f) h.y else 0f
-            val w = if (h.width > 0f) h.width else width.toFloat()
-            val hh = if (h.height > 0f) h.height else height.toFloat()
-            val rect = RectF(x + dragDx, y + dragDy, x + dragDx + w, y + dragDy + hh)
+            val s = if (baseW > 0 && baseH > 0) scaleValue() else 1f
+            val x0 = if (h.width > 0f) h.x else 0f
+            val y0 = if (h.height > 0f) h.y else 0f
+            val ww = if (h.width > 0f) h.width else if (baseW > 0) baseW.toFloat() else width.toFloat()
+            val hh = if (h.height > 0f) h.height else if (baseH > 0) baseH.toFloat() else height.toFloat()
+            val rect = RectF(
+                stage.left + (x0 + dragDx) * s,
+                stage.top + (y0 + dragDy) * s,
+                stage.left + (x0 + dragDx + ww) * s,
+                stage.top + (y0 + dragDy + hh) * s
+            )
             if (h.kind == UiHitKind.OVAL) canvas.drawOval(rect, hitPaint)
             else if (h.kind == UiHitKind.POLYGON && h.points.size >= 3) {
                 val p = Path()
-                val cx = rect.left
-                val cy = rect.top
                 h.points.forEachIndexed { i, pt ->
-                    val px = cx + pt.x * w
-                    val py = cy + pt.y * hh
+                    val px = rect.left + pt.x * rect.width()
+                    val py = rect.top + pt.y * rect.height()
                     if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
                 }
                 p.close()
@@ -123,35 +156,39 @@ class UiControlPreviewView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val h = hit ?: return false
         if (removed || !h.enabled || h.kind == UiHitKind.NONE) return false
-        val x = if (h.width > 0f) h.x else 0f
-        val y = if (h.height > 0f) h.y else 0f
-        val w = if (h.width > 0f) h.width else width.toFloat()
-        val hh = if (h.height > 0f) h.height else height.toFloat()
-        val rect = RectF(x + dragDx, y + dragDy, x + dragDx + w, y + dragDy + hh)
+        val s = if (baseW > 0 && baseH > 0) scaleValue() else 1f
+        val x0 = if (h.width > 0f) h.x else 0f
+        val y0 = if (h.height > 0f) h.y else 0f
+        val ww = if (h.width > 0f) h.width else if (baseW > 0) baseW.toFloat() else width.toFloat()
+        val hh = if (h.height > 0f) h.height else if (baseH > 0) baseH.toFloat() else height.toFloat()
+        val stage = stageRect()
+        val rect = RectF(stage.left + x0 * s, stage.top + y0 * s, stage.left + (x0 + ww) * s, stage.top + (y0 + hh) * s)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!rect.contains(event.x, event.y)) return false
-                dragging = true
+                drag = true
                 downX = event.x
                 downY = event.y
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!dragging) return false
+                if (!drag) return false
                 dragDx = event.x - downX
                 dragDy = event.y - downY
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!dragging) return false
-                dragging = false
-                val nx = x + dragDx
-                val ny = y + dragDy
+                if (!drag) return false
+                drag = false
+                val dx = dragDx / s
+                val dy = dragDy / s
                 dragDx = 0f
                 dragDy = 0f
                 invalidate()
-                if (event.actionMasked == MotionEvent.ACTION_UP) onHitMoved?.invoke(nx, ny)
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    onHitMoved?.invoke(x0 + dx, y0 + dy, ww, hh)
+                }
                 return true
             }
         }

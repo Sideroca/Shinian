@@ -225,15 +225,17 @@ class UiEditorActivity : AppCompatActivity() {
                 setTextColor(Themes.color(this@UiEditorActivity, R.attr.cSub))
             })
             val preview = UiControlPreviewView(this)
-            preview.setData("${d.shortCode} ${d.displayName}", ov?.visual, ov?.hit, ov?.removed == true)
-            preview.onHitMoved = { nx, ny ->
+            val ab = UiControlRuntime.bounds(this, currentPage, d.controlId)
+            preview.setData(
+                "${d.shortCode} ${d.displayName}", ov?.visual, ov?.hit, ov?.removed == true,
+                ab?.getOrNull(0) ?: 0, ab?.getOrNull(1) ?: 0
+            )
+            preview.onHitMoved = { nx, ny, nw, nh ->
                 val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
                 val h = old.hit
-                val w = if (h.width > 0f) h.width else preview.width.toFloat().coerceAtLeast(1f)
-                val hh = if (h.height > 0f) h.height else preview.height.toFloat().coerceAtLeast(1f)
                 val next = h.copy(
                     kind = if (h.kind == UiHitKind.NONE) UiHitKind.RECT else h.kind,
-                    x = nx, y = ny, width = w, height = hh, enabled = true
+                    x = nx, y = ny, width = nw, height = nh, enabled = true
                 )
                 updateOverride(old.copy(removed = false, hidden = false, hit = next))
             }

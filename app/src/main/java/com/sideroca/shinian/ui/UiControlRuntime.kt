@@ -54,6 +54,7 @@ object UiControlRuntime {
     const val NOTE_PAGE = "note"
     const val LOOK_PAGE = "look"
     private const val CATALOG_FILE = "ui_catalog.json"
+    private const val BOUNDS_FILE = "ui_bounds.json"
 
     fun noteDescriptors(): List<UiControlDescriptor> {
         val out = ArrayList<UiControlDescriptor>()
@@ -296,7 +297,9 @@ object UiControlRuntime {
         try {
             if (UiControlTags.idOf(root) == null) {
                 val v = root
-                if (v.isClickable && (v is android.widget.TextView || v is android.widget.ImageView)) {
+                val interesting = (v.isClickable && (v is android.widget.TextView || v is android.widget.ImageView)) ||
+                    v is android.widget.SeekBar || v is android.widget.CompoundButton
+                if (interesting) {
                     var id: String? = null
                     var name: String? = null
                     if (v.id != android.view.View.NO_ID) {
@@ -336,8 +339,49 @@ object UiControlRuntime {
         }
     }
 
+    private fun boundsFile(ctx: Context): File = File(ctx.filesDir, BOUNDS_FILE)
+
+    private fun loadBoundsAll(ctx: Context): JSONObject {
+        val f = boundsFile(ctx)
+        if (!f.exists() || f.length() <= 0L) return JSONObject()
+        return try { JSONObject(f.readText()) } catch (_: Throwable) { JSONObject() }
+    }
+
+    /** 记录控件真实布局尺寸，供 UI 编辑器的命中框预览/拖动按同一比例换算。 */
+    fun recordBounds(ctx: Context, page: String, controlId: String, w: Int, h: Int) {
+        if (w <= 0 || h <= 0 || controlId.isBlank()) return
+        try {
+            val all = loadBoundsAll(ctx)
+            val pageObj = all.optJSONObject(page) ?: JSONObject().also { all.put(page, it) }
+            pageObj.put(controlId, JSONObject().put("w", w).put("h", h))
+            boundsFile(ctx).writeText(all.toString())
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun bounds(ctx: Context, page: String, controlId: String): IntArray? {
+        val o = loadBoundsAll(ctx).optJSONObject(page)?.optJSONObject(controlId) ?: return null
+        val w = o.optInt("w", 0)
+        val h = o.optInt("h", 0)
+        return if (w > 0 && h > 0) intArrayOf(w, h) else null
+    }
+
+    private fun recordBoundsTree(ctx: Context, page: String, root: android.view.View) {
+        try {
+            val id = UiControlTags.idOf(root)
+            if (id != null && root.width > 0 && root.height > 0) {
+                recordBounds(ctx, page, id, root.width, root.height)
+            }
+            if (root is android.view.ViewGroup) {
+                for (i in 0 until root.childCount) recordBoundsTree(ctx, page, root.getChildAt(i))
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     fun applyPage(ctx: Context, root: android.view.View, page: String) {
         autoDiscover(ctx, page, root)
+        recordBoundsTree(ctx, page, root)
         UiControlApplier.apply(root, registry(ctx, page), ctx.filesDir)
     }
 }
