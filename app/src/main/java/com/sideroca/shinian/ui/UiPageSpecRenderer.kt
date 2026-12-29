@@ -2,9 +2,13 @@ package com.sideroca.shinian.ui
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaPlayer
 import android.text.TextUtils
+import android.view.Surface
+import android.view.TextureView
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -211,6 +215,25 @@ class UiPageSpecRenderer(
     }
 
     private fun renderStyled(node: UiNode.Styled): View {
+        if (node.videoPath.isNotBlank()) {
+            val root = FrameLayout(ctx)
+            val texture = TextureView(ctx)
+            root.addView(texture, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            val content = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            for (child in node.children) {
+                content.addView(renderNode(child), LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+            }
+            root.addView(content, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            applyShapeStyle(content, node.shapeStyle)
+            attachVideo(texture, node.videoPath, node.videoLoop, node.videoMuted)
+            return root
+        }
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         for (child in node.children) {
             box.addView(renderNode(child), LinearLayout.LayoutParams(
@@ -219,6 +242,48 @@ class UiPageSpecRenderer(
         }
         applyShapeStyle(box, node.shapeStyle)
         return box
+    }
+
+    private fun attachVideo(texture: TextureView, rawPath: String, loop: Boolean, muted: Boolean) {
+        val file = java.io.File(rawPath).let { if (it.isAbsolute) it else java.io.File(ctx.filesDir, rawPath) }
+        if (!file.exists() || file.length() <= 0L) return
+        var player: MediaPlayer? = null
+        var surface: Surface? = null
+        fun release() {
+            try { player?.stop() } catch (_: Throwable) {}
+            try { player?.release() } catch (_: Throwable) {}
+            player = null
+            try { surface?.release() } catch (_: Throwable) {}
+            surface = null
+        }
+        fun start(st: SurfaceTexture) {
+            release()
+            try {
+                val s = Surface(st)
+                surface = s
+                val mp = MediaPlayer()
+                player = mp
+                mp.setDataSource(file.absolutePath)
+                mp.isLooping = loop
+                if (muted) mp.setVolume(0f, 0f)
+                mp.setSurface(s)
+                mp.setOnPreparedListener { p -> try { p.start() } catch (_: Throwable) {} }
+                mp.setOnErrorListener { _, _, _ -> true }
+                mp.prepareAsync()
+            } catch (_: Throwable) {
+                release()
+            }
+        }
+        texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { start(st) }
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { release(); return true }
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+        }
+        texture.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) { release() }
+        })
     }
 
     private fun applyShapeStyle(view: View, style: UiShapeStyle?) {

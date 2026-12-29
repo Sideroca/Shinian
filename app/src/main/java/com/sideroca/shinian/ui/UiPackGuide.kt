@@ -61,6 +61,7 @@ object UiPackGuide {
         sb.appendLine("- Text/ActionRef 可带 textStyle：fontFamily/fontSizeSp/fontWeight/italic/skewXDeg/textColor/letterSpacing/lineSpacingMult/lineSpacingAddDp/gravity/maxLines/ellipsize")
         sb.appendLine("- Styled 外壳节点可包任意子树并加 shapeStyle：fillColor/gradientStartColor/gradientEndColor/gradientAngleDeg/cornerRadiusDp/cornerRadiiDp/strokeColor/strokeWidthDp/elevationDp/paddingDp/paddingHorizontalDp/paddingVerticalDp/alpha/visible")
         sb.appendLine("- Styled 还可写布局约束：weight（在 Column/Row/Grid 父容器中占权重）、widthDp、heightDp；在 Stack/Free 父容器中可用 xDp/yDp 绝对定位")
+        sb.appendLine("- Styled 可写 videoPath/videoLoop/videoMuted：PageSpec 内用 TextureView+MediaPlayer 播放短循环视频背景（静音默认；非硬限制，文件过大/过多会卡；生命周期离开页面释放）")
         sb.appendLine("- 批量涂装 batch：[{targets:\"*\"或\"home.*\"或controlId, exclude:\"home.search\", image:\"images/oil.png\", fit:\"TILE\", backgroundOnly:true, tintColor, fillColor, alpha}]；只作用在没有显式 override 的控件，显式 override 优先。")
         sb.appendLine("- 设置页顶部标题/搜索是宿主固定 chrome（SettingsPageSpec.meta.hostChrome 标记）；PageSpec 管设置页主体层级。")
         sb.appendLine("- 结构编辑器：自定义主题 → 页面结构编辑器（重排分组/折叠/顶层标签页/JSON/校验/布局预览）")
