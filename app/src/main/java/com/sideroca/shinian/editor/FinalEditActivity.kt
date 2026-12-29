@@ -1728,11 +1728,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                                         }
                                     }
                                     .setNegativeButton("取消", null)
-                                    .show()
+                                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, it) }
                             }
                         }
                     }
-                    .show()
+                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, it) }
             }
             "math" -> showEditFormulaDialog(blockId, obj)
             "link" -> {
@@ -1997,6 +1997,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 )
                 aiChatDialog = d
                 d.show()
+                com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, d)
             }
             else -> android.widget.Toast.makeText(this, "工具迁入中：$id", android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -2187,7 +2188,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     .setTitle("第 ${cur + 1} 页 / 共 $count 页")
                     .setItems(arrayOf("删除当前整个书页")) { _, _ -> deleteCurrentPage() }
                     .setNegativeButton("取消", null)
-                    .show()
+                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, it) }
             }
             "ambient" -> {
                 if (ambientConfig.path.isNotEmpty()) {
