@@ -248,11 +248,11 @@ class TextTextureService(
         val iterator = cache.entries.iterator()
         while (iterator.hasNext()) {
             val e = iterator.next()
-            if (e.spec.blockId == entry.spec.blockId && e.key != entry.key) {
+            if (e.value.spec.blockId == entry.spec.blockId && e.value.key != entry.key) {
                 iterator.remove()
-                totalBytes -= e.bitmap.byteCount.toLong()
-                if (byBlock[e.spec.blockId] == e.key) byBlock.remove(e.spec.blockId)
-                recycle(e.bitmap)
+                totalBytes -= e.value.bitmap.byteCount.toLong()
+                if (byBlock[e.value.spec.blockId] == e.value.key) byBlock.remove(e.value.spec.blockId)
+                recycle(e.value.bitmap)
             }
         }
         cache[entry.key] = entry
