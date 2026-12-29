@@ -126,19 +126,9 @@ class LogActivity : AppCompatActivity() {
             Toast.makeText(this, "没有崩溃记录", Toast.LENGTH_SHORT).show()
             return
         }
-        val tv = TextView(this).apply {
-            text = txt
-            textSize = 10f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setTextIsSelectable(true)
-            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
-        }
-        val sv = ScrollView(this).apply { addView(tv) }
-        AlertDialog.Builder(this)
-            .setTitle("上次崩溃现场")
-            .setView(sv)
-            .setPositiveButton("复制") { _, _ -> copy(txt, "崩溃现场已复制") }
-            .setNegativeButton("关闭", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LogActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.log.crash", "上次崩溃现场",
+            message = txt, confirmLabel = "复制", cancelLabel = "关闭"
+        ) { copy(txt, "崩溃现场已复制") }
     }
 }

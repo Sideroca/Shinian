@@ -103,7 +103,8 @@ object DialogPageSpecs {
         hint: String = "",
         confirmLabel: String = "确定",
         cancelLabel: String = "取消",
-        message: String = ""
+        message: String = "",
+        singleLine: Boolean = true
     ): UiPageSpec {
         val children = ArrayList<UiNode>()
         children.add(UiNode.Text(id = "$pageId.title", text = title, style = "title"))
@@ -112,7 +113,7 @@ object DialogPageSpecs {
         }
         children.add(UiNode.InputField(
             id = "$pageId.input", label = label, value = value, hint = hint,
-            controlId = "$pageId.input", singleLine = true
+            controlId = "$pageId.input", singleLine = singleLine
         ))
         val buttons = ArrayList<UiNode>()
         if (cancelLabel.isNotBlank()) {
@@ -126,6 +127,91 @@ object DialogPageSpecs {
             actionId = "$pageId.confirm", controlId = "$pageId.confirm", style = "primary"
         ))
         children.add(UiNode.Row(id = "$pageId.buttons", spacingDp = 8f, children = buttons))
+        return UiPageSpec(
+            pageId = pageId,
+            title = title,
+            root = UiNode.Column(id = "$pageId.root", spacingDp = 10f, paddingDp = 18f, children = children)
+        )
+    }
+
+    /** 滑条弹窗：标题 + Slider（拖动时回传 value）+ 取消/完成。动作 id：`$pageId.change` / `.cancel` / `.confirm`。 */
+    fun slider(
+        pageId: String,
+        title: String,
+        label: String,
+        desc: String = "",
+        min: Int,
+        max: Int,
+        value: Int,
+        unit: String = "",
+        confirmLabel: String = "完成",
+        cancelLabel: String = "取消"
+    ): UiPageSpec {
+        val children = ArrayList<UiNode>()
+        children.add(UiNode.Text(id = "$pageId.title", text = title, style = "title"))
+        children.add(UiNode.Slider(
+            id = "$pageId.slider", label = label, desc = desc,
+            actionId = "$pageId.change", controlId = "$pageId.slider",
+            min = min, max = max, value = value.coerceIn(min, max), unit = unit
+        ))
+        val buttons = ArrayList<UiNode>()
+        if (cancelLabel.isNotBlank()) {
+            buttons.add(UiNode.ActionRef(
+                id = "$pageId.cancelLabel", label = cancelLabel,
+                actionId = "$pageId.cancel", controlId = "$pageId.cancel", style = "button"
+            ))
+        }
+        buttons.add(UiNode.ActionRef(
+            id = "$pageId.confirmLabel", label = confirmLabel,
+            actionId = "$pageId.confirm", controlId = "$pageId.confirm", style = "primary"
+        ))
+        children.add(UiNode.Row(id = "$pageId.buttons", spacingDp = 8f, children = buttons))
+        return UiPageSpec(
+            pageId = pageId,
+            title = title,
+            root = UiNode.Column(id = "$pageId.root", spacingDp = 10f, paddingDp = 18f, children = children)
+        )
+    }
+
+    /**
+     * 三按钮确认弹窗：标题 + 说明 + 额外动作/取消/确认。
+     * 动作 id：`$pageId.extra` / `$pageId.cancel` / `$pageId.confirm`。
+     */
+    fun confirmWithExtra(
+        pageId: String,
+        title: String,
+        message: String = "",
+        confirmLabel: String = "确定",
+        extraLabel: String = "",
+        cancelLabel: String? = "取消",
+        confirmDanger: Boolean = false,
+        extraDanger: Boolean = true
+    ): UiPageSpec {
+        val children = ArrayList<UiNode>()
+        children.add(UiNode.Text(id = "$pageId.title", text = title, style = "title"))
+        if (message.isNotBlank()) {
+            children.add(UiNode.Text(id = "$pageId.message", text = message, style = "subtitle"))
+        }
+        val buttons = ArrayList<UiNode>()
+        if (extraLabel.isNotBlank()) {
+            buttons.add(UiNode.ActionRef(
+                id = "$pageId.extraLabel", label = extraLabel,
+                actionId = "$pageId.extra", controlId = "$pageId.extra",
+                style = if (extraDanger) "danger" else "button"
+            ))
+        }
+        if (!cancelLabel.isNullOrBlank()) {
+            buttons.add(UiNode.ActionRef(
+                id = "$pageId.cancelLabel", label = cancelLabel,
+                actionId = "$pageId.cancel", controlId = "$pageId.cancel", style = "button"
+            ))
+        }
+        buttons.add(UiNode.ActionRef(
+            id = "$pageId.confirmLabel", label = confirmLabel,
+            actionId = "$pageId.confirm", controlId = "$pageId.confirm",
+            style = if (confirmDanger) "danger" else "primary"
+        ))
+        children.add(UiNode.Row(id = "$pageId.buttons", spacingDp = 6f, children = buttons))
         return UiPageSpec(
             pageId = pageId,
             title = title,

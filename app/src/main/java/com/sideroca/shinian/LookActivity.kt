@@ -857,44 +857,26 @@ class LookActivity : AppCompatActivity() {
     }
 
     private fun importUiEditDialog() {
-        val input = EditText(this).apply {
-            hint = "粘贴界面自定义 JSON"
-            textSize = 11.5f
-            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
-            setHintTextColor(Themes.color(this@LookActivity, R.attr.cSub))
-            minLines = 6
-            maxLines = 12
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            setTextIsSelectable(true)
-        }
         // 如果剪贴板里已经有 JSON，自动填入
-        try {
+        val initial = try {
             val cm = getSystemService(android.content.ClipboardManager::class.java)
             val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
-            if (!clip.isNullOrEmpty() && clip.startsWith("{")) input.setText(clip)
-        } catch (_: Throwable) {
-        }
-        val wrap = LinearLayout(this).apply {
-            setPadding(dp(20f), dp(8f), dp(20f), 0)
-            addView(input, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(180f)
-            ))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("导入界面自定义 JSON")
-            .setView(wrap)
-            .setPositiveButton("导入") { _, _ ->
-                val n = UiEdit.importJson(this, input.text.toString())
-                if (n < 0) {
-                    toast("导入失败：JSON 格式不对")
-                } else {
-                    toast("已导入 " + n + " 项界面自定义")
-                    recreate()
-                }
+            if (!clip.isNullOrEmpty() && clip.startsWith("{")) clip else ""
+        } catch (_: Throwable) { "" }
+        PageSpecDialogs.input(
+            this, "dialog.look.uiedit_import", "导入界面自定义 JSON",
+            value = initial, hint = "粘贴界面自定义 JSON",
+            confirmLabel = "导入",
+            singleLine = false, minLines = 8, monospace = true
+        ) { raw ->
+            val n = UiEdit.importJson(this, raw)
+            if (n < 0) {
+                toast("导入失败：JSON 格式不对")
+            } else {
+                toast("已导入 " + n + " 项界面自定义")
+                recreate()
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        }
     }
 
     private fun confirmClearUiEdit() {
@@ -1464,45 +1446,16 @@ class LookActivity : AppCompatActivity() {
     }
 
     private fun sizeDialog() {
-        val minSp = 12
-        val maxSp = 24
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22f), dp(10f), dp(22f), 0)
-        }
-        val label = TextView(this).apply {
-            text = "默认字号：" + Settings.noteFontSize().toInt() + "sp"
-            textSize = 14f
-            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
-        }
-        val seek = android.widget.SeekBar(this).apply {
-            max = maxSp - minSp
-            progress = (Settings.noteFontSize().toInt() - minSp).coerceIn(0, maxSp - minSp)
-        }
-        wrap.addView(label)
-        wrap.addView(seek)
-        wrap.addView(TextView(this).apply {
-            text = "只影响笔记正文的默认大小（12–24sp，默认 15sp）。单篇里用 A+/A- 局部调整不受影响。"
-            textSize = 11.5f
-            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
-            setPadding(0, dp(2f), 0, 0)
-        })
-        Ratchet.attach(seek, 1, {
-            val v = minSp + seek.progress.coerceIn(0, maxSp - minSp)
-            Settings.setNoteFontSize(v.toFloat())
-            label.text = "默认字号：" + v + "sp"
-        }) {
-            updateSizeLabel()
-        }
-        AlertDialog.Builder(this)
-            .setTitle("笔记默认字号")
-            .setView(wrap)
-            .setPositiveButton("完成") { _, _ -> updateSizeLabel() }
-            .setNegativeButton("取消", null)
-            .create().also { dlg ->
-                dlg.show()
-                com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
-            }
+        PageSpecDialogs.slider(
+            this, "dialog.look.font_size", "笔记默认字号", "默认字号",
+            desc = "只影响笔记正文的默认大小（12–24sp，默认 15sp）。单篇里用 A+/A- 局部调整不受影响。",
+            min = 12, max = 24, value = Settings.noteFontSize().toInt().coerceIn(12, 24), unit = "sp",
+            onValue = { v ->
+                Settings.setNoteFontSize(v.toFloat())
+                updateSizeLabel()
+            },
+            onConfirm = { updateSizeLabel() }
+        )
     }
 
     // ───────────────────────── 正文笔画粗细 ─────────────────────────
@@ -1521,43 +1474,16 @@ class LookActivity : AppCompatActivity() {
     }
 
     private fun strokeDialog() {
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22f), dp(10f), dp(22f), 0)
-        }
-        val label = TextView(this).apply {
-            text = "笔画粗细：" + Settings.bodyStroke() + "%"
-            textSize = 14f
-            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
-        }
-        val seek = android.widget.SeekBar(this).apply {
-            max = 8
-            progress = Settings.bodyStroke()
-        }
-        wrap.addView(label)
-        wrap.addView(seek)
-        wrap.addView(TextView(this).apply {
-            text = "0% = 字体原样；2–4% 有轻微重墨感；过高会糊住小字。"
-            textSize = 11.5f
-            setTextColor(Themes.color(this@LookActivity, R.attr.cSub))
-            setPadding(0, dp(2f), 0, 0)
-        })
-        Ratchet.attach(seek, 1, {
-            val v = seek.progress.coerceIn(0, 8)
-            Settings.setBodyStroke(v)
-            label.text = "笔画粗细：" + v + "%"
-        }) {
-            updateStrokeLabel()
-        }
-        AlertDialog.Builder(this)
-            .setTitle("正文笔画粗细")
-            .setView(wrap)
-            .setPositiveButton("完成") { _, _ -> updateStrokeLabel() }
-            .setNegativeButton("取消", null)
-            .create().also { dlg ->
-                dlg.show()
-                com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
-            }
+        PageSpecDialogs.slider(
+            this, "dialog.look.font_stroke", "正文笔画粗细", "笔画粗细",
+            desc = "0% = 字体原样；2–4% 有轻微重墨感；过高会糊住小字。",
+            min = 0, max = 8, value = Settings.bodyStroke().coerceIn(0, 8), unit = "%",
+            onValue = { v ->
+                Settings.setBodyStroke(v)
+                updateStrokeLabel()
+            },
+            onConfirm = { updateStrokeLabel() }
+        )
     }
 
     // ───────────────────────── 备份与恢复 ─────────────────────────

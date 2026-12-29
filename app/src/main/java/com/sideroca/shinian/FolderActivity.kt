@@ -567,28 +567,21 @@ class FolderActivity : AppCompatActivity() {
 
     private fun actDel() {
         val ids = selectedNotes().map { it.id }
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("把 " + ids.size + " 项移入回收站？")
-            .setMessage("移入回收站可还原；直接删除不可恢复。")
-            .setPositiveButton("移入") { _, _ ->
-                Repo.softDelete(ids)
-                toast("已移入回收站（可在回收站还原）")
-                reloadKeepStep()
-            }
-            .setNeutralButton("直接删除") { _, _ ->
+        com.sideroca.shinian.ui.PageSpecDialogs.confirmWithExtra(
+            this, "dialog.folder.delete",
+            "把 " + ids.size + " 项移入回收站？",
+            message = "移入回收站可还原；直接删除不可恢复。",
+            confirmLabel = "移入", extraLabel = "直接删除", cancelLabel = "取消",
+            confirmDanger = false, extraDanger = true,
+            onExtra = {
                 Repo.purge(ids)
                 toast("已永久删除 " + ids.size + " 项")
                 reloadKeepStep()
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FolderActivity, it) }
-        // 「直接删除」放最左边，红色；其余保持原有语义色
-        dlg.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
-            ?.setTextColor(Themes.color(this, R.attr.cRed))
-        try {
-            val w = (resources.displayMetrics.widthPixels - dp(48f)).coerceAtLeast(dp(240f))
-            dlg.window?.setLayout(w, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
-        } catch (t: Throwable) {
+        ) {
+            Repo.softDelete(ids)
+            toast("已移入回收站（可在回收站还原）")
+            reloadKeepStep()
         }
     }
 

@@ -89,6 +89,9 @@ object PageSpecDialogs {
         cancelLabel: String = "取消",
         message: String = "",
         maxLength: Int? = null,
+        singleLine: Boolean = true,
+        minLines: Int? = null,
+        monospace: Boolean = false,
         onConfirm: (String) -> Unit
     ): Dialog {
         var dlg: Dialog? = null
@@ -105,15 +108,110 @@ object PageSpecDialogs {
         }
         dlg = UiPageSpecDialog.show(
             activity, pageId,
-            DialogPageSpecs.input(pageId, title, label, value, hint, confirmLabel, cancelLabel, message),
+            DialogPageSpecs.input(
+                pageId, title, label, value, hint, confirmLabel, cancelLabel, message, singleLine
+            ),
             actions,
             tagControls = true
         )
-        if (maxLength != null && maxLength > 0) {
-            try {
-                UiPageSpecDialog.inputView(dlg, "$pageId.input")?.filters =
-                    arrayOf(android.text.InputFilter.LengthFilter(maxLength))
-            } catch (_: Throwable) {}
+        try {
+            val input = UiPageSpecDialog.inputView(dlg, "$pageId.input")
+            if (input != null) {
+                if (maxLength != null && maxLength > 0) {
+                    input.filters = arrayOf(android.text.InputFilter.LengthFilter(maxLength))
+                }
+                if (minLines != null && minLines > 0) input.minLines = minLines
+                if (monospace) input.typeface = android.graphics.Typeface.MONOSPACE
+            }
+        } catch (_: Throwable) {}
+        return dlg
+    }
+
+    fun slider(
+        activity: Activity,
+        pageId: String,
+        title: String,
+        label: String,
+        desc: String = "",
+        min: Int,
+        max: Int,
+        value: Int,
+        unit: String = "",
+        confirmLabel: String = "完成",
+        cancelLabel: String = "取消",
+        onValue: (Int) -> Unit,
+        onConfirm: () -> Unit = {}
+    ): Dialog {
+        var dlg: Dialog? = null
+        val actions = UiActionRegistry()
+        actions.register("$pageId.change") { args ->
+            val v = args?.optInt("value", value) ?: value
+            onValue(v)
+            true
+        }
+        actions.register("$pageId.confirm") {
+            try { dlg?.dismiss() } catch (_: Throwable) {}
+            onConfirm()
+            true
+        }
+        actions.register("$pageId.cancel") {
+            try { dlg?.dismiss() } catch (_: Throwable) {}
+            true
+        }
+        dlg = UiPageSpecDialog.show(
+            activity, pageId,
+            DialogPageSpecs.slider(
+                pageId, title, label, desc, min, max, value, unit, confirmLabel, cancelLabel
+            ),
+            actions,
+            tagControls = true
+        )
+        return dlg
+    }
+
+    fun confirmWithExtra(
+        activity: Activity,
+        pageId: String,
+        title: String,
+        message: String = "",
+        confirmLabel: String = "确定",
+        extraLabel: String = "",
+        cancelLabel: String? = "取消",
+        confirmDanger: Boolean = false,
+        extraDanger: Boolean = true,
+        cancelable: Boolean = true,
+        onExtra: (() -> Unit)? = null,
+        onCancelAction: (() -> Unit)? = null,
+        onConfirm: () -> Unit
+    ): Dialog {
+        var dlg: Dialog? = null
+        val actions = UiActionRegistry()
+        actions.register("$pageId.confirm") {
+            try { dlg?.dismiss() } catch (_: Throwable) {}
+            onConfirm()
+            true
+        }
+        actions.register("$pageId.extra") {
+            try { dlg?.dismiss() } catch (_: Throwable) {}
+            onExtra?.invoke()
+            true
+        }
+        actions.register("$pageId.cancel") {
+            try { dlg?.dismiss() } catch (_: Throwable) {}
+            onCancelAction?.invoke()
+            true
+        }
+        dlg = UiPageSpecDialog.show(
+            activity, pageId,
+            DialogPageSpecs.confirmWithExtra(
+                pageId, title, message, confirmLabel, extraLabel, cancelLabel,
+                confirmDanger, extraDanger
+            ),
+            actions,
+            tagControls = true
+        )
+        if (!cancelable) {
+            try { dlg?.setCancelable(false) } catch (_: Throwable) {}
         }
         return dlg
     }

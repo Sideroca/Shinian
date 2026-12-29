@@ -290,37 +290,28 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
     }
 
     private fun editJson() {
-        val input = EditText(this).apply {
-            setText(spec.toJson().toString(2))
-            textSize = 11.5f
-            typeface = android.graphics.Typeface.MONOSPACE
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            setTextColor(Themes.color(this@UiPageSpecEditorActivity, R.attr.cInk))
-            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
-        }
-        val sv = ScrollView(this).apply { addView(input) }
-        AlertDialog.Builder(this)
-            .setTitle("PageSpec JSON（pages.look）")
-            .setView(sv)
-            .setPositiveButton("应用") { _, _ ->
-                try {
-                    val parsed = UiPageSpec.fromJson(JSONObject(input.text?.toString().orEmpty()))
-                    val normalized = if (parsed.pageId.isBlank()) parsed.copy(pageId = "look") else parsed
-                    val issues = UiPageValidator.validate(normalized)
-                    val errs = issues.filter { it.severity == "error" }
-                    if (errs.isNotEmpty()) {
-                        toast("有错误，未应用：" + errs.first().message)
-                    } else {
-                        spec = normalized
-                        rebuild()
-                        toast("已应用 JSON" + if (issues.isEmpty()) "" else "（${issues.size} 条警告）")
-                    }
-                } catch (t: Throwable) {
-                    toast("JSON 格式错误：${t.message}")
+        PageSpecDialogs.input(
+            this, "dialog.ui_pagespec_json", "PageSpec JSON（pages.look）",
+            value = spec.toJson().toString(2),
+            confirmLabel = "应用",
+            singleLine = false, minLines = 10, monospace = true
+        ) { raw ->
+            try {
+                val parsed = UiPageSpec.fromJson(JSONObject(raw))
+                val normalized = if (parsed.pageId.isBlank()) parsed.copy(pageId = "look") else parsed
+                val issues = UiPageValidator.validate(normalized)
+                val errs = issues.filter { it.severity == "error" }
+                if (errs.isNotEmpty()) {
+                    toast("有错误，未应用：" + errs.first().message)
+                } else {
+                    spec = normalized
+                    rebuild()
+                    toast("已应用 JSON" + if (issues.isEmpty()) "" else "（${issues.size} 条警告）")
                 }
+            } catch (t: Throwable) {
+                toast("JSON 格式错误：${t.message}")
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiPageSpecEditorActivity, it) }
+        }
     }
 
     private fun btn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {

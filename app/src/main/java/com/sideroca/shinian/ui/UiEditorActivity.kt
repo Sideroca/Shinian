@@ -452,27 +452,19 @@ class UiEditorActivity : AppCompatActivity() {
 
     private fun showGuideDialog() {
         val text = UiPackGuide.text(this, currentPage)
-        val tv = TextView(this).apply {
-            this.text = text
-            textSize = 12f
-            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
-            setTextIsSelectable(true)
-            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
-            typeface = android.graphics.Typeface.MONOSPACE
-        }
-        val scroll = ScrollView(this).apply { addView(tv) }
-        AlertDialog.Builder(this)
-            .setTitle("UI 数据包说明 · $currentPage")
-            .setView(scroll)
-            .setPositiveButton("关闭", null)
-            .setNeutralButton("导出 .md") { _, _ ->
+        PageSpecDialogs.confirmWithExtra(
+            this, "dialog.ui_guide", "UI 数据包说明 · $currentPage",
+            message = text,
+            confirmLabel = "关闭", extraLabel = "导出 .md", cancelLabel = null,
+            confirmDanger = false, extraDanger = false,
+            onExtra = {
                 try {
                     val f = File(File(filesDir, "ui_packs").apply { mkdirs() }, "ui_pack_guide.md")
                     f.writeText(text)
                     saveViaPicker(f, "text/markdown", "ui_pack_guide.md")
                 } catch (_: Throwable) {}
             }
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }
+        ) {}
     }
 
     private fun addSelectedControlEditor(b: LinearLayout, d: UiControlDescriptor) {

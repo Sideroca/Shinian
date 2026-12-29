@@ -5021,30 +5021,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCrashDialog(trace: String) {
-        val tv = TextView(this).apply {
-            text = trace
-            textSize = 10f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setTextIsSelectable(true)
-            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
-        }
-        val sv = android.widget.ScrollView(this)
-        sv.addView(tv)
-        AlertDialog.Builder(this)
-            .setTitle("上次崩溃日志（请截图发我）")
-            .setView(sv)
-            .setPositiveButton("复制") { _, _ ->
-                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
-                Toast.makeText(this, "已复制，粘贴发我即可", Toast.LENGTH_SHORT).show()
-            }
-            .setNeutralButton("看全部日志") { _, _ ->
-                startActivity(Intent(this, LogActivity::class.java))
-            }
-            .setNegativeButton("清除") { _, _ ->
+        PageSpecDialogs.confirmWithExtra(
+            this, "dialog.home.crash", "上次崩溃日志（请截图发我）",
+            message = trace,
+            confirmLabel = "复制", extraLabel = "看全部日志", cancelLabel = "清除",
+            confirmDanger = false, extraDanger = false, cancelable = false,
+            onExtra = { startActivity(Intent(this, LogActivity::class.java)) },
+            onCancelAction = {
                 getSharedPreferences("crash", MODE_PRIVATE).edit().remove("last").remove("lastLog").apply()
             }
-            .setCancelable(false)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+        ) {
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
+            Toast.makeText(this, "已复制，粘贴发我即可", Toast.LENGTH_SHORT).show()
+        }
     }
 }
