@@ -1234,13 +1234,16 @@ class ShinianEditorView @JvmOverloads constructor(
                                 val pl = hit.placement
                                 val lxTap = localX(event.x)
                                 val lyTap = localY(event.y)
-                                val hitSide = minOf(44f * density, pl.width.coerceAtLeast(1f), pl.height.coerceAtLeast(1f))
-                                val corner = try { Settings.videoSoundCorner() } catch (_: Throwable) { "br" }
-                                val left = if (corner == "bl" || corner == "tl") pl.x else pl.x + pl.width - hitSide
-                                val top = if (corner == "tl" || corner == "tr") pl.y else pl.y + pl.height - hitSide
-                                if (lxTap >= left && lxTap <= left + hitSide && lyTap >= top && lyTap <= top + hitSide) {
-                                    onVideoSoundTap?.invoke(hit.blockId)
-                                    soundHandled = true
+                                val hitSide = 44f * density
+                                // 视频太小时声音热区不能吃掉整个视频（否则单击全屏永远触发不了）
+                                if (pl.width >= hitSide * 1.5f && pl.height >= hitSide * 1.5f) {
+                                    val corner = try { Settings.videoSoundCorner() } catch (_: Throwable) { "br" }
+                                    val left = if (corner == "bl" || corner == "tl") pl.x else pl.x + pl.width - hitSide
+                                    val top = if (corner == "tl" || corner == "tr") pl.y else pl.y + pl.height - hitSide
+                                    if (lxTap >= left && lxTap <= left + hitSide && lyTap >= top && lyTap <= top + hitSide) {
+                                        onVideoSoundTap?.invoke(hit.blockId)
+                                        soundHandled = true
+                                    }
                                 }
                             }
                             if (!soundHandled) {

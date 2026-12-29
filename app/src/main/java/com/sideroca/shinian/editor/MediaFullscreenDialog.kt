@@ -171,9 +171,26 @@ object MediaFullscreenDialog {
                     w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     w.decorView.setPadding(0, 0, 0, 0)
                     WindowCompat.setDecorFitsSystemWindows(w, false)
-                    val ctrl = WindowInsetsControllerCompat(w, w.decorView)
-                    ctrl.hide(WindowInsetsCompat.Type.systemBars())
-                    ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    fun hideBars() {
+                        try {
+                            val ctrl = WindowInsetsControllerCompat(w, w.decorView)
+                            ctrl.hide(WindowInsetsCompat.Type.systemBars())
+                            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        } catch (_: Throwable) {}
+                        try {
+                            @Suppress("DEPRECATION")
+                            w.decorView.systemUiVisibility = (
+                                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                                    android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                                    android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                )
+                        } catch (_: Throwable) {}
+                    }
+                    hideBars()
+                    w.decorView.post { hideBars() }
                 }
             } catch (_: Throwable) {}
         }
