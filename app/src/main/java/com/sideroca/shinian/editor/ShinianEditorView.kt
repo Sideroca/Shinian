@@ -901,6 +901,25 @@ class ShinianEditorView @JvmOverloads constructor(
         return after ?: before
     }
 
+    /** 仅当点击位置真的落在行内对象（音频条/折叠胶囊/公式等）的字形盒内才返回它，避免点右侧空白也触发。 */
+    private fun inlineObjectAtTap(p: PageLayoutResult, blockId: BlockId, offset: Int, lx: Float, ly: Float): InlineObject? {
+        val s = editorSession ?: return null
+        val tb = s.article.blocks[blockId] as? com.sideroca.shinian.core.model.TextBlock ?: return null
+        return tb.objects.firstOrNull { obj ->
+            if (offset < obj.start || offset > obj.end) return@firstOrNull false
+            p.streams.any { st ->
+                st.lines.any { line ->
+                    line.blockId == blockId &&
+                        ly >= line.y - 0.5f && ly <= line.bottom + 0.5f &&
+                        line.glyphs.any { g ->
+                            g.inlineObjectId == obj.id &&
+                                lx >= g.x - 0.5f && lx <= g.x + g.width + 0.5f
+                        }
+                }
+            }
+        }
+    }
+
     private fun startLongPressSelection(px: Float, py: Float) {
         val p = buildPageIfNeeded() ?: return
         val s = editorSession ?: return
@@ -1011,10 +1030,8 @@ class ShinianEditorView @JvmOverloads constructor(
                     val hit = p.hitTest(lx, ly)
                     if (hit is PageHit.Caret && hit.position.blockId != null) {
                         val hp = hit.position
-                        val hb = s.article.blocks[hp.blockId] as? com.sideroca.shinian.core.model.TextBlock
-                        val foldObj = hb?.objects?.firstOrNull {
-                            it.kind == "fold" && hp.offsetInBlock >= it.start && hp.offsetInBlock <= it.end
-                        }
+                        val foldObj = inlineObjectAtTap(p, hp.blockId!!, hp.offsetInBlock, lx, ly)
+                            ?.takeIf { it.kind == "fold" }
                         val lxDown = downX
                         val lyDown = downY
                         val r = Runnable {
@@ -1207,8 +1224,7 @@ class ShinianEditorView @JvmOverloads constructor(
                             val pos = hit.position
                             val bid = pos.blockId
                             val obj = if (bid != null) {
-                                (s.article.blocks[bid] as? com.sideroca.shinian.core.model.TextBlock)
-                                    ?.objects?.firstOrNull { pos.offsetInBlock >= it.start && pos.offsetInBlock <= it.end }
+                                inlineObjectAtTap(p, bid, pos.offsetInBlock, localX(event.x), localY(event.y))
                             } else null
                             resetBlink()
                             invalidate()
