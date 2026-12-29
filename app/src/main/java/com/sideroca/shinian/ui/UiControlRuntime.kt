@@ -59,8 +59,6 @@ object UiControlRuntime {
     const val LOOK_PAGE = "look"
     const val CANVAS_PAGE = "canvas"
     const val DIALOG_PAGE = "dialog"
-    private const val CATALOG_FILE = "ui_catalog.json"
-    private const val BOUNDS_FILE = "ui_bounds.json"
 
     fun noteDescriptors(): List<UiControlDescriptor> {
         val out = ArrayList<UiControlDescriptor>()
@@ -137,39 +135,12 @@ object UiControlRuntime {
         return out
     }
 
-    private fun catalogFile(ctx: Context): File = File(ctx.filesDir, CATALOG_FILE)
-
-    private fun loadDiscoveredAll(ctx: Context): JSONObject {
-        val f = catalogFile(ctx)
-        if (!f.exists() || f.length() <= 0L) return JSONObject()
-        return try { JSONObject(f.readText()) } catch (_: Throwable) { JSONObject() }
-    }
-
-    fun discoveredDescriptors(ctx: Context, page: String): List<UiControlDescriptor> {
-        val arr = loadDiscoveredAll(ctx).optJSONObject(page)?.optJSONArray("controls") ?: return emptyList()
-        val out = ArrayList<UiControlDescriptor>()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val d = UiControlDescriptor.fromJson(o)
-            if (d.controlId.isNotBlank()) out.add(d)
-        }
-        return out
-    }
+    fun discoveredDescriptors(ctx: Context, page: String): List<UiControlDescriptor> =
+        UiControlCatalogStore.discoveredDescriptors(ctx, page)
 
     /** 页面运行时发现一个可调控件（如设置页的文本按钮）并永久登记到该页目录。 */
     fun discoverControl(ctx: Context, page: String, descriptor: UiControlDescriptor) {
-        if (descriptor.controlId.isBlank()) return
-        try {
-            val root = loadDiscoveredAll(ctx)
-            val pageObj = root.optJSONObject(page) ?: JSONObject().also { root.put(page, it) }
-            val arr = pageObj.optJSONArray("controls") ?: org.json.JSONArray().also { pageObj.put("controls", it) }
-            for (i in 0 until arr.length()) {
-                if (arr.optJSONObject(i)?.optString("controlId", "") == descriptor.controlId) return
-            }
-            arr.put(descriptor.toJson())
-            catalogFile(ctx).writeText(root.toString())
-        } catch (_: Throwable) {
-        }
+        UiControlCatalogStore.discoverControl(ctx, page, descriptor)
     }
 
     fun descriptors(page: String): List<UiControlDescriptor> = when (page) {
