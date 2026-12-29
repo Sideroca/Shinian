@@ -1285,7 +1285,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         ), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6f)
         })
-        fun navRow(glyph: String, title: String, desc: String, active: Boolean, onClick: () -> Unit): LinearLayout =
+        fun navRow(glyph: String, title: String, desc: String, active: Boolean, spinIcon: Boolean = false, onClick: () -> Unit): LinearLayout =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1294,7 +1294,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 setPadding(dp(11f), dp(9f), dp(11f), dp(9f))
                 setOnClickListener { popup?.dismiss(); onClick() }
                 com.sideroca.shinian.Touch.press(this, 0.96f)
-                addView(iconCircle(glyph, active), LinearLayout.LayoutParams(dp(30f), dp(30f)))
+                val icon = iconCircle(glyph, active)
+                addView(icon, LinearLayout.LayoutParams(dp(30f), dp(30f)))
+                if (spinIcon) startDiscSpin(icon)
                 val texts = LinearLayout(this@FinalEditActivity).apply { orientation = LinearLayout.VERTICAL }
                 texts.addView(TextView(this@FinalEditActivity).apply {
                     text = title
@@ -1347,7 +1349,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             ambientOn -> "本笔记背景声 · 已开启 · ${File(ambientConfig.path).name}"
             else -> "本笔记背景声 · 已关闭"
         }
-        box.addView(navRow("♪", "氛围音乐", ambState, ambientOn) { showAmbientAudioMenu(anchor) })
+        val ambientPlaying = ambientOn &&
+            AmbientAudioController.currentPath() == ambientConfig.path &&
+            AmbientAudioController.isWanted()
+        box.addView(navRow("♪", "氛围音乐", ambState, ambientOn, spinIcon = ambientPlaying) { showAmbientAudioMenu(anchor) })
 
         popup = EditorUiKit.showCard(this, anchor, box)
     }
@@ -2187,6 +2192,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         audioTickRunnable = r
         audioTickHandler.postDelayed(r, 120L)
+    }
+
+    /** 氛围音乐播放时：圆形音符图标像光盘一样顺时针持续旋转。 */
+    private fun startDiscSpin(view: View) {
+        try {
+            val anim = android.animation.ObjectAnimator.ofFloat(view, View.ROTATION, 0f, 360f)
+            anim.duration = 2400L
+            anim.interpolator = android.view.animation.LinearInterpolator()
+            anim.repeatCount = android.animation.ValueAnimator.INFINITE
+            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) { if (!anim.isStarted) try { anim.start() } catch (_: Throwable) {} }
+                override fun onViewDetachedFromWindow(v: View) { try { anim.cancel() } catch (_: Throwable) {} }
+            })
+            anim.start()
+        } catch (_: Throwable) {}
     }
 
     private fun showAmbientAudioMenu(anchor: View) {
