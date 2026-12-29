@@ -82,6 +82,7 @@ object UiPackGuide {
         sb.appendLine("- controlId：下面列出的稳定 id；override 的 key 也用 controlId")
         sb.appendLine("- visual.fit：FIT_CENTER（不裁剪保持原形）/ STRETCH / TILE / NINE_PATCH")
         sb.appendLine("- visual.fillColor / tintColor：颜色可写 #RRGGBB 或 #AARRGGBB")
+        sb.appendLine("- visual.effectJson（基础解释）：{\"alpha\":0.8,\"elevationDp\":4,\"textColor\":\"#RRGGBB\"}；复杂发光/描边请优先用 shapeStyle/textStyle")
         sb.appendLine("- visual.textStyle（已登记控件）：同 PageSpec textStyle；visual.shapeStyle（已登记控件）：fillColor/gradient/cornerRadiusDp/cornerRadiiDp/strokeColor/strokeWidthDp/elevationDp")
         sb.appendLine("- visual.backgroundOnly=true：图片仅作背景纹理，保留原文字/图标（用于批量油漆/纹理）；默认 false=图片替换整个按钮皮肤")
         sb.appendLine("- hit：真实命中区，独立于外观；width/height 为 0 时沿用原控件尺寸；kind 可选 RECT/OVAL/POLYGON/NONE")

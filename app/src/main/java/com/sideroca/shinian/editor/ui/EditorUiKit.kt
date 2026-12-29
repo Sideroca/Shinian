@@ -247,6 +247,7 @@ object EditorUiKit {
             cardLp.topMargin = y
             wrap.layoutParams = cardLp
             try { popup.showAtLocation(a, Gravity.NO_GRAVITY, 0, 0) } catch (_: Throwable) {}
+            try { com.sideroca.shinian.ui.UiDialogControls.attachPopup(activity, popup) } catch (_: Throwable) {}
         }
         return popup
     }

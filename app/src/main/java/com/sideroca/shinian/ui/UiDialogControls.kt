@@ -14,12 +14,23 @@ object UiDialogControls {
     fun attach(activity: Activity, dialog: Dialog, actions: UiActionRegistry = UiActionRegistry()) {
         try {
             val root = dialog.window?.decorView as? ViewGroup ?: return
-            root.post {
-                try {
-                    UiControlRuntime.applyPage(activity, root, UiControlRuntime.DIALOG_PAGE)
-                    UiHitOverlay.install(root, UiControlRuntime.DIALOG_PAGE, actions)
-                } catch (_: Throwable) {}
-            }
+            attachRoot(activity, root, actions)
         } catch (_: Throwable) {}
+    }
+
+    fun attachPopup(activity: Activity, popup: android.widget.PopupWindow, actions: UiActionRegistry = UiActionRegistry()) {
+        try {
+            val root = popup.contentView as? ViewGroup ?: return
+            attachRoot(activity, root, actions)
+        } catch (_: Throwable) {}
+    }
+
+    fun attachRoot(activity: Activity, root: ViewGroup, actions: UiActionRegistry = UiActionRegistry()) {
+        root.post {
+            try {
+                UiControlRuntime.applyPage(activity, root, UiControlRuntime.DIALOG_PAGE)
+                UiHitOverlay.install(root, UiControlRuntime.DIALOG_PAGE, actions)
+            } catch (_: Throwable) {}
+        }
     }
 }

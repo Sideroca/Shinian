@@ -187,8 +187,21 @@ object UiControlApplier {
             }
         }
         }
+        val effectObj = try {
+            if (visual.effectJson.isNotBlank()) org.json.JSONObject(visual.effectJson) else null
+        } catch (_: Throwable) { null }
+        effectObj?.let { eff ->
+            eff.optDouble("elevationDp", Double.NaN).let { if (!it.isNaN()) v.elevation = it.toFloat() * v.resources.displayMetrics.density }
+            if (visual.normalImage.isBlank() && visual.spriteSheet == null && visual.lottie == null) {
+                val tc = eff.optString("textColor", "")
+                if (tc.isNotBlank()) {
+                    com.sideroca.shinian.core.ui.UiPaletteCodec.parseColor(tc)?.let { c -> (v as? TextView)?.setTextColor(c) }
+                }
+            }
+        }
+        val effectAlpha = effectObj?.optDouble("alpha", 1.0)?.toFloat() ?: 1f
         val shapeAlpha = visual.shapeStyle?.alpha ?: 1f
-        v.alpha = (base.alpha * visual.alpha * shapeAlpha).coerceIn(0f, 1f)
+        v.alpha = (base.alpha * visual.alpha * shapeAlpha * effectAlpha).coerceIn(0f, 1f)
         v.scaleX = base.scaleX * visual.scaleX
         v.scaleY = base.scaleY * visual.scaleY
         v.rotation = base.rotation + visual.rotationDeg
