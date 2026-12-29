@@ -297,9 +297,12 @@ class UiControlModelTest {
             fillColor = 0xCCFFFFFF.toInt(),
             textStyle = UiTextStyle(italic = true, skewXDeg = -6f, textColor = 0xFF112233.toInt()),
             shapeStyle = UiShapeStyle(cornerRadiusDp = 9f, strokeColor = 0xFF334455.toInt(), strokeWidthDp = 1.2f),
-            spriteSheet = UiSpriteSheetSpec("sheet.png", columns = 4, rows = 2, fps = 10, loop = true)
+            spriteSheet = UiSpriteSheetSpec("sheet.png", columns = 4, rows = 2, fps = 10, loop = true),
+            lottie = UiLottieSpec("anim.json", loop = true, speed = 1.25f)
         )
         val c = UiVisualSpec.fromJson(v.toJson())
+        assertEquals("anim.json", c.lottie?.path)
+        assertEquals(1.25f, c.lottie?.speed)
         assertEquals("sheet.png", c.spriteSheet?.image)
         assertEquals(4, c.spriteSheet?.columns)
         assertEquals(2, c.spriteSheet?.rows)

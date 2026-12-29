@@ -63,6 +63,7 @@ class UiSceneBackend : UiRenderBackend<UiSceneNode> {
             n.anchorY?.let { attrs["anchorY"] = it.toString() }
             if (n.videoPath.isNotBlank()) attrs["videoPath"] = n.videoPath
             n.spriteSheet?.let { attrs["spriteSheet"] = it.image }
+            n.lottie?.let { attrs["lottie"] = it.path }
             UiSceneNode("Styled", n.id, children = n.children.map(::map), attrs = attrs)
         }
         is UiNode.Spacer -> UiSceneNode("Spacer", attrs = mapOf("heightDp" to n.heightDp.toString()))

@@ -74,5 +74,6 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.room:room-runtime:2.6.1")
+    implementation("com.airbnb.android:lottie:6.6.0")
     kapt("androidx.room:room-compiler:2.6.1")
 }

@@ -254,6 +254,7 @@ class UiPageSpecRenderer(
             ))
             applyShapeStyle(content, node.shapeStyle)
             applySpriteSheetBackground(content, node.spriteSheet)
+            node.lottie?.let { UiLottieSkin.apply(content, it) }
             attachVideo(texture, node.videoPath, node.videoLoop, node.videoMuted)
             return root
         }
@@ -265,6 +266,7 @@ class UiPageSpecRenderer(
         }
         applyShapeStyle(box, node.shapeStyle)
         applySpriteSheetBackground(box, node.spriteSheet)
+        node.lottie?.let { UiLottieSkin.apply(box, it) }
         return box
     }
 

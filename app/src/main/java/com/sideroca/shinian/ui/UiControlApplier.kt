@@ -95,7 +95,16 @@ object UiControlApplier {
             return
         }
         var spriteApplied = false
-        visual.spriteSheet?.let { ss ->
+        visual.lottie?.let { spec ->
+            if (UiLottieSkin.apply(v, spec)) {
+                spriteApplied = true
+                if (!visual.backgroundOnly) {
+                    (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
+                    (v as? ImageView)?.setImageDrawable(null)
+                }
+            }
+        }
+        if (!spriteApplied) visual.spriteSheet?.let { ss ->
             if (ss.image.isNotBlank()) {
                 val sf = resolveFile(filesDir, ss.image)
                 if (sf != null && sf.exists() && sf.length() > 0) {
