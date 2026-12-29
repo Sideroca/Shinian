@@ -2,6 +2,7 @@ package com.sideroca.shinian
 
 import android.content.Intent
 import com.sideroca.shinian.ui.UiControlRuntime
+import com.sideroca.shinian.ui.shinianUiThemeTokens
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
 import com.sideroca.shinian.ui.UiControlTags
@@ -364,7 +365,7 @@ class LookActivity : AppCompatActivity() {
         val pageRenderer = com.sideroca.shinian.ui.UiPageSpecRenderer(
             this, pageActions,
             slotProvider = { id, _ -> slotView(id) },
-            theme = com.sideroca.shinian.ui.shinianUiThemeTokens(this)
+            theme = this@LookActivity.shinianUiThemeTokens()
         )
         body.addView(pageRenderer.render(spec))
 

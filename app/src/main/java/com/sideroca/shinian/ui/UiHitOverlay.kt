@@ -82,11 +82,12 @@ class UiHitOverlay(
             var ly = rawY - vl[1]
             // 外观 scale/rotation 后，屏幕点要逆变换回控件本地坐标，命中区才不会跟视觉错位
             try {
-                val m = view.matrix
-                val a = m.values[android.graphics.Matrix.MSCALE_X]
-                val b = m.values[android.graphics.Matrix.MSKEW_X]
-                val c = m.values[android.graphics.Matrix.MSKEW_Y]
-                val d = m.values[android.graphics.Matrix.MSCALE_Y]
+                val vals = FloatArray(9)
+                view.matrix.getValues(vals)
+                val a = vals[android.graphics.Matrix.MSCALE_X]
+                val b = vals[android.graphics.Matrix.MSKEW_X]
+                val c = vals[android.graphics.Matrix.MSKEW_Y]
+                val d = vals[android.graphics.Matrix.MSCALE_Y]
                 val det = a * d - b * c
                 if (kotlin.math.abs(det) > 1e-5f) {
                     val tx = lx; val ty = ly
