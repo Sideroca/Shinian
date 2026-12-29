@@ -23,16 +23,40 @@ import org.json.JSONObject
 /** 设置页 PageSpec 结构编辑器：重排顶层分组、折叠开关、顶层分组↔标签页、JSON 导入、校验与布局预览。 */
 class UiPageSpecEditorActivity : AppCompatActivity() {
     private var spec: UiPageSpec = SettingsPageSpec.default()
+    private var currentPage = "look"
+    private lateinit var titleView: TextView
+    private lateinit var subtitleView: TextView
     private lateinit var treeHost: LinearLayout
     private lateinit var previewHost: LinearLayout
     private var previewVisible = false
     private var previewBuilt = false
 
+    private fun pageName(page: String): String = when (page) {
+        "look" -> "设置页"
+        "lab" -> "实验室"
+        "custom_home" -> "自定义主题"
+        "theme_mix" -> "主题混搭"
+        else -> page
+    }
+
+    private fun defaultSpecFor(page: String): UiPageSpec = when (page) {
+        "look" -> SettingsPageSpec.default()
+        "lab" -> LabPageSpec.default()
+        "custom_home" -> CustomHomePageSpec.default()
+        "theme_mix" -> ThemeMixPageSpec.default()
+        else -> UiPageSpec(pageId = page)
+    }
+
+    private fun refreshHeader() {
+        titleView.text = "页面结构 · ${pageName(currentPage)}"
+        subtitleView.text = "这里改的是 PageSpec 页面树（写进 UiPack.pages.${currentPage}）；改坏可恢复默认。"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
         Settings.init(this)
-        spec = UiControlRuntime.loadPageSpec(this, "look", SettingsPageSpec.default())
+        spec = UiControlRuntime.loadPageSpec(this, currentPage, defaultSpecFor(currentPage))
 
         val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
@@ -41,32 +65,49 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             setBackgroundColor(Settings.paperColor("note"))
         }
         scroll.addView(root)
-        root.addView(TextView(this).apply {
-            text = "页面结构 · 设置页"
+        titleView = TextView(this).apply {
+            text = ""
             textSize = 20f
             setTextColor(Themes.color(this@UiPageSpecEditorActivity, R.attr.cInk))
             typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
-        })
-        root.addView(TextView(this).apply {
-            text = "这里改的是 PageSpec 页面树（写进 UiPack.pages.look）；改坏可恢复默认。"
+        }
+        root.addView(titleView)
+        subtitleView = TextView(this).apply {
+            text = ""
             textSize = 12f
             setTextColor(Themes.color(this@UiPageSpecEditorActivity, R.attr.cSub))
             setPadding(0, dp(6f), 0, dp(10f))
-        })
+        }
+        root.addView(subtitleView)
+        refreshHeader()
+        val pageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("look" to "设置页", "lab" to "实验室", "custom_home" to "自定义主题", "theme_mix" to "主题混搭").forEach { (id, label) ->
+            pageRow.addView(btn(label) {
+                if (currentPage != id) {
+                    currentPage = id
+                    spec = UiControlRuntime.loadPageSpec(this, currentPage, defaultSpecFor(currentPage))
+                    previewBuilt = false
+                    refreshHeader()
+                    rebuild()
+                }
+            }, weight())
+        }
+        root.addView(pageRow)
 
         val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         toolbar.addView(btn("保存应用") {
             UiControlRuntime.backupPack(this)
             UiControlRuntime.savePageSpec(this, spec)
-            toast("已保存，返回设置页生效")
+            toast("已保存，返回对应页面生效")
             finish()
         }, weight())
         toolbar.addView(btn("恢复默认") {
             UiControlRuntime.backupPack(this)
-            UiControlRuntime.resetPageSpec(this, "look")
-            spec = SettingsPageSpec.default()
+            UiControlRuntime.resetPageSpec(this, currentPage)
+            spec = defaultSpecFor(currentPage)
+            previewBuilt = false
             rebuild()
-            toast("已恢复默认设置页结构")
+            toast("已恢复默认${pageName(currentPage)}结构")
         }, weight())
         toolbar.addView(btn("编辑 JSON") { editJson() }, weight())
         root.addView(toolbar)
