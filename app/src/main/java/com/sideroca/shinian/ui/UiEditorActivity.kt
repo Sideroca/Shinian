@@ -54,6 +54,7 @@ class UiEditorActivity : AppCompatActivity() {
             toast("模板图片读取失败")
             return@registerForActivityResult
         }
+        UiControlRuntime.backupPack(this)
         pack = p
         UiControlRuntime.savePack(this, pack)
         rebuild()
@@ -62,6 +63,7 @@ class UiEditorActivity : AppCompatActivity() {
 
     private val zipPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@registerForActivityResult
+        UiControlRuntime.backupPack(this)
         val ok = UiPackZip.importUri(this, uri)
         if (ok) {
             pack = UiControlRuntime.loadPack(this)
@@ -74,6 +76,7 @@ class UiEditorActivity : AppCompatActivity() {
         if (uri == null) return@registerForActivityResult
         try {
             val raw = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return@registerForActivityResult
+            UiControlRuntime.backupPack(this)
             if (UiControlRuntime.importPackJson(this, raw)) {
                 pack = UiControlRuntime.loadPack(this)
                 rebuild()
@@ -114,6 +117,7 @@ class UiEditorActivity : AppCompatActivity() {
         val pageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pageRow.addView(action("首页控件") { currentPage = UiControlRuntime.HOME_PAGE; rebuild() }, weight())
         pageRow.addView(action("笔记控件") { currentPage = UiControlRuntime.NOTE_PAGE; rebuild() }, weight())
+        pageRow.addView(action("外观页控件") { currentPage = UiControlRuntime.LOOK_PAGE; rebuild() }, weight())
         root.addView(pageRow)
 
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -132,6 +136,7 @@ class UiEditorActivity : AppCompatActivity() {
         root.addView(tools2)
         val tools3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tools3.addView(action("重置全部 UI 覆盖") {
+            UiControlRuntime.backupPack(this)
             pack = UiPack()
             UiControlRuntime.savePack(this, pack)
             rebuild()
@@ -141,7 +146,7 @@ class UiEditorActivity : AppCompatActivity() {
             try {
                 val dir = File(filesDir, "ui_packs").apply { mkdirs() }
                 val f = File(dir, "catalog_${currentPage}.json")
-                f.writeText(UiControlRuntime.catalogJson(currentPage))
+                f.writeText(UiControlRuntime.catalogJson(this, currentPage))
                 toast("已导出给 AI 的目录：\n${f.absolutePath}")
             } catch (t: Throwable) {
                 toast("目录导出失败：${t.message}")
@@ -160,6 +165,13 @@ class UiEditorActivity : AppCompatActivity() {
                 toast("导出失败：${t.message}")
             }
         }, weight())
+        tools4.addView(action("撤销上一步") {
+            if (UiControlRuntime.restoreBackup(this)) {
+                pack = UiControlRuntime.loadPack(this)
+                rebuild()
+                toast("已撤销上一步 UI 修改")
+            } else toast("没有可撤销的修改")
+        }, weight())
         root.addView(tools4)
         fixedChildCount = root.childCount
 
@@ -170,7 +182,7 @@ class UiEditorActivity : AppCompatActivity() {
     private fun rebuild() {
         val root = body ?: return
         while (root.childCount > fixedChildCount) root.removeViewAt(root.childCount - 1)
-        for (d in UiControlRuntime.descriptors(currentPage)) {
+        for (d in UiControlRuntime.descriptors(this, currentPage)) {
             val ov = pack.overrides[d.controlId]
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -223,6 +235,7 @@ class UiEditorActivity : AppCompatActivity() {
                 imagePicker.launch("image/*")
             }, weight())
             row1.addView(action("重置") {
+                UiControlRuntime.backupPack(this)
                 pack = pack.copy(overrides = pack.overrides - d.controlId)
                 UiControlRuntime.savePack(this, pack)
                 rebuild()
@@ -360,6 +373,7 @@ class UiEditorActivity : AppCompatActivity() {
     }
 
     private fun updateOverride(ov: UiControlOverride) {
+        UiControlRuntime.backupPack(this)
         pack = pack.copy(overrides = pack.overrides + (ov.controlId to ov))
         UiControlRuntime.savePack(this, pack)
         rebuild()

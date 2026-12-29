@@ -1,6 +1,8 @@
 package com.sideroca.shinian
 
 import android.content.Intent
+import com.sideroca.shinian.ui.UiControlRuntime
+import com.sideroca.shinian.ui.UiControlTags
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
@@ -447,6 +449,15 @@ class LookActivity : AppCompatActivity() {
         applySettingsPageBackground()
         settingsBgRefresh?.invoke()
         findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }
+        try {
+            UiControlRuntime.migrateLegacySkinIfNeeded(this)
+            UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.LOOK_PAGE)
+            com.sideroca.shinian.ui.UiHitOverlay.install(
+                findViewById(android.R.id.content),
+                UiControlRuntime.LOOK_PAGE,
+                com.sideroca.shinian.core.ui.UiActionRegistry()
+            )
+        } catch (_: Throwable) {}
     }
 
     override fun onBackPressed() {
@@ -456,6 +467,7 @@ class LookActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.LOOK_PAGE) } catch (_: Throwable) {}
         if (themeVersion != Themes.version) {
             themeVersion = Themes.version
             recreate()
@@ -724,6 +736,20 @@ class LookActivity : AppCompatActivity() {
             setPadding(0, dp(14f), 0, dp(14f))
             isClickable = true
             setOnClickListener { action() }
+            val slug = label.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fff]"), "").take(28)
+            if (slug.isNotBlank()) {
+                val id = "look.entry.$slug"
+                UiControlTags.tag(this, id)
+                UiControlRuntime.discoverControl(
+                    this@LookActivity,
+                    UiControlRuntime.LOOK_PAGE,
+                    com.sideroca.shinian.core.ui.UiControlDescriptor(
+                        controlId = id,
+                        displayName = label,
+                        page = UiControlRuntime.LOOK_PAGE
+                    )
+                )
+            }
         }
 
     // ───────────────────────── 布局方案 / 界面自定义数据 ─────────────────────────

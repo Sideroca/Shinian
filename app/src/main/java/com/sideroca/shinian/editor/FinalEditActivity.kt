@@ -1021,6 +1021,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         applyNoteWallpaper()
         setContentView(outer)
         try {
+            UiControlRuntime.migrateLegacySkinIfNeeded(this)
             UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE)
             UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.NOTE_PAGE, UiActionRegistry())
         } catch (_: Throwable) {}

@@ -215,7 +215,29 @@ data class UiControlDescriptor(
     val removable: Boolean = true,
     /** 区分按钮/可点控件与背景表面（壁纸、纸张、卡片底、面板底等） */
     val kind: UiControlKind = UiControlKind.CONTROL
-)
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("controlId", controlId)
+        put("displayName", displayName)
+        put("shortCode", shortCode)
+        put("page", page)
+        put("actionId", actionId)
+        put("removable", removable)
+        put("kind", kind.name)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): UiControlDescriptor = UiControlDescriptor(
+            controlId = o.optString("controlId", ""),
+            displayName = o.optString("displayName", ""),
+            shortCode = o.optString("shortCode", ""),
+            page = o.optString("page", ""),
+            actionId = o.optString("actionId", ""),
+            removable = o.optBoolean("removable", true),
+            kind = runCatching { UiControlKind.valueOf(o.optString("kind", "CONTROL")) }.getOrDefault(UiControlKind.CONTROL)
+        )
+    }
+}
 
 /** 某个用户布局/皮肤包对单个控件的覆盖。 */
 data class UiControlOverride(

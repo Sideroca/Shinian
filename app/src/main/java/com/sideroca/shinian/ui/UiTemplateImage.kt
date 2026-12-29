@@ -29,7 +29,7 @@ object UiTemplateImage {
     private fun dir(ctx: Context): File = File(ctx.filesDir, "ui_templates").apply { mkdirs() }
 
     fun export(ctx: Context, page: String): ExportResult? {
-        val descriptors = UiControlRuntime.descriptors(page)
+        val descriptors = UiControlRuntime.descriptors(ctx, page)
         val sheet = UiTemplateBuilder.build(page, descriptors)
         if (sheet.width <= 0 || sheet.height <= 0) return null
         val bmp = Bitmap.createBitmap(sheet.width, sheet.height, Bitmap.Config.ARGB_8888)
@@ -53,7 +53,7 @@ object UiTemplateImage {
             canvas.drawRoundRect(cell, 12f, 12f, border)
             val h = (slot.contentY - slot.y).coerceAtLeast(1).toFloat()
             canvas.drawRect(slot.x.toFloat() + 1f, slot.y.toFloat() + 1f, (slot.x + slot.width).toFloat() - 1f, slot.y + h, headerPaint)
-            val name = UiControlRuntime.descriptors(sheet.page).firstOrNull { it.controlId == slot.controlId }?.displayName ?: ""
+            val name = UiControlRuntime.descriptors(ctx, sheet.page).firstOrNull { it.controlId == slot.controlId }?.displayName ?: ""
             canvas.drawText("${slot.code}  $name", slot.x + 10f, slot.y + h * 0.68f, text)
             // 内容区留透明；导入只取 contentRect
             val cr = slot.contentRect

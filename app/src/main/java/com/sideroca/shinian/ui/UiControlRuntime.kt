@@ -17,6 +17,7 @@ import java.io.File
 object UiControlRuntime {
     const val HOME_PAGE = "home"
     private const val PACK_FILE = "ui_pack.json"
+    private const val PACK_BACKUP_FILE = "ui_pack_backup.json"
 
     fun homeDescriptors(): List<UiControlDescriptor> = listOf(
         home("home.search", "搜索", "A01", "home.search"),
@@ -50,6 +51,8 @@ object UiControlRuntime {
         )
 
     const val NOTE_PAGE = "note"
+    const val LOOK_PAGE = "look"
+    private const val CATALOG_FILE = "ui_catalog.json"
 
     fun noteDescriptors(): List<UiControlDescriptor> {
         val out = ArrayList<UiControlDescriptor>()
@@ -94,10 +97,51 @@ object UiControlRuntime {
         return out
     }
 
+    private fun catalogFile(ctx: Context): File = File(ctx.filesDir, CATALOG_FILE)
+
+    private fun loadDiscoveredAll(ctx: Context): JSONObject {
+        val f = catalogFile(ctx)
+        if (!f.exists() || f.length() <= 0L) return JSONObject()
+        return try { JSONObject(f.readText()) } catch (_: Throwable) { JSONObject() }
+    }
+
+    fun discoveredDescriptors(ctx: Context, page: String): List<UiControlDescriptor> {
+        val arr = loadDiscoveredAll(ctx).optJSONObject(page)?.optJSONArray("controls") ?: return emptyList()
+        val out = ArrayList<UiControlDescriptor>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val d = UiControlDescriptor.fromJson(o)
+            if (d.controlId.isNotBlank()) out.add(d)
+        }
+        return out
+    }
+
+    /** 页面运行时发现一个可调控件（如设置页的文本按钮）并永久登记到该页目录。 */
+    fun discoverControl(ctx: Context, page: String, descriptor: UiControlDescriptor) {
+        if (descriptor.controlId.isBlank()) return
+        try {
+            val root = loadDiscoveredAll(ctx)
+            val pageObj = root.optJSONObject(page) ?: JSONObject().also { root.put(page, it) }
+            val arr = pageObj.optJSONArray("controls") ?: org.json.JSONArray().also { pageObj.put("controls", it) }
+            for (i in 0 until arr.length()) {
+                if (arr.optJSONObject(i)?.optString("controlId", "") == descriptor.controlId) return
+            }
+            arr.put(descriptor.toJson())
+            catalogFile(ctx).writeText(root.toString())
+        } catch (_: Throwable) {
+        }
+    }
+
     fun descriptors(page: String): List<UiControlDescriptor> = when (page) {
         HOME_PAGE -> homeDescriptors()
         NOTE_PAGE -> noteDescriptors()
         else -> emptyList()
+    }
+
+    fun descriptors(ctx: Context, page: String): List<UiControlDescriptor> {
+        val base = descriptors(page)
+        val discovered = discoveredDescriptors(ctx, page).filter { d -> base.none { it.controlId == d.controlId } }
+        return base + discovered
     }
 
     fun packFile(ctx: Context): File = File(ctx.filesDir, PACK_FILE)
@@ -119,14 +163,72 @@ object UiControlRuntime {
         }
     }
 
+    /** 修改前备份上一份 pack，编辑器“撤销上一步”用。 */
+    fun backupPack(ctx: Context) {
+        try {
+            val cur = packFile(ctx)
+            if (cur.exists() && cur.length() > 0) {
+                cur.copyTo(File(ctx.filesDir, PACK_BACKUP_FILE), overwrite = true)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun hasBackup(ctx: Context): Boolean =
+        File(ctx.filesDir, PACK_BACKUP_FILE).let { it.exists() && it.length() > 0 }
+
+    fun restoreBackup(ctx: Context): Boolean {
+        return try {
+            val b = File(ctx.filesDir, PACK_BACKUP_FILE)
+            if (!b.exists() || b.length() <= 0) return false
+            b.copyTo(packFile(ctx), overwrite = true)
+            true
+        } catch (_: Throwable) { false }
+    }
+
+    /** 兼容旧 ThemeMixActivity 写入的 shinian_skin_overrides 组件图片；只做一次迁移。 */
+    fun migrateLegacySkinIfNeeded(ctx: Context) {
+        try {
+            val sp = ctx.getSharedPreferences("shinian_skin_overrides", Context.MODE_PRIVATE)
+            if (sp.getBoolean("ui_pack_migrated", false)) return
+            val raw = sp.getString("overrides_json", "") ?: ""
+            if (raw.isNotBlank()) {
+                val root = JSONObject(raw)
+                val comps = root.optJSONObject("components")
+                if (comps != null) {
+                    val pack = loadPack(ctx)
+                    val ovs = LinkedHashMap(pack.overrides)
+                    for (id in comps.keys()) {
+                        val c = comps.optJSONObject(id) ?: continue
+                        val normal = c.optString("normalImage", "")
+                        val pressed = c.optString("pressedImage", "")
+                        val selected = c.optString("selectedImage", "")
+                        if (normal.isBlank() && pressed.isBlank() && selected.isBlank()) continue
+                        val old = ovs[id] ?: UiControlOverride(controlId = id)
+                        ovs[id] = old.copy(
+                            visual = old.visual.copy(
+                                normalImage = if (old.visual.normalImage.isBlank()) normal else old.visual.normalImage,
+                                pressedImage = if (old.visual.pressedImage.isBlank()) pressed else old.visual.pressedImage,
+                                selectedImage = if (old.visual.selectedImage.isBlank()) selected else old.visual.selectedImage
+                            )
+                        )
+                    }
+                    savePack(ctx, pack.copy(overrides = ovs))
+                }
+            }
+            sp.edit().putBoolean("ui_pack_migrated", true).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
     /** 给外部 AI/ChatGPT 的控件目录：稳定 id、中文名、短码、页面、动作、模板格子。 */
-    fun catalogJson(page: String): String {
+    fun catalogJson(ctx: Context, page: String): String {
         val root = JSONObject()
         root.put("formatVersion", 1)
         root.put("page", page)
         root.put("packFile", PACK_FILE)
         val controls = org.json.JSONArray()
-        for (d in descriptors(page)) {
+        for (d in descriptors(ctx, page)) {
             controls.put(JSONObject().apply {
                 put("controlId", d.controlId)
                 put("displayName", d.displayName)
@@ -137,7 +239,7 @@ object UiControlRuntime {
             })
         }
         root.put("controls", controls)
-        root.put("template", com.sideroca.shinian.core.ui.UiTemplateBuilder.build(page, descriptors(page)).toJson())
+        root.put("template", com.sideroca.shinian.core.ui.UiTemplateBuilder.build(page, descriptors(ctx, page)).toJson())
         root.put("packSchema", JSONObject().apply {
             put("formatVersion", 1)
             put("overrides", "map controlId -> {removed,hidden,actionId,zIndex,visual,hit}")
@@ -170,7 +272,7 @@ object UiControlRuntime {
     }
 
     fun registry(ctx: Context, page: String): UiControlRegistry {
-        val desc = descriptors(page).associateBy { it.controlId }
+        val desc = descriptors(ctx, page).associateBy { it.controlId }
         val pack = loadPack(ctx)
         val overrides = LinkedHashMap<String, UiControlOverride>()
         for ((id, ov) in pack.overrides) {
