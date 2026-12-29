@@ -119,6 +119,34 @@ object UiControlRuntime {
         }
     }
 
+    /** 给外部 AI/ChatGPT 的控件目录：稳定 id、中文名、短码、页面、动作、模板格子。 */
+    fun catalogJson(page: String): String {
+        val root = JSONObject()
+        root.put("formatVersion", 1)
+        root.put("page", page)
+        root.put("packFile", PACK_FILE)
+        val controls = org.json.JSONArray()
+        for (d in descriptors(page)) {
+            controls.put(JSONObject().apply {
+                put("controlId", d.controlId)
+                put("displayName", d.displayName)
+                put("shortCode", d.shortCode)
+                put("kind", d.kind.name)
+                put("actionId", d.actionId)
+                put("removable", d.removable)
+            })
+        }
+        root.put("controls", controls)
+        root.put("template", com.sideroca.shinian.core.ui.UiTemplateBuilder.build(page, descriptors(page)).toJson())
+        root.put("packSchema", JSONObject().apply {
+            put("formatVersion", 1)
+            put("overrides", "map controlId -> {removed,hidden,actionId,zIndex,visual,hit}")
+            put("visual", "normalImage/pressedImage/selectedImage/disabledImage/fit/alpha/scaleX/scaleY/rotationDeg/offsetX/offsetY/tintColor/fillColor/visible/effectJson")
+            put("hit", "kind RECT|OVAL|POLYGON|NONE, x,y,width,height,rotationDeg,points[,enabled]")
+        })
+        return root.toString(2)
+    }
+
     fun exportPackJson(ctx: Context): String =
         try { loadPack(ctx).toJson().toString(2) } catch (_: Throwable) { "{}" }
 

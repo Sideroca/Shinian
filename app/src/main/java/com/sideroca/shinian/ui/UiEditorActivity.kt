@@ -70,6 +70,20 @@ class UiEditorActivity : AppCompatActivity() {
         } else toast("ZIP 包读取失败（需要 manifest.json + images/）")
     }
 
+    private val jsonPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val raw = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return@registerForActivityResult
+            if (UiControlRuntime.importPackJson(this, raw)) {
+                pack = UiControlRuntime.loadPack(this)
+                rebuild()
+                toast("已导入 pack.json")
+            } else toast("JSON 格式不对")
+        } catch (t: Throwable) {
+            toast("JSON 读取失败：${t.message}")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
@@ -123,7 +137,30 @@ class UiEditorActivity : AppCompatActivity() {
             rebuild()
             toast("已恢复默认")
         }, weight())
+        tools3.addView(action("导出 AI 控件目录") {
+            try {
+                val dir = File(filesDir, "ui_packs").apply { mkdirs() }
+                val f = File(dir, "catalog_${currentPage}.json")
+                f.writeText(UiControlRuntime.catalogJson(currentPage))
+                toast("已导出给 AI 的目录：\n${f.absolutePath}")
+            } catch (t: Throwable) {
+                toast("目录导出失败：${t.message}")
+            }
+        }, weight())
         root.addView(tools3)
+        val tools4 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tools4.addView(action("导入 pack.json") { jsonPicker.launch("*/*") }, weight())
+        tools4.addView(action("导出 pack.json") {
+            try {
+                val dir = File(filesDir, "ui_packs").apply { mkdirs() }
+                val f = File(dir, "pack.json")
+                f.writeText(UiControlRuntime.exportPackJson(this))
+                toast("已导出：${f.absolutePath}")
+            } catch (t: Throwable) {
+                toast("导出失败：${t.message}")
+            }
+        }, weight())
+        root.addView(tools4)
         fixedChildCount = root.childCount
 
         rebuild()
@@ -159,6 +196,22 @@ class UiEditorActivity : AppCompatActivity() {
                 textSize = 11.5f
                 setTextColor(Themes.color(this@UiEditorActivity, R.attr.cSub))
             })
+            val preview = UiControlPreviewView(this)
+            preview.setData("${d.shortCode} ${d.displayName}", ov?.visual, ov?.hit, ov?.removed == true)
+            preview.onHitMoved = { nx, ny ->
+                val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
+                val h = old.hit
+                val w = if (h.width > 0f) h.width else preview.width.toFloat().coerceAtLeast(1f)
+                val hh = if (h.height > 0f) h.height else preview.height.toFloat().coerceAtLeast(1f)
+                val next = h.copy(
+                    kind = if (h.kind == UiHitKind.NONE) UiHitKind.RECT else h.kind,
+                    x = nx, y = ny, width = w, height = hh, enabled = true
+                )
+                updateOverride(old.copy(removed = false, hidden = false, hit = next))
+            }
+            card.addView(preview, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(96f)
+            ).apply { topMargin = dp(6f) })
             val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             row1.addView(action(if (ov?.removed == true) "恢复" else "拆掉") {
                 val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
