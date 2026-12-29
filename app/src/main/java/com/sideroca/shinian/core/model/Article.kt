@@ -30,13 +30,20 @@ data class TextStyle(
     /** 字符/标点级视觉微调（批量时每个字各有一份 TextStyle 区间）；null=无调整。 */
     val glyphAdjust: GlyphAdjust? = null,
     /** 片段字体（Fonts 的 key：sans/serif/mono/wenkai/xingshu/xiaowei/smiley）；null=跟随整篇正文字体。 */
-    val fontFamily: String? = null
+    val fontFamily: String? = null,
+    /** 下划线颜色；null=跟随文字颜色。 */
+    val underlineColor: Int? = null,
+    /** 下划线离基线的距离（em）；null=旧默认 2dp。 */
+    val underlineOffsetEm: Float? = null,
+    /** 下划线粗细（em；按字号缩放）；null=旧默认 max(1dp, 5% 字号)。 */
+    val underlineWidthEm: Float? = null
 ) {
     val isDefault: Boolean
         get() = fontScale == 1f && quoteIndent == 0f && bold == 0f && italicSkew == 0f &&
             !underline && !strike && !shadow && color == null && alpha == 255 &&
             paragraphSizeHint == null && paperColor == null && paperHeightPct == 35 &&
-            !paperAutoExclude && paragraphGapPx == 0f && glyphAdjust == null && fontFamily == null
+            !paperAutoExclude && paragraphGapPx == 0f && glyphAdjust == null && fontFamily == null &&
+            underlineColor == null && underlineOffsetEm == null && underlineWidthEm == null
 
     /** 叠加一层样式：只覆盖该层明确设置的非默认字段（类似旧版多 Span 叠加）。 */
     fun merged(overlay: TextStyle): TextStyle = TextStyle(
@@ -55,7 +62,10 @@ data class TextStyle(
         paperAutoExclude = paperAutoExclude || overlay.paperAutoExclude,
         paragraphGapPx = if (overlay.paragraphGapPx != 0f) overlay.paragraphGapPx else paragraphGapPx,
         glyphAdjust = overlay.glyphAdjust?.normalized() ?: glyphAdjust,
-        fontFamily = overlay.fontFamily ?: fontFamily
+        fontFamily = overlay.fontFamily ?: fontFamily,
+        underlineColor = overlay.underlineColor ?: underlineColor,
+        underlineOffsetEm = overlay.underlineOffsetEm ?: underlineOffsetEm,
+        underlineWidthEm = overlay.underlineWidthEm ?: underlineWidthEm
     )
 }
 

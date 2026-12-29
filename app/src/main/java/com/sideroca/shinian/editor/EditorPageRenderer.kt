@@ -332,14 +332,19 @@ class EditorPageRenderer {
                 canvas.drawText(text, g.x, glyphBase, textPaint)
             }
             if (st.underline || st.strike) {
-                decorationPaint.color = textPaint.color
-                decorationPaint.strokeWidth = max(1f * d, textPaint.textSize * 0.05f)
                 val right = g.x + g.width
                 if (st.underline) {
-                    val y = glyphBase + 2f * d + decorationPaint.strokeWidth / 2f
+                    decorationPaint.color = st.underlineColor ?: textPaint.color
+                    decorationPaint.strokeWidth = st.underlineWidthEm?.let {
+                        (textPaint.textSize * it).coerceIn(0.5f * d, textPaint.textSize * 0.5f)
+                    } ?: max(1f * d, textPaint.textSize * 0.05f)
+                    val gap = st.underlineOffsetEm?.let { textPaint.textSize * it } ?: (2f * d)
+                    val y = glyphBase + gap + decorationPaint.strokeWidth / 2f
                     canvas.drawLine(g.x, y, right, y, decorationPaint)
                 }
                 if (st.strike) {
+                    decorationPaint.color = textPaint.color
+                    decorationPaint.strokeWidth = max(1f * d, textPaint.textSize * 0.05f)
                     val y = glyphBase - textPaint.textSize * 0.30f
                     canvas.drawLine(g.x, y, right, y, decorationPaint)
                 }
