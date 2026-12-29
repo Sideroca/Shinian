@@ -198,7 +198,7 @@ class ArticleLayoutTest {
     }
 
     @Test
-    fun clickBelowExistingTextJumpsToEndOfRegionText() {
+    fun clickBelowExistingTextPlacesVirtualCaretOnBlankLineLeft() {
         val b = BlockId("t")
         val article = Article(
             id = "plain",
@@ -208,15 +208,15 @@ class ArticleLayoutTest {
             mediaPlacements = emptyMap()
         )
         val page = layout(article)
-        // 点已有文字下方空白：光标回到区域文字末尾（"abc" 后），不是按点击高度补空行
+        // 点已有文字下方空白：光标落到点击所在空白行的最左边（虚拟光标），不是跳回上一行文字末尾
         val pos = page.caretForClick(120f, 35f)!!
-        assertFalse(pos.isVirtual)
+        assertTrue(pos.isVirtual)
         assertEquals(StreamId("main"), pos.streamId)
-        assertEquals(b, pos.blockId)
-        assertEquals(3, pos.offsetInBlock)
+        assertEquals(null, pos.blockId)
+        assertEquals(2, pos.virtualRowIndex)
         val geo = page.resolveCaret(pos)!!
-        assertEquals(30f, geo.x, 0.01f)
-        assertEquals(0f, geo.top, 0.01f)
+        assertEquals(0f, geo.x, 0.01f)
+        assertEquals(26f, geo.top, 0.01f)
     }
 
     @Test

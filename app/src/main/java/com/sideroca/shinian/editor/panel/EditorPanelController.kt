@@ -36,7 +36,36 @@ class EditorPanelController(
             if (ordered.none { it.id == sp.id }) ordered.add(sp)
         }
         for (sp in base) if (ordered.none { it.id == sp.id }) ordered.add(sp)
-        return ordered
+        val normalized = normalizeSpecialOrder(ordered)
+        // 旧的已保存顺序也顺一下：A+ 在 A- 前且相邻；图片/视频/音频相邻
+        if (saved.isNotEmpty() && normalized.map { it.id } != saved) {
+            try { Settings.setFlowToolOrder(normalized.map { it.id }) } catch (_: Throwable) {}
+        }
+        return normalized
+    }
+
+    private fun normalizeSpecialOrder(input: List<PanelToolSpec>): List<PanelToolSpec> {
+        val m = input.toMutableList()
+        val upIdx = m.indexOfFirst { it.id == "size_up" }
+        val downIdx = m.indexOfFirst { it.id == "size_down" }
+        if (upIdx >= 0 && downIdx >= 0) {
+            val up = m.removeAt(upIdx)
+            val downPos = m.indexOfFirst { it.id == "size_down" }
+            val down = m.removeAt(downPos)
+            val at = minOf(upIdx, downIdx).coerceIn(0, m.size)
+            m.add(at, up)
+            m.add(at + 1, down)
+        }
+        val mediaIds = listOf("image", "video", "audio")
+        val media = mediaIds.mapNotNull { id -> m.firstOrNull { it.id == id } }
+        if (media.isNotEmpty()) {
+            val at = media.map { item -> m.indexOfFirst { it.id == item.id } }.min()
+            media.map { item -> m.indexOfFirst { it.id == item.id } }
+                .sortedDescending()
+                .forEach { m.removeAt(it) }
+            m.addAll(at.coerceIn(0, m.size), media)
+        }
+        return m
     }
 
     init {

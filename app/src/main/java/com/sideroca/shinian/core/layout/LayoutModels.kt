@@ -313,41 +313,58 @@ class PageLayoutResult(
             )
         }
 
-        // 点击区域空白处（非已有文字行）：按传统笔记习惯，把光标召唤到该区域文字末尾；
-        // 区域里完全没文字时，落到该区域第 1 行最左边（不再保留点击的纵向行高）。
-        val lastTextLine = streamLines
-            .flatMap { (st, ls) -> ls.map { st to it } }
-            .filter { it.second.glyphs.isNotEmpty() }
-            .maxByOrNull { it.second.y + it.second.height }
-        if (lastTextLine != null) {
-            val (st, line) = lastTextLine
-            val endOff = line.endOffset.coerceAtLeast(0)
+        // 点击区域空白处（非已有文字行）：光标落到点击所在那一行的最左边；
+        // 点击在最后一行下方 → 用虚拟光标定位到对应的空白行（以后输入会自然生成新段）；
+        // 区域里完全没有文字时 → 区域第 1 行最左。
+        val allRegionLines = streamLines.flatMap { (st, ls) -> ls.map { st to it } }
+        if (allRegionLines.isEmpty()) {
+            val virtualStream = streams.firstOrNull { it.region == targetRegion }
+                ?: streams.firstOrNull { it.region.coversY(targetRegion.y0.coerceAtLeast(0f)) }
+                ?: streams.firstOrNull()
+                ?: return PageHit.None
+            return PageHit.Caret(
+                CaretPosition(
+                    pageIndex = pageIndex,
+                    streamId = virtualStream.streamId,
+                    blockId = null,
+                    offsetInBlock = 0,
+                    affinity = CaretAffinity.DOWNSTREAM,
+                    rowHint = -1,
+                    virtualY = targetRegion.y0.coerceAtLeast(0f),
+                    virtualRowIndex = 0
+                )
+            )
+        }
+        val firstLinePair = allRegionLines.minByOrNull { it.second.y }
+        if (firstLinePair != null && y < firstLinePair.second.y - 0.5f) {
+            val (st, line) = firstLinePair
             return PageHit.Caret(
                 CaretPosition(
                     pageIndex = pageIndex,
                     streamId = st.streamId,
                     blockId = line.blockId,
-                    offsetInBlock = endOff,
-                    affinity = CaretAffinity.DOWNSTREAM,
+                    offsetInBlock = line.startOffset,
+                    affinity = CaretAffinity.UPSTREAM,
                     rowHint = line.rowIndex
                 )
             )
         }
-        val virtualStream = streams.firstOrNull { it.region == targetRegion }
-            ?: streamLines.firstOrNull()?.first
-            ?: streams.firstOrNull { it.region.coversY(targetRegion.y0.coerceAtLeast(0f)) }
-            ?: streams.firstOrNull()
-            ?: return PageHit.None
+        val lastLinePair = allRegionLines.maxByOrNull { it.second.bottom } ?: return PageHit.None
+        val (lastStream, lastLine) = lastLinePair
+        val lineHeight = lastLine.height.coerceAtLeast(1f)
+        val extraRows = ((y - lastLine.bottom) / lineHeight).toInt().coerceAtLeast(0)
+        val fullStreamLines = streams.firstOrNull { it.streamId == lastStream.streamId }?.lines?.size
+            ?: allRegionLines.count { it.first.streamId == lastStream.streamId }
         return PageHit.Caret(
             CaretPosition(
                 pageIndex = pageIndex,
-                streamId = virtualStream.streamId,
+                streamId = lastStream.streamId,
                 blockId = null,
                 offsetInBlock = 0,
                 affinity = CaretAffinity.DOWNSTREAM,
                 rowHint = -1,
-                virtualY = targetRegion.y0.coerceAtLeast(0f),
-                virtualRowIndex = 0
+                virtualY = (lastLine.bottom + extraRows * lineHeight).coerceAtLeast(targetRegion.y0),
+                virtualRowIndex = fullStreamLines + extraRows
             )
         )
     }
