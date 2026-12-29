@@ -64,6 +64,7 @@ object UiControlApplier {
 
         // 先恢复默认，避免多次 apply 叠加
         v.visibility = base.visibility
+        UiMediaSkin.stop(v.background)
         v.background = base.background
         v.alpha = base.alpha
         v.scaleX = base.scaleX
@@ -97,6 +98,23 @@ object UiControlApplier {
             val f = resolveFile(filesDir, visual.normalImage)
             if (f != null && f.exists() && f.length() > 0) {
                 try {
+                    val ext = f.extension.lowercase()
+                    val animated = android.os.Build.VERSION.SDK_INT >= 28 &&
+                        (ext == "gif" || ext == "webp" || ext == "apng")
+                    var appliedAnimated = false
+                    if (animated) {
+                        val d = UiMediaSkin.decode(f, v)
+                        if (d != null) {
+                            UiMediaSkin.stop(v.background)
+                            v.background = d
+                            appliedAnimated = true
+                            if (!visual.backgroundOnly) {
+                                (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
+                                (v as? ImageView)?.setImageDrawable(null)
+                            }
+                        }
+                    }
+                    if (!appliedAnimated) {
                     val bmp = BitmapFactory.decodeFile(f.absolutePath)
                     if (bmp != null) {
                         fun stateBitmap(path: String): android.graphics.Bitmap? {
@@ -118,6 +136,7 @@ object UiControlApplier {
                             // 图标型按钮换图后隐藏原图标，避免旧图标叠在新图片上
                             (v as? ImageView)?.setImageDrawable(null)
                         }
+                    }
                     }
                 } catch (_: Throwable) {
                 }
