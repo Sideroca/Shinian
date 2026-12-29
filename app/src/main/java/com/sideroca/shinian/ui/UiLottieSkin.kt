@@ -18,16 +18,15 @@ object UiLottieSkin {
             val ctx = view.context
             val f = File(spec.path).let { if (it.isAbsolute) it else File(ctx.filesDir, spec.path) }
             if (!f.exists() || f.length() <= 0L) return false
-            val result = LottieCompositionFactory.fromJsonInputStream(f.inputStream(), f.absolutePath)
+            val task = LottieCompositionFactory.fromJsonInputStream(f.inputStream(), f.absolutePath)
             val drawable = LottieDrawable()
             drawable.setRepeatCount(if (spec.loop) ValueAnimator.INFINITE else 0)
             drawable.setSpeed(spec.speed.coerceIn(0.1f, 4f))
             view.background = drawable
             val main = Handler(Looper.getMainLooper())
-            result.addListener {
+            task.addListener { comp ->
                 main.post {
                     try {
-                        val comp = result.value ?: return@post
                         drawable.setComposition(comp)
                         drawable.setBounds(0, 0, view.width.coerceAtLeast(1), view.height.coerceAtLeast(1))
                         if (spec.autoPlay) drawable.playAnimation()
