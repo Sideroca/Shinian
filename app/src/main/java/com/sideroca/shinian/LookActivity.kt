@@ -1055,7 +1055,8 @@ class LookActivity : AppCompatActivity() {
             updateHomeAmbientState()
         }
         homeAmbientDialogRefresh = { reload() }
-        dlg.show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        dlg.show()
+        com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
     }
 
     private fun testDummyHomeAmbientEntryUnused() {}
@@ -1225,7 +1226,8 @@ class LookActivity : AppCompatActivity() {
             updateAudioLinkSummary()
         }
         audioLinkDialogRefresh = { syncUi(); updateAudioLinkSummary() }
-        dlg.show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        dlg.show()
+        com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
     }
     // ───────────────────────── 壁纸边缘慢速平移 ─────────────────────────
 
@@ -1369,8 +1371,10 @@ class LookActivity : AppCompatActivity() {
             .setView(ScrollView(this).apply { addView(wrap) })
             .setPositiveButton("完成") { _, _ -> updatePanSpeedLabel() }
             .setNegativeButton("取消", null)
-            .create()
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+            .create().also { dlg ->
+                dlg.show()
+                com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
+            }
     }
 
     private inner class WallEdgePreviewView(context: android.content.Context) : View(context) {
@@ -1511,8 +1515,10 @@ class LookActivity : AppCompatActivity() {
             .setView(wrap)
             .setPositiveButton("完成") { _, _ -> updateSizeLabel() }
             .setNegativeButton("取消", null)
-            .create()
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+            .create().also { dlg ->
+                dlg.show()
+                com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
+            }
     }
 
     // ───────────────────────── 正文笔画粗细 ─────────────────────────
@@ -1564,8 +1570,10 @@ class LookActivity : AppCompatActivity() {
             .setView(wrap)
             .setPositiveButton("完成") { _, _ -> updateStrokeLabel() }
             .setNegativeButton("取消", null)
-            .create()
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+            .create().also { dlg ->
+                dlg.show()
+                com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, dlg)
+            }
     }
 
     // ───────────────────────── 备份与恢复 ─────────────────────────
