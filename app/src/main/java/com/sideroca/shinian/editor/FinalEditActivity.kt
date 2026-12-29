@@ -654,8 +654,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         topRow.addView(redoBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
         UiControlTags.tag(wallBtn, "note.appearance")
         UiControlTags.tag(canvasBtn, "note.canvas")
-        UiControlTags.tag(undoBtn, "note.undo")
-        UiControlTags.tag(redoBtn, "note.redo")
+        undoBtn?.let { UiControlTags.tag(it, "note.undo") }
+        redoBtn?.let { UiControlTags.tag(it, "note.redo") }
         top.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         titleEdit = EditText(this).apply {
