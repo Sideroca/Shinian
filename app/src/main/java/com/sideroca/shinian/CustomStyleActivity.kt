@@ -159,6 +159,25 @@ class CustomStyleActivity : AppCompatActivity() {
 
         // 第三节：黑洞配色
         buildBlackHoleSection(findViewById(R.id.csBody))
+
+        // 从设置搜索跳进来：滚动到对应设置区
+        val query = intent.getStringExtra("settings_search_query").orEmpty()
+        if (query.isNotBlank()) {
+            val target = when {
+                query.contains("燃烧") || query.contains("删除") || query.contains("文本删除") -> "文本删除特效"
+                query.contains("光标") -> "编辑器光标"
+                else -> ""
+            }
+            if (target.isNotEmpty()) {
+                val body = findViewById<LinearLayout>(R.id.csBody)
+                val scroll = body.parent as? android.widget.ScrollView
+                if (scroll != null) {
+                    body.postDelayed({
+                        SettingsSearchUi.scrollToText(this, scroll, body, target)
+                    }, 150L)
+                }
+            }
+        }
     }
 
     // ───────────────────────── 首页卡片翻转惯性 ─────────────────────────
@@ -256,7 +275,7 @@ class CustomStyleActivity : AppCompatActivity() {
     }
 
     private fun buildBurnSection(body: LinearLayout) {
-        body.addView(sectionLabel("删除燃烧特效"))
+        body.addView(sectionLabel("文本删除特效"))
         val cInk = Themes.color(this, R.attr.cInk)
         val cAccent = Themes.color(this, R.attr.cAccent)
 

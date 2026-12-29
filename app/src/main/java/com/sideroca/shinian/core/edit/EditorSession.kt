@@ -373,10 +373,12 @@ class EditorSession(
         return true
     }
 
-    /** 有选区就改选区样式；无选区则暂存为下一次输入的待用样式（旧版操作习惯）。 */
+    /** 有选区就改选区样式；无选区则把当前光标处样式改好后暂存为下一次输入的“待用样式快照”。 */
     fun applyOrStoreStyle(transform: (TextStyle) -> TextStyle): Boolean {
         if (selectedTextRanges().isNotEmpty()) return applyTextStyle(transform)
-        pendingStyle = transform(pendingStyle ?: TextStyle())
+        // 以光标当前样式为基底，改成完整快照：这样“默认字色/清格式”等清除操作也能对后续输入生效。
+        val base = pendingStyle ?: styleAtSelectionStart()
+        pendingStyle = transform(base)
         return true
     }
 
@@ -457,7 +459,7 @@ class EditorSession(
             val blockText = leadingText + text
             var block = TextBlock(newId, blockText)
             pendingStyle?.let { ps ->
-                block = TextStyleOps.applyStyleRange(block, leadingText.length, block.text.length) { cur -> cur.merged(ps) }
+                block = TextStyleOps.applyStyleRange(block, leadingText.length, block.text.length) { ps }
             }
             if (push && !alreadyPushed) pushUndo()
             val newBlocks = LinkedHashMap(article.blocks)
@@ -489,7 +491,8 @@ class EditorSession(
             objects = shiftObjectsInsert(block.objects, at, text.length)
         )
         pendingStyle?.let { ps ->
-            newBlock = TextStyleOps.applyStyleRange(newBlock, at, at + text.length) { cur -> cur.merged(ps) }
+            // 待用样式是完整快照（含清除过的字段），直接套给新输入，不再只能叠加不能清除
+            newBlock = TextStyleOps.applyStyleRange(newBlock, at, at + text.length) { ps }
         }
         if (push) pushUndo()
         replaceBlock(newBlock)

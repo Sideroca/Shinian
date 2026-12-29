@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.text.TextPaint
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionMath
+import com.sideroca.shinian.core.edit.SelectionHandle
 import com.sideroca.shinian.core.edit.SelectionHandles
 import com.sideroca.shinian.core.edit.TextStyleOps
 import com.sideroca.shinian.core.layout.PageLayoutResult
@@ -118,16 +119,28 @@ class EditorPageRenderer {
         // 选区两端手柄（绘制/触摸共用 SelectionHandles 的同一几何）
         val handles = SelectionHandles.resolve(article, page, session.selectionAnchor, session.caret)
         if (handles != null) {
-            handlePaint.color = theme.caretColor
-            selectionEdgePaint.color = theme.paperColor
-            selectionEdgePaint.strokeWidth = 2f * d
             for (h in listOfNotNull(handles.first, handles.second)) {
-                val radius = 6.5f * d
-                canvas.drawLine(h.x, h.y - radius, h.x, h.bottom, handlePaint)
-                canvas.drawCircle(h.x, h.y, radius, handlePaint)
-                canvas.drawCircle(h.x, h.y, radius - 1.5f * d, selectionEdgePaint)
+                drawSelectionHandle(canvas, h, theme)
             }
         }
+    }
+
+    /** 选区手柄：水滴/图钉形（尖端贴文字、圆头朝下），取代之前“细线+圆环”的样式。 */
+    private fun drawSelectionHandle(canvas: Canvas, h: SelectionHandle, theme: EditorRenderTheme) {
+        val d = theme.density
+        val r = 8.2f * d
+        val cx = h.x
+        val tipY = (h.bottom - 0.5f * d).coerceAtLeast(h.y - r)
+        val cy = (h.y + r * 0.62f)
+        val p = Path()
+        p.moveTo(cx, tipY)
+        p.cubicTo(cx - r * 0.18f, tipY + r * 0.70f, cx - r, cy - r * 0.55f, cx - r, cy)
+        p.cubicTo(cx - r, cy + r * 0.62f, cx - r * 0.56f, cy + r, cx, cy + r)
+        p.cubicTo(cx + r * 0.56f, cy + r, cx + r, cy + r * 0.62f, cx + r, cy)
+        p.cubicTo(cx + r, cy - r * 0.55f, cx + r * 0.18f, tipY + r * 0.70f, cx, tipY)
+        p.close()
+        handlePaint.color = theme.caretColor
+        canvas.drawPath(p, handlePaint)
     }
 
     private fun drawSelection(

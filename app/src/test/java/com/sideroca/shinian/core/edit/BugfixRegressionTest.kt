@@ -101,6 +101,42 @@ class BugfixRegressionTest {
     }
 
     @Test
+    fun pendingStyleAppliesToNextTypedTextWithoutSelection() {
+        val b = BlockId("t0")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(b, "ab")),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(article, CaretPosition(0, StreamId("main"), b, 2))
+        assertTrue(s.applyOrStoreStyle { it.copy(fontScale = 1.5f) })
+        assertTrue(s.insertText("cd"))
+        val nb = s.article.blocks[b] as TextBlock
+        assertEquals("abcd", nb.text)
+        assertEquals(1.5f, TextStyleOps.styleAt(nb, 2).fontScale, 0.001f)
+        assertEquals(1.5f, TextStyleOps.styleAt(nb, 3).fontScale, 0.001f)
+    }
+
+    @Test
+    fun pendingClearColorOverridesPreviousColoredText() {
+        val b = BlockId("t0")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(b, "a", spans = listOf(TextSpan(0, 1, TextStyle(color = 0xFFFF0000.toInt()))))),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(article, CaretPosition(0, StreamId("main"), b, 1))
+        assertTrue(s.applyOrStoreStyle { it.copy(color = null) })
+        assertTrue(s.insertText("b"))
+        val nb = s.article.blocks[b] as TextBlock
+        assertEquals(null, TextStyleOps.styleAt(nb, 1).color)
+    }
+
+    @Test
     fun selectionHandlesResolvePerPageIndependently() {
         val t1 = BlockId("t1")
         val t2 = BlockId("t2")

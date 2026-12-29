@@ -1040,6 +1040,10 @@ class ShinianEditorView @JvmOverloads constructor(
                         return true
                     }
                     if (longPressSelecting) {
+                        // 长按选词后手指的轻微抖动不能立刻把智能选区改回单点（否则选区/操作条会闪没）
+                        if (kotlin.math.abs(event.x - downX) < touchSlop &&
+                            kotlin.math.abs(event.y - downY) < touchSlop
+                        ) return true
                         val anchor = longPressAnchor
                         val c = caretForSelectionDrag(p, localX(event.x), localY(event.y), anchor, s)
                         if (anchor != null && c != null && c.blockId != null) {

@@ -147,7 +147,8 @@ class EditorPanelController(
             if (already) execute(spec, null) else execute(spec, defaultArgFor(spec))
             return
         }
-        execute(spec, null)
+        // 其余带默认参数的按钮（A+/A-/引用等）点按也应走持久化默认值，不能退回动作层的写死值
+        execute(spec, if (spec.defaultArg != null) defaultArgFor(spec) else null)
     }
 
     private fun handleLongPress(spec: PanelToolSpec) {
