@@ -5,8 +5,6 @@ import android.content.Context
 import android.graphics.Color
 import android.util.TypedValue
 import androidx.core.content.ContextCompat
-import org.json.JSONObject
-
 /**
  * 64 套配色主题（唯一数值源：assets/palettes.json，复制自《夕汀前端规范》）。
  * 每套映射到拾念的语义槽：bg/card/accent/text/subText/cardStroke/panelBg。
@@ -23,11 +21,13 @@ object Themes {
         val group: String = "",
         val shape: Map<String, Float> = emptyMap(),
         val effects: Map<String, Boolean> = emptyMap(),
+        val derived: Map<String, Int> = emptyMap(),
         val alphaClean: Boolean = false
     ) {
         fun color(key: String, fallback: Int = 0xFF000000.toInt()): Int = colors[key] ?: fallback
         fun shape(key: String, fallback: Float): Float = shape[key] ?: fallback
         fun effect(key: String, fallback: Boolean = false): Boolean = effects[key] ?: fallback
+        fun derivedColor(key: String, fallback: Int? = null): Int? = derived[key] ?: fallback
     }
 
     private var cached: List<Palette>? = null
@@ -42,38 +42,21 @@ object Themes {
         val out = ArrayList<Palette>()
         try {
             val txt = ctx.assets.open("palettes.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val root = JSONObject(txt)
-            val arr = root.getJSONArray("palettes")
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val co = o.getJSONObject("colors")
-                val map = HashMap<String, Int>()
-                for (k in co.keys()) {
-                    try {
-                        map[k] = Color.parseColor(co.getString(k))
-                    } catch (t: Throwable) {
-                    }
-                }
-                val shapeMap = HashMap<String, Float>()
-                o.optJSONObject("shape")?.let { sh ->
-                    for (k in sh.keys()) shapeMap[k] = sh.optDouble(k, 0.0).toFloat()
-                }
-                val effectMap = HashMap<String, Boolean>()
-                o.optJSONObject("effects")?.let { ef ->
-                    for (k in ef.keys()) effectMap[k] = ef.optBoolean(k, false)
-                }
+            // 统一走 core/ui 的夕汀配色解析器，拾念不再自己维护第二套 64 套解析逻辑
+            for (p in com.sideroca.shinian.core.ui.UiPaletteCodec.parse(txt)) {
                 out.add(
                     Palette(
-                        id = o.optString("id"),
-                        name = o.optString("name"),
-                        section = o.optString("section"),
-                        sectionLabel = o.optString("sectionLabel"),
-                        isDark = o.optBoolean("isDark", false),
-                        colors = map,
-                        group = o.optString("group", ""),
-                        shape = shapeMap,
-                        effects = effectMap,
-                        alphaClean = o.optBoolean("alphaClean", false)
+                        id = p.id,
+                        name = p.name,
+                        section = p.section,
+                        sectionLabel = p.sectionLabel,
+                        isDark = p.isDark,
+                        colors = p.colors,
+                        group = p.group,
+                        shape = p.shape,
+                        effects = p.effects,
+                        derived = p.derived,
+                        alphaClean = p.alphaClean
                     )
                 )
             }

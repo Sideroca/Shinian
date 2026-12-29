@@ -182,6 +182,37 @@ class UiControlModelTest {
     }
 
     @Test
+    fun xitingPaletteCodecParsesSlotsShapeEffectsDerivedAndMapsToThemeTokens() {
+        val json = """
+            {"palettes":[
+              {"id":"test_pal","name":"测试配色","section":"modern","isDark":false,"group":"",
+               "colors":{"bg":"#F7F8FA","card":"#FFFFFF","accent":"#4D6BFE","text":"#1F2329",
+                         "subText":"#828A9B","panelBg":"#FFFFFF","panelText":"#1F2329","panelSub":"#828A9B",
+                         "barBg":"#F0C239","barText":"#1F2329","cardStroke":"#E3E7EF"},
+               "shape":{"cardRadius":8,"btnRadius":10},
+               "effects":{"elev":0,"solidBtn":false},
+               "derived":{"gen":"#86CBD5","ball":"#B4DFE4","genText":"#FFFFFF"}}
+            ]}
+        """.trimIndent()
+        val list = UiPaletteCodec.parse(json)
+        assertEquals(1, list.size)
+        val p = list[0]
+        assertEquals("test_pal", p.id)
+        assertEquals(11, p.colors.size)
+        assertEquals(8f, p.shape("cardRadius", 12f))
+        assertFalse(p.effect("solidBtn", true))
+        assertEquals("#86CBD5", String.format("#%06X", p.derivedColor("gen")!! and 0xFFFFFF))
+
+        val tokens = UiThemeTokens.fromPalette(p)
+        assertEquals("test_pal", tokens.paletteId)
+        assertEquals(p.color("text"), tokens.ink)
+        assertEquals(p.color("accent"), tokens.accent)
+        assertEquals(8f, tokens.cardRadius)
+        assertEquals(10f, tokens.btnRadius)
+        assertFalse(tokens.solidBtn)
+    }
+
+    @Test
     fun templateBuilderLaysOutKnownDescriptorsWithoutOverlap() {
         val descs = listOf(
             UiControlDescriptor("home.search", "搜索", "A01", "home", "home.search"),

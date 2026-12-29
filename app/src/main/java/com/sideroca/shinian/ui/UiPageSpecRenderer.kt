@@ -246,9 +246,10 @@ class UiPageSpecRenderer(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(node.paddingDp), dp(node.paddingDp), dp(node.paddingDp), dp(node.paddingDp))
             background = GradientDrawable().apply {
-                cornerRadius = dp(14f).toFloat()
+                cornerRadius = dp(theme.cardRadius).toFloat()
                 setColor(Color.argb(18, 0, 0, 0))
             }
+            elevation = dp(theme.elev).toFloat()
         }
         if (node.title.isNotBlank()) {
             card.addView(TextView(ctx).apply {
@@ -391,14 +392,19 @@ class UiPageSpecRenderer(
                     setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
                     gravity = Gravity.CENTER
                     background = GradientDrawable().apply {
-                        cornerRadius = dp(12f).toFloat()
-                        setColor(if (node.style == "primary") accent() else Color.argb(24, 0, 0, 0))
+                        cornerRadius = dp(theme.btnRadius).toFloat()
+                        if (node.style == "primary" && !theme.solidBtn) {
+                            setColor(Color.TRANSPARENT)
+                            setStroke(dp(1.5f), accent())
+                        } else {
+                            setColor(if (node.style == "primary") accent() else Color.argb(24, 0, 0, 0))
+                        }
                     }
                 }
                 "card" -> {
                     setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
                     background = GradientDrawable().apply {
-                        cornerRadius = dp(14f).toFloat()
+                        cornerRadius = dp(theme.cardRadius).toFloat()
                         setColor(Color.argb(20, 0, 0, 0))
                     }
                 }
@@ -408,9 +414,9 @@ class UiPageSpecRenderer(
             controlTag?.invoke(row, node.controlId)
             if (currentPageId.isNotBlank()) controlDiscovered?.invoke(node.controlId, label)
         }
-        val color = when (node.style) {
-            "danger" -> danger()
-            "primary" -> Color.WHITE
+        val color = when {
+            node.style == "danger" -> danger()
+            node.style == "primary" -> if (theme.solidBtn) Color.WHITE else accent()
             else -> ink()
         }
         row.addView(TextView(ctx).apply {
