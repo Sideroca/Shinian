@@ -19,6 +19,7 @@ import com.sideroca.shinian.core.model.StreamHome
 import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextStream
+import com.sideroca.shinian.core.model.TextSpan
 import com.sideroca.shinian.core.model.TextStyle
 import com.sideroca.shinian.core.space.CameraChannel
 import com.sideroca.shinian.core.space.CameraChannelTrack
