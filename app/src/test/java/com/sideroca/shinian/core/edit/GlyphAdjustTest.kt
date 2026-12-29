@@ -108,6 +108,48 @@ class GlyphAdjustTest {
     }
 
     @Test
+    fun glyphDefaultsAreIndependentForUpperLowerAndHan() {
+        val a = article(TextStyle())
+        val block = BlockId("t0")
+        val article2 = Article(
+            id = "a2",
+            blocks = mapOf(block to TextBlock(block, "Aa汉")),
+            logicalOrder = listOf(block),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(block))),
+            mediaPlacements = emptyMap()
+        )
+        val defaults = com.sideroca.shinian.core.model.GlyphDefaults(
+            mapOf(
+                com.sideroca.shinian.core.model.GlyphCategory.UPPER to GlyphAdjust(spaceAfterEm = 0.5f),
+                com.sideroca.shinian.core.model.GlyphCategory.LOWER to GlyphAdjust(spaceAfterEm = 0.2f),
+                com.sideroca.shinian.core.model.GlyphCategory.HAN to GlyphAdjust(spaceAfterEm = 0.1f)
+            )
+        )
+        val cfg = StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f, glyphDefaults = defaults)
+        val line = ArticleLayout.layout(article2, 0, cfg, M()).stream(StreamId("main"))!!.lines.single()
+        assertEquals(0f, line.glyphs[0].x, 0.01f)
+        assertEquals(15f, line.glyphs[1].x, 0.01f)
+        assertEquals(27f, line.glyphs[2].x, 0.01f)
+        // 单个字 span 覆盖类别默认
+        val overrideArticle = article2.copy(
+            blocks = mapOf(block to TextBlock(block, "Aa汉", spans = listOf(TextSpan(0, 1, TextStyle(glyphAdjust = GlyphAdjust(spaceBeforeEm = 0.2f))))))
+        )
+        val line2 = ArticleLayout.layout(overrideArticle, 0, cfg, M()).stream(StreamId("main"))!!.lines.single()
+        assertEquals(2f, line2.glyphs[0].x, 0.01f)
+        assertEquals(12f, line2.glyphs[1].x, 0.01f)
+    }
+
+    @Test
+    fun glyphCategoryClassification() {
+        assertEquals(com.sideroca.shinian.core.model.GlyphCategory.UPPER, com.sideroca.shinian.core.model.GlyphCategory.of('A'.code))
+        assertEquals(com.sideroca.shinian.core.model.GlyphCategory.LOWER, com.sideroca.shinian.core.model.GlyphCategory.of('a'.code))
+        assertEquals(com.sideroca.shinian.core.model.GlyphCategory.HAN, com.sideroca.shinian.core.model.GlyphCategory.of('汉'.code))
+        assertEquals(com.sideroca.shinian.core.model.GlyphCategory.DIGIT, com.sideroca.shinian.core.model.GlyphCategory.of('7'.code))
+        assertEquals(com.sideroca.shinian.core.model.GlyphCategory.CJK_PUNCT, com.sideroca.shinian.core.model.GlyphCategory.of('。'.code))
+        assertEquals(com.sideroca.shinian.core.model.GlyphCategory.LATIN_PUNCT, com.sideroca.shinian.core.model.GlyphCategory.of(','.code))
+    }
+
+    @Test
     fun applyGlyphAdjustBatchToSelectionAndUndo() {
         val b = BlockId("t0")
         val a = Article(

@@ -18,6 +18,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import com.sideroca.shinian.core.model.GlyphAdjust
+import com.sideroca.shinian.core.model.GlyphCategory
+import com.sideroca.shinian.core.model.GlyphDefaults
 import java.io.File
 import kotlin.math.max
 
@@ -861,6 +863,48 @@ object Settings {
             .putFloat("glyph_default_offset_y_em", ga?.offsetYEm ?: 0f)
             .putBoolean("glyph_default_hang", ga?.hangToPrevLine == true)
             .apply()
+    }
+
+    /** 按字符类别独立的默认间距（大写/小写/汉字/数字/中文标点/英文标点/空白/其他）。 */
+    fun glyphDefaults(): GlyphDefaults {
+        val raw = sp.getString("glyph_defaults_json", "") ?: ""
+        if (raw.isBlank()) return GlyphDefaults.EMPTY
+        return try {
+            val root = org.json.JSONObject(raw)
+            val map = LinkedHashMap<GlyphCategory, GlyphAdjust>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val cat = GlyphCategory.fromKey(k) ?: continue
+                val o = root.optJSONObject(k) ?: continue
+                val ga = GlyphAdjust(
+                    spaceBeforeEm = o.optDouble("b", 0.0).toFloat(),
+                    spaceAfterEm = o.optDouble("a", 0.0).toFloat(),
+                    offsetXEm = o.optDouble("x", 0.0).toFloat(),
+                    offsetYEm = o.optDouble("y", 0.0).toFloat(),
+                    hangToPrevLine = o.optBoolean("h", false)
+                ).normalized()
+                if (ga != null) map[cat] = ga
+            }
+            GlyphDefaults(map)
+        } catch (_: Throwable) {
+            GlyphDefaults.EMPTY
+        }
+    }
+
+    fun setGlyphDefaults(defaults: GlyphDefaults) {
+        val root = org.json.JSONObject()
+        for ((cat, ga) in defaults.byCategory) {
+            if (ga.isDefault) continue
+            root.put(cat.key, org.json.JSONObject().apply {
+                put("b", ga.spaceBeforeEm.toDouble())
+                put("a", ga.spaceAfterEm.toDouble())
+                put("x", ga.offsetXEm.toDouble())
+                put("y", ga.offsetYEm.toDouble())
+                put("h", ga.hangToPrevLine)
+            })
+        }
+        sp.edit().putString("glyph_defaults_json", root.toString()).apply()
     }
 
     /** 首页卡片封面视频声音开关（按 noteId 持久化，重启后恢复）。 */

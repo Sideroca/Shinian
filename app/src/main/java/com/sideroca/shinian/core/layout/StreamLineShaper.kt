@@ -1,0 +1,144 @@
+package com.sideroca.shinian.core.layout
+
+import com.sideroca.shinian.core.model.TextBlock
+import com.sideroca.shinian.core.model.TextStyle
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * 单条文字流的一行排版（纯 JVM）：
+ * - 输入：文字块、片段、起始 offset、行左边界、文字区域、排版配置、测量器；
+ * - 输出：本行 glyphs、消费到的 offset、行内 ascent/descent；
+ * - 负责字符间距（视觉 x）、上下偏移、行首禁则/闭合标点回挂、行内对象占位；
+ * - 不处理媒体区域归属、回退流、分页等上层逻辑（仍由 StreamLayoutEngine 负责）。
+ *
+ * 行判定 wrapX 只累计原始字形宽度（字号/字体决定）；字符间距只影响视觉 pen x，不改变换行。
+ */
+internal class StreamLineShaper(
+    private val cfg: StreamLayoutConfig,
+    private val measurer: TextMeasurer
+) {
+    data class Result(
+        val glyphs: List<GlyphBox>,
+        val off: Int,
+        val ascent: Float,
+        val descent: Float
+    )
+
+    fun shapeLine(
+        block: TextBlock,
+        frag: TextFragment,
+        lineStart: Int,
+        left: Float,
+        region: TextRegion
+    ): Result {
+        var off = lineStart
+        var wrapX = left
+        var x = left
+        val glyphs = ArrayList<GlyphBox>()
+        var ascent = Float.MAX_VALUE
+        var descent = -Float.MAX_VALUE
+
+        while (off < frag.end) {
+            val obj = block.objects.firstOrNull { off >= it.start && off < it.end }
+            if (obj != null) {
+                val objEnd = min(obj.end, frag.end).coerceAtLeast(off + 1).coerceAtMost(frag.end)
+                if (objEnd <= off) break
+                val w = obj.width.coerceAtLeast(0f)
+                if (glyphs.isNotEmpty() && wrapX + w > region.x1 + 0.01f) break
+                glyphs.add(
+                    GlyphBox(
+                        blockId = block.id,
+                        from = off,
+                        to = objEnd,
+                        x = x,
+                        width = w,
+                        ascent = obj.ascent,
+                        descent = obj.descent,
+                        inlineObjectId = obj.id
+                    )
+                )
+                wrapX += w
+                x += w
+                off = objEnd
+                ascent = min(ascent, obj.ascent)
+                descent = max(descent, obj.descent)
+                continue
+            }
+            val cp = Character.codePointAt(block.text, off)
+            val cpChars = Character.charCount(cp)
+            val end = min(off + cpChars, frag.end)
+            if (end <= off) break
+            val st = styleAt(block, off)
+            val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
+            val m = measurer.measure(cp, fs, st)
+            val ga = st.glyphAdjust ?: cfg.glyphDefaults.forCodePoint(cp) ?: cfg.defaultGlyphAdjust
+            val before = (ga?.spaceBeforeEm ?: 0f) * fs
+            val after = (ga?.spaceAfterEm ?: 0f) * fs
+            val dx = (ga?.offsetXEm ?: 0f) * fs
+            val dy = (ga?.offsetYEm ?: 0f) * fs
+            // 换行判定不能用字符间距：字符间距和字号是两回事，只挪视觉位置。
+            if (glyphs.isNotEmpty() && wrapX + m.width > region.x1 + 0.01f) {
+                // 行首禁则：闭合标点允许时回挂到上一行末尾（只可在内容区右缘，紧挨媒体/对象时禁止）。
+                val edgeOk = region.x1 >= cfg.contentWidth - 0.5f
+                val allowHang = edgeOk && PunctuationRules.isHangable(cp) &&
+                    (st.glyphAdjust?.hangToPrevLine == true || cfg.punctuationHangEnabled)
+                if (!allowHang) break
+            }
+            glyphs.add(
+                GlyphBox(
+                    blockId = block.id,
+                    from = off,
+                    to = end,
+                    x = x + before + dx,
+                    width = m.width,
+                    ascent = m.ascent,
+                    descent = m.descent,
+                    baselineShiftY = dy
+                )
+            )
+            wrapX += m.width
+            x += (before + m.width + after).coerceAtLeast(0.1f)
+            off = end
+            ascent = min(ascent, m.ascent)
+            descent = max(descent, m.descent)
+        }
+
+        // 病态兜底：一行一个字形都没消费时强制推进一个码点，绝不死循环。
+        if (off == lineStart) {
+            val cp = Character.codePointAt(block.text, off)
+            val end = min(off + Character.charCount(cp), frag.end)
+            val st = styleAt(block, off)
+            val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
+            val m = measurer.measure(cp, fs, st)
+            val ga = st.glyphAdjust ?: cfg.glyphDefaults.forCodePoint(cp) ?: cfg.defaultGlyphAdjust
+            val before = (ga?.spaceBeforeEm ?: 0f) * fs
+            val dx = (ga?.offsetXEm ?: 0f) * fs
+            val dy = (ga?.offsetYEm ?: 0f) * fs
+            glyphs.add(
+                GlyphBox(
+                    block.id, off, end, x + before + dx, m.width, m.ascent, m.descent,
+                    baselineShiftY = dy
+                )
+            )
+            off = end
+            ascent = m.ascent
+            descent = m.descent
+        }
+
+        if (glyphs.isEmpty()) {
+            val base = measurer.base(cfg.baseFontPx)
+            ascent = base.ascent
+            descent = base.descent
+        }
+        return Result(glyphs, off, ascent, descent)
+    }
+
+    private fun styleAt(block: TextBlock, off: Int): TextStyle {
+        var result = TextStyle()
+        for (span in block.spans) {
+            if (off >= span.start && off < span.end) result = result.merged(span.style)
+        }
+        return result
+    }
+}
