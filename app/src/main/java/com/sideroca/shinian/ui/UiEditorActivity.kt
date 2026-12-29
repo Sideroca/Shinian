@@ -403,6 +403,9 @@ class UiEditorActivity : AppCompatActivity() {
         row3.addView(action("撤销上一步") {
             if (UiControlRuntime.restoreBackup(this)) {
                 pack = UiControlRuntime.loadPack(this)
+                UiThemePackBridge.applyTheme(this, pack.theme)
+                if (pack.wallpapers.isNotEmpty()) UiThemeWallpapers.apply(this, pack)
+                if (pack.audio.isNotEmpty()) UiThemeAudio.apply(this, pack)
                 rebuild()
                 toast("已撤销上一步")
             } else toast("没有可撤销的修改")

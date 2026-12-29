@@ -388,8 +388,6 @@ object UiControlRuntime {
     fun resetPage(ctx: Context, page: String) {
         try {
             val pack = loadPack(ctx)
-            if (pack.overrides.isEmpty()) return
-            backupPack(ctx)
             val ids = descriptors(ctx, page).map { it.controlId }.toMutableSet()
             ids.add("__page__")
             val prefixes = when (page) {
@@ -397,11 +395,15 @@ object UiControlRuntime {
                 NOTE_PAGE -> listOf("note.", "editor.tool.")
                 LOOK_PAGE -> listOf("look.")
                 CANVAS_PAGE -> listOf("canvas.", "scene.")
+                DIALOG_PAGE -> listOf("dialog.")
                 else -> listOf("$page.")
             }
             val keep = pack.overrides.filterKeys { id ->
                 id !in ids && prefixes.none { id.startsWith(it) }
             }
+            val hasPageSpec = pack.pages.containsKey(page)
+            if (keep.size == pack.overrides.size && !hasPageSpec) return
+            backupPack(ctx)
             savePack(ctx, pack.copy(overrides = keep, pages = pack.pages - page))
         } catch (_: Throwable) {
         }

@@ -62,6 +62,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             finish()
         }, weight())
         toolbar.addView(btn("恢复默认") {
+            UiControlRuntime.backupPack(this)
             UiControlRuntime.resetPageSpec(this, "look")
             spec = SettingsPageSpec.default()
             rebuild()
