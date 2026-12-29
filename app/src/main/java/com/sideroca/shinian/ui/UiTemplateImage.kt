@@ -9,9 +9,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
-import com.sideroca.shinian.core.ui.UiControlOverride
 import com.sideroca.shinian.core.ui.UiImageFit
 import com.sideroca.shinian.core.ui.UiPack
+import com.sideroca.shinian.core.ui.UiPackMutations
 import com.sideroca.shinian.core.ui.UiTemplateBuilder
 import com.sideroca.shinian.core.ui.UiTemplateSheet
 import com.sideroca.shinian.core.ui.UiVisualSpec
@@ -83,7 +83,9 @@ object UiTemplateImage {
 
     fun importBitmap(ctx: Context, bitmap: Bitmap, sheet: UiTemplateSheet): UiPack {
         val assets = File(ctx.filesDir, "ui_assets").apply { mkdirs() }
-        val overrides = LinkedHashMap<String, UiControlOverride>()
+        // 模板只改"填了图的格子"：以当前 UiPack 为底合并，保留其它控件、页面树、批量涂装、主题/壁纸/音频。
+        val base = try { UiControlRuntime.loadPack(ctx) } catch (_: Throwable) { UiPack() }
+        val visuals = LinkedHashMap<String, UiVisualSpec>()
         for (slot in sheet.slots) {
             val cr = slot.contentRect
             val cx = cr[0]
@@ -107,12 +109,12 @@ object UiTemplateImage {
                 continue
             }
             cut.recycle()
-            overrides[slot.controlId] = UiControlOverride(
-                controlId = slot.controlId,
-                visual = UiVisualSpec(normalImage = out.absolutePath, fit = UiImageFit.FIT_CENTER)
+            visuals[slot.controlId] = (base.overrides[slot.controlId]?.visual ?: UiVisualSpec()).copy(
+                normalImage = out.absolutePath,
+                fit = UiImageFit.FIT_CENTER
             )
         }
-        return UiPack(name = "template_${sheet.templateId}", overrides = overrides)
+        return UiPackMutations.withTemplateVisuals(base, visuals, "template_${sheet.templateId}")
     }
 
     fun importUri(ctx: Context, uri: Uri, sheet: UiTemplateSheet): UiPack? {

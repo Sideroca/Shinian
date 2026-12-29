@@ -119,45 +119,45 @@ object UiControlApplier {
             val f = resolveFile(filesDir, visual.normalImage)
             if (f != null && f.exists() && f.length() > 0) {
                 try {
-                    val ext = f.extension.lowercase()
-                    val animated = android.os.Build.VERSION.SDK_INT >= 28 &&
-                        (ext == "gif" || ext == "webp" || ext == "apng")
-                    var appliedAnimated = false
-                    if (animated) {
-                        val d = UiMediaSkin.decode(f, v)
-                        if (d != null) {
-                            UiMediaSkin.stop(v.background)
-                            v.background = d
-                            appliedAnimated = true
-                            if (!visual.backgroundOnly) {
-                                (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
-                                (v as? ImageView)?.setImageDrawable(null)
-                            }
-                        }
+                    fun stateBitmap(path: String): android.graphics.Bitmap? {
+                        if (path.isBlank()) return null
+                        val sf = resolveFile(filesDir, path) ?: return null
+                        if (!sf.exists() || sf.length() <= 0) return null
+                        return try { BitmapFactory.decodeFile(sf.absolutePath) } catch (_: Throwable) { null }
                     }
-                    if (!appliedAnimated) {
-                    val bmp = BitmapFactory.decodeFile(f.absolutePath)
-                    if (bmp != null) {
-                        fun stateBitmap(path: String): android.graphics.Bitmap? {
-                            if (path.isBlank()) return null
-                            val sf = resolveFile(filesDir, path) ?: return null
-                            if (!sf.exists() || sf.length() <= 0) return null
-                            return try { BitmapFactory.decodeFile(sf.absolutePath) } catch (_: Throwable) { null }
-                        }
-                        v.background = UiAssetDrawable(
-                            normal = bmp,
+                    var appliedImage = false
+                    // 只有真正的 AnimatedImageDrawable 才走动画皮肤；静态 .webp 等仍走 UiAssetDrawable，
+                    // 这样 fit / tintColor / 四状态图对静态图和动图一致生效。
+                    val animated = UiMediaSkin.decodeAnimated(f, v)
+                    if (animated != null) {
+                        UiMediaSkin.stop(v.background)
+                        v.background = UiAnimatedAssetDrawable(
+                            animated = animated,
                             fit = visual.fit,
                             tint = visual.tintColor,
                             pressed = stateBitmap(visual.pressedImage),
                             selected = stateBitmap(visual.selectedImage),
                             disabled = stateBitmap(visual.disabledImage)
                         )
-                        if (!visual.backgroundOnly) {
-                            (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
-                            // 图标型按钮换图后隐藏原图标，避免旧图标叠在新图片上
-                            (v as? ImageView)?.setImageDrawable(null)
+                        appliedImage = true
+                    } else {
+                        val bmp = BitmapFactory.decodeFile(f.absolutePath)
+                        if (bmp != null) {
+                            v.background = UiAssetDrawable(
+                                normal = bmp,
+                                fit = visual.fit,
+                                tint = visual.tintColor,
+                                pressed = stateBitmap(visual.pressedImage),
+                                selected = stateBitmap(visual.selectedImage),
+                                disabled = stateBitmap(visual.disabledImage)
+                            )
+                            appliedImage = true
                         }
                     }
+                    if (appliedImage && !visual.backgroundOnly) {
+                        (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
+                        // 图标型按钮换图后隐藏原图标，避免旧图标叠在新图片上
+                        (v as? ImageView)?.setImageDrawable(null)
                     }
                 } catch (_: Throwable) {
                 }

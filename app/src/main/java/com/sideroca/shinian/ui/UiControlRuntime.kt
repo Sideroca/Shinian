@@ -7,6 +7,7 @@ import com.sideroca.shinian.core.ui.UiControlRegistry
 import com.sideroca.shinian.core.ui.UiHitKind
 import com.sideroca.shinian.core.ui.UiHitRegion
 import com.sideroca.shinian.core.ui.UiPack
+import com.sideroca.shinian.core.ui.UiPackMutations
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -388,10 +389,7 @@ object UiControlRuntime {
     fun resetPage(ctx: Context, page: String) {
         try {
             val pack = loadPack(ctx)
-            if (pack.overrides.isEmpty()) return
-            backupPack(ctx)
-            val ids = descriptors(ctx, page).map { it.controlId }.toMutableSet()
-            ids.add("__page__")
+            val ids = descriptors(ctx, page).map { it.controlId }
             val prefixes = when (page) {
                 HOME_PAGE -> listOf("home.")
                 NOTE_PAGE -> listOf("note.", "editor.tool.")
@@ -399,10 +397,12 @@ object UiControlRuntime {
                 CANVAS_PAGE -> listOf("canvas.", "scene.")
                 else -> listOf("$page.")
             }
-            val keep = pack.overrides.filterKeys { id ->
-                id !in ids && prefixes.none { id.startsWith(it) }
-            }
-            savePack(ctx, pack.copy(overrides = keep, pages = pack.pages - page))
+            val next = com.sideroca.shinian.core.ui.UiPackMutations.withoutPage(pack, page, ids, prefixes)
+            // 只看 overrides 是否为空会漏掉"只改了 pages.look 页面结构"的情况；
+            // 先算出结果，确实有东西被清掉才备份并写入。
+            if (next == pack) return
+            backupPack(ctx)
+            savePack(ctx, next)
         } catch (_: Throwable) {
         }
     }
