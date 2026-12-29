@@ -116,10 +116,7 @@ class UiPageSpecRenderer(
                     if (fromUser) actions.execute(node.actionId, JSONObject().put("value", v))
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    val v = node.min + (sb?.progress ?: 0)
-                    actions.execute(node.actionId, JSONObject().put("value", v))
-                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
         box.addView(seek, LinearLayout.LayoutParams(
