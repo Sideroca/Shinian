@@ -242,6 +242,7 @@ class AiChatDialog(
         }
         dialog = dlg
         dlg.show()
+        try { com.sideroca.shinian.ui.UiDialogControls.attach(activity, dlg) } catch (_: Throwable) {}
     }
 
     private fun pillButton(label: String, selected: Boolean, onClick: () -> Unit): TextView =

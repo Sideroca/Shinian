@@ -121,7 +121,7 @@ object AiProviderSettingsDialog {
                             }
                         }
                         .setNegativeButton("取消", null)
-                        .show()
+                        .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(activity, it) }
                     true
                 } else {
                     android.widget.Toast.makeText(activity, "至少保留一个配置档案", android.widget.Toast.LENGTH_SHORT).show()
@@ -148,7 +148,7 @@ object AiProviderSettingsDialog {
                     show(activity, AiSettingsStore.load(activity), onSaved)
                 }
                 .setNegativeButton("取消", null)
-                .show()
+                .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(activity, it) }
         })
         val profileScroll = HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
@@ -349,6 +349,7 @@ object AiProviderSettingsDialog {
         })
         render("")
         dlg.show()
+        try { com.sideroca.shinian.ui.UiDialogControls.attach(activity, dlg) } catch (_: Throwable) {}
     }
 
     private fun showForm(
@@ -551,5 +552,6 @@ object AiProviderSettingsDialog {
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         dlg.show()
+        try { com.sideroca.shinian.ui.UiDialogControls.attach(activity, dlg) } catch (_: Throwable) {}
     }
 }

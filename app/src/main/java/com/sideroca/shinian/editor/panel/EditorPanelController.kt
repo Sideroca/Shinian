@@ -307,7 +307,9 @@ class EditorPanelController(
                 else execute(spec, normalized)
             }
             .setNegativeButton("取消", null)
-            .show()
+            .show().also { dlg ->
+                (ctx as? android.app.Activity)?.let { com.sideroca.shinian.ui.UiDialogControls.attach(it, dlg) }
+            }
     }
 
     private fun showSliderCard(
