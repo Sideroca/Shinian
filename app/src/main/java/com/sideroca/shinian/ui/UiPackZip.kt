@@ -65,6 +65,19 @@ object UiPackZip {
                     specObj.put("path", entryName)
                 }
             }
+            root.optJSONObject("audio")?.let { au ->
+                for (key in au.keys()) {
+                    val path = au.optString(key, "")
+                    if (path.isBlank()) continue
+                    val f = File(path).let { if (it.isAbsolute) it else File(ctx.filesDir, path) }
+                    if (!f.exists() || f.length() <= 0) continue
+                    val ext = f.extension.ifBlank { "mp3" }
+                    val safeKey = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val entryName = "audio/${safeKey}.$ext"
+                    entries[entryName] = f
+                    au.put(key, entryName)
+                }
+            }
             ZipOutputStream(FileOutputStream(zip)).use { zos ->
                 zos.putNextEntry(ZipEntry("manifest.json"))
                 zos.write(root.toString(2).toByteArray(Charsets.UTF_8))
@@ -115,7 +128,7 @@ object UiPackZip {
                     while (e != null) {
                         if (!e.isDirectory) {
                             val nm = e.name
-                            if (nm == "manifest.json" || nm.startsWith("images/") || nm.startsWith("wallpapers/")) {
+                            if (nm == "manifest.json" || nm.startsWith("images/") || nm.startsWith("wallpapers/") || nm.startsWith("audio/")) {
                                 val bytes = zis.readBytes()
                                 if (bytes.size <= 16 * 1024 * 1024) files[nm] = bytes
                             }
@@ -129,8 +142,12 @@ object UiPackZip {
             val root = JSONObject(String(manifest, Charsets.UTF_8))
             val copied = HashMap<String, String>()
             for ((nm, bytes) in files) {
-                if (!nm.startsWith("images/") && !nm.startsWith("wallpapers/")) continue
-                val prefix = if (nm.startsWith("wallpapers/")) "wallpaper_" else ""
+                if (!nm.startsWith("images/") && !nm.startsWith("wallpapers/") && !nm.startsWith("audio/")) continue
+                val prefix = when {
+                    nm.startsWith("wallpapers/") -> "wallpaper_"
+                    nm.startsWith("audio/") -> "audio_"
+                    else -> ""
+                }
                 val base = prefix + nm.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
                 if (base.isBlank()) continue
                 val out = File(outDir, base)
@@ -167,6 +184,14 @@ object UiPackZip {
                     } ?: continue
                     val resolved = copied[spec.path] ?: copied[spec.path.substringAfterLast('/')]
                     if (resolved != null) wp.put(key, spec.copy(path = resolved).toJson())
+                }
+            }
+            root.optJSONObject("audio")?.let { au ->
+                for (key in au.keys()) {
+                    val p = au.optString(key, "")
+                    if (p.isBlank()) continue
+                    val resolved = copied[p] ?: copied[p.substringAfterLast('/')]
+                    if (resolved != null) au.put(key, resolved)
                 }
             }
             val pack = UiPack.fromJson(root)

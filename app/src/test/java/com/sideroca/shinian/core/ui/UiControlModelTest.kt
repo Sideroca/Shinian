@@ -179,7 +179,8 @@ class UiControlModelTest {
             pages = mapOf("look" to page),
             wallpapers = mapOf("home" to UiWallpaperSpec("wallpapers/home.png", fit = "COVER", crop = listOf(0.1f, 0.1f, 0.9f, 0.9f))),
             batch = listOf(UiBatchRule(id = "oil", targets = "home.*", exclude = "home.search", image = "images/oil.png", fit = UiImageFit.TILE, backgroundOnly = true)),
-            theme = UiThemeSpec("song", colors = mapOf("accent" to 0xFF5AA4AE.toInt()), shapes = mapOf("cardRadius" to 8f), effects = mapOf("solidBtn" to true))
+            theme = UiThemeSpec("song", colors = mapOf("accent" to 0xFF5AA4AE.toInt()), shapes = mapOf("cardRadius" to 8f), effects = mapOf("solidBtn" to true)),
+            audio = mapOf("delete" to "audio/delete.mp3", "ambient" to "audio/ambient.mp3")
         )
         val pack2 = UiPack.fromJson(pack.toJson())
         assertEquals("wallpapers/home.png", pack2.wallpapers["home"]?.path)
@@ -187,6 +188,8 @@ class UiControlModelTest {
         assertEquals(0xFF5AA4AE.toInt(), pack2.theme?.colors?.get("accent"))
         assertEquals(8f, pack2.theme?.shapes?.get("cardRadius"))
         assertTrue(pack2.theme?.effects?.get("solidBtn") == true)
+        assertEquals("audio/delete.mp3", pack2.audio["delete"])
+        assertEquals("audio/ambient.mp3", pack2.audio["ambient"])
         assertEquals("oil", pack2.batch.firstOrNull()?.id)
         assertTrue(pack2.batch.first().matches("home.tidy", "home"))
         assertFalse(pack2.batch.first().matches("home.search", "home"))

@@ -76,7 +76,7 @@ class UiEditorActivity : AppCompatActivity() {
             toast("模板图片读取失败")
             return@registerForActivityResult
         }
-        confirmPackImport("导入模板图", p) { _, _ ->
+        confirmPackImport("导入模板图", p) { _, _, _ ->
             UiControlRuntime.backupPack(this)
             pack = p
             UiControlRuntime.savePack(this, pack)
@@ -92,7 +92,7 @@ class UiEditorActivity : AppCompatActivity() {
             toast("ZIP 包读取失败（需要 manifest.json + images/）")
             return@registerForActivityResult
         }
-        confirmPackImport("导入 UiPack ZIP", incoming) { applyWallpapers, applyTheme ->
+        confirmPackImport("导入 UiPack ZIP", incoming) { applyWallpapers, applyTheme, applyAudio ->
             UiControlRuntime.backupPack(this)
             val ok = UiPackZip.importUri(this, uri)
             if (ok) {
@@ -100,6 +100,10 @@ class UiEditorActivity : AppCompatActivity() {
                 rebuild()
                 var msg = "已导入 UiPack ZIP"
                 if (applyTheme && UiThemePackBridge.applyTheme(this, pack.theme)) msg += "，已应用主题配色"
+                if (applyAudio) {
+                    val applied = UiThemeAudio.apply(this, pack)
+                    if (applied.isNotEmpty()) msg += "，音频：${applied.joinToString("/")}"
+                }
                 if (applyWallpapers) {
                     val applied = UiThemeWallpapers.apply(this, pack)
                     msg += if (applied.isEmpty()) "（壁纸未找到可应用文件）" else "，壁纸：${applied.joinToString("/")}"
@@ -121,13 +125,17 @@ class UiEditorActivity : AppCompatActivity() {
                 toast("JSON 格式不对")
                 return@registerForActivityResult
             }
-            confirmPackImport("导入 pack.json", incoming) { applyWallpapers, applyTheme ->
+            confirmPackImport("导入 pack.json", incoming) { applyWallpapers, applyTheme, applyAudio ->
                 UiControlRuntime.backupPack(this)
                 if (UiControlRuntime.importPackJson(this, raw)) {
                     pack = UiControlRuntime.loadPack(this)
                     rebuild()
                     var msg = "已导入 pack.json"
                     if (applyTheme && UiThemePackBridge.applyTheme(this, pack.theme)) msg += "，已应用主题配色"
+                    if (applyAudio) {
+                        val applied = UiThemeAudio.apply(this, pack)
+                        if (applied.isNotEmpty()) msg += "，音频：${applied.joinToString("/")}"
+                    }
                     if (applyWallpapers) {
                         val applied = UiThemeWallpapers.apply(this, pack)
                         msg += if (applied.isEmpty()) "（壁纸未找到可应用文件）" else "，壁纸：${applied.joinToString("/")}"
@@ -140,7 +148,7 @@ class UiEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun confirmPackImport(title: String, incoming: UiPack, onApply: (Boolean, Boolean) -> Unit) {
+    private fun confirmPackImport(title: String, incoming: UiPack, onApply: (Boolean, Boolean, Boolean) -> Unit) {
         val old = UiControlRuntime.loadPack(this)
         val oldOv = old.overrides
         val newOv = incoming.overrides
@@ -153,9 +161,11 @@ class UiEditorActivity : AppCompatActivity() {
             old.pages[key]?.toJson()?.toString() != incoming.pages[key]?.toJson()?.toString()
         }
         val wallpaperCount = incoming.wallpapers.size
+        val audioCount = incoming.audio.size
         val theme = incoming.theme
         val summary = "控件覆盖：新增 $added / 改动 $changed / 清除 $removed\n页面结构：$pagesChanged 页有变化" +
             if (wallpaperCount > 0) "\n壁纸数据：$wallpaperCount 张" else "" +
+            if (audioCount > 0) "\n音频数据：$audioCount 项" else "" +
             if (theme != null) "\n主题配色：${theme.paletteId.ifBlank { "（无指定基础主题）" }}，色槽 ${theme.colors.size} 项" else ""
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -178,11 +188,17 @@ class UiEditorActivity : AppCompatActivity() {
             setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
         } else null
         wallpaperBox?.let { box.addView(it) }
+        val audioBox = if (audioCount > 0) android.widget.CheckBox(this).apply {
+            text = "同时导入/应用包内音频（$audioCount 项）"
+            isChecked = true
+            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
+        } else null
+        audioBox?.let { box.addView(it) }
         AlertDialog.Builder(this)
             .setTitle("导入预览 · $title")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("应用") { _, _ ->
-                onApply(wallpaperBox?.isChecked == true, themeBox?.isChecked == true)
+                onApply(wallpaperBox?.isChecked == true, themeBox?.isChecked == true, audioBox?.isChecked == true)
             }
             .setNegativeButton("取消", null)
             .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }

@@ -301,7 +301,9 @@ data class UiPack(
     /** 批量涂装规则：一张图片/底色应用到匹配控件（显式 override 优先） */
     val batch: List<UiBatchRule> = emptyList(),
     /** 统一主题包配色/形状/质感层（palette id + 11 槽/形状/质感覆盖） */
-    val theme: UiThemeSpec? = null
+    val theme: UiThemeSpec? = null,
+    /** 主题包音频：delete=删除燃烧音效，ambient=当前首页氛围音乐 */
+    val audio: Map<String, String> = emptyMap()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("formatVersion", formatVersion)
@@ -324,6 +326,9 @@ data class UiPack(
             put("batch", JSONArray().apply { for (b in batch) put(b.toJson()) })
         }
         theme?.let { put("theme", it.toJson()) }
+        if (audio.isNotEmpty()) {
+            put("audio", JSONObject().apply { for ((k, v) in audio) put(k, v) })
+        }
     }
 
     companion object {
@@ -362,6 +367,13 @@ data class UiPack(
                     arr.optJSONObject(i)?.let { batch.add(UiBatchRule.fromJson(it)) }
                 }
             }
+            val audio = LinkedHashMap<String, String>()
+            o.optJSONObject("audio")?.let { a ->
+                for (k in a.keys()) {
+                    val v = a.optString(k, "")
+                    if (v.isNotBlank()) audio[k] = v
+                }
+            }
             return UiPack(
                 formatVersion = o.optInt("formatVersion", 1),
                 name = o.optString("name", ""),
@@ -370,7 +382,8 @@ data class UiPack(
                 pages = pages,
                 wallpapers = wallpapers,
                 batch = batch,
-                theme = UiThemeSpec.fromJson(o.optJSONObject("theme"))
+                theme = UiThemeSpec.fromJson(o.optJSONObject("theme")),
+                audio = audio
             )
         }
     }
