@@ -7,6 +7,7 @@ import com.sideroca.shinian.core.layout.TextMeasurer
 import com.sideroca.shinian.core.layout.TextMetrics
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.StreamAnchor
 import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextBlock
@@ -72,5 +73,31 @@ class InlineObjectInsertTest {
         assertTrue(s.undo())
         assertEquals("hello", (s.article.blocks[b] as TextBlock).text)
         assertTrue((s.article.blocks[b] as TextBlock).objects.isEmpty())
+    }
+
+    @Test
+    fun foldSelectionRejectsSelectionPartiallyOverlappingExistingFold() {
+        val b = BlockId("t0")
+        val fold = InlineObject(
+            BlockId("f0"), 1, 3, 60f, -12f, 3f, "fold",
+            mapOf("hidden" to "隐藏内容", "title" to "旧折叠")
+        )
+        val a = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(b, "a\uE000\uE000b", objects = listOf(fold))),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(a, CaretPosition(0, StreamId("main"), b, 0))
+        s.setSelection(
+            CaretPosition(0, StreamId("main"), b, 0, com.sideroca.shinian.core.layout.CaretAffinity.UPSTREAM),
+            CaretPosition(0, StreamId("main"), b, 2, com.sideroca.shinian.core.layout.CaretAffinity.DOWNSTREAM)
+        )
+        assertTrue(!s.foldSelection("新折叠", 80f, -14f, 4f))
+        val block = s.article.blocks[b] as TextBlock
+        assertEquals("a\uE000\uE000b", block.text)
+        assertEquals(1, block.objects.size)
+        assertEquals("fold", block.objects.single().kind)
     }
 }

@@ -1225,7 +1225,8 @@ class EditorSession(
         val s0 = r.start.coerceIn(0, block.text.length)
         val e0 = r.end.coerceIn(s0, block.text.length)
         if (e0 <= s0) return false
-        if (block.objects.any { it.kind == "fold" && it.start >= s0 && it.end <= e0 }) return false
+        // 任何与选区相交的折叠都拒绝（以前只拦"完全在选区内"，半覆盖会把折叠内容切坏）。
+        if (block.objects.any { it.kind == "fold" && it.start < e0 && it.end > s0 }) return false
         val hidden = block.text.substring(s0, e0)
         val hiddenSpans = block.spans.mapNotNull { sp ->
             val st = maxOf(sp.start, s0)

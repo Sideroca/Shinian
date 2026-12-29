@@ -26,6 +26,7 @@ import com.sideroca.shinian.editor.ui.SkinStore
 import com.sideroca.shinian.ui.UiAssetDrawable
 import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.UiEditorActivity
+import com.sideroca.shinian.ui.UiMediaSkin
 import com.sideroca.shinian.ui.shinianUiThemeTokens
 import java.io.File
 
@@ -45,7 +46,7 @@ class ThemeMixActivity : AppCompatActivity() {
             try {
                 val dir = File(filesDir, "skin_components").apply { mkdirs() }
                 val safe = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                val dest = File(dir, "$safe.png")
+                val dest = File(dir, "$safe.${UiMediaSkin.guessExtension(this, uri)}")
                 contentResolver.openInputStream(uri)?.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
                     ?: throw java.io.IOException("read failed")
                 val pack = UiControlRuntime.loadPack(this)

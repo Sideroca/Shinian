@@ -169,10 +169,12 @@ class UiEditorActivity : AppCompatActivity() {
         val wallpaperCount = incoming.wallpapers.size
         val audioCount = incoming.audio.size
         val theme = incoming.theme
-        val summary = "控件覆盖：新增 $added / 改动 $changed / 清除 $removed\n页面结构：$pagesChanged 页有变化" +
-            if (wallpaperCount > 0) "\n壁纸数据：$wallpaperCount 张" else "" +
-            if (audioCount > 0) "\n音频数据：$audioCount 项" else "" +
-            if (theme != null) "\n主题配色：${theme.paletteId.ifBlank { "（无指定基础主题）" }}，色槽 ${theme.colors.size} 项" else ""
+        val summary = buildString {
+            append("控件覆盖：新增 $added / 改动 $changed / 清除 $removed\n页面结构：$pagesChanged 页有变化")
+            if (wallpaperCount > 0) append("\n壁纸数据：$wallpaperCount 张")
+            if (audioCount > 0) append("\n音频数据：$audioCount 项")
+            if (theme != null) append("\n主题配色：${theme.paletteId.ifBlank { "（无指定基础主题）" }}，色槽 ${theme.colors.size} 项")
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
@@ -571,7 +573,7 @@ class UiEditorActivity : AppCompatActivity() {
         try {
             val dir = File(filesDir, "ui_assets").apply { mkdirs() }
             val safe = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            val out = File(dir, "${safe}.img")
+            val out = File(dir, "${safe}.${UiMediaSkin.guessExtension(this, uri)}")
             contentResolver.openInputStream(uri)?.use { ins -> out.outputStream().use { ins.copyTo(it) } }
                 ?: return
             val old = pack.overrides[id] ?: UiControlOverride(id)
