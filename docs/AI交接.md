@@ -1,7 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B60）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B61）
 
-> 仓库 `/workspace/Shinian`；**B60 / 2.6.23，versionCode 225**；HEAD `4e06532`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B60.apk`（27,513,829 bytes，MD5 `b6b617cdea90a8dd5f69fb92808544a7`，versionCode 225 / 2.6.23-B60）。
+> 仓库 `/workspace/Shinian`；**B61 / 2.6.24，versionCode 226**；HEAD `8855c9f`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B61.apk`（27,525,185 bytes，MD5 `e86cab1a4e0db5c9e0012f62e40e621a`，versionCode 226 / 2.6.24-B61）。
+> B61：UI 编辑器改为真实页面截图 + 热点框选 + 紧凑下拉 + 仅编辑选中控件；外观页拆为逐控件编辑 / A 模板图 / B ZIP/JSON / C AI 目录四个入口；ImageView 换图隐藏旧图标；命中拖动按真实控件尺寸精确换算；预览截图/尺寸记录。
 > B60 = UI 自由化第一阶段可测试版：新入口「外观 → UI 自由化 · 首页试点编辑器（换图/命中区/拆掉）」，首页/笔记/外观页控件登记 + 命中旁路 + 模板 PNG/A、pack ZIP+JSON/B、AI 目录/C 基础 + 表面 + 旧 ThemeMix 迁移 + 撤销备份。
 > **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
 > `http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
