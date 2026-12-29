@@ -1008,7 +1008,8 @@ class MainActivity : AppCompatActivity() {
     private fun showWallControlsOnTap() {
         if (uiOverlayGesture || searchMode || dragGhost != null) return
         val hasPan = wallExtraX > dp(2f).toFloat()
-        val hasAudio = cardVideos.values.any { it.kind == "video" } || hasHomeAmbient()
+        val hasAudio = cardVideos.values.any { it.kind == "video" } || hasHomeAmbient() ||
+            (AmbientAudioController.currentPath().isNotEmpty() && AmbientAudioController.isWanted())
         if (!hasPan && !hasAudio) return
         cancelWallSliderHide()
         updateWallPanSliderPos()
@@ -1024,8 +1025,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateWallAudioButton() {
         val icon = wallAudioIcon ?: return
-        val ambientAudible = hasHomeAmbient() && homeAmbientConfig.enabled &&
-            AmbientAudioController.currentPath() == homeAmbientConfig.path &&
+        // 真实在响的氛围音乐可能是首页的，也可能是刚从笔记页带回来的全局氛围音乐
+        val ambientAudible = AmbientAudioController.currentPath().isNotEmpty() &&
             AmbientAudioController.isWanted()
         val cardAudible = anyCardAudioPlaying()
         val audible = ambientAudible || cardAudible
@@ -1062,17 +1063,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleCardAudioFromWallButton() {
+        // 只要当前有氛围音乐在响（无论它属于首页还是刚从笔记页带过来），点一下音频按钮就关掉它
+        val activeAmbientPath = AmbientAudioController.currentPath()
+        val ambientAudible = activeAmbientPath.isNotEmpty() && AmbientAudioController.isWanted()
+        if (ambientAudible) {
+            AmbientAudioController.pause()
+            if (homeAmbientConfig.path == activeAmbientPath && homeAmbientConfig.enabled) {
+                val off = homeAmbientConfig.copy(enabled = false)
+                homeAmbientConfig = off
+                AmbientAudioStore.saveKey(this, homeAmbientKey, off)
+            }
+            updateWallAudioButton()
+            cancelWallSliderHide()
+            scheduleWallSliderHide()
+            return
+        }
         if (hasHomeAmbient()) {
             val cfg = homeAmbientConfig
             val exists = java.io.File(cfg.path).exists()
-            val ambientAudible = exists && cfg.enabled &&
-                AmbientAudioController.currentPath() == cfg.path && AmbientAudioController.isWanted()
-            if (ambientAudible) {
-                val off = cfg.copy(enabled = false)
-                homeAmbientConfig = off
-                AmbientAudioStore.saveKey(this, homeAmbientKey, off)
-                AmbientAudioController.pause()
-            } else if (exists) {
+            if (exists) {
                 val on = cfg.copy(enabled = true)
                 homeAmbientConfig = on
                 AmbientAudioStore.saveKey(this, homeAmbientKey, on)
