@@ -11,7 +11,7 @@ fun interface WordSegmenter {
 /**
  * 长按智能选区（纯 JVM）：
  * 优先级：URL / 邮箱 / 手机号 > 分词器给出的词 > 旧 WordSelection 回退。
- * 另提供句/段范围与“词→句→段→全块”的逐级扩选。
+ * 另提供句/段范围与“词→自然段→全块”的逐级扩选。
  */
 object SmartSelection {
     data class Selection(val start: Int, val end: Int, val kind: String)
@@ -197,16 +197,16 @@ object SmartSelection {
     }
 
     /**
-     * 逐级扩选：当前选区 → 所在句 → 所在段 → 整个文字块。
+     * 逐级扩选：当前选区 → 所在自然段（按换行分界）→ 整个文字块。
+     * 第一次点“扩选”直接把词扩到整个自然段，避免“只挪一点”的观感。
      * 返回严格大于当前选区的范围；已经最大则返回 null。
      */
     fun expand(text: String, start: Int, end: Int, wordSegmenter: WordSegmenter? = null): Pair<Int, Int>? {
         if (text.isEmpty()) return null
         val s = start.coerceIn(0, text.length)
         val e = end.coerceIn(s, text.length)
-        val sentence = sentenceRange(text, if (s < text.length) s else (text.length - 1))
-        if (sentence.first < s || sentence.second > e) return sentence
-        val para = paragraphRange(text, if (s < text.length) s else (text.length - 1))
+        val at = if (s < text.length) s else (text.length - 1)
+        val para = paragraphRange(text, at)
         if (para.first < s || para.second > e) return para
         if (s > 0 || e < text.length) return 0 to text.length
         return null

@@ -285,12 +285,12 @@ class EditorSession(
         return sb.toString()
     }
 
-    /** 选区扩选：词→句→段→整块（单文字块内）；返回是否有扩大。 */
+    /** 选区扩选：词→自然段→整块（单文字块内）；返回是否有扩大。 */
     fun expandSelection(segmenter: WordSegmenter? = null): Boolean {
         val ranges = selectedTextRanges()
         if (ranges.isEmpty()) return false
         if (ranges.size > 1) {
-            // 跨块/跨页选区：扩选焦点所在块的那一部分（词→句→段→整块）
+            // 跨块/跨页选区：扩选焦点所在块的那一部分（词→自然段→整块）
             val f = caret ?: return false
             val fb = f.blockId ?: return false
             val block = article.blocks[fb] as? TextBlock ?: return false

@@ -81,13 +81,13 @@ class SmartSelectionTest {
     }
 
     @Test
-    fun expandCyclesWordSentenceParagraph() {
-        val text = "你好世界。下一句"
-        val word = 2 to 4
-        val sentence = SmartSelection.expand(text, word.first, word.second, null)
-        assertEquals(0 to 5, sentence)
-        val para = SmartSelection.expand(text, sentence!!.first, sentence.second, null)
-        assertEquals(0 to 8, para)
-        assertNull(SmartSelection.expand(text, para!!.first, para.second, null))
+    fun expandGoesWordToParagraphThenWholeBlock() {
+        val text = "第一段文字\n第二段文字"
+        val word = 1 to 3
+        val para = SmartSelection.expand(text, word.first, word.second, null)
+        assertEquals(0 to 5, para)
+        val whole = SmartSelection.expand(text, para!!.first, para.second, null)
+        assertEquals(0 to text.length, whole)
+        assertNull(SmartSelection.expand(text, whole!!.first, whole.second, null))
     }
 }
