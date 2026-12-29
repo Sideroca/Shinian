@@ -4,6 +4,7 @@ import android.content.Context
 import com.sideroca.shinian.core.ui.UiControlDescriptor
 import com.sideroca.shinian.core.ui.UiControlOverride
 import com.sideroca.shinian.core.ui.UiControlRegistry
+import com.sideroca.shinian.core.ui.UiControlRegistryBuilder
 import com.sideroca.shinian.core.ui.UiHitKind
 import com.sideroca.shinian.core.ui.UiHitRegion
 import com.sideroca.shinian.core.ui.UiPack
@@ -188,8 +189,8 @@ object UiControlRuntime {
 
     fun descriptors(ctx: Context, page: String): List<UiControlDescriptor> {
         val base = descriptors(page)
-        val discovered = discoveredDescriptors(ctx, page).filter { d -> base.none { it.controlId == d.controlId } }
-        return base + discovered
+        val discovered = discoveredDescriptors(ctx, page)
+        return UiControlRegistryBuilder.mergeDescriptors(base, discovered)
     }
 
     fun packFile(ctx: Context): File = File(ctx.filesDir, PACK_FILE)
@@ -433,30 +434,8 @@ object UiControlRuntime {
     }
 
     fun registry(ctx: Context, page: String): UiControlRegistry {
-        val desc = descriptors(ctx, page).associateBy { it.controlId }
         val pack = loadPack(ctx)
-        val overrides = LinkedHashMap<String, UiControlOverride>()
-        for ((id, ov) in pack.overrides) {
-            if (desc.containsKey(id)) overrides[id] = ov
-        }
-        // 批量涂装：只填充没有显式 override 的控件；显式 override 永远优先
-        for (d in desc.values) {
-            if (overrides.containsKey(d.controlId)) continue
-            val rule = pack.batch.lastOrNull { it.matches(d.controlId, page) } ?: continue
-            if (rule.image.isBlank() && rule.fillColor == null) continue
-            overrides[d.controlId] = UiControlOverride(
-                controlId = d.controlId,
-                visual = com.sideroca.shinian.core.ui.UiVisualSpec(
-                    normalImage = rule.image,
-                    fit = rule.fit,
-                    tintColor = rule.tintColor,
-                    fillColor = rule.fillColor,
-                    alpha = rule.alpha,
-                    backgroundOnly = rule.backgroundOnly
-                )
-            )
-        }
-        return UiControlRegistry(desc, overrides)
+        return UiControlRegistryBuilder.build(descriptors(ctx, page), pack.overrides, pack.batch, page)
     }
 
     /** 自动发现页面里还没手工登记的「可点击文本/图标按钮」，给稳定自动 id 并登记。

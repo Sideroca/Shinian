@@ -16,13 +16,21 @@ data class Size3D(val width: Float = 1f, val height: Float = 1f, val depth: Floa
 data class Transform3D(
     val position: Vec3 = Vec3.ZERO,
     val rotationDeg: Vec3 = Vec3.ZERO,
-    val scale: Vec3 = Vec3(1f, 1f, 1f)
+    val scale: Vec3 = Vec3(1f, 1f, 1f),
+    /**
+     * 四元数朝向（可空）。非空时优先于 [rotationDeg]；
+     * 数据边界（如 infinity_slots.json）直接写这里，不再让各渲染器重复转换。
+     * 约定与 rotationDeg 一致：fromEulerDeg(x,y,z) = Ry(y)*Rx(x)*Rz(z)。
+     */
+    val rotationQuat: Quat? = null
 ) {
+    /** 有效朝向（四元数优先，否则由欧拉角转）。 */
+    fun rotation(): Quat =
+        rotationQuat ?: Quat.fromEulerDeg(rotationDeg.x, rotationDeg.y, rotationDeg.z)
+
     fun localToWorld(): Mat4 =
         Mat4.translation(position) *
-            Mat4.rotationY(rotationDeg.y) *
-            Mat4.rotationX(rotationDeg.x) *
-            Mat4.rotationZ(rotationDeg.z) *
+            rotation().toMat4() *
             Mat4.scale(scale)
 
     fun worldToLocal(): Mat4? = localToWorld().inverse()
