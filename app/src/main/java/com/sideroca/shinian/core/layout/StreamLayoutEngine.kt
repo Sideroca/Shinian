@@ -128,6 +128,8 @@ internal object StreamLayoutEngine {
                 val lineStart = off
                 val style0 = styleAt(block, off)
                 val left = max(region.x0, style0.quoteIndent)
+                // 行判定只用原始字形宽度（与字号/字体有关）；字符间距只影响视觉 x，不改变换行。
+                var wrapX = left
                 var x = left
                 val glyphs = ArrayList<GlyphBox>()
                 var ascent = Float.MAX_VALUE
@@ -139,7 +141,7 @@ internal object StreamLayoutEngine {
                         val objEnd = min(obj.end, frag.end).coerceAtLeast(off + 1).coerceAtMost(frag.end)
                         if (objEnd <= off) break
                         val w = obj.width.coerceAtLeast(0f)
-                        if (glyphs.isNotEmpty() && x + w > region.x1 + 0.01f) break
+                        if (glyphs.isNotEmpty() && wrapX + w > region.x1 + 0.01f) break
                         glyphs.add(
                             GlyphBox(
                                 blockId = block.id,
@@ -152,6 +154,7 @@ internal object StreamLayoutEngine {
                                 inlineObjectId = obj.id
                             )
                         )
+                        wrapX += w
                         x += w
                         off = objEnd
                         ascent = min(ascent, obj.ascent)
@@ -170,8 +173,8 @@ internal object StreamLayoutEngine {
                     val after = (ga?.spaceAfterEm ?: 0f) * fs
                     val dx = (ga?.offsetXEm ?: 0f) * fs
                     val dy = (ga?.offsetYEm ?: 0f) * fs
-                    val adv = (before + m.width + after).coerceAtLeast(1f)
-                    if (glyphs.isNotEmpty() && x + adv > region.x1 + 0.01f) break
+                    // 换行判定不能用字符间距：字符间距和字号是两回事，只挪视觉位置。
+                    if (glyphs.isNotEmpty() && wrapX + m.width > region.x1 + 0.01f) break
                     glyphs.add(
                         GlyphBox(
                             blockId = block.id,
@@ -184,7 +187,8 @@ internal object StreamLayoutEngine {
                             baselineShiftY = dy
                         )
                     )
-                    x += adv
+                    wrapX += m.width
+                    x += (before + m.width + after).coerceAtLeast(0.1f)
                     off = end
                     ascent = min(ascent, m.ascent)
                     descent = max(descent, m.descent)

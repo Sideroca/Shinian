@@ -54,6 +54,29 @@ class GlyphAdjustTest {
     }
 
     @Test
+    fun spacingDoesNotChangeLineBreaks() {
+        val b = BlockId("t0")
+        val a = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(
+                b, "abc",
+                spans = listOf(TextSpan(0, 3, TextStyle(glyphAdjust = GlyphAdjust(spaceAfterEm = 0.5f))))
+            )),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val page = ArticleLayout.layout(a, 0, StreamLayoutConfig(25f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f), M())
+        val lines = page.stream(StreamId("main"))!!.lines
+        // 原宽度 10+10 能放第一行，第三个字换行；加字符间距后行判定不变
+        assertEquals(2, lines.size)
+        assertEquals(2, lines[0].glyphs.size)
+        assertEquals(1, lines[1].glyphs.size)
+        assertEquals(0f, lines[0].glyphs[0].x, 0.01f)
+        assertEquals(15f, lines[0].glyphs[1].x, 0.01f)
+    }
+
+    @Test
     fun applyGlyphAdjustBatchToSelectionAndUndo() {
         val b = BlockId("t0")
         val a = Article(
