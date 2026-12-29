@@ -1,7 +1,7 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B117）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B118）
 
-> 仓库 `/workspace/Shinian`；**B117 / 2.6.80，versionCode 282**；HEAD `9452351`（main，已 push）。
-> 最新已构建 APK：`/workspace/拾念-B117.apk`（27,951,181 bytes，MD5 `3000d0819197deac465b5208c6351849`）；固定链接 `/workspace/update/拾念.apk` 同文件。
+> 仓库 `/workspace/Shinian`；**B118 / 2.6.81，versionCode 283**；HEAD `32a4fdd`（main，已 push）。
+> 最新已构建 APK：`/workspace/拾念-B118.apk`（27,950,741 bytes，MD5 `ee877e5ffda93aaf1816c12b1d9af6f7`）；固定链接 `/workspace/update/拾念.apk` 同文件。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 > 构建：优先 Codespace `shinian-build-pvrvr99gpw5hrrqw`：
 > `export GH_TOKEN=$(cat /workspace/.keys/github_token); GH=/workspace/.tools/ghcli/bin/gh;`
@@ -33,7 +33,7 @@
 - **阶段 A（2D UI 系统）先做完并封板；阶段 B（3D）后置**：首页 3D 卡片房间 → 传送门 → 笔记 3D 展示 → 无限画布 3D；正文编辑仍 2D。M14 低优先；∞ 盒子 P2 仅原型；统一场景/相机目前仅数学。
 - 设计约束 §14：PageSpec 不绑定 Android View、不存屏幕像素、支持 backend 接口/ContentSlot/Repeat/动作表/校验/恢复/预览；不做必被删的临时系统。
 
-## 当前核心实现（B117 真实状态）
+## 当前核心实现（B118 真实状态）
 ### 纯 JVM `core/ui`
 - `UiControlModel.kt`：`UiVisualSpec`（四状态图、fit、alpha、scale、rotation、offset、tint、fill、visible、effectJson、textStyle、shapeStyle、backgroundOnly、spriteSheet、lottie）、`UiHitRegion`、`UiControlDescriptor`/`Override`/`Registry`、`UiPack`（overrides、pages、wallpapers、batch、theme、audio）、模板槽。
 - `UiPageSpec.kt`：节点 Column/Row/Grid/Card/Section/Tabs/Text/Slider/Switch/SearchField/InputField/ChoiceList/Condition/Stack/Free/Styled/ActionRef/ControlRef/NativeSlot/Repeat/Spacer/Divider/Unknown；`Styled` 支持 shapeStyle、weight/widthDp/heightDp、xDp/yDp、anchorX/anchorY、videoPath/videoLoop/videoMuted、spriteSheet、lottie。
@@ -55,7 +55,7 @@
 ### 已迁移 PageSpec 页面
 - `look`（设置页主体）：四 Section、字体/字号/笔画通用节点、NativeSlot（LookBar/设置背景/壁纸平移/氛围/声音连线）。
 - `lab`、`custom_home`、`theme_mix`：默认 PageSpec + `UiPack.pages` 可覆盖，返回页面检测变体重建。
-- 弹窗：恢复初始 `dialog.reset` 已 PageSpec；14 个简单弹窗已迁 `DialogPageSpecs/PageSpecDialogs`（log.clear、trash item/purge/empty、look layout_new/delete/uiedit_clear/font、home.tools/note_delete/folder_delete、custom_style.bh_image、note.page_menu、ui_pagespec_validation）；48 条仍待迁移（见 `docs/弹窗PageSpec迁移清单.md`）。
+- 弹窗：恢复初始 `dialog.reset` 已 PageSpec；24 个简单弹窗已迁 `DialogPageSpecs/PageSpecDialogs`：第一批14（log.clear、trash item/purge/empty、look layout_new/delete/uiedit_clear/font、home.tools/note_delete/folder_delete、custom_style.bh_image、note.page_menu、ui_pagespec_validation）+ 第二批10（ai_profile_delete、look layout_profiles/backup/autobackup/autobackup_restore、home page_menu/page_delete/tidy_mode、folder.move、note.fold_menu）；清单其余复杂项待按 `docs/弹窗PageSpec迁移清单.md` 继续。
 - **尚未 PageSpec 化**：首页主体、笔记主体（仍是代码布局 + overrides；需 NativeSlot 包动态画布/编辑器/选择条/工具面板，风险较高）；**无限画布 `FinalSceneActivity` 几乎未动**（仅 CANVAS_PAGE 常量/恢复占位/ThemeMix 空页签，没有控件/PageSpec/overlay）。
 
 ### 动画/音效/资源能力
@@ -66,8 +66,8 @@
 - A/B/C：A 模板导出/导入（合并进现有 UiPack，不再整包替换）；B pack.zip/json（含 pages/theme/wallpapers/audio/batch/动画/资产）；C AI 控件目录/说明 + pack.json 导入；目录静态控件 + 动态发现。
 
 ## 当前验证 / 已合并子代理
-- B117：Codespace `:app:testDebugUnitTest --tests "com.sideroca.shinian.core.*" :app:assembleDebug` 成功；APK B117 已下载、固定链接已更新。
-- 无真机自动化；B58–B117 大量功能等待用户真机测试。
+- B118：Codespace `:app:testDebugUnitTest --tests "com.sideroca.shinian.core.*" :app:assembleDebug` 成功；APK B118 已下载、固定链接已更新。
+- 无真机自动化；B58–B118 大量功能等待用户真机测试。
 - 子代理产出已合并：
   - bugfix `40a07b1`（动图扩展名/UiAnimatedAssetDrawable/导入摘要/按页恢复/模板合并/折叠选区/v2恢复；`UiBugfixTest`/`InlineObjectInsertTest`）；
   - 弹窗清单 `ec715e0`（`docs/弹窗PageSpec迁移清单.md` 57 条）与迁移 `36ef255`（14 弹窗）。
@@ -75,15 +75,15 @@
 
 ## 第一阶段剩余（按优先级）
 1. **首页/笔记主体 PageSpec 化**：需先把 `MainActivity`（~5092 行）与 `FinalEditActivity`（~3288 行）的 chrome 与动态内容边界拆清，用 `NativeSlot` 包画布/编辑器/选择条/工具面板；保留 IME/选区/拖拽/视频/搜索层insets。属于中高风险，别硬改。
-2. **剩余 48 条弹窗迁移**：按 `docs/弹窗PageSpec迁移清单.md` 让子代理续做简单确认/列表/输入/单选；复杂颜色面板/AI 设置/导入预览/多行 JSON/长文本/Scope/全屏媒体暂留原实现或 NativeSlot。
+2. **弹窗迁移续做**：已迁 24 个；按 `docs/弹窗PageSpec迁移清单.md` 让子代理续做剩余简单确认/列表/输入/单选（三按钮 #44 需扩 helper；颜色面板/AI 设置/导入预览/多行 JSON/长文本/Scope/全屏媒体暂留原实现或 NativeSlot）。
 3. **无限画布**：用户明确暂不动；等用户想法。现在只有 CANVAS_PAGE 常量/重置占位，FinalSceneActivity 未接 UI 系统。
 4. **最后控件/表面审计**：少量特殊控件/Surface 可能仍漏；`effectJson` 只有基础 alpha/elevation/textColor；selected 自动绑定只覆盖 PageSpec/命中层路径；旧页面仍有硬编码；zIndex 只影响命中不影响绘制顺序；ThemePack 里复杂动画/音频边界要真机验证。
-5. **真机回归**：`docs/第一阶段真机回归清单.md` 247 条（B94 基准；B95–B117 新功能需补测：ThemePack 音频/主题细项、Lottie、SpriteSheet、视频背景、InputField/ChoiceList/弹窗 PageSpec、按页恢复、模板合并等）；未跑前不能算第一阶段完成。
+5. **真机回归**：`docs/第一阶段真机回归清单.md` 247 条（B94 基准；B95–B118 新功能需补测：ThemePack 音频/主题细项、Lottie、SpriteSheet、视频背景、InputField/ChoiceList/弹窗 PageSpec、按页恢复、模板合并等）；未跑前不能算第一阶段完成。
 
 ## 关键文档索引
-- `docs/AI交接.md`（本文件，B117 当前状态）
+- `docs/AI交接.md`（本文件，B118 当前状态）
 - `docs/第一阶段真机回归清单.md`（247 条验收清单，B94 基准+补充说明）
-- `docs/弹窗PageSpec迁移清单.md`（57 条弹窗盘点，48 待迁）
+- `docs/弹窗PageSpec迁移清单.md`（57 条弹窗盘点，已迁 24、其余按难度继续）
 - `docs/主题配置能力盘点-给设计AI.md`（B75 基准能力盘点，后续新增见本交接；设计前需更新）
 - `docs/UI自由化-控件级皮肤与命中区设计.md`（含 §11 总清单、§12 施工顺序、§13 第一阶段 100% 定义、§14 抗返工原则）
 - `docs/标点与字符间距设计-安卓兼容.md`（子代理补充）
