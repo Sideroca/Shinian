@@ -178,10 +178,15 @@ class UiControlModelTest {
         val pack = UiPack(
             pages = mapOf("look" to page),
             wallpapers = mapOf("home" to UiWallpaperSpec("wallpapers/home.png", fit = "COVER", crop = listOf(0.1f, 0.1f, 0.9f, 0.9f))),
-            batch = listOf(UiBatchRule(id = "oil", targets = "home.*", exclude = "home.search", image = "images/oil.png", fit = UiImageFit.TILE, backgroundOnly = true))
+            batch = listOf(UiBatchRule(id = "oil", targets = "home.*", exclude = "home.search", image = "images/oil.png", fit = UiImageFit.TILE, backgroundOnly = true)),
+            theme = UiThemeSpec("song", colors = mapOf("accent" to 0xFF5AA4AE.toInt()), shapes = mapOf("cardRadius" to 8f), effects = mapOf("solidBtn" to true))
         )
         val pack2 = UiPack.fromJson(pack.toJson())
         assertEquals("wallpapers/home.png", pack2.wallpapers["home"]?.path)
+        assertEquals("song", pack2.theme?.paletteId)
+        assertEquals(0xFF5AA4AE.toInt(), pack2.theme?.colors?.get("accent"))
+        assertEquals(8f, pack2.theme?.shapes?.get("cardRadius"))
+        assertTrue(pack2.theme?.effects?.get("solidBtn") == true)
         assertEquals("oil", pack2.batch.firstOrNull()?.id)
         assertTrue(pack2.batch.first().matches("home.tidy", "home"))
         assertFalse(pack2.batch.first().matches("home.search", "home"))

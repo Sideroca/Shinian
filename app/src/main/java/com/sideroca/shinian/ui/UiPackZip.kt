@@ -16,7 +16,7 @@ object UiPackZip {
     private val IMAGE_FIELDS = arrayOf("normalImage", "pressedImage", "selectedImage", "disabledImage")
 
     fun export(ctx: Context, name: String = "ui_pack.zip"): File? {
-        val pack = UiControlRuntime.loadPack(ctx)
+        val pack = UiThemePackBridge.withCurrentTheme(ctx, UiControlRuntime.loadPack(ctx))
         val root = pack.toJson()
         val overrides = root.optJSONObject("overrides") ?: JSONObject()
         val dir = File(ctx.filesDir, "ui_packs").apply { mkdirs() }

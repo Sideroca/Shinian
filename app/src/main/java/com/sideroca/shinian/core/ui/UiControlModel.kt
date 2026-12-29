@@ -299,7 +299,9 @@ data class UiPack(
     /** 主题包携带的壁纸：key=home/settings/panel，值含路径/fit/crop */
     val wallpapers: Map<String, UiWallpaperSpec> = emptyMap(),
     /** 批量涂装规则：一张图片/底色应用到匹配控件（显式 override 优先） */
-    val batch: List<UiBatchRule> = emptyList()
+    val batch: List<UiBatchRule> = emptyList(),
+    /** 统一主题包配色/形状/质感层（palette id + 11 槽/形状/质感覆盖） */
+    val theme: UiThemeSpec? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("formatVersion", formatVersion)
@@ -321,6 +323,7 @@ data class UiPack(
         if (batch.isNotEmpty()) {
             put("batch", JSONArray().apply { for (b in batch) put(b.toJson()) })
         }
+        theme?.let { put("theme", it.toJson()) }
     }
 
     companion object {
@@ -366,7 +369,8 @@ data class UiPack(
                 overrides = ovs,
                 pages = pages,
                 wallpapers = wallpapers,
-                batch = batch
+                batch = batch,
+                theme = UiThemeSpec.fromJson(o.optJSONObject("theme"))
             )
         }
     }

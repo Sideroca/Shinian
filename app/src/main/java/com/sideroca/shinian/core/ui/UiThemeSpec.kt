@@ -1,0 +1,45 @@
+package com.sideroca.shinian.core.ui
+
+import org.json.JSONObject
+
+/** 统一主题包里的配色/形状/质感层：可引用 64 套 palette，也可覆盖 11 槽和形状。 */
+data class UiThemeSpec(
+    val paletteId: String = "",
+    val colors: Map<String, Int> = emptyMap(),
+    val shapes: Map<String, Float> = emptyMap(),
+    val effects: Map<String, Boolean> = emptyMap()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        if (paletteId.isNotBlank()) put("paletteId", paletteId)
+        if (colors.isNotEmpty()) put("colors", JSONObject().apply {
+            for ((k, v) in colors) put(k, String.format("#%08X", v))
+        })
+        if (shapes.isNotEmpty()) put("shapes", JSONObject().apply {
+            for ((k, v) in shapes) put(k, v.toDouble())
+        })
+        if (effects.isNotEmpty()) put("effects", JSONObject().apply {
+            for ((k, v) in effects) put(k, v)
+        })
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject?): UiThemeSpec? {
+            if (o == null) return null
+            val colors = LinkedHashMap<String, Int>()
+            o.optJSONObject("colors")?.let { c ->
+                for (k in c.keys()) UiPaletteCodec.parseColor(c.optString(k))?.let { colors[k] = it }
+            }
+            val shapes = LinkedHashMap<String, Float>()
+            o.optJSONObject("shapes")?.let { sh ->
+                for (k in sh.keys()) shapes[k] = sh.optDouble(k, 0.0).toFloat()
+            }
+            val effects = LinkedHashMap<String, Boolean>()
+            o.optJSONObject("effects")?.let { ef ->
+                for (k in ef.keys()) effects[k] = ef.optBoolean(k, false)
+            }
+            val id = o.optString("paletteId", "")
+            if (id.isBlank() && colors.isEmpty() && shapes.isEmpty() && effects.isEmpty()) return null
+            return UiThemeSpec(id, colors, shapes, effects)
+        }
+    }
+}
