@@ -1,7 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B70）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B71）
 
-> 仓库 `/workspace/Shinian`；**B70 / 2.6.33，versionCode 235**；HEAD `435c944`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B70.apk`（27,606,133 bytes，MD5 `52a89832c73ce512321f6d04abd3bb4c`，versionCode 235 / 2.6.33-B70）。
+> 仓库 `/workspace/Shinian`；**B71 / 2.6.34，versionCode 236**；HEAD `a87eaf4`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B71.apk`（27,608,057 bytes，MD5 `18d3f6b971ba9e79ed0bd1ce135b4097`，versionCode 236 / 2.6.34-B71）。
+> B71：`UiThemeTokens` 解耦渲染器（去除 R/Themes 依赖）；LabActivity/UiCustomHomeActivity 迁 PageSpec；bounds 批量写文件优化；UiHitOverlay 增加视图 scale/rotation 逆变换。
 > B70：B69 PageSpec 底座（UiRenderBackend+UiSceneBackend/新节点/校验器/结构编辑器/字体滑块/搜索 reveal）+ Repeat 的宿主数据绑定入口 `repeatCountProvider`。
 > **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
 > `http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
