@@ -205,6 +205,25 @@ object Settings {
         }
     }
 
+    /** 主题包导入：把一张壁纸文件应用到首页所有页面 profile（没有 profile 时写 legacy page）。 */
+    fun applyHomeWallpaperFileToAllPages(c: Context, src: File): Boolean {
+        return try {
+            if (!src.exists() || src.length() <= 0L) return false
+            val targets = LinkedHashSet<String>()
+            targets.add("page")
+            for (k in sp.all.keys) {
+                if (k.startsWith("wall_page:")) targets.add(k.removePrefix("wall_"))
+            }
+            for (t in targets) {
+                src.copyTo(customFile(c, t), overwrite = true)
+                setWall(t, "custom")
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun setWall(target: String, v: String) {
         val e = sp.edit().putString("wall_" + target, v)
         if (target == "page") e.putFloat("wall_pan_pos", 0.5f)

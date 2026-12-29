@@ -287,7 +287,9 @@ data class UiPack(
     val baseThemeId: String = "",
     val overrides: Map<String, UiControlOverride> = emptyMap(),
     /** 可被 AI 改写的页面层级树：pageId → PageSpec（例如 look 设置页）。 */
-    val pages: Map<String, UiPageSpec> = emptyMap()
+    val pages: Map<String, UiPageSpec> = emptyMap(),
+    /** 主题包携带的壁纸图片：key=home/settings/panel，value=包内相对路径或 filesDir 相对路径 */
+    val wallpapers: Map<String, String> = emptyMap()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("formatVersion", formatVersion)
@@ -299,6 +301,11 @@ data class UiPack(
         if (pages.isNotEmpty()) {
             put("pages", JSONObject().apply {
                 for ((id, spec) in pages) put(id, spec.toJson())
+            })
+        }
+        if (wallpapers.isNotEmpty()) {
+            put("wallpapers", JSONObject().apply {
+                for ((k, v) in wallpapers) put(k, v)
             })
         }
     }
@@ -321,12 +328,20 @@ data class UiPack(
                     pages[spec.pageId.ifBlank { key }] = spec
                 }
             }
+            val wallpapers = LinkedHashMap<String, String>()
+            o.optJSONObject("wallpapers")?.let { wp ->
+                for (k in wp.keys()) {
+                    val v = wp.optString(k, "")
+                    if (v.isNotBlank()) wallpapers[k] = v
+                }
+            }
             return UiPack(
                 formatVersion = o.optInt("formatVersion", 1),
                 name = o.optString("name", ""),
                 baseThemeId = o.optString("baseThemeId", ""),
                 overrides = ovs,
-                pages = pages
+                pages = pages,
+                wallpapers = wallpapers
             )
         }
     }

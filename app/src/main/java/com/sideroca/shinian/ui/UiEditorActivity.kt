@@ -76,7 +76,7 @@ class UiEditorActivity : AppCompatActivity() {
             toast("模板图片读取失败")
             return@registerForActivityResult
         }
-        confirmPackImport("导入模板图", p) {
+        confirmPackImport("导入模板图", p) { _ ->
             UiControlRuntime.backupPack(this)
             pack = p
             UiControlRuntime.savePack(this, pack)
@@ -92,13 +92,16 @@ class UiEditorActivity : AppCompatActivity() {
             toast("ZIP 包读取失败（需要 manifest.json + images/）")
             return@registerForActivityResult
         }
-        confirmPackImport("导入 UiPack ZIP", incoming) {
+        confirmPackImport("导入 UiPack ZIP", incoming) { applyWallpapers ->
             UiControlRuntime.backupPack(this)
             val ok = UiPackZip.importUri(this, uri)
             if (ok) {
                 pack = UiControlRuntime.loadPack(this)
                 rebuild()
-                toast("已导入 UiPack ZIP")
+                if (applyWallpapers) {
+                    val applied = UiThemeWallpapers.apply(this, pack)
+                    toast(if (applied.isEmpty()) "已导入 UiPack ZIP（壁纸未找到可应用文件）" else "已导入 UiPack ZIP，并应用壁纸：${applied.joinToString("/")}")
+                } else toast("已导入 UiPack ZIP")
             } else toast("ZIP 包读取失败（需要 manifest.json + images/）")
         }
     }
@@ -115,12 +118,15 @@ class UiEditorActivity : AppCompatActivity() {
                 toast("JSON 格式不对")
                 return@registerForActivityResult
             }
-            confirmPackImport("导入 pack.json", incoming) {
+            confirmPackImport("导入 pack.json", incoming) { applyWallpapers ->
                 UiControlRuntime.backupPack(this)
                 if (UiControlRuntime.importPackJson(this, raw)) {
                     pack = UiControlRuntime.loadPack(this)
                     rebuild()
-                    toast("已导入 pack.json")
+                    if (applyWallpapers) {
+                        val applied = UiThemeWallpapers.apply(this, pack)
+                        toast(if (applied.isEmpty()) "已导入 pack.json（壁纸未找到可应用文件）" else "已导入 pack.json，并应用壁纸：${applied.joinToString("/")}")
+                    } else toast("已导入 pack.json")
                 } else toast("JSON 格式不对")
             }
         } catch (t: Throwable) {
@@ -128,7 +134,7 @@ class UiEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun confirmPackImport(title: String, incoming: UiPack, onApply: () -> Unit) {
+    private fun confirmPackImport(title: String, incoming: UiPack, onApply: (Boolean) -> Unit) {
         val old = UiControlRuntime.loadPack(this)
         val oldOv = old.overrides
         val newOv = incoming.overrides
@@ -140,11 +146,28 @@ class UiEditorActivity : AppCompatActivity() {
         val pagesChanged = (old.pages.keys + incoming.pages.keys).distinct().count { key ->
             old.pages[key]?.toJson()?.toString() != incoming.pages[key]?.toJson()?.toString()
         }
-        val summary = "控件覆盖：新增 $added / 改动 $changed / 清除 $removed\n页面结构：$pagesChanged 页有变化"
+        val wallpaperCount = incoming.wallpapers.size
+        val summary = "控件覆盖：新增 $added / 改动 $changed / 清除 $removed\n页面结构：$pagesChanged 页有变化" +
+            if (wallpaperCount > 0) "\n壁纸数据：$wallpaperCount 张" else ""
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
+        }
+        box.addView(TextView(this).apply {
+            text = summary + "\n\n应用前会备份当前状态，可撤销上一步。"
+            textSize = 13f
+            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
+        })
+        val wallpaperBox = if (wallpaperCount > 0) android.widget.CheckBox(this).apply {
+            text = "同时导入/应用包内壁纸（$wallpaperCount 张）"
+            isChecked = true
+            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
+        } else null
+        wallpaperBox?.let { box.addView(it) }
         AlertDialog.Builder(this)
             .setTitle("导入预览 · $title")
-            .setMessage(summary + "\n\n应用前会备份当前状态，可撤销上一步。")
-            .setPositiveButton("应用") { _, _ -> onApply() }
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("应用") { _, _ -> onApply(wallpaperBox?.isChecked == true) }
             .setNegativeButton("取消", null)
             .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiEditorActivity, it) }
     }

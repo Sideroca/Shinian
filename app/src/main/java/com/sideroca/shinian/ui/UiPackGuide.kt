@@ -85,6 +85,7 @@ object UiPackGuide {
         sb.appendLine("五、图片/模板")
         sb.appendLine("- A 模板图：短码条在上方，透明内容区放图；导入只切内容区，不裁剪、不强制形状；空白格跳过")
         sb.appendLine("- B 包：zip 内 manifest.json + images/ 下图片；图片字段用相对路径 images/xxx.png")
+        sb.appendLine("- 壁纸数据：pack.json 可带 wallpapers:{home:..., settings:..., panel:...}；ZIP 内放 wallpapers/ 下图片；导入预览会询问是否同时应用壁纸（home=首页所有页面壁纸，settings=设置页壁纸，panel=底部操作面板壁纸）。")
         sb.appendLine("- 任意透明 PNG 都可以当按钮，不会自动套取景框")
         sb.appendLine()
         sb.appendLine("六、当前页面的控件（controlId · 短码 · 名称 · 类型）")
