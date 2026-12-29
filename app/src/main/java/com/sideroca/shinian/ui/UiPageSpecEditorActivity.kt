@@ -210,7 +210,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         for (n in list) {
             when (n) {
                 is UiNode.Section -> tabs.add(UiTabSpec(id = n.id.ifBlank { n.title }, label = n.title.ifBlank { "标签" }, children = n.children))
-                else -> tabs.add(UiTabSpec(id = "tab_${tabs.size}", label = n.id.ifBlank { "标签 ${tabs.size}" }, children = listOf(n)))
+                else -> tabs.add(UiTabSpec(id = "tab_${tabs.size}", label = "标签 ${tabs.size}", children = listOf(n)))
             }
         }
         spec = spec.copy(root = UiNode.Tabs(id = "look.tabs", tabs = tabs))

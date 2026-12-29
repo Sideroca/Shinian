@@ -38,6 +38,7 @@ object UiPageValidator {
                 is UiNode.ControlRef -> if (n.controlId.isBlank()) out.add(UiPageIssue("error", path, "ControlRef 缺少 controlId"))
                 is UiNode.NativeSlot -> if (n.slotId.isBlank()) out.add(UiPageIssue("error", path, "NativeSlot 缺少 slotId"))
                 is UiNode.Tabs -> if (n.tabs.isEmpty()) out.add(UiPageIssue("warning", path, "Tabs 没有标签页"))
+                else -> {}
             }
             when (n) {
                 is UiNode.Column -> n.children.forEachIndexed { i, c -> walk(c, "$path.children[$i]") }
