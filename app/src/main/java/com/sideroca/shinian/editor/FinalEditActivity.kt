@@ -32,6 +32,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.Toast
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.HorizontalScrollView
@@ -62,6 +63,7 @@ import com.sideroca.shinian.core.data.LegacyRichTextMigration
 import com.sideroca.shinian.core.edit.TextCleanupMode
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
@@ -828,6 +830,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 panelController?.refresh()
                 refreshSelectionBar()
             }
+            onLongPressSelectionFinished = {
+                try { showCharSpacingCard() } catch (_: Throwable) {}
+            }
             onMediaTap = { id, _ -> showMediaFullscreen(id) }
             onVideoSoundTap = { id ->
                 val audible = videoLayer?.isAudible(id) == true
@@ -917,9 +922,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             setPadding(dp(8f), dp(2f), dp(8f), 0)
             setBackgroundColor(themeCard)
         }
+        val spacingChip = EditorUiKit.chip(this, "字距") { showCharSpacingCard() }
+        selExtra.addView(spacingChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val linkChip = EditorUiKit.chip(this, "打开链接", selected = true) { openSelectedLink() }
         val searchChip = EditorUiKit.chip(this, "搜索") { searchSelectedText() }
-        selExtra.addView(linkChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        selExtra.addView(linkChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         selExtra.addView(searchChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         linkChip.visibility = View.GONE
         searchChip.visibility = View.GONE
@@ -2406,6 +2413,55 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
         videoLayer?.onPause()
         MediaFullscreenDialog.show(this, media) { videoLayer?.onResume() }
+    }
+
+    /** 长按选字后召唤的“字符间距”卡片：批量作用于当前选区里的每个字。 */
+    private fun showCharSpacingCard() {
+        val s = editor.currentSession() ?: return
+        val ranges = s.selectedTextRanges()
+        if (ranges.isEmpty()) return
+        val base = s.styleAtSelectionStart().glyphAdjust ?: GlyphAdjust()
+        var before = Math.round(base.spaceBeforeEm * 100f).toInt().coerceIn(-100, 100)
+        var after = Math.round(base.spaceAfterEm * 100f).toInt().coerceIn(-100, 100)
+        var offsetX = Math.round(base.offsetXEm * 100f).toInt().coerceIn(-100, 100)
+        var offsetY = Math.round(base.offsetYEm * 100f).toInt().coerceIn(-100, 100)
+        val count = ranges.sumOf { (it.end - it.start).coerceAtLeast(0) }
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "字符间距"))
+        box.addView(EditorUiKit.hint(this, "批量作用于当前选中的 $count 个字：左/右间距改变字间空隙（会影响换行）；左右/上下偏移只改绘制位置，不撑行高。"))
+        box.addView(EditorUiKit.sliderRow(this, "左间距（字前）", -100, 100, before, { String.format("%.2f em", it / 100f) }) { before = it })
+        box.addView(EditorUiKit.sliderRow(this, "右间距（字后）", -100, 100, after, { String.format("%.2f em", it / 100f) }) { after = it })
+        box.addView(EditorUiKit.sliderRow(this, "左右偏移", -100, 100, offsetX, { String.format("%.2f em", it / 100f) }) { offsetX = it })
+        box.addView(EditorUiKit.sliderRow(this, "上下偏移", -100, 100, offsetY, { String.format("%.2f em", it / 100f) }) { offsetY = it })
+        var popup: android.widget.PopupWindow? = null
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, EditorUiKit.dp(this@FinalEditActivity, 10f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(this, "取消") { popup?.dismiss() })
+        row.addView(EditorUiKit.chip(this, "恢复默认") {
+            if (s.applyGlyphAdjust(null)) {
+                editor.notifyDocumentMutated()
+                Toast.makeText(this, "已恢复选区字符间距", Toast.LENGTH_SHORT).show()
+            }
+            popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
+        row.addView(EditorUiKit.chip(this, "应用", selected = true) {
+            val adj = GlyphAdjust(
+                spaceBeforeEm = before / 100f,
+                spaceAfterEm = after / 100f,
+                offsetXEm = offsetX / 100f,
+                offsetYEm = offsetY / 100f
+            ).normalized()
+            if (s.applyGlyphAdjust(adj)) {
+                editor.notifyDocumentMutated()
+                Toast.makeText(this, "已应用到选中的 $count 个字", Toast.LENGTH_SHORT).show()
+            }
+            popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
+        box.addView(row)
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
     }
 
     private fun showMediaCard(blockId: BlockId) {

@@ -13,6 +13,7 @@ import com.sideroca.shinian.core.layout.TextRegions
 import com.sideroca.shinian.core.layout.MediaRect
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.ContentBlock
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaPlacement
@@ -433,6 +434,10 @@ class EditorSession(
         article = article.copy(blocks = newBlocks)
         return true
     }
+
+    /** 对当前选区批量设置字符/标点的字形微调（每个字都套同一份；null=清除）。进撤销。 */
+    fun applyGlyphAdjust(adjust: GlyphAdjust?): Boolean =
+        applyTextStyle { it.copy(glyphAdjust = adjust?.normalized()) }
 
     /** 有选区就改选区样式；无选区则把当前光标处样式改好后暂存为下一次输入的“待用样式快照”。 */
     fun applyOrStoreStyle(transform: (TextStyle) -> TextStyle): Boolean {

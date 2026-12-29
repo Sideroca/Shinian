@@ -163,20 +163,28 @@ internal object StreamLayoutEngine {
                     val end = min(off + cpChars, frag.end)
                     if (end <= off) break
                     val st = styleAt(block, off)
-                    val m = measurer.measure(cp, cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f), st)
-                    if (glyphs.isNotEmpty() && x + m.width > region.x1 + 0.01f) break
+                    val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
+                    val m = measurer.measure(cp, fs, st)
+                    val ga = st.glyphAdjust
+                    val before = (ga?.spaceBeforeEm ?: 0f) * fs
+                    val after = (ga?.spaceAfterEm ?: 0f) * fs
+                    val dx = (ga?.offsetXEm ?: 0f) * fs
+                    val dy = (ga?.offsetYEm ?: 0f) * fs
+                    val adv = (before + m.width + after).coerceAtLeast(1f)
+                    if (glyphs.isNotEmpty() && x + adv > region.x1 + 0.01f) break
                     glyphs.add(
                         GlyphBox(
                             blockId = block.id,
                             from = off,
                             to = end,
-                            x = x,
+                            x = x + before + dx,
                             width = m.width,
                             ascent = m.ascent,
-                            descent = m.descent
+                            descent = m.descent,
+                            baselineShiftY = dy
                         )
                     )
-                    x += m.width
+                    x += adv
                     off = end
                     ascent = min(ascent, m.ascent)
                     descent = max(descent, m.descent)
@@ -187,8 +195,18 @@ internal object StreamLayoutEngine {
                     val cp = Character.codePointAt(block.text, off)
                     val end = min(off + Character.charCount(cp), frag.end)
                     val st = styleAt(block, off)
-                    val m = measurer.measure(cp, cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f), st)
-                    glyphs.add(GlyphBox(block.id, off, end, x, m.width, m.ascent, m.descent))
+                    val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
+                    val m = measurer.measure(cp, fs, st)
+                    val ga = st.glyphAdjust
+                    val before = (ga?.spaceBeforeEm ?: 0f) * fs
+                    val dx = (ga?.offsetXEm ?: 0f) * fs
+                    val dy = (ga?.offsetYEm ?: 0f) * fs
+                    glyphs.add(
+                        GlyphBox(
+                            block.id, off, end, x + before + dx, m.width, m.ascent, m.descent,
+                            baselineShiftY = dy
+                        )
+                    )
                     off = end
                     ascent = m.ascent
                     descent = m.descent

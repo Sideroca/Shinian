@@ -42,7 +42,9 @@ data class GlyphBox(
     val width: Float,
     val ascent: Float,
     val descent: Float,
-    val inlineObjectId: BlockId? = null
+    val inlineObjectId: BlockId? = null,
+    /** 字形上下偏移（px），只影响绘制与命中盒，不撑行高/不改换行。 */
+    val baselineShiftY: Float = 0f
 )
 
 /** 一个视觉行。它引用原文块和字符范围，不复制文字。 */
@@ -275,6 +277,28 @@ class PageLayoutResult(
             }
         }
         if (streams.isEmpty()) return PageHit.None
+
+        // 有上下偏移的字形可能越出本行 y 区间：先按视觉盒命中它们，再走普通行命中。
+        for (st in streams) for (line in st.lines) {
+            for (g in line.glyphs) {
+                if (g.inlineObjectId != null || kotlin.math.abs(g.baselineShiftY) < 0.01f) continue
+                val top = line.baseline + g.ascent + g.baselineShiftY
+                val bottom = line.baseline + g.descent + g.baselineShiftY
+                if (x >= g.x - 0.01f && x <= g.x + g.width + 0.01f && y >= top - 0.01f && y <= bottom + 0.01f) {
+                    val up = x < g.x + g.width / 2f
+                    return PageHit.Caret(
+                        CaretPosition(
+                            pageIndex = pageIndex,
+                            streamId = st.streamId,
+                            blockId = line.blockId,
+                            offsetInBlock = if (up) g.from else g.to,
+                            affinity = if (up) CaretAffinity.UPSTREAM else CaretAffinity.DOWNSTREAM,
+                            rowHint = line.rowIndex
+                        )
+                    )
+                }
+            }
+        }
 
         // 先确定点击所在/最近的文字区域（同一区域可能临时栈式排列多条流，也可能有一条流跨多个区域续排）。
         // 区域集合以 streams 各自认领的 region 为准（含 home 恢复区）；续排出来的区域由合成空流认领，
