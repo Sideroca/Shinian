@@ -293,7 +293,7 @@ class LookActivity : AppCompatActivity() {
         body.addView(entry("配色主题 · 64 套", R.attr.cAccent) {
             startActivity(Intent(this, ThemeActivity::class.java))
         })
-        body.addView(entry("主题混搭 · 色槽覆盖 / 按钮图片", R.attr.cAccent) {
+        body.addView(entry("主题与 UI · 配色 / 各页面按钮 / 自定义", R.attr.cAccent) {
             startActivity(Intent(this, ThemeMixActivity::class.java))
         })
         body.addView(entry("文件夹按钮 · 形状 / 大小 / 颜色", R.attr.cInk) {
@@ -301,9 +301,6 @@ class LookActivity : AppCompatActivity() {
         })
         body.addView(entry("自定义外观 · 光标 / 音效 / 黑洞配色 / 卡片翻转", R.attr.cInk) {
             startActivity(Intent(this, CustomStyleActivity::class.java))
-        })
-        body.addView(entry("自定义主题", R.attr.cAccent) {
-            startActivity(Intent(this, com.sideroca.shinian.ui.UiCustomHomeActivity::class.java))
         })
         body.addView(fontEntry())
         body.addView(sizeEntry())

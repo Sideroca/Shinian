@@ -115,6 +115,9 @@ class UiEditorActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Settings.init(this)
         mode = intent.getStringExtra("mode") ?: "edit"
+        val initPage = intent.getStringExtra("page")
+        if (!initPage.isNullOrBlank()) currentPage = initPage
+        selectedId = intent.getStringExtra("controlId")
         pack = UiControlRuntime.loadPack(this)
 
         val scroll = ScrollView(this)
