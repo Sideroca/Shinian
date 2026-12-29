@@ -1,0 +1,123 @@
+package com.sideroca.shinian.ui
+
+import android.content.Context
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import com.sideroca.shinian.core.ui.UiActionRegistry
+import com.sideroca.shinian.core.ui.UiHitKind
+
+/**
+ * 2D 阶段的轻量命中旁路层：盖在页面根布局上，只拦截有 UiControlOverride 的控件。
+ * 没有命中时返回 false，让触摸照常落到原 Android View 树；命中时按 controlId 执行动作。
+ */
+class UiHitOverlay(
+    private val host: ViewGroup,
+    private val page: String,
+    private val actions: UiActionRegistry
+) : View(host.context) {
+    private var activeControlId: String? = null
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+
+    init {
+        isClickable = false
+        isFocusable = false
+        isLongClickable = false
+        setWillNotDraw(true)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val hit = findHit(event.rawX, event.rawY) ?: return false
+                activeControlId = hit
+                downRawX = event.rawX
+                downRawY = event.rawY
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (activeControlId == null) return false
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val id = activeControlId ?: return false
+                activeControlId = null
+                val dx = event.rawX - downRawX
+                val dy = event.rawY - downRawY
+                if (dx * dx + dy * dy <= (slop * 2f) * (slop * 2f)) {
+                    val reg = UiControlRuntime.registry(context, page)
+                    val actionId = reg.actionId(id) ?: ""
+                    if (actionId.isNotBlank() && actions.has(actionId)) {
+                        actions.execute(actionId)
+                    } else {
+                        findView(host, id)?.performClick()
+                    }
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                activeControlId = null
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun findHit(rawX: Float, rawY: Float): String? {
+        val reg = UiControlRuntime.registry(context, page)
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val candidates = reg.overrides.values.asSequence()
+            .filter { !it.removed && !it.hidden }
+            .sortedByDescending { it.zIndex }
+        for (ov in candidates) {
+            val view = findView(host, ov.controlId) ?: continue
+            if (view.visibility != View.VISIBLE) continue
+            val vl = IntArray(2)
+            view.getLocationOnScreen(vl)
+            val lx = rawX - vl[0]
+            val ly = rawY - vl[1]
+            val hit = if (ov.hit.width > 0f && ov.hit.height > 0f) {
+                ov.hit
+            } else {
+                // 没有单独命中区时默认沿用原控件矩形
+                ov.hit.copy(x = 0f, y = 0f, width = view.width.toFloat(), height = view.height.toFloat())
+            }
+            if (hit.enabled && hit.kind != UiHitKind.NONE && hit.contains(lx, ly)) return ov.controlId
+        }
+        return null
+    }
+
+    private fun findView(root: View, controlId: String): View? {
+        if (root !== this && UiControlTags.idOf(root) == controlId) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                // overlay 自己加在最后，不能递归回自身
+                val child = root.getChildAt(i)
+                if (child === this) continue
+                findView(child, controlId)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    companion object {
+        fun install(root: ViewGroup, page: String, actions: UiActionRegistry): UiHitOverlay {
+            val existing = (0 until root.childCount)
+                .map { root.getChildAt(it) }
+                .firstOrNull { it is UiHitOverlay } as? UiHitOverlay
+            if (existing != null) {
+                root.removeView(existing)
+            }
+            val overlay = UiHitOverlay(root, page, actions)
+            root.addView(overlay, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            return overlay
+        }
+    }
+}

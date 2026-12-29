@@ -7,6 +7,8 @@ import android.os.Bundle
 import com.sideroca.shinian.editor.audio.AmbientAudioController
 import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.UiControlTags
+import com.sideroca.shinian.ui.UiHitOverlay
+import com.sideroca.shinian.core.ui.UiActionRegistry
 import com.sideroca.shinian.editor.audio.AmbientConfig
 import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import android.view.Gravity
@@ -313,6 +315,8 @@ class MainActivity : AppCompatActivity() {
     // ===== 首页内搜索模式 =====
     private var searchMode = false
     private var searchImeWasOpen = false
+    /** UI 自由化首页试点：动作表（命中层/将来 UI 编辑器/AI 共用） */
+    private val uiActions = UiActionRegistry()
     private val sHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var sPending: Runnable? = null
 
@@ -453,6 +457,8 @@ class MainActivity : AppCompatActivity() {
         UiControlTags.tag(findViewById(R.id.fabAdd), "home.new_folder")
         UiControlTags.tag(findViewById(R.id.fabAdd2), "home.new_search_folder")
         UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE)
+        setupHomeUiActions()
+        UiHitOverlay.install(findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE, uiActions)
 
         val box = findViewById<FrameLayout>(R.id.rowsBox)
 
@@ -4269,6 +4275,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ===== 首页内搜索（不切页）=====
+    private fun setupHomeUiActions() {
+        uiActions.register("home.search") { enterSearch(); true }
+        uiActions.register("home.appearance") {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastAppearTap >= 600L) {
+                lastAppearTap = now
+                startActivity(Intent(this, LookActivity::class.java).putExtra("pageId", curPage))
+            }
+            true
+        }
+        uiActions.register("home.tidy") { tidyUp(TidyMode.CLASSIC); true }
+        uiActions.register("home.newFolder") { askNewFolder(); true }
+    }
+
     private fun enterSearch() {
         searchMode = true
         searchImeWasOpen = false
