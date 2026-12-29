@@ -276,3 +276,38 @@ hit           enabled / kind / x,y,width,height / rotationDeg / points
 - 不一开始就做完整 3D 房间/传送门/∞ 盒子；先拿 5 个控件和一间“卡片房间”小样验证；
 - 不在 UI 数据层写死屏幕像素、不把图片取景框当按钮形状；
 - 不做任意代码执行沙箱（先靠 UiPack 数据/参数）。
+
+## 14. 阶段 A → 阶段 B 抗返工原则（2026-12-30）
+
+> 担心的是“阶段 A 为了设置页临时做一套，阶段 B 发现表达不了首页/笔记/3D，只能推翻重来”。为防止这个：阶段 A 必须是终局运行时的**缩小纵向切片**，不是临时专用系统。
+
+1. **PageSpec 不是设置页专用结构**
+   - 同一套 `UiPageSpec / UiNode` 必须同时能表达：
+     - 设置页（列表 + 分组 + 折叠 + 滑条 + 搜索）
+     - 笔记底部操作面板（固定 5 列工具网格 + 抽屉）
+     - 首页卡片区（动态列表/重复模板 `Repeat`）
+     - 弹窗卡片（内容 + 按钮）
+   - 验收：在写设置页渲染器前，先写这四种形态的纯 JVM PageSpec JSON/测试；任何只能用“设置项专用字段”表达的情况，先改通用节点。
+2. **节点只描述语义，不绑定 Android View**
+   - 节点用 `Row/Column/Grid/Stack/Free/Tabs/Accordion/Card/Repeat/ContentSlot/ControlRef/ActionRef/SurfaceRef` 等；
+   - 不出现 `EditText/TextView/AlertDialog` 这种 Android 类名，也不把 `LayoutParams` 存进持久化数据；
+   - Android 2D 渲染器是 `UiRenderBackend` 的一个实现；以后 3D 后端/桌面复用同一份 PageSpec 与命中/动作数据。
+3. **必须一开始就有的通用能力**
+   - `Repeat` + 数据绑定：首页卡片/文件夹/搜索结果/列表项不能写死；
+   - `Condition` + 状态：撤销按钮可用态、当前选中 tab、隐藏/显示；
+   - `ContentSlot`：首页画布、笔记编辑器、视频层等复杂原生内容作为“插槽”嵌入，不需要 PageSpec 重写编辑器；
+   - `ActionRef/ActionState`：控件只引用 actionId，拆掉/重排/换页面仍能执行；
+   - `Visual/HitRegion` 分离、Surface（壁纸/底色）、层级 zIndex、锚点/相对坐标；
+   - 版本号、未知节点安全忽略、导入前预览/校验、撤销、按页/全部恢复默认。
+4. **坐标与渲染预留在同一模型里**
+   - PageSpec/控件位置用页面本地坐标与相对约束保存，不存屏幕像素；2D 渲染时走 viewport 变换，未来 3D 走相机投影，触摸走同一逆变换；
+   - 现在不实现 3D，但字段和接口不能被 2D 写死（例如不要把“按钮只能贴在 Activity 根布局”写进模型）。
+5. **迁移路线：先设置页，但复用面必须向未来**
+   - `LookActivity` 是第一个 PageSpec 页面；
+   - 设置页里出现的组件（Section/Accordion/Tabs/Button/Switch/Slider/Search/ColorRow）做成通用 `UiComponent`，后面首页/笔记面板/弹窗直接复用；
+   - 旧页面继续原样运行，PageSpec 页面作为宿主内的一个容器接入，不做“全 App 一次性换掉”。
+6. **判定是否“白做”的关卡**
+   - 关卡 1：同一 PageSpec 模型能描述设置页、笔记面板、首页卡片、弹窗四类形态（纯 JVM 测试）；
+   - 关卡 2：`UiRenderBackend` 有 2D 实现 + 一个 3D 场景节点映射桩测试，证明同一份 PageSpec 可交给不同后端；
+   - 关卡 3：设置页迁移后，新增一个首页卡片/笔记面板的 PageSpec 仅新增数据，不新增专用节点类型；
+   - 任一关卡过不了，就先改 PageSpec/组件接口，再继续迁移页面。这样阶段 A 的投入会成为阶段 B 的底座，而不是阶段 B 要删掉的临时代码。
