@@ -1304,8 +1304,16 @@ class ShinianEditorView @JvmOverloads constructor(
                     when (hit) {
                         is PageHit.Caret -> {
                             clearComposition()
-                            requestFocus()
-                            post { try { restartInput(); showKeyboard() } catch (_: Throwable) {} }
+                            val wasFocused = isFocused
+                            if (!wasFocused) requestFocus()
+                            // 不在每次点击时强制 restartInput：它会重置输入连接，紧接 showSoftInput 时
+                            // 在部分 ROM 上会被丢掉，表现就是点两三次才弹键盘。
+                            post {
+                                try {
+                                    if (inputConnection == null) restartInput()
+                                    showKeyboard()
+                                } catch (_: Throwable) {}
+                            }
                             val pos = hit.position
                             val bid = pos.blockId
                             val obj = if (bid != null) {
@@ -1408,7 +1416,15 @@ class ShinianEditorView @JvmOverloads constructor(
     private fun showKeyboard() {
         try {
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+            val shown = imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+            if (!shown) {
+                // 首次请求偶尔发生在窗口/焦点尚未稳定时；补一次延迟请求，不 toggle 以免反把键盘收起
+                postDelayed({
+                    try {
+                        if (isFocused) imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                    } catch (_: Throwable) {}
+                }, 70L)
+            }
         } catch (_: Throwable) {
         }
     }

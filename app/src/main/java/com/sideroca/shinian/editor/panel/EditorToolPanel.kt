@@ -678,6 +678,10 @@ class EditorToolPanel @JvmOverloads constructor(
     fun setInputActive(active: Boolean) {
         if (inputActive == active) return
         inputActive = active
+        if (!active) {
+            // 面板隐藏时抽屉必须同步收起：否则下一次点空白会被“关闭抽屉”吞掉一次点击
+            try { closeDrawer(true) } catch (_: Throwable) {}
+        }
         alpha = 1f
         visibility = if (active) View.VISIBLE else View.GONE
     }

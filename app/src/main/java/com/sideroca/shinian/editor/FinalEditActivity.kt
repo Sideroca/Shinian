@@ -858,7 +858,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 val pv = panelView
                 if (pv != null && pv.isDrawerOpen) {
                     pv.setDrawerOpen(false)
-                    true
+                    // 面板本身没显示时（键盘已收）只是把残留抽屉状态收掉，不吞这次点空白
+                    pv.visibility == View.VISIBLE
                 } else false
             }
         }
