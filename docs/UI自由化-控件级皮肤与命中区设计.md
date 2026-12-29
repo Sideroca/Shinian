@@ -1,0 +1,204 @@
+# 拾念 · UI 自由化设计（控件级皮肤 / 自由命中区 / 批量 UiPack）
+
+> 状态：设计稿（B59 之后），先定模型与路线，再分批写实现；不要求重新打包即可完成“换皮/改布局/改判定区/拆控件/加控件”等运行时修改。
+> 目标关键词：**Free world、橡皮泥、视觉与判定不等对映射、任意形状、无取景框、批量修改、AI 可写参数、少做必被删除的东西**。
+
+## 1. 目标与边界
+
+### 1.1 要做的
+- 任意按钮/控件可以按稳定 `controlId` 单独改：
+  - 图片皮肤（任意透明 PNG/WebP/GIF，不裁剪、不强制套框）；
+  - 颜色、透明度、缩放、旋转、偏移、层叠顺序；
+  - 按下/选中/禁用等状态图；
+  - **独立于外观的真实判定区**（可见 8dp，可点 120dp；也可反过来）；
+  - 移除/隐藏/重新绑定动作（从动作库重新摆一个控件）；
+  - 自由位置与尺寸（与现有 `UiEdit` 能力合并）。
+- 100 个按钮可以有 100 种形状、颜色、风格、位置、命中区。
+- 批量修改：模板图 / ZIP+manifest / AI 生成主题包，三种入口汇合到同一个 `UiPack`。
+- 运行时完成上述修改不重打包 APK；AI 助手可通过本地 UI API/工具写参数。
+
+### 1.2 不做的（或后置）
+- 不在运行时执行任意 Kotlin/Java 代码（APK 签名、安全与稳定性不允许）；新增“功能逻辑/新动作”仍需新版本。
+- 不做自动抠图/自动识别人手任意画风的按钮（可后续做可选辅助）；主路线靠模板/清单/规则标签。
+- 不一次性删掉旧 UI/旧 `UiEdit`；用旁路层增量接入，旧代码按页面逐步迁移；不继续在即将删除的结构上加新功能。
+- 不把屏幕像素写进持久化数据：配置用控件相对/本地坐标与稳定 ID。
+
+## 2. 现状盘点（B59）
+
+| 模块 | 现有能力 | 缺口 |
+|---|---|---|
+| `editor/ui/SkinStore.kt` | 语义色槽覆盖、组件皮肤数据 `ComponentSkin(normalImage/pressedImage/selectedImage/tintColor/pressEffect)`，JSON 存 `shinian_skin_overrides` | 没有命中区/位置/缩放/旋转/fit 模式；`tintColor` 只存不改色；没有全 App 注册表；`shinian_skin_overrides` 只是单文件 JSON，和 "UiPack" 的关系和资源管理还没统一 |
+| `ThemeMixActivity` | 只覆盖 `editor.tool.*` 底部 28 个工具按钮；只能传 `normalImage` | 不是所有按钮；未接按下/选中/禁用；图片当 `BitmapDrawable` 背景铺满矩形会拉伸/变形；没有批量导入 |
+| `UiEdit.kt` / `UiEditHost.kt` / `ScopeEditSession.kt` | 按视图 id 或 `ui_edit_key` 做 `translationX/Y`、scale、rotation、alpha、文字、文字颜色、隐藏等；有自定义模式悬浮球与 JSON 导出 | 靠路径/局部 key，不稳定；无命中区；无控件注册表；不是所有页面 `applyUiEdits`；没有“移除/重加控件/重绑动作” |
+| 新起步 `core/ui/UiControlModel.kt` | 纯 JVM 数据模型：`UiHitRegion`（RECT/OVAL/POLYGON/NONE，支持旋转/局部归一化点）、`UiVisualSpec`、`UiControlDescriptor`、`UiControlOverride`、`UiPack`、`UiControlHitTest` | 还没接 Android View、注册表存储、渲染层、导入器、编辑器 |
+
+结论：基础数据格式够用，但缺统一 `UiControlRegistry` 与旁路命中/渲染层；不需要把现有 Activity/排版/媒体推倒重来。
+
+## 3. 核心数据模型
+
+### 3.1 ControlDescriptor（全局登记，随版本发布）
+```text
+controlId     稳定唯一，如 home.search / editor.tool.bold / note.top.undo
+displayName   中文名，给用户与 AI 看，如 “搜索”“加粗”“撤销”
+shortCode     批量图短码，如 A01 / B12（推荐 字母+两位数字；纯 1–0 只有 10 个不够 100 个按钮）
+page          所属页面/容器，如 home / note / panel
+actionId      默认绑定的动作，如 home.enterSearch
+defaultVisual 默认外观
+defaultHit    默认命中区
+removable     是否允许用户移除/隐藏
+```
+- 控件创建时用统一工厂/`tag` 写入 `controlId`；旧页面逐步补 tag。
+- 动作（action）与控件解耦：可换外观、换位置、换动作、拆掉再放回来。
+
+### 3.2 ControlOverride（用户覆盖，存 UiPack/用户配置）
+```text
+controlId
+removed       拆掉：不绘制、不命中、不占布局（可在编辑模式显示幽灵轮廓）
+hidden        仅隐藏
+actionId?     改绑动作
+zIndex        层叠顺序
+visual        图片/状态/alpha/scale/rotate/offset/tint/fit/effectJson/visible
+hit           enabled / kind / x,y,width,height / rotationDeg / points
+```
+- **拆除**不是删除代码，而是覆盖里的 `removed=true` + 命中禁用；恢复即删除覆盖。
+- 极端需求（视觉 1px）也能由 `scale/visual` 支持，但建议 `removed` 作为语义，不会误触。
+
+### 3.3 Visual 与 Hit 分离（不等对映射）
+- `UiVisualSpec`：任意原图 + `FIT_CENTER/STRETCH/TILE/NINE_PATCH`，不裁剪；
+- `UiHitRegion`：中心/宽高/旋转/形状（矩形/椭圆/多边形/无）；以后可扩透明遮罩 alpha 阈值；
+- 例：小星星图标 + 120×120 命中区；大背景图只有小圈能点；
+- 命中算法在 `UiControlHitTest.pick`：过滤 removed/hidden/disabled，按 `zIndex` 高到低+登记顺序，返回第一个 `contains(x,y)` 的控件。
+
+### 3.4 UiPack（运行时批量包）
+```json
+{
+  "formatVersion": 1,
+  "name": "梵高主题",
+  "baseThemeId": "van-gogh",
+  "overrides": {
+    "A01": {
+      "controlId": "home.search",
+      "visual": { "normalImage": "images/A01.png", "fit": "FIT_CENTER", "effectJson": "{\"glow\":2}" },
+      "hit": { "kind": "RECT", "x": 0, "y": 0, "width": 120, "height": 60, "rotationDeg": 0, "enabled": true }
+    }
+  }
+}
+```
+- 图片资产建议放同一目录/ZIP；路径相对包根；原图保存不裁剪；
+- 可导出/导入/备份/多套并存选择；`effectJson` 是**声明式特效参数**（描边/发光/阴影/动画参数等由渲染层解释），不是任意代码。
+
+## 4. 渲染与命中架构：旁路层，不做全面重构
+
+### 4.1 为什么不用全量重写
+- 现有 Activity 大量 Kotlin 手写控件；全改成声明式工厂工程量大、易伤现有功能。
+- 采用**旁路叠加**：
+  1. `UiControlRegistry`（core/ui 数据 + SharedPreferences/SQLite）；
+  2. `UiHitRouter`：Activity 根布局/装饰视图 `dispatchTouchEvent` 先看 `UiControlHitTest`（只对存在 override 的控件启用；默认没有 override 时完全走原路径）；
+  3. 命中到自定义区 → 直接把触摸转成对应 `controlId` 的动作（调用与人类按钮相同的动作层，不模拟点击屏幕坐标）；
+  4. 未命中 → 交给原 Android View 树；为了不让原按钮抢触摸，被 `removed`/有自定义命中覆盖的原 View 设置 `visibility`/transparent overlay 或命中转交；
+  5. 页面里被 `removed` 的 View 在 addView 时跳过（工厂 apply 时直接 GONE/不添加）；如果能统一到控件工厂，更干净。
+- 只为有 override 的控件增加少量包一层 `ControlBox`/tag；旧页面不重写。
+
+### 4.2 触摸优先级与边界
+- 编辑模式中显示命中区半透明轮廓；正常使用不显示。
+- 自定义命中区优先于普通 View 命中；但滚动/翻页/系统手势（返回/边栏）在路由最外层先处理；文本框/输入法区域不拦截，除非用户显式覆盖该控件。
+- 多控件重叠：`zIndex` 高优先；再按登记顺序；可命中区大于视觉区。
+- 页面切换/横竖屏/滚动后：命中坐标要随控件父容器变换实时更新（用 `getLocationOnScreen`/matrix 逆变换）。
+- 无障碍/可点击性：默认不小于建议触控尺寸；用户极端缩到 1px 时允许但不保证好点；提示可恢复。
+
+### 4.3 渲染层
+- `ControlSkinRenderer`：
+  - 原图解码缓存、状态切换 normal/pressed/selected/disabled；
+  - `FIT_CENTER`（默认，保留原始形状/透明）、`STRETCH`、`TILE`、`NINE_PATCH`；
+  - drawable 绘制到控件 bounds 时考虑 scale/rotation/offset/alpha/tint；
+  - `effectJson` 由统一特效层（阴影/发光/描边/按压动画参数）解释；
+  - 不裁剪图片、不强制圆角，任意不规则形由透明 PNG 自己决定。
+- 目前 `ThemeMixActivity` 的 `BitmapDrawable` 拉伸背景会被替换成这个渲染器；`SkinStore` 扩展或包装为 `ControlSkinStore`，保留旧数据读取兼容。
+
+## 5. 三种批量入口 → 同一个 UiPack
+
+### 路线 A：App 导出模板图（用户友好，推荐）
+1. `GET /ui/controls` / 编辑器导出模板：按页面生成网格图（每格 `A01`+名称+占位），或按单页导出；
+2. 用户/ChatGPT 在外部画图软件往格子里贴任意透明图；
+3. 导回：App 按自己生成的格子坐标切片（不需要 OCR），生成 `UiPack(overrides)`；
+4. 适合 100+ 按钮，100 种风格；每格图片原样保留，不用取景框。
+
+### 路线 B：ZIP / manifest / 文件名（最精确）
+- 用户/AI 直接交 `ui_pack.zip`：`manifest.json` + `images/`；
+- 或文件命名 `home.search.png`、`editor.tool.bold.png`；
+- App 按 `controlId` 精确匹配；无识别错误；可同时包含 layout/hit/action/zIndex。
+
+### 路线 C：AI / 智能识别（可选+确认）
+- 把 `UiControlDescriptor` 清单（id、名字、shortCode `A01..`）给 AI；AI 生成：
+  - 每个控件的透明 PNG；或
+  - 一张带 `A01` 标签的总图 + 同结构 `manifest.json`；
+- App 优先读 `manifest.json` 直接应用，不需要“看图猜”；图只是预览/人看；
+- 若只有一张带标签的大图：识别规则**公开**（高对比印刷体短码/网格/QR）；识别后必须预览确认，不直接生效；
+- 纯数字 `1–0` 单张只够 10 个，需要多张/多页；推荐用 `字母+两位数字`（A01–Z99）或稳定名字；
+- 以后可选 OCR/现有视觉 AI 兜底，但不是唯一协议。
+
+> ChatGPT 手写参数：直接让它输出 `UiPack` JSON + 图片（或颜色/布局/effectJson）；App 的导入器执行。它适合写“数据”，不需要写 APK 代码。
+
+## 6. 自由 UI 编辑器交互（用户看到的）
+
+进入方式：沿用自定义模式悬浮球/设置入口；进入编辑模式后：
+- 点击控件 → 选中框（外观） + 命中框（虚线/不同颜色）；
+- 面板选项：
+  - 外观：换图（选文件，不裁剪）、选择 fit 模式、颜色/透明、缩放/旋转/位置（精确数值+拖动）、状态图、特效参数 JSON；
+  - 命中：形状（矩形/椭圆/多边形/无）、独立尺寸/中心/旋转、显示/隐藏、从外观复制；
+  - 动作：保持/改绑/清空；
+  - 拆掉：`removed=true`（编辑模式可显示幽灵轮廓）；从动作库重新添加；
+  - 层级：zIndex；锁定；重置；
+- 导入/导出：模板图、UiPack ZIP/manifest、备份 JSON；
+- 撤销/重做、预览、退出；不重打包。
+
+## 7. 运行时 / AI 接口与“是否需要重新打包”
+
+### 7.1 不需打包
+- 换皮、改颜色/形状/图片、改视觉与命中区几何、拆/隐藏/重放控件、改位置层级、换动作绑定（已存在动作）、导入 UiPack/主题包/参数 JSON；
+- AI 助手通过本地 API/工具写这些配置。
+
+### 7.2 需要打包
+- 新增一个不存在的功能动作、改排版/媒体核心/输入法/解码器等程序逻辑；
+- 需要任意可执行脚本时，要另设沙箱解释器（Lua/JS/WebView 或自研声明式引擎），这属于后续可选分支，不在第一版承诺。
+
+### 7.3 建议 AI 工具/API 草案
+- `GET /ui/controls`：返回控件清单（id/name/shortCode/page/default geometry）
+- `POST /ui/preview`：传 UiPack JSON，试排/返回预览信息
+- `POST /ui/apply`：应用并进撤销
+- `POST /ui/undo` / `GET /ui/state`
+- `POST /ui/export-template` / `POST /ui/import-pack`
+- 这些和 App 内 AI 聊天工具共用同一动作层，避免 AI 直接改 View。
+
+## 8. 工作量和阶段规划
+
+| 阶段 | 内容 | 工作量/风险 | 是否删旧代码 |
+|---|---|---|---|
+| P0 | `core/ui` 数据模型（已写骨架）+ 单元测试 | 小/低 | 不删 |
+| P1 | `UiControlRegistry` 存储 + 控件 `controlId` 登记约定 + `UiHitRouter` 旁路命中 + 一个页面试点（建议首页按钮/搜索/底栏） | 中/中 | 不删 |
+| P2 | `ControlSkinRenderer` 任意图按 fit 绘制、状态图、无裁剪；替换 ThemeMix 图片拉伸背景 | 中/中 | 暂不删旧，双读兼容 |
+| P3 | 自由编辑模式：视觉/命中分离调、拆控件/重加、层级、撤销、预览；纳入 UiEdit 能力 | 中/中 | 不删 |
+| P4 | UiPack 导入导出：模板图（A）+ ZIP/manifest（B）+ AI 输出包（C）；模板导出 | 中/低 | 不删 |
+| P5 | 全页面覆盖：首页/笔记/面板/设置/弹窗逐个登记；合并/替代旧 `ThemeMix`/`UiEdit` | 大但可逐页，低风险 | 完成后删旧重复层 |
+| P6 | AI UI API/工具、声明式 effectJson 扩展、可选遮罩命中/OCR/脚本沙箱 | 中大/可选 | 不删核心 |
+
+### 对现状的影响判断
+- **不需要整体重构核心**：`core/model`、`core/layout`、`core/edit`、媒体/书页/编辑器主链不动；我们只加 UI 层旁路。
+- **不需要删除很多东西**：旧 `ThemeMix`/`UiEdit`/`SkinStore` 先兼容共用，最后合流后再清理；现有手写 Activity 页面上有覆盖时才走新路由，否则保持原样。
+- 最大工作量在“逐页面登记控件 id + 处理每页特殊触摸/滚动/输入法边界”，而不是重写现有功能。
+- **避免做注定被删除的东西**：以后新增 UI 按钮都先登记 `controlId`，走统一工厂/Override 可读；不再往 `ThemeMixActivity` 的静态 28 项列表和 `UiEdit` 局部 key 路径里堆新功能。
+
+## 9. 关键风险与对策
+- 触摸冲突（滚动/输入法/手势返回/翻页）：旁路层只对“有 override”的控件生效，外层先让系统返回/滚动；逐个页面验收。
+- 图片任意形状/点击：视觉与命中分开解决；命中默认矩形，用户可改椭圆/多边形；透明像素命中作为后续。
+- 批量识别错位：首选模板/坐标清单/AI manifest，不靠 OCR 猜；任何识别结果先预览确认。
+- 100 控件性能：只渲染当前页、图片按需解码缓存、命中用简单几何/空间索引。
+- 数据安全：UiPack JSON 版本化、导入校验、备份、应用前预览、可撤销；不执行未知代码。
+- 兼容：旧 `SkinStore`/`shinian_skin_overrides` 读入后升级为 UiPack；旧 `UiEdit` 覆盖保留/迁移开关。
+
+## 10. 下一步建议
+1. 先定稿本设计文档字段；
+2. 实现 P1 的 `UiControlRegistry`（文件存储 + 控件登记）和 `UiHitRouter`（先在首页/笔记顶栏试点：搜索、外观、画布、撤销重做可拆/改命中/改外观）；
+3. 再上 `UiPack` 三入口和自由编辑器。
+
+> 已落地的初始骨架：`app/src/main/java/com/sideroca/shinian/core/ui/UiControlModel.kt` 与 `app/src/test/java/com/sideroca/shinian/core/ui/UiControlModelTest.kt`（只写代码，未构建）。

@@ -1,0 +1,296 @@
+package com.sideroca.shinian.core.ui
+
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * UI 控件级自由编辑的基础数据模型（纯 JVM，不依赖 Android）。
+ *
+ * 设计原则：
+ * - 外观（Visual）与真实判定区（HitRegion）分离：看起来小可以点得很大，反之亦然；
+ * - 控件描述（Descriptor）与用户覆盖（Override）分离：可按 id 拆掉/替换/重绑动作；
+ * - 图片皮肤不裁剪，fit 模式可选；批量包 UiPack 可来自模板图/文件清单/AI 生成三种入口。
+ */
+data class UiPoint(val x: Float, val y: Float)
+
+enum class UiHitKind { RECT, OVAL, POLYGON, NONE }
+
+data class UiHitRegion(
+    val kind: UiHitKind = UiHitKind.RECT,
+    /** 判定区在控件父容器坐标系中的包围盒 */
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val width: Float = 0f,
+    val height: Float = 0f,
+    val rotationDeg: Float = 0f,
+    /** POLYGON：归一化到 [0,1] 的本地点，映射到包围盒内 */
+    val points: List<UiPoint> = emptyList(),
+    val enabled: Boolean = true
+) {
+    fun contains(px: Float, py: Float): Boolean {
+        if (!enabled || kind == UiHitKind.NONE || width <= 0f || height <= 0f) return false
+        val cx = x + width / 2f
+        val cy = y + height / 2f
+        val dx = px - cx
+        val dy = py - cy
+        val rad = Math.toRadians(-rotationDeg.toDouble())
+        val c = cos(rad).toFloat()
+        val s = sin(rad).toFloat()
+        val lx = dx * c - dy * s
+        val ly = dx * s + dy * c
+        val hw = width / 2f
+        val hh = height / 2f
+        return when (kind) {
+            UiHitKind.RECT -> abs(lx) <= hw && abs(ly) <= hh
+            UiHitKind.OVAL -> {
+                val nx = lx / hw
+                val ny = ly / hh
+                nx * nx + ny * ny <= 1f
+            }
+            UiHitKind.POLYGON -> {
+                val pts = if (points.size >= 3) points else listOf(
+                    UiPoint(0f, 0f), UiPoint(1f, 0f), UiPoint(1f, 1f), UiPoint(0f, 1f)
+                )
+                var inside = false
+                var j = pts.lastIndex
+                for (i in pts.indices) {
+                    val xi = -hw + pts[i].x * width
+                    val yi = -hh + pts[i].y * height
+                    val xj = -hw + pts[j].x * width
+                    val yj = -hh + pts[j].y * height
+                    val hit = ((yi > ly) != (yj > ly)) &&
+                        (lx < (xj - xi) * (ly - yi) / ((yj - yi).let { if (it == 0f) 1e-9f else it }) + xi)
+                    if (hit) inside = !inside
+                    j = i
+                }
+                inside
+            }
+            UiHitKind.NONE -> false
+        }
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("kind", kind.name)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("width", width.toDouble())
+        put("height", height.toDouble())
+        put("rotationDeg", rotationDeg.toDouble())
+        put("enabled", enabled)
+        put("points", JSONArray().apply {
+            for (p in points) put(JSONArray().put(p.x.toDouble()).put(p.y.toDouble()))
+        })
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject?): UiHitRegion {
+            if (o == null) return UiHitRegion()
+            val kind = runCatching { UiHitKind.valueOf(o.optString("kind", "RECT")) }.getOrDefault(UiHitKind.RECT)
+            val pts = ArrayList<UiPoint>()
+            o.optJSONArray("points")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val p = arr.optJSONArray(i) ?: continue
+                    pts.add(UiPoint(p.optDouble(0, 0.0).toFloat(), p.optDouble(1, 0.0).toFloat()))
+                }
+            }
+            return UiHitRegion(
+                kind = kind,
+                x = o.optDouble("x", 0.0).toFloat(),
+                y = o.optDouble("y", 0.0).toFloat(),
+                width = o.optDouble("width", 0.0).toFloat(),
+                height = o.optDouble("height", 0.0).toFloat(),
+                rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
+                points = pts,
+                enabled = o.optBoolean("enabled", true)
+            )
+        }
+    }
+}
+
+enum class UiImageFit { FIT_CENTER, STRETCH, TILE, NINE_PATCH }
+
+/** 外观与可调参数；图片不要求取景框，保持原图/透明通道。 */
+data class UiVisualSpec(
+    val normalImage: String = "",
+    val pressedImage: String = "",
+    val selectedImage: String = "",
+    val disabledImage: String = "",
+    val fit: UiImageFit = UiImageFit.FIT_CENTER,
+    val alpha: Float = 1f,
+    val scaleX: Float = 1f,
+    val scaleY: Float = 1f,
+    val rotationDeg: Float = 0f,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val tintColor: Int? = null,
+    val visible: Boolean = true,
+    /** 声明式特效参数（发光/阴影/描边等由渲染层解释；不执行任意代码） */
+    val effectJson: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("normalImage", normalImage)
+        put("pressedImage", pressedImage)
+        put("selectedImage", selectedImage)
+        put("disabledImage", disabledImage)
+        put("fit", fit.name)
+        put("alpha", alpha.toDouble())
+        put("scaleX", scaleX.toDouble())
+        put("scaleY", scaleY.toDouble())
+        put("rotationDeg", rotationDeg.toDouble())
+        put("offsetX", offsetX.toDouble())
+        put("offsetY", offsetY.toDouble())
+        tintColor?.let { put("tintColor", String.format("#%08X", it)) }
+        put("visible", visible)
+        put("effectJson", effectJson)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject?): UiVisualSpec {
+            if (o == null) return UiVisualSpec()
+            val tint = o.optString("tintColor", "").takeIf { it.isNotBlank() }?.let { parseHexColor(it) }
+            return UiVisualSpec(
+                normalImage = o.optString("normalImage", ""),
+                pressedImage = o.optString("pressedImage", ""),
+                selectedImage = o.optString("selectedImage", ""),
+                disabledImage = o.optString("disabledImage", ""),
+                fit = runCatching { UiImageFit.valueOf(o.optString("fit", "FIT_CENTER")) }
+                    .getOrDefault(UiImageFit.FIT_CENTER),
+                alpha = o.optDouble("alpha", 1.0).toFloat(),
+                scaleX = o.optDouble("scaleX", 1.0).toFloat(),
+                scaleY = o.optDouble("scaleY", 1.0).toFloat(),
+                rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
+                offsetX = o.optDouble("offsetX", 0.0).toFloat(),
+                offsetY = o.optDouble("offsetY", 0.0).toFloat(),
+                tintColor = tint,
+                visible = o.optBoolean("visible", true),
+                effectJson = o.optString("effectJson", "")
+            )
+        }
+    }
+}
+
+private fun parseHexColor(raw: String): Int? {
+    val t = raw.trim()
+    if (!t.startsWith("#")) return null
+    val h = t.substring(1)
+    return try {
+        when (h.length) {
+            6 -> (0xFF000000L or h.toLong(16)).toInt()
+            8 -> h.toLong(16).toInt()
+            3 -> {
+                val r = h[0].digitToInt(16) * 17
+                val g = h[1].digitToInt(16) * 17
+                val b = h[2].digitToInt(16) * 17
+                (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            else -> null
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+/** 全局稳定控件登记信息（不随某一次布局覆盖改变）。 */
+data class UiControlDescriptor(
+    val controlId: String,
+    val displayName: String = "",
+    /** 批量图上的短码，如 A01 / B12；用户/AI 可按短码贴图 */
+    val shortCode: String = "",
+    val page: String = "",
+    val actionId: String = "",
+    val defaultVisual: UiVisualSpec = UiVisualSpec(),
+    val defaultHit: UiHitRegion = UiHitRegion(),
+    /** 是否允许被用户移除（永久性入口如系统返回可留 false） */
+    val removable: Boolean = true
+)
+
+/** 某个用户布局/皮肤包对单个控件的覆盖。 */
+data class UiControlOverride(
+    val controlId: String,
+    val removed: Boolean = false,
+    val hidden: Boolean = false,
+    val actionId: String? = null,
+    val zIndex: Int = 0,
+    val visual: UiVisualSpec = UiVisualSpec(),
+    val hit: UiHitRegion = UiHitRegion()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("controlId", controlId)
+        put("removed", removed)
+        put("hidden", hidden)
+        actionId?.let { put("actionId", it) }
+        put("zIndex", zIndex)
+        put("visual", visual.toJson())
+        put("hit", hit.toJson())
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): UiControlOverride = UiControlOverride(
+            controlId = o.optString("controlId", ""),
+            removed = o.optBoolean("removed", false),
+            hidden = o.optBoolean("hidden", false),
+            actionId = o.optString("actionId", "").takeIf { it.isNotBlank() },
+            zIndex = o.optInt("zIndex", 0),
+            visual = UiVisualSpec.fromJson(o.optJSONObject("visual")),
+            hit = UiHitRegion.fromJson(o.optJSONObject("hit"))
+        )
+    }
+}
+
+/** 一个完整 UI 皮肤/布局包：模板图、ZIP 清单、AI 输出最终都转成它。 */
+data class UiPack(
+    val formatVersion: Int = 1,
+    val name: String = "",
+    val baseThemeId: String = "",
+    val overrides: Map<String, UiControlOverride> = emptyMap()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("formatVersion", formatVersion)
+        put("name", name)
+        put("baseThemeId", baseThemeId)
+        put("overrides", JSONObject().apply {
+            for ((id, ov) in overrides) put(id, ov.toJson())
+        })
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): UiPack {
+            val ovs = LinkedHashMap<String, UiControlOverride>()
+            o.optJSONObject("overrides")?.let { root ->
+                for (key in root.keys()) {
+                    val c = root.optJSONObject(key) ?: continue
+                    val ov = UiControlOverride.fromJson(c)
+                    ovs[ov.controlId.ifBlank { key }] = ov
+                }
+            }
+            return UiPack(
+                formatVersion = o.optInt("formatVersion", 1),
+                name = o.optString("name", ""),
+                baseThemeId = o.optString("baseThemeId", ""),
+                overrides = ovs
+            )
+        }
+    }
+}
+
+/** 命中判定：按 zIndex 高到低、再按给定顺序，找第一个真正命中的、未被移除/隐藏/禁用的控件。 */
+object UiControlHitTest {
+    fun pick(
+        x: Float,
+        y: Float,
+        overrides: Collection<UiControlOverride>,
+        order: Map<String, Int> = emptyMap()
+    ): String? {
+        val candidates = overrides.asSequence()
+            .filter { !it.removed && !it.hidden && it.hit.enabled && it.hit.kind != UiHitKind.NONE }
+            .sortedWith(compareByDescending<UiControlOverride> { it.zIndex }
+                .thenBy { order[it.controlId] ?: Int.MAX_VALUE })
+        for (ov in candidates) {
+            if (ov.hit.contains(x, y)) return ov.controlId
+        }
+        return null
+    }
+}
