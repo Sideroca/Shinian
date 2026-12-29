@@ -353,6 +353,7 @@ class MainActivity : AppCompatActivity() {
         applyHomeChromePageSpec()
         applyHomePageBarPageSpec()
         applyHomeTopBarPageSpec()
+        applyHomeSearchLayerPageSpec()
         findViewById<View>(android.R.id.content)?.post {
             try {
                 com.sideroca.shinian.ui.UiMotionPlayer.playEnter(
@@ -4376,6 +4377,34 @@ class MainActivity : AppCompatActivity() {
             (row.parent as? ViewGroup)?.removeView(row)
             try {
                 mainContent.addView(row, topIndex.coerceIn(0, mainContent.childCount), rowLp)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun applyHomeSearchLayerPageSpec() {
+        val searchLayer = findViewById<View>(R.id.searchLayer) ?: return
+        val parent = searchLayer.parent as? ViewGroup ?: return
+        val index = parent.indexOfChild(searchLayer)
+        val lp = searchLayer.layoutParams
+        parent.removeViewAt(index)
+        try {
+            val rendered = renderHomeSlice(
+                HomePageSpec.SLICE_SEARCH, HomePageSpec.searchNode(),
+                mapOf(HomePageSpec.SLOT_SEARCH_LAYER to searchLayer)
+            )
+            // 安全切片约束：搜索层必须仍保留原 searchLayer（覆盖删掉 NativeSlot 时回退原布局）
+            if (rendered !== searchLayer && rendered.findViewById<View>(R.id.searchLayer) == null) {
+                throw IllegalStateException("search slice missing native searchLayer slot")
+            }
+            parent.addView(rendered, index.coerceIn(0, parent.childCount), lp ?: FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        } catch (t: Throwable) {
+            Logs.e("MainActivity", t, "首页搜索层 PageSpec 渲染失败，回退原布局")
+            (searchLayer.parent as? ViewGroup)?.removeView(searchLayer)
+            try {
+                parent.addView(searchLayer, index.coerceIn(0, parent.childCount), lp)
             } catch (_: Throwable) {}
         }
     }

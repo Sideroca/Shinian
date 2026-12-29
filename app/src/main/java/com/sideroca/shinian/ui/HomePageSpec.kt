@@ -9,7 +9,8 @@ import com.sideroca.shinian.core.ui.UiPageSpec
  * 当前安全切片（同一份 PageSpec 树里按 nodeId 取子树渲染到各自宿主容器）：
  * - home.chrome.bottom：底部 search/fab chrome（mainContent 外，原 bottomBar）；
  * - home.chrome.pagebar：页面标签栏内容（原 HorizontalScrollView/pageBar 内的 pageRow）；
- * - home.chrome.topbar：顶栏外壳（原 mainContent 第 0 行：tvScopeBack/tvTitle/tvInfo/markView/btnTidy/btnAppear 整体）。
+ * - home.chrome.topbar：顶栏外壳（原 mainContent 第 0 行：tvScopeBack/tvTitle/tvInfo/markView/btnTidy/btnAppear 整体）；
+ * - home.chrome.search：搜索层外壳（原顶层 searchLayer：搜索框/结果滚动/清除手势/IME insets 整体）。
  * 动态 CanvasView/卡片/搜索层/视频/拖拽/insets 仍由 MainActivity 原生宿主保留；
  * 各切片用 NativeSlot 把原 btnSearchBar / fabAdd / pageRow View 原样嵌回，
  * 点击监听、Touch、UiControlTags（home.search / home.new_folder / home.surface.pagebar）
@@ -24,11 +25,13 @@ object HomePageSpec {
     const val SLICE_BOTTOM = "home.chrome.bottom"
     const val SLICE_PAGEBAR = "home.chrome.pagebar"
     const val SLICE_TOPBAR = "home.chrome.topbar"
+    const val SLICE_SEARCH = "home.chrome.search"
 
     const val SLOT_SEARCH = "home.chrome.search"
     const val SLOT_FAB = "home.chrome.fab"
     const val SLOT_PAGEBAR_ROW = "home.pagebar.row"
     const val SLOT_TOPBAR_VIEW = "home.chrome.topbar.view"
+    const val SLOT_SEARCH_LAYER = "home.search.layer"
 
     fun default(): UiPageSpec = UiPageSpec(
         pageId = PAGE_ID,
@@ -36,13 +39,13 @@ object HomePageSpec {
         version = 1,
         meta = mapOf(
             "scope" to "chromeSlices",
-            "hostChrome" to "$SLICE_BOTTOM,$SLICE_PAGEBAR,$SLICE_TOPBAR"
+            "hostChrome" to "$SLICE_BOTTOM,$SLICE_PAGEBAR,$SLICE_TOPBAR,$SLICE_SEARCH"
         ),
         root = UiNode.Column(
             id = "home.root",
             spacingDp = 0f,
             paddingDp = 0f,
-            children = listOf(topBarNode(), bottomChromeNode(), pageBarNode())
+            children = listOf(topBarNode(), bottomChromeNode(), pageBarNode(), searchNode())
         )
     )
 
@@ -88,6 +91,13 @@ object HomePageSpec {
                 kind = "control"
             )
         )
+    )
+
+    /** 搜索层整体作为 NativeSlot（保留原 searchScroll/searchResults 与底部输入行）。 */
+    fun searchNode(): UiNode = UiNode.NativeSlot(
+        id = SLICE_SEARCH,
+        slotId = SLOT_SEARCH_LAYER,
+        kind = "overlay"
     )
 
     /** 从（可能被 UiPack 覆盖的）首页 PageSpec 里取切片子树；找不到时回退默认节点/旧单切片根。 */
