@@ -324,8 +324,13 @@ object UiControlRuntime {
         root.put("packSchema", JSONObject().apply {
             put("formatVersion", 1)
             put("overrides", "map controlId -> {removed,hidden,actionId,zIndex,visual,hit}")
-            put("visual", "normalImage/pressedImage/selectedImage/disabledImage/fit/alpha/scaleX/scaleY/rotationDeg/offsetX/offsetY/tintColor/fillColor/visible/effectJson")
+            put("visual", "normalImage/pressedImage/selectedImage/disabledImage/fit/alpha/scaleX/scaleY/rotationDeg/offsetX/offsetY/tintColor/fillColor/visible/effectJson/textStyle/shapeStyle/backgroundOnly/spriteSheet")
             put("hit", "kind RECT|OVAL|POLYGON|NONE, x,y,width,height,rotationDeg,points[,enabled]")
+            put("pages", "map pageId -> UiPageSpec {pageId,title,version,root,meta,enterMotion,transition}; 支持 look/lab/custom_home/theme_mix")
+            put("theme", "UiThemeSpec {paletteId,colors,shapes,effects,fontFamily,noteFontSizeSp,bodyStrokePct}")
+            put("wallpapers", "map home|settings|panel -> {path,fit,crop,focalX,focalY}")
+            put("audio", "map click|delete|ambient -> 音频路径")
+            put("batch", "数组 {id,targets,exclude,image,fit,tintColor,fillColor,alpha,backgroundOnly}")
         })
         return root.toString(2)
     }

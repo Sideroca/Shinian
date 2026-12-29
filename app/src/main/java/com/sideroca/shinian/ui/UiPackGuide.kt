@@ -73,7 +73,7 @@ object UiPackGuide {
         sb.appendLine("- NativeSlot：复杂原生区域插槽（look.lookbar/look.settings_bg/look.wall_pan/look.home_ambient/look.audio_link/look.font/look.size/look.stroke）")
         sb.appendLine("- ControlRef：引用已登记 controlId；Repeat：动态列表模板；未知节点会被安全降级为空容器")
         sb.appendLine("- 设置页可用动作 id：" + SettingsPageSpec.actionIds.joinToString(", "))
-        sb.appendLine("- 未在 pages 里写某页时继续用程序内置默认 PageSpec；改名/拆页/折叠/标签只改数据。")
+        sb.appendLine("- 当前会读取 UiPack.pages 的页面：look / lab / custom_home / theme_mix；未写时继续用内置默认 PageSpec；首页/笔记目前仍走 overrides，不吃 PageSpec 层级。")
         sb.appendLine("- 动效：pages.<页>.enterMotion = {type:fade/slideUp/slideDown/scale/fadeScale/rotate/spring/none, durationMs, delayMs, easing, fromAlpha/toAlpha, fromScale/toScale, fromX/toX, fromY/toY, fromRotation/toRotation}；")
         sb.appendLine("- 转场：pages.<页>.transition = {type:none/fade/zoom/sharedElement/camera, durationMs, easing, sourceControlId, targetControlId, motion:{...}}；只允许已注册类型和参数，不执行代码。")
         sb.appendLine()
