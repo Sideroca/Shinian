@@ -31,7 +31,9 @@ object UiControlRuntime {
         home("home.new_search_folder", "搜索页新建", "A05", "home.newFolder"),
         surface("home.surface.base", "首页底色/壁纸底", "S01"),
         surface("home.surface.page", "页面底盘", "S02"),
-        surface("home.card.surface", "笔记卡片底/壁纸", "S03")
+        surface("home.card.surface", "笔记卡片底/壁纸", "S03"),
+        surface("home.folder.surface", "文件夹按钮底/形状", "S04"),
+        surface("home.surface.search", "首页搜索层底色/壁纸", "S05")
     )
 
     private fun surface(controlId: String, name: String, code: String): UiControlDescriptor =

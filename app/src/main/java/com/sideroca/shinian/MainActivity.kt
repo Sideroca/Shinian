@@ -464,6 +464,7 @@ class MainActivity : AppCompatActivity() {
         UiControlTags.tag(findViewById(R.id.btnTidy), "home.tidy")
         UiControlTags.tag(findViewById(R.id.fabAdd), "home.new_folder")
         UiControlTags.tag(findViewById(R.id.fabAdd2), "home.new_search_folder")
+        findViewById<View>(R.id.searchLayer)?.let { UiControlTags.tag(it, "home.surface.search") }
         UiControlTags.tag(findViewById(R.id.bgBase), "home.surface.base")
         UiControlTags.tag(findViewById(R.id.mainContent), "home.surface.page")
         try { UiControlRuntime.migrateLegacySkinIfNeeded(this) } catch (_: Throwable) {}
@@ -3656,6 +3657,7 @@ class MainActivity : AppCompatActivity() {
             isFocusable = true
             setTag(R.id.ui_edit_key, "folder_block_" + name)
         }
+        UiControlTags.tag(block, "home.folder.surface")
         if (shape.isEmpty()) {
             // 长条（吃颜色与大小；默认 = 原来的素笺观感）
             val S = Settings.folderSizeDp()
