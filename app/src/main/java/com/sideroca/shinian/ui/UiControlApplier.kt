@@ -8,6 +8,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import com.sideroca.shinian.R
 import com.sideroca.shinian.core.ui.UiControlRegistry
+import com.sideroca.shinian.core.ui.UiEffectSpec
 import com.sideroca.shinian.core.ui.UiVisualSpec
 import java.io.File
 
@@ -30,7 +31,11 @@ object UiControlApplier {
         val text: String?,
         val imageDrawable: Drawable?,
         val textSnapshot: UiTextStyleApplier.Snapshot?,
-        val elevation: Float
+        val elevation: Float,
+        val textShadowColor: Int,
+        val textShadowRadius: Float,
+        val textShadowDx: Float,
+        val textShadowDy: Float
     )
 
     fun apply(root: View, registry: UiControlRegistry, filesDir: File) {
@@ -59,7 +64,11 @@ object UiControlApplier {
             text = (v as? TextView)?.text?.toString(),
             imageDrawable = (v as? ImageView)?.drawable,
             textSnapshot = (v as? TextView)?.let { UiTextStyleApplier.snapshot(it) },
-            elevation = v.elevation
+            elevation = v.elevation,
+            textShadowColor = (v as? TextView)?.shadowColor ?: 0,
+            textShadowRadius = (v as? TextView)?.shadowRadius ?: 0f,
+            textShadowDx = (v as? TextView)?.shadowDx ?: 0f,
+            textShadowDy = (v as? TextView)?.shadowDy ?: 0f
         ).also { v.setTag(R.id.ui_control_base, it) }
 
         // 先恢复默认，避免多次 apply 叠加
@@ -77,6 +86,11 @@ object UiControlApplier {
             base.textSnapshot?.let { UiTextStyleApplier.restore(t, it) }
             if (base.textColor != null) t.setTextColor(base.textColor)
             if (base.text != null && t.text?.toString() != base.text) t.text = base.text
+            if (base.textShadowRadius > 0f) {
+                t.setShadowLayer(base.textShadowRadius, base.textShadowDx, base.textShadowDy, base.textShadowColor)
+            } else {
+                t.setShadowLayer(0f, 0f, 0f, 0)
+            }
         }
         (v as? ImageView)?.setImageDrawable(base.imageDrawable)
 
@@ -187,19 +201,28 @@ object UiControlApplier {
             }
         }
         }
-        val effectObj = try {
-            if (visual.effectJson.isNotBlank()) org.json.JSONObject(visual.effectJson) else null
-        } catch (_: Throwable) { null }
-        effectObj?.let { eff ->
-            eff.optDouble("elevationDp", Double.NaN).let { if (!it.isNaN()) v.elevation = it.toFloat() * v.resources.displayMetrics.density }
+        val effect = UiEffectSpec.parse(visual.effectJson)
+        effect?.let { eff ->
+            eff.elevationDp?.let { v.elevation = it * v.resources.displayMetrics.density }
             if (visual.normalImage.isBlank() && visual.spriteSheet == null && visual.lottie == null) {
-                val tc = eff.optString("textColor", "")
-                if (tc.isNotBlank()) {
-                    com.sideroca.shinian.core.ui.UiPaletteCodec.parseColor(tc)?.let { c -> (v as? TextView)?.setTextColor(c) }
+                eff.textColor?.let { c -> (v as? TextView)?.setTextColor(c) }
+            }
+            (v as? TextView)?.let { t ->
+                val density = t.resources.displayMetrics.density
+                val useShadow = eff.textShadowColor != null || eff.glowColor != null
+                if (useShadow) {
+                    val color = eff.textShadowColor ?: eff.glowColor!!
+                    val radiusDp = if (eff.textShadowColor != null) (eff.textShadowRadiusDp ?: 4f) else (eff.glowRadiusDp ?: 6f)
+                    val dxDp = if (eff.textShadowColor != null) (eff.textShadowDx ?: 0f) else 0f
+                    val dyDp = if (eff.textShadowColor != null) (eff.textShadowDy ?: 0f) else 0f
+                    t.setShadowLayer(
+                        (radiusDp * density).coerceAtLeast(0f),
+                        dxDp * density, dyDp * density, color
+                    )
                 }
             }
         }
-        val effectAlpha = effectObj?.optDouble("alpha", 1.0)?.toFloat() ?: 1f
+        val effectAlpha = effect?.alpha ?: 1f
         val shapeAlpha = visual.shapeStyle?.alpha ?: 1f
         v.alpha = (base.alpha * visual.alpha * shapeAlpha * effectAlpha).coerceIn(0f, 1f)
         v.scaleX = base.scaleX * visual.scaleX

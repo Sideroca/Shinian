@@ -132,7 +132,7 @@ data class UiVisualSpec(
     /** 纯色填充（用于壁纸/底色等 Surface，或在无图片时做底色） */
     val fillColor: Int? = null,
     val visible: Boolean = true,
-    /** 声明式特效参数（发光/阴影/描边等由渲染层解释；不执行任意代码） */
+    /** 声明式特效参数（alpha/elevationDp/textColor/文字阴影/文字发光由 UiEffectSpec 解析；不执行任意代码） */
     val effectJson: String = "",
     /** 已登记控件的声明式文字样式（字体/字号/斜体/倾斜角/颜色/字距/行距） */
     val textStyle: UiTextStyle? = null,
