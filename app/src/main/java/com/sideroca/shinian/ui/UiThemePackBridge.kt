@@ -1,11 +1,15 @@
 package com.sideroca.shinian.ui
 
 import android.content.Context
+import com.sideroca.shinian.BurnSound
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.ui.UiPack
 import com.sideroca.shinian.core.ui.UiThemeSpec
+import com.sideroca.shinian.core.ui.UiWallpaperSpec
+import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import com.sideroca.shinian.editor.ui.SkinStore
+import java.io.File
 
 /** 拾念现有 Settings(themeId) + SkinStore 色槽 ↔ 统一 ThemePack 的桥。 */
 object UiThemePackBridge {
@@ -32,7 +36,36 @@ object UiThemePackBridge {
 
     fun withCurrentTheme(ctx: Context, pack: UiPack): UiPack {
         val theme = currentTheme(ctx)
-        return pack.copy(theme = theme, baseThemeId = theme.paletteId.ifBlank { pack.baseThemeId })
+        val wallpapers = LinkedHashMap(pack.wallpapers)
+        if (wallpapers.isEmpty()) {
+            try {
+                val home = Settings.customFile(ctx, "page")
+                if (home.exists() && home.length() > 0) wallpapers["home"] = UiWallpaperSpec(home.absolutePath, fit = "COVER")
+                val settingsWall = Settings.settingsWallFile(ctx)
+                if (Settings.settingsWallMode() == "custom" && settingsWall.exists() && settingsWall.length() > 0) {
+                    wallpapers["settings"] = UiWallpaperSpec(settingsWall.absolutePath, fit = "COVER")
+                }
+                val panelWall = Settings.panelWallpaperFile(ctx)
+                if (panelWall.exists() && panelWall.length() > 0) wallpapers["panel"] = UiWallpaperSpec(panelWall.absolutePath, fit = "COVER")
+            } catch (_: Throwable) {}
+        }
+        val audio = LinkedHashMap(pack.audio)
+        if (audio.isEmpty()) {
+            try {
+                val burn = BurnSound.customFile(ctx)
+                if (burn != null && burn.exists() && burn.length() > 0) audio["delete"] = burn.absolutePath
+                val amb = AmbientAudioStore.loadKey(ctx, AmbientAudioStore.homeKey(Settings.currentPage()))
+                if (amb.path.isNotBlank() && File(amb.path).exists()) audio["ambient"] = amb.path
+                val click = UiClickSound.currentFile(ctx)
+                if (click != null && click.exists()) audio["click"] = click.absolutePath
+            } catch (_: Throwable) {}
+        }
+        return pack.copy(
+            theme = theme,
+            baseThemeId = theme.paletteId.ifBlank { pack.baseThemeId },
+            wallpapers = wallpapers,
+            audio = audio
+        )
     }
 
     fun exportPackJsonWithTheme(ctx: Context): String =
