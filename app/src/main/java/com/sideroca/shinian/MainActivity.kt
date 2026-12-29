@@ -310,6 +310,7 @@ class MainActivity : AppCompatActivity() {
 
     // ===== 首页内搜索模式 =====
     private var searchMode = false
+    private var searchImeWasOpen = false
     private val sHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var sPending: Runnable? = null
 
@@ -4250,6 +4251,7 @@ class MainActivity : AppCompatActivity() {
     // ===== 首页内搜索（不切页）=====
     private fun enterSearch() {
         searchMode = true
+        searchImeWasOpen = false
         findViewById<View>(R.id.searchLayer).visibility = View.VISIBLE
         findViewById<View>(R.id.bottomBar).visibility = View.GONE
         findViewById<View>(R.id.pageBar).visibility = View.GONE
@@ -4268,6 +4270,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun exitSearch() {
         searchMode = false
+        searchImeWasOpen = false
         val et = findViewById<EditText>(R.id.etSearchBox)
         val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
         imm.hideSoftInputFromWindow(et.windowToken, 0)
@@ -4615,6 +4618,18 @@ class MainActivity : AppCompatActivity() {
             val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
             // 键盘收起后 IME 高度为 0 时也要保留导航栏底部留白，否则搜索气泡会掉到屏幕最底端/三键后面。
             v.setPadding(v.paddingLeft, sTop + bars, v.paddingRight, sBottom + maxOf(ime, nav))
+            // 全面屏手势返回时系统常常只先收键盘，SearchEditText 的 onKeyPreIme 收不到；
+            // 键盘从弹出变成收起且仍在搜索模式，就同步退出搜索，避免搜索层留在首页盖住按钮。
+            if (searchMode) {
+                if (ime > 0) {
+                    searchImeWasOpen = true
+                } else if (searchImeWasOpen) {
+                    searchImeWasOpen = false
+                    v.post { if (searchMode) exitSearch() }
+                }
+            } else {
+                searchImeWasOpen = false
+            }
             insets
         }
 
