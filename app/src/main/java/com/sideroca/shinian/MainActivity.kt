@@ -1,6 +1,7 @@
 package com.sideroca.shinian
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import com.sideroca.shinian.editor.audio.AmbientAudioController
@@ -126,6 +127,8 @@ class MainActivity : AppCompatActivity() {
         var videoToken = -1L
         /** 这张卡片自己的封面视频声音开关；多张卡片可以同时为 true（允许同时多路音频） */
         var soundOn = false
+        /** 视频是否已经出过第一帧（未出帧前 TextureView 透明，露出首帧占位） */
+        var frameShown = false
     }
 
     private val cardVideos = HashMap<Long, CardVideoHolder>()
@@ -2109,31 +2112,45 @@ class MainActivity : AppCompatActivity() {
 
     private fun firstFrameKey(file: File, kind: String): String = file.absolutePath + "|" + kind
 
-    /** 取缓存的首帧缩略图；没有则返回 null（异步加载用）。 */
-    private fun cachedFirstFrame(file: File, kind: String): android.graphics.Bitmap? {
-        val key = firstFrameKey(file, kind)
-        return if (ghostFrameCache.containsKey(key)) ghostFrameCache[key] else null
+    private fun cardThumbFile(file: File, kind: String): File {
+        val h = Integer.toHexString((file.absolutePath + "|" + kind).hashCode())
+        val dir = File(filesDir, "card_thumbs").apply { mkdirs() }
+        return File(dir, "${h}_${file.lastModified()}_${file.length()}.jpg")
     }
 
-    /** 后台解一帧缩略图并缓存，绝不在主线程做视频解码（开屏/重建不卡）。 */
+    /** 取缓存的首帧缩略图（内存 + 磁盘）；没有则返回 null（异步加载用）。 */
+    private fun cachedFirstFrame(file: File, kind: String): android.graphics.Bitmap? {
+        val key = firstFrameKey(file, kind)
+        if (ghostFrameCache.containsKey(key)) return ghostFrameCache[key]
+        val tf = cardThumbFile(file, kind)
+        if (tf.exists() && tf.length() > 0L) {
+            val b = try { BitmapFactory.decodeFile(tf.absolutePath) } catch (_: Throwable) { null }
+            if (b != null) {
+                ghostFrameCache[key] = b
+                return b
+            }
+        }
+        return null
+    }
+
+    /** 后台解一帧缩略图并缓存（内存 + 磁盘），绝不在主线程做视频解码（开屏/重建不卡）。 */
     private fun loadFirstFrameAsync(file: File, kind: String, onDone: (android.graphics.Bitmap?) -> Unit) {
         val key = firstFrameKey(file, kind)
-        if (ghostFrameCache.containsKey(key)) {
-            onDone(ghostFrameCache[key])
+        val cached = cachedFirstFrame(file, kind)
+        if (cached != null || ghostFrameCache.containsKey(key)) {
+            onDone(cached)
             return
         }
         firstFrameExec.execute {
-            val raw = try { DynamicWall.firstFrame(file, kind) } catch (_: Throwable) { null }
-            val bmp = try {
-                if (raw != null && maxOf(raw.width, raw.height) > 512) {
-                    val sc = 512f / maxOf(raw.width, raw.height)
-                    val bw = (raw.width * sc).toInt().coerceAtLeast(1)
-                    val bh = (raw.height * sc).toInt().coerceAtLeast(1)
-                    val scaled = android.graphics.Bitmap.createScaledBitmap(raw, bw, bh, true)
-                    if (scaled !== raw) raw.recycle()
-                    scaled
-                } else raw
-            } catch (_: Throwable) { raw }
+            val bmp = try { DynamicWall.firstFrameScaled(file, kind, 512) } catch (_: Throwable) { null }
+            if (bmp != null) {
+                try {
+                    val tf = cardThumbFile(file, kind)
+                    java.io.FileOutputStream(tf).use { out ->
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, out)
+                    }
+                } catch (_: Throwable) {}
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 ghostFrameCache[key] = bmp
@@ -2257,6 +2274,8 @@ class MainActivity : AppCompatActivity() {
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
                     ))
                     val tv = android.view.TextureView(this)
+                    tv.alpha = 0f
+                    var ghostFrameShown = false
                     val owner = "ghostcard:${n.id}"
                     var token = -1L
                     var vw = 0
@@ -2293,7 +2312,12 @@ class MainActivity : AppCompatActivity() {
                             token = -1L
                             return true
                         }
-                        override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                        override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {
+                            if (!ghostFrameShown) {
+                                ghostFrameShown = true
+                                tv.alpha = 1f
+                            }
+                        }
                     }
                     block.front.addView(tv, FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
@@ -2354,6 +2378,8 @@ class MainActivity : AppCompatActivity() {
             if (mk == "video") {
                 val tv = android.view.TextureView(this)
                 holder.texture = tv
+                // 出第一帧前保持透明，露出后面的首帧占位，不能先盖一层黑/白
+                tv.alpha = 0f
                 tv.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
                         // Surface 重建后 TextureView 仍是原来的 tv，恢复引用，否则 bindCardVideo 会因为 texture==null 直接返回
@@ -2371,6 +2397,10 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {
+                        if (!holder.frameShown) {
+                            holder.frameShown = true
+                            tv.alpha = 1f
+                        }
                         // 兜底：首帧到来时如果矩阵还没成功套用，再补一次
                         if (!holder.matrixApplied && holder.videoW > 0 && holder.videoH > 0) {
                             applyCardVideoMatrix(holder)

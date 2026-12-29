@@ -252,13 +252,45 @@ object EditorUiKit {
     }
 
     /** 旧版颜色盘：TextPalette 色块网格；0 = 默认颜色。 */
-    fun showColorPalette(activity: Activity, titleText: String, onPick: (Int) -> Unit) {
+    fun showColorPalette(activity: Activity, titleText: String, initialColor: Int? = null, onPick: (Int) -> Unit) {
         val box = box(activity)
+        val d = activity.resources.displayMetrics.density
+        var chosen = initialColor ?: 0xFF1F2329.toInt()
+
+        // 顶部预览
+        val preview = View(activity)
+        val hexLabel = TextView(activity).apply {
+            textSize = 12.5f
+            setTextColor(sub(activity))
+            setPadding(0, dp(activity, 6f), 0, 0)
+        }
+        fun refreshPreview() {
+            preview.background = GradientDrawable().apply {
+                cornerRadius = 10f * d
+                setColor(chosen)
+                setStroke((1f * d).toInt().coerceAtLeast(1), 0x55000000)
+            }
+            hexLabel.text = String.format("#%08X", chosen)
+        }
+        box.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 44f)))
+        box.addView(hexLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        // 色板
         val grid = android.widget.GridLayout(activity).apply {
             columnCount = 5
-            setPadding(dp(activity, 8f), dp(activity, 8f), dp(activity, 8f), dp(activity, 8f))
+            setPadding(dp(activity, 4f), dp(activity, 8f), dp(activity, 4f), dp(activity, 4f))
         }
-        val dlgHolder = arrayOfNulls<AlertDialog>(1)
+        var alphaBar: SeekBar? = null
+        var alphaLabel: TextView? = null
+        var input: EditText? = null
+        fun setChosenColor(color: Int, syncInput: Boolean = true) {
+            chosen = color
+            val a = (color ushr 24) and 0xFF
+            alphaBar?.let { if (it.progress != a) it.progress = a }
+            alphaLabel?.text = "透明度 · $a / 255"
+            if (syncInput) input?.setText(String.format("#%08X", color))
+            refreshPreview()
+        }
         fun addSwatch(c: Int, name: String) {
             val v = TextView(activity).apply {
                 text = ""
@@ -268,10 +300,7 @@ object EditorUiKit {
                     setColor(c)
                     setStroke(dp(activity, 1f), 0x55000000)
                 }
-                setOnClickListener {
-                    onPick(c)
-                    dlgHolder[0]?.dismiss()
-                }
+                setOnClickListener { setChosenColor((c and 0x00FFFFFF) or (0xFF shl 24)) }
             }
             grid.addView(v, android.widget.GridLayout.LayoutParams().apply {
                 width = dp(activity, 38f); height = dp(activity, 38f)
@@ -281,19 +310,123 @@ object EditorUiKit {
         TextPalette.DISTINCT.forEach { name -> TextPalette.colorOf(name)?.let { addSwatch(it, name) } }
         TextPalette.COLORS.forEach { (name, c) -> addSwatch(c, name) }
         box.addView(android.widget.HorizontalScrollView(activity).apply { addView(grid) })
+
+        // 手动输入颜色（#RRGGBB / #AARRGGBB / 0x... / 整数 / R,G,B[,A]）
+        val inputField = EditText(activity).apply {
+            hint = "#RRGGBB / #AARRGGBB / 0xAARRGGBB / 4294198070"
+            textSize = 13.5f
+            isSingleLine = true
+            setTextColor(ink(activity))
+            setHintTextColor(sub(activity))
+            setPadding(dp(activity, 10f), dp(activity, 8f), dp(activity, 10f), dp(activity, 8f))
+            background = ContextCompat.getDrawable(activity, R.drawable.bg_btn_line)
+        }
+        input = inputField
+        val inputRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        inputRow.addView(inputField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        inputRow.addView(chip(activity, "填入", selected = true) {
+            val parsed = parseColorText(inputField.text?.toString().orEmpty())
+            if (parsed != null) setChosenColor(parsed) else android.widget.Toast.makeText(activity, "颜色格式不对", android.widget.Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { marginStart = dp(activity, 8f) })
+        box.addView(inputRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(activity, 8f) })
+
+        // 透明度滑条（和字色放在一起）
+        val alphaLbl = TextView(activity).apply {
+            textSize = 13.5f
+            setTextColor(ink(activity))
+            setPadding(0, dp(activity, 10f), 0, 0)
+        }
+        alphaLabel = alphaLbl
+        val alphaSeek = SeekBar(activity).apply {
+            max = 255
+            progress = (chosen ushr 24) and 0xFF
+            setPadding(dp(activity, 4f), dp(activity, 4f), dp(activity, 4f), dp(activity, 4f))
+        }
+        alphaBar = alphaSeek
+        alphaSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                chosen = (chosen and 0x00FFFFFF) or (progress.coerceIn(0, 255) shl 24)
+                alphaLbl.text = "透明度 · $progress / 255"
+                refreshPreview()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        box.addView(alphaLbl, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        box.addView(alphaSeek, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        inputField.setText(String.format("#%08X", chosen))
+        refreshPreview()
+        alphaLbl.text = "透明度 · ${(chosen ushr 24) and 0xFF} / 255"
+
         val dlg = AlertDialog.Builder(activity)
             .setTitle(titleText)
             .setView(box)
+            .setPositiveButton("应用", null)
             .setNeutralButton("默认颜色", null)
             .setNegativeButton("取消", null)
             .create()
-        dlgHolder[0] = dlg
         dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val typed = inputField.text?.toString()?.trim().orEmpty()
+                // 输入框里是用户手改的数值就优先按输入解析；否则用滑条/色块当前色
+                val parsed = if (typed.isNotEmpty() && parseColorText(typed) != null) parseColorText(typed)!! else chosen
+                onPick(parsed)
+                dlg.dismiss()
+            }
             dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 onPick(0)
                 dlg.dismiss()
             }
         }
         dlg.show()
+    }
+
+    private fun parseColorText(raw: String): Int? {
+        val t = raw.trim()
+        if (t.isEmpty()) return null
+        try {
+            fun hexValue(h: String): Int? = when (h.length) {
+                3 -> {
+                    val r = h[0].digitToIntOrNull(16) ?: return null
+                    val g = h[1].digitToIntOrNull(16) ?: return null
+                    val b = h[2].digitToIntOrNull(16) ?: return null
+                    (0xFF shl 24) or ((r * 17) shl 16) or ((g * 17) shl 8) or (b * 17)
+                }
+                4 -> {
+                    val a = h[0].digitToIntOrNull(16) ?: return null
+                    val r = h[1].digitToIntOrNull(16) ?: return null
+                    val g = h[2].digitToIntOrNull(16) ?: return null
+                    val b = h[3].digitToIntOrNull(16) ?: return null
+                    ((a * 17) shl 24) or ((r * 17) shl 16) or ((g * 17) shl 8) or (b * 17)
+                }
+                6 -> (0xFF shl 24) or h.toLong(16).toInt()
+                8 -> h.toLong(16).toInt()
+                else -> null
+            }
+            if (t.startsWith("#")) return hexValue(t.substring(1))
+            if (t.startsWith("0x", true)) {
+                val h = t.substring(2)
+                return when (h.length) {
+                    3, 4, 6, 8 -> hexValue(h)
+                    else -> h.toLongOrNull(16)?.toInt()
+                }
+            }
+            if (t.contains(",")) {
+                val p = t.split(',').mapNotNull { it.trim().toIntOrNull() }
+                if (p.size == 3 && p.all { it in 0..255 }) return (0xFF shl 24) or (p[0] shl 16) or (p[1] shl 8) or p[2]
+                if (p.size == 4 && p.all { it in 0..255 }) return (p[0] shl 24) or (p[1] shl 16) or (p[2] shl 8) or p[3]
+                return null
+            }
+            return t.toLongOrNull()?.toInt()
+        } catch (_: Throwable) {
+            return null
+        }
     }
 }

@@ -546,8 +546,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun updateEditingChrome(imeOpen: Boolean = lastImeOpen) {
         try {
             val editorActive = ::editor.isInitialized && editor.isFocused && editor.currentSession()?.caret != null
-            val hasSelection = selectionBar?.visibility == View.VISIBLE
-            val showPanel = imeOpen && editorActive && !hasSelection
+            // 有选区时也要保留底部操作面板（A+/A-/字色/阴影等才能作用到选区）；选区操作条在它上方另占一条
+            val showPanel = imeOpen && editorActive
             panelView?.setInputActive(showPanel)
         } catch (_: Throwable) {}
     }
@@ -831,6 +831,25 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             onInlineObjectTap = { bid, obj -> handleInlineObjectTap(bid, obj) }
             onInlineObjectLongPress = { bid, obj ->
                 if (obj.kind == "fold") showFoldStyleCard(bid, obj) else handleInlineObjectTap(bid, obj)
+            }
+            onTextDeleteFx = { snippet, items ->
+                val root = outerRoot
+                if (root != null && snippet.isNotEmpty() && items.isNotEmpty()) {
+                    val le = IntArray(2)
+                    val lo = IntArray(2)
+                    editor.getLocationOnScreen(le)
+                    root.getLocationOnScreen(lo)
+                    val dx = (le[0] - lo[0]).toFloat()
+                    val dy = (le[1] - lo[1]).toFloat()
+                    val shifted = items.map { com.sideroca.shinian.BurnFx.GlyphPos(it.x + dx, it.y + dy, it.size) }
+                    val ov = BurnOverlayView(this@FinalEditActivity)
+                    root.addView(ov, FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    ))
+                    ov.onFinished = { try { root.removeView(ov) } catch (_: Throwable) {} }
+                    ov.startTextBurn(snippet, shifted)
+                }
             }
             onOutsidePanelTap = {
                 val pv = panelView
@@ -3130,6 +3149,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         super.onResume()
         videoLayer?.onResume()
         gifLayer?.onResume()
+        try { if (::editor.isInitialized) editor.refreshStyle() } catch (_: Throwable) {}
         startAmbient()
         try {
             if (bgVideoPrepared && bgVideoView?.visibility == View.VISIBLE && bgVideoPlayer?.isPlaying == false) {

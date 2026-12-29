@@ -1,6 +1,7 @@
 package com.sideroca.shinian.editor
 
 import com.sideroca.shinian.Settings
+import com.sideroca.shinian.Cursors
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Bitmap
@@ -77,6 +78,8 @@ class ShinianEditorView @JvmOverloads constructor(
     var onInlineObjectTap: ((BlockId, InlineObject) -> Unit)? = null
     /** 长按折叠等行内对象：召唤样式/长度/形状卡片。 */
     var onInlineObjectLongPress: ((BlockId, InlineObject) -> Unit)? = null
+    /** 删除文字时的“删字即焚”回调：snippet + 每个字符的视图内坐标/字号 */
+    var onTextDeleteFx: ((String, List<com.sideroca.shinian.BurnFx.GlyphPos>) -> Unit)? = null
     /** 页面/媒体几何变化（含媒体拖动、字体/宽度变化）时通知外部媒体覆盖层重排。 */
     var onLayoutChanged: (() -> Unit)? = null
     /** true=下一页，false=上一页（边缘横滑） */
@@ -107,6 +110,8 @@ class ShinianEditorView @JvmOverloads constructor(
     private var caretVisible = true
     private var imeVisible = false
     private var inputConnection: EditorInputConnection? = null
+    private var cursorStyleCache: String? = null
+    private var cursorDrawableCache: android.graphics.drawable.Drawable? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
@@ -217,9 +222,23 @@ class ShinianEditorView @JvmOverloads constructor(
     fun refreshStyle() {
         basePaint.typeface = baseTypeface
         basePaint.textSize = baseFontPx
+        cursorStyleCache = null
+        cursorDrawableCache = null
         invalidatePageCache()
         invalidate()
         requestLayout()
+    }
+
+    private fun cursorStyleNow(): String = try { Settings.cursorStyle() } catch (_: Throwable) { "torch" }
+
+    private fun cursorDrawableNow(): android.graphics.drawable.Drawable? {
+        val style = cursorStyleNow()
+        if (style == "default" || style == "line") return null
+        if (style != cursorStyleCache) {
+            cursorStyleCache = style
+            cursorDrawableCache = try { Cursors.previewDrawable(context) } catch (_: Throwable) { null }
+        }
+        return cursorDrawableCache
     }
 
     /** 进入笔记时文字/内容轻微浮现（300ms），不影响布局与输入。 */
@@ -317,7 +336,9 @@ class ShinianEditorView @JvmOverloads constructor(
         caretColor = caretColor,
         accentColor = accentColor,
         mediaPlaceholderColor = mediaPlaceholderColor,
-        baseTypeface = baseTypeface
+        baseTypeface = baseTypeface,
+        caretDrawable = cursorDrawableNow(),
+        caretHotspot = if (cursorStyleNow() == "torch") 0.5f else 0f
     )
 
     override fun onDraw(canvas: Canvas) {
@@ -551,6 +572,27 @@ class ShinianEditorView @JvmOverloads constructor(
             val geo = p.resolveCaret(pos)
             if (geo != null) {
                 val block = geo.blockId?.let { s?.article?.blocks?.get(it) as? com.sideroca.shinian.core.model.TextBlock }
+                // 光标落在空行（有行但没有任何字形）上：按“该行最左边”的插入点处理，按该行区域宽度缩放
+                var blankLine: com.sideroca.shinian.core.layout.LineBox? = null
+                if (pos.blockId != null && !geo.isVirtual) {
+                    outer@ for (st in p.streams) for (line in st.lines) {
+                        if (line.blockId == pos.blockId &&
+                            pos.offsetInBlock >= line.startOffset && pos.offsetInBlock <= line.endOffset &&
+                            line.glyphs.isEmpty()
+                        ) { blankLine = line; break@outer }
+                    }
+                }
+                if (blankLine != null) {
+                    val line = blankLine
+                    val x = geo.x.coerceIn(0f, (cw - minW).coerceAtLeast(0f))
+                    val avail = (minOf(cw, line.x1) - x).coerceAtLeast(0f)
+                    if (avail >= minW) {
+                        val nw = minOf(safeW, avail)
+                        val nh = safeH * (nw / safeW)
+                        return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), nw, nh)
+                    }
+                    return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), safeW, safeH)
+                }
                 if (block != null && block.text.isNotEmpty() && !geo.isVirtual) {
                     val atEnd = pos.offsetInBlock >= block.text.length
                     val rightX = (geo.x + gap).coerceAtLeast(0f)
@@ -570,7 +612,8 @@ class ShinianEditorView @JvmOverloads constructor(
                 }
                 if (geo.isVirtual) {
                     val x = geo.x.coerceIn(0f, (cw - minW).coerceAtLeast(0f))
-                    val avail = cw - x
+                    val regionRight = p.stream(pos.streamId)?.region?.x1 ?: cw
+                    val avail = (minOf(cw, regionRight) - x).coerceAtLeast(0f)
                     if (avail >= minW) {
                         val nw = minOf(safeW, avail)
                         val nh = safeH * (nw / safeW)
@@ -1327,6 +1370,9 @@ class ShinianEditorView @JvmOverloads constructor(
             invalidate()
             return
         }
+        // 删字即焚：删除前先算好要删字符的屏幕位置，交给 Activity 叠粒子层
+        if (before > 0) notifyTextDeleteFx(s, before, backward = true, codePoints = codePoints)
+        if (after > 0) notifyTextDeleteFx(s, after, backward = false, codePoints = codePoints)
         val beforeChanged = if (before > 0) {
             if (codePoints) s.deleteBackward(before) else s.deleteBackwardUtf16(before)
         } else false
@@ -1334,6 +1380,59 @@ class ShinianEditorView @JvmOverloads constructor(
             if (codePoints) s.deleteForward(after) else s.deleteForwardUtf16(after)
         } else false
         if (beforeChanged || afterChanged) afterDocumentChanged()
+    }
+
+    private fun notifyTextDeleteFx(s: EditorSession, count: Int, backward: Boolean, codePoints: Boolean) {
+        val cb = onTextDeleteFx ?: return
+        val pos = s.caret ?: return
+        val bid = pos.blockId ?: return
+        val block = s.article.blocks[bid] as? com.sideroca.shinian.core.model.TextBlock ?: return
+        val at = pos.offsetInBlock.coerceIn(0, block.text.length)
+        var start = at
+        var end = at
+        if (backward) {
+            start = at
+            if (codePoints) {
+                repeat(count) { if (start > 0) start = block.text.offsetByCodePoints(start, -1) }
+            } else {
+                start = (at - count).coerceAtLeast(0)
+                if (start > 0 && start < block.text.length &&
+                    Character.isLowSurrogate(block.text[start]) &&
+                    Character.isHighSurrogate(block.text[start - 1])
+                ) start--
+            }
+        } else {
+            end = at
+            if (codePoints) {
+                repeat(count) { if (end < block.text.length) end = block.text.offsetByCodePoints(end, 1) }
+            } else {
+                end = (at + count).coerceAtMost(block.text.length)
+                if (end in 1 until block.text.length &&
+                    Character.isHighSurrogate(block.text[end - 1]) &&
+                    Character.isLowSurrogate(block.text[end])
+                ) end++
+            }
+        }
+        if (start >= end) return
+        val snippet = block.text.substring(start, end).replace("\n", "")
+        if (snippet.isEmpty()) return
+        val page = buildPageIfNeeded() ?: return
+        val items = ArrayList<com.sideroca.shinian.BurnFx.GlyphPos>()
+        for (st in page.streams) for (line in st.lines) {
+            if (line.blockId != bid) continue
+            for (g in line.glyphs) {
+                val gs = maxOf(g.from, start)
+                val ge = minOf(g.to, end)
+                if (ge <= gs) continue
+                val denom = (g.to - g.from).coerceAtLeast(1).toFloat()
+                val centerFrac = ((gs - g.from) + (ge - gs) * 0.5f) / denom
+                val cx = g.x + g.width * centerFrac
+                val cy = line.baseline + (g.ascent + g.descent) * 0.5f
+                val size = (g.descent - g.ascent).coerceAtLeast(8f)
+                items.add(com.sideroca.shinian.BurnFx.GlyphPos(cx, cy, size))
+            }
+        }
+        if (items.isNotEmpty()) cb(snippet, items)
     }
 
     internal fun imeNewline() {

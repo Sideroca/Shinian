@@ -241,6 +241,7 @@ class LookActivity : AppCompatActivity() {
             hint = "搜索设置项，如：卡片浓度 / 字体 / 主题"
             textSize = 14f
             isSingleLine = true
+            gravity = Gravity.CENTER_VERTICAL
             setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
             setHintTextColor(Themes.color(this@LookActivity, R.attr.cSub))
             background = ContextCompat.getDrawable(this@LookActivity, R.drawable.bg_search_pill)

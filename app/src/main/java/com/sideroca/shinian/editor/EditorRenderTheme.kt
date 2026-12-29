@@ -1,6 +1,7 @@
 package com.sideroca.shinian.editor
 
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 
 /** 编辑器渲染主题：只放外观参数，和文档/排版完全分开（后续接 64 主题与卡片外观）。 */
 data class EditorRenderTheme(
@@ -14,5 +15,9 @@ data class EditorRenderTheme(
     val accentColor: Int,
     val mediaPlaceholderColor: Int,
     val baseTypeface: Typeface? = null,
-    val selectionColor: Int = 0x333B82F6
+    val selectionColor: Int = 0x333B82F6,
+    /** 火把/自定义光标图片；null 表示系统细线 */
+    val caretDrawable: Drawable? = null,
+    /** 光标热点：火把 0.5（杆在中间），导入图 0（左边缘） */
+    val caretHotspot: Float = 0.5f
 )

@@ -147,6 +147,14 @@ object Settings {
             }
             sp.edit().putBoolean("cursor_default_migrated", true).apply()
         }
+        // 新版默认：软件一安装默认看到「火把」；“默认/系统”只有用户主动点才切换
+        if (!sp.getBoolean("cursor_torch_default_v2", false)) {
+            val cur = sp.getString("cursor_style", null)
+            if (cur == null || cur == "default") {
+                sp.edit().putString("cursor_style", "torch").apply()
+            }
+            sp.edit().putBoolean("cursor_torch_default_v2", true).apply()
+        }
     }
 
     fun wall(target: String): String = sp.getString("wall_" + target, "none") ?: "none"
@@ -749,8 +757,8 @@ object Settings {
     fun setFoldAskTitle(v: Boolean) { sp.edit().putBoolean("fold_ask_title", v).apply() }
 
     // ===== 自定义外观：光标 / 删除音效 =====
-    // 默认用系统细线：位置由系统负责，最稳。想要火把/导入图再去「自定义外观」选。
-    fun cursorStyle(): String = sp.getString("cursor_style", "default") ?: "default"
+    // 软件默认给火把；「default」是用户主动选择的系统样式。
+    fun cursorStyle(): String = sp.getString("cursor_style", "torch") ?: "torch"
 
     fun setCursorStyle(v: String) {
         sp.edit().putString("cursor_style", v).apply()

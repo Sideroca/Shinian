@@ -136,6 +136,50 @@ object DynamicWall {
         }
     }
 
+    /** 缩略首帧：给首页卡片做占位，避免全尺寸解码慢/占内存。 */
+    fun firstFrameScaled(file: File, kind: String, maxDim: Int = 512): android.graphics.Bitmap? {
+        if (!file.exists() || file.length() <= 0L) return null
+        return try {
+            if (kind == "video") {
+                val mmr = android.media.MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(file.absolutePath)
+                    if (android.os.Build.VERSION.SDK_INT >= 27) {
+                        mmr.getScaledFrameAtTime(
+                            0,
+                            android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                            maxDim, maxDim
+                        )
+                    } else {
+                        val raw = mmr.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        if (raw != null && maxOf(raw.width, raw.height) > maxDim) {
+                            val sc = maxDim.toFloat() / maxOf(raw.width, raw.height)
+                            val bw = (raw.width * sc).toInt().coerceAtLeast(1)
+                            val bh = (raw.height * sc).toInt().coerceAtLeast(1)
+                            android.graphics.Bitmap.createScaledBitmap(raw, bw, bh, true).also {
+                                if (it !== raw) raw.recycle()
+                            }
+                        } else raw
+                    }
+                } finally {
+                    try { mmr.release() } catch (_: Throwable) {}
+                }
+            } else {
+                val raw = BitmapFactory.decodeFile(file.absolutePath)
+                if (raw != null && maxOf(raw.width, raw.height) > maxDim) {
+                    val sc = maxDim.toFloat() / maxOf(raw.width, raw.height)
+                    val bw = (raw.width * sc).toInt().coerceAtLeast(1)
+                    val bh = (raw.height * sc).toInt().coerceAtLeast(1)
+                    android.graphics.Bitmap.createScaledBitmap(raw, bw, bh, true).also {
+                        if (it !== raw) raw.recycle()
+                    }
+                } else raw
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /**
      * 全屏壁纸取景比例：包含状态栏和导航栏的整块物理屏幕（我们的壁纸层是 edge-to-edge 铺满的）。
      * 不能用扣除系统栏后的“可用窗口高度”，否则选出来的画面会比实际多裁/少裁一截。

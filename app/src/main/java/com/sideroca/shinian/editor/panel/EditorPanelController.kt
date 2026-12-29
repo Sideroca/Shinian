@@ -179,7 +179,8 @@ class EditorPanelController(
         if (act != null && s != null) {
             when (actionId) {
                 EditorActionIds.COLOR -> {
-                    EditorUiKit.showColorPalette(act, "字色") { c ->
+                    val initial = s.styleAtSelectionStart().color ?: 0xFF1F2329.toInt()
+                    EditorUiKit.showColorPalette(act, "字色", initial) { c ->
                         if (c == 0) applyActionById(EditorActionIds.CLEAR_COLOR, null)
                         else execute(spec, c.toString())
                     }
@@ -369,7 +370,7 @@ class EditorPanelController(
             saveDefaultArg(spec, "$defaultColor,$defaultHeight")
         })
         val colorLabel = EditorUiKit.chip(act, "纸底颜色：点击选择") {
-            EditorUiKit.showColorPalette(act, "纸底颜色") { c ->
+            EditorUiKit.showColorPalette(act, "纸底颜色", chosenColor) { c ->
                 chosenColor = if (c == 0) Settings.paperColor("note") else c
             }
         }

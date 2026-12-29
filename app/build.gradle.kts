@@ -12,8 +12,8 @@ android {
         applicationId = "com.sideroca.shinian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 220
-        versionName = "2.6.18-B55"
+        versionCode = 221
+        versionName = "2.6.19-B56"
     }
 
     signingConfigs {

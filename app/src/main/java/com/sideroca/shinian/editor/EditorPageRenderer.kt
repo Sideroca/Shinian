@@ -102,15 +102,32 @@ class EditorPageRenderer {
                     if (composingText.isNotEmpty()) {
                         drawComposing(canvas, composingText, geo.x, geo.top, theme)
                     } else if (caretVisible) {
-                        caretPaint.color = theme.caretColor
-                        val x = geo.x + 0.5f * d
-                        canvas.drawRect(
-                            x - 1.1f * d,
-                            geo.top + 1f * d,
-                            x + 1.1f * d,
-                            geo.bottom - 1f * d,
-                            caretPaint
-                        )
+                        val cd = theme.caretDrawable
+                        if (cd != null && cd.intrinsicHeight > 0) {
+                            val h = (geo.bottom - geo.top).coerceAtLeast(12f * d)
+                            val scale = h / cd.intrinsicHeight
+                            val w = (cd.intrinsicWidth * scale).coerceAtLeast(1.2f * d)
+                            var left = geo.x - w * theme.caretHotspot.coerceIn(0f, 1f)
+                            left = left.coerceIn(0f, (page.config.contentWidth - w).coerceAtLeast(0f))
+                            cd.setBounds(
+                                left.toInt(),
+                                geo.top.toInt(),
+                                (left + w).toInt(),
+                                geo.bottom.toInt()
+                            )
+                            cd.alpha = 235
+                            cd.draw(canvas)
+                        } else {
+                            caretPaint.color = theme.caretColor
+                            val x = geo.x + 0.5f * d
+                            canvas.drawRect(
+                                x - 1.1f * d,
+                                geo.top + 1f * d,
+                                x + 1.1f * d,
+                                geo.bottom - 1f * d,
+                                caretPaint
+                            )
+                        }
                     }
                 }
             }

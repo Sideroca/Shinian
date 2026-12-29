@@ -33,6 +33,17 @@ class BurnOverlayView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** 删字即焚：不截屏，直接按字符位置叠文字粒子。 */
+    fun startTextBurn(snippet: String, items: List<BurnFx.GlyphPos>) {
+        if (snippet.isEmpty() || items.isEmpty()) {
+            onFinished?.invoke()
+            return
+        }
+        fx.fireAt(snippet, items)
+        active = true
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!active) return
