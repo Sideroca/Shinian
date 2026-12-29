@@ -76,12 +76,18 @@ class UiEditorActivity : AppCompatActivity() {
             toast("模板图片读取失败")
             return@registerForActivityResult
         }
-        confirmPackImport("导入模板图", p) { _, _, _ ->
+        // 模板 A 只更新被填的格子：与现有 UiPack 合并，不清空其它控件/页面/主题/壁纸/音频
+        val old = UiControlRuntime.loadPack(this)
+        val merged = old.copy(
+            name = p.name.ifBlank { old.name },
+            overrides = old.overrides + p.overrides
+        )
+        confirmPackImport("导入模板图（合并到当前 UiPack）", merged) { _, _, _ ->
             UiControlRuntime.backupPack(this)
-            pack = p
+            pack = merged
             UiControlRuntime.savePack(this, pack)
             rebuild()
-            toast("已导入模板：${p.overrides.size} 个控件")
+            toast("已导入模板：${p.overrides.size} 个控件（合并）")
         }
     }
 
