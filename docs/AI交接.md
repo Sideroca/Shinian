@@ -1,8 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B95）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B96）
 
-> 仓库 `/workspace/Shinian`；**B95 / 2.6.58，versionCode 260**；HEAD `54d6593`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B95.apk`（27,684,577 bytes；versionCode 260 / 2.6.58-B95）。
-> B95：ThemePack 音频层：UiPack.audio(delete/ambient)、ZIP audio/ 打包解析、UiThemeAudio 应用删除音效/首页氛围、导入预览勾选音频；guide/测试。
+> 仓库 `/workspace/Shinian`；**B96 / 2.6.59，versionCode 261**；HEAD `9da55d2`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B96.apk`（27,687,085 bytes；versionCode 261 / 2.6.59-B96）。
+> B96：ThemePack 细项（UiThemeSpec fontFamily/noteFontSizeSp/bodyStrokePct，Bridge 采集/应用）+ 点击音效 UiClickSound + audio.click 导入；HitOverlay/PageSpec ActionRef 播放；子代理产出的 docs/第一阶段真机回归清单.md（247 条）已并入提交。
 > B74：通用动效/转场地基：`UiMotionSpec/UiTransitionSpec/UiEasing`（PageSpec enterMotion/transition+校验）；`UiMotionPlayer` Android 2D 播放器（fade/slide/scale/rotate/spring）接入 PageSpec 渲染器、设置页、实验室、自定义主题、首页打开动画；Lab/CustomHome 接 controlTag/discover/applyPage/UiHitOverlay；Look overlay 接真实 pageActions；测试扩展。
 > B71：`UiThemeTokens` 解耦渲染器（去除 R/Themes 依赖）；LabActivity/UiCustomHomeActivity 迁 PageSpec；bounds 批量写文件优化；UiHitOverlay 增加视图 scale/rotation 逆变换。
 > B70：B69 PageSpec 底座（UiRenderBackend+UiSceneBackend/新节点/校验器/结构编辑器/字体滑块/搜索 reveal）+ Repeat 的宿主数据绑定入口 `repeatCountProvider`。
