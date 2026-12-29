@@ -282,6 +282,17 @@ object UiControlRuntime {
         savePack(ctx, UiPack())
     }
 
+    /** 一键恢复软件初始界面：先备份当前 pack（可撤销），再清空所有用户覆盖。 */
+    fun resetToDefault(ctx: Context) {
+        try {
+            backupPack(ctx)
+            savePack(ctx, UiPack())
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun hasOverrides(ctx: Context): Boolean = loadPack(ctx).overrides.isNotEmpty()
+
     fun registry(ctx: Context, page: String): UiControlRegistry {
         val desc = descriptors(ctx, page).associateBy { it.controlId }
         val pack = loadPack(ctx)

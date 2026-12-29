@@ -59,7 +59,31 @@ class UiCustomHomeActivity : AppCompatActivity() {
             "导出给 AI 的控件目录与数据包说明 → AI 写 pack.json → 导入；支持查看/导出说明",
             "ai"
         ))
+        root.addView(TextView(this).apply {
+            text = "一键恢复初始界面（清空所有自定义 / AI 导入）"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Themes.color(this@UiCustomHomeActivity, R.attr.cRed))
+            setPadding(dp(12f), dp(14f), dp(12f), dp(14f))
+            setBackgroundColor(Color.argb(18, 0, 0, 0))
+            isClickable = true
+            setOnClickListener { confirmResetDefault() }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(24f) })
         setContentView(scroll)
+    }
+
+    private fun confirmResetDefault() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("恢复初始界面？")
+            .setMessage("会清空所有 UI 自定义和 AI 导入的皮肤/命中区/布局，回到软件安装时的初始外观。会先备份当前状态，可用“撤销上一步”找回。")
+            .setPositiveButton("恢复默认") { _, _ ->
+                UiControlRuntime.resetToDefault(this)
+                android.widget.Toast.makeText(this, "已恢复初始界面", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun section(t: String): TextView = TextView(this).apply {

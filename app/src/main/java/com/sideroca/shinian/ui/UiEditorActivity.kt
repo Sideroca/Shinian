@@ -125,16 +125,23 @@ class UiEditorActivity : AppCompatActivity() {
         }
         root = r
         scroll.addView(r)
-        r.addView(TextView(this).apply {
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(TextView(this).apply {
             text = when (mode) {
-                "template" -> "UI 自由化 · A 模板图批量"
-                "pack" -> "UI 自由化 · B 包导入导出（ZIP / JSON）"
-                "ai" -> "UI 自由化 · C AI 控件目录"
-                else -> "UI 自由化 · 逐控件编辑"
+                "template" -> "A 模板图批量"
+                "pack" -> "B 包导入导出（ZIP / JSON）"
+                "ai" -> "C AI 控件目录"
+                else -> "逐控件编辑"
             }
             textSize = 20f
             setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
-        })
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        titleRow.addView(action("恢复默认") { confirmResetDefault() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        r.addView(titleRow)
         r.addView(TextView(this).apply {
             text = when (mode) {
                 "template" -> "导出模板图 → 往格子内容区贴图 → 导回。格子只是打包容器，图片不裁剪、不强制形状；空白格自动跳过。"
@@ -159,6 +166,20 @@ class UiEditorActivity : AppCompatActivity() {
 
         setContentView(scroll)
         rebuild()
+    }
+
+    private fun confirmResetDefault() {
+        AlertDialog.Builder(this)
+            .setTitle("恢复初始界面？")
+            .setMessage("清空所有 UI 自定义和 AI 导入的皮肤/命中区/布局，回到软件初始外观。当前状态会先备份，可撤销上一步找回。")
+            .setPositiveButton("恢复默认") { _, _ ->
+                UiControlRuntime.resetToDefault(this)
+                pack = UiControlRuntime.loadPack(this)
+                rebuild()
+                toast("已恢复初始界面（返回页面后生效）")
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun switchPage(page: String) {
