@@ -23,4 +23,113 @@ object DialogPageSpecs {
             )
         )
     )
+
+    /**
+     * 通用确认弹窗：标题 + 可选说明 + 取消/确认。
+     * 动作 id 约定为 `$pageId.cancel` / `$pageId.confirm`，controlId 同名，便于 AI 按页改样式/文案。
+     */
+    fun confirm(
+        pageId: String,
+        title: String,
+        message: String = "",
+        confirmLabel: String = "确定",
+        cancelLabel: String = "取消",
+        danger: Boolean = false
+    ): UiPageSpec {
+        val children = ArrayList<UiNode>()
+        children.add(UiNode.Text(id = "$pageId.title", text = title, style = "title"))
+        if (message.isNotBlank()) {
+            children.add(UiNode.Text(id = "$pageId.message", text = message, style = "subtitle"))
+        }
+        val buttons = ArrayList<UiNode>()
+        if (cancelLabel.isNotBlank()) {
+            buttons.add(UiNode.ActionRef(
+                id = "$pageId.cancelLabel", label = cancelLabel,
+                actionId = "$pageId.cancel", controlId = "$pageId.cancel", style = "button"
+            ))
+        }
+        buttons.add(UiNode.ActionRef(
+            id = "$pageId.confirmLabel", label = confirmLabel,
+            actionId = "$pageId.confirm", controlId = "$pageId.confirm",
+            style = if (danger) "danger" else "primary"
+        ))
+        children.add(UiNode.Row(id = "$pageId.buttons", spacingDp = 8f, children = buttons))
+        return UiPageSpec(
+            pageId = pageId,
+            title = title,
+            root = UiNode.Column(id = "$pageId.root", spacingDp = 10f, paddingDp = 18f, children = children)
+        )
+    }
+
+    /**
+     * 通用列表/单选弹窗：标题 + ChoiceList（点击回传 index/item）+ 可选取消。
+     * 动作 id 约定为 `$pageId.pick` / `$pageId.cancel`。
+     */
+    fun choice(
+        pageId: String,
+        title: String,
+        items: List<String>,
+        selectedIndex: Int = -1,
+        cancelLabel: String? = "取消"
+    ): UiPageSpec {
+        val children = ArrayList<UiNode>()
+        children.add(UiNode.Text(id = "$pageId.title", text = title, style = "title"))
+        children.add(UiNode.ChoiceList(
+            id = "$pageId.list", label = "", items = items, selectedIndex = selectedIndex,
+            actionId = "$pageId.pick", controlId = "$pageId.list"
+        ))
+        if (!cancelLabel.isNullOrBlank()) {
+            children.add(UiNode.ActionRef(
+                id = "$pageId.cancelLabel", label = cancelLabel,
+                actionId = "$pageId.cancel", controlId = "$pageId.cancel", style = "button"
+            ))
+        }
+        return UiPageSpec(
+            pageId = pageId,
+            title = title,
+            root = UiNode.Column(id = "$pageId.root", spacingDp = 6f, paddingDp = 18f, children = children)
+        )
+    }
+
+    /**
+     * 通用输入弹窗：标题 + 可选说明 + InputField + 取消/确认。
+     * 输入框 controlId 为 `$pageId.input`，确认时可从弹窗视图树按该 id 取回文本。
+     */
+    fun input(
+        pageId: String,
+        title: String,
+        label: String = "",
+        value: String = "",
+        hint: String = "",
+        confirmLabel: String = "确定",
+        cancelLabel: String = "取消",
+        message: String = ""
+    ): UiPageSpec {
+        val children = ArrayList<UiNode>()
+        children.add(UiNode.Text(id = "$pageId.title", text = title, style = "title"))
+        if (message.isNotBlank()) {
+            children.add(UiNode.Text(id = "$pageId.message", text = message, style = "subtitle"))
+        }
+        children.add(UiNode.InputField(
+            id = "$pageId.input", label = label, value = value, hint = hint,
+            controlId = "$pageId.input", singleLine = true
+        ))
+        val buttons = ArrayList<UiNode>()
+        if (cancelLabel.isNotBlank()) {
+            buttons.add(UiNode.ActionRef(
+                id = "$pageId.cancelLabel", label = cancelLabel,
+                actionId = "$pageId.cancel", controlId = "$pageId.cancel", style = "button"
+            ))
+        }
+        buttons.add(UiNode.ActionRef(
+            id = "$pageId.confirmLabel", label = confirmLabel,
+            actionId = "$pageId.confirm", controlId = "$pageId.confirm", style = "primary"
+        ))
+        children.add(UiNode.Row(id = "$pageId.buttons", spacingDp = 8f, children = buttons))
+        return UiPageSpec(
+            pageId = pageId,
+            title = title,
+            root = UiNode.Column(id = "$pageId.root", spacingDp = 10f, paddingDp = 18f, children = children)
+        )
+    }
 }

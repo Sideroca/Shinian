@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.sideroca.shinian.ui.PageSpecDialogs
 
 /**
  * 运行日志窗口：**看得到、复制得走、清得掉**。
@@ -109,15 +110,14 @@ class LogActivity : AppCompatActivity() {
     }
 
     private fun confirmClear() {
-        AlertDialog.Builder(this)
-            .setTitle("清空日志？")
-            .setPositiveButton("清空") { _, _ ->
-                Logs.clear()
-                getSharedPreferences("crash", MODE_PRIVATE).edit().remove("lastLog").remove("last").apply()
-                refresh()
-            }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LogActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.log.clear", "清空日志？",
+            confirmLabel = "清空", danger = true
+        ) {
+            Logs.clear()
+            getSharedPreferences("crash", MODE_PRIVATE).edit().remove("lastLog").remove("last").apply()
+            refresh()
+        }
     }
 
     private fun showCrash() {

@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import com.sideroca.shinian.editor.audio.AmbientAudioController
+import com.sideroca.shinian.ui.PageSpecDialogs
 import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.UiControlTags
 import com.sideroca.shinian.ui.UiHitOverlay
@@ -398,16 +399,17 @@ class MainActivity : AppCompatActivity() {
         // 试验田备用入口：长按左上角版本号（主入口在外观页里）
         // 长按左上角版本号：试验田 / 运行监测 / 运行日志
         findViewById<TextView>(R.id.tvInfo).setOnLongClickListener {
-            AlertDialog.Builder(this)
-                .setTitle("拾念 · 工具")
-                .setItems(arrayOf("物理试验页", "运行监测（录制 12 秒）", "运行日志")) { _, w ->
-                    when (w) {
-                        0 -> openLab()
-                        1 -> startActivity(Intent(this, DiagnosticsActivity::class.java))
-                        else -> startActivity(Intent(this, LogActivity::class.java))
-                    }
+            PageSpecDialogs.choice(
+                this, "dialog.home.tools", "拾念 · 工具",
+                listOf("物理试验页", "运行监测（录制 12 秒）", "运行日志"),
+                cancelLabel = null
+            ) { w ->
+                when (w) {
+                    0 -> openLab()
+                    1 -> startActivity(Intent(this, DiagnosticsActivity::class.java))
+                    else -> startActivity(Intent(this, LogActivity::class.java))
                 }
-                .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+            }
             true
         }
         curPage = Settings.currentPage()
@@ -3230,21 +3232,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmDeleteNote(n: Note, restore: View? = null) {
-        AlertDialog.Builder(this)
-            .setTitle("删除「" + viewLabel(n) + "」？")
-            .setMessage("移入回收站，可恢复。")
-            .setPositiveButton("删除") { _, _ ->
-                Repo.softDelete(listOf(n.id))
-                Diagnostics.event("deleteNote id=${n.id} folder=${n.folder}")
-                // 只摘掉这一张卡，不整页重建：removeAllViews 后再滑动容易出残影
-                removeNoteView(n.id)
-                updateFolderCount(n.folder)
-                updateInfo()
-                lastRenderSig = dataSig()
-            }
-            .setNegativeButton("取消") { _, _ -> restore?.visibility = View.VISIBLE }
-            .setOnCancelListener { restore?.visibility = View.VISIBLE }
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.home.note_delete", "删除「" + viewLabel(n) + "」？",
+            message = "移入回收站，可恢复。",
+            confirmLabel = "删除", danger = true,
+            onCancel = { restore?.visibility = View.VISIBLE }
+        ) {
+            Repo.softDelete(listOf(n.id))
+            Diagnostics.event("deleteNote id=${n.id} folder=${n.folder}")
+            // 只摘掉这一张卡，不整页重建：removeAllViews 后再滑动容易出残影
+            removeNoteView(n.id)
+            updateFolderCount(n.folder)
+            updateInfo()
+            lastRenderSig = dataSig()
+        }
     }
 
     private fun computeGrid(list: List<FolderEntity>, deskW: Int, deskH: Int): HashMap<String, IntArray> {
@@ -4639,21 +4640,20 @@ class MainActivity : AppCompatActivity() {
             subs > 0 -> "其中的 " + subs + " 个子文件夹也会一起删除。"
             else -> "这个文件夹是空的。"
         }
-        AlertDialog.Builder(this)
-            .setTitle("删除文件夹「" + name + "」？")
-            .setMessage(msg)
-            .setPositiveButton("删除") { _, _ ->
-                Repo.deleteFolder(name)
-                Diagnostics.event("deleteFolder name=$name ids=$ids")
-                removeFolderView(name)
-                ids.forEach { removeNoteView(it) }
-                updateInfo()
-                lastRenderSig = dataSig()
-                Toast.makeText(this, "已删除「" + name + "」", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("取消") { _, _ -> restore?.visibility = View.VISIBLE }
-            .setOnCancelListener { restore?.visibility = View.VISIBLE }
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.home.folder_delete", "删除文件夹「" + name + "」？",
+            message = msg,
+            confirmLabel = "删除", danger = true,
+            onCancel = { restore?.visibility = View.VISIBLE }
+        ) {
+            Repo.deleteFolder(name)
+            Diagnostics.event("deleteFolder name=$name ids=$ids")
+            removeFolderView(name)
+            ids.forEach { removeNoteView(it) }
+            updateInfo()
+            lastRenderSig = dataSig()
+            Toast.makeText(this, "已删除「" + name + "」", Toast.LENGTH_SHORT).show()
+        }
     }
 
     /**

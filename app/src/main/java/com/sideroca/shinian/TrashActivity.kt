@@ -4,9 +4,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.sideroca.shinian.ui.PageSpecDialogs
 import android.widget.Toast
 
 /** 回收站：最近删除的笔记，可还原 / 彻底删除；超过 30 天自动清理。 */
@@ -77,18 +77,17 @@ class TrashActivity : AppCompatActivity() {
     }
 
     private fun itemDialog(n: Note) {
-        AlertDialog.Builder(this)
-            .setTitle(n.title.ifBlank { "无标题" })
-            .setItems(arrayOf("还原", "彻底删除")) { _, w ->
-                if (w == 0) {
-                    Repo.restoreFromTrash(listOf(n.id))
-                    render()
-                } else {
-                    confirmPurge(listOf(n.id))
-                }
+        PageSpecDialogs.choice(
+            this, "dialog.trash.item", n.title.ifBlank { "无标题" },
+            listOf("还原", "彻底删除")
+        ) { w ->
+            if (w == 0) {
+                Repo.restoreFromTrash(listOf(n.id))
+                render()
+            } else {
+                confirmPurge(listOf(n.id))
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@TrashActivity, it) }
+        }
     }
 
     /** 只在「彻底删除」之后清理无主插图（软删除不清理，笔记还要能还原） */
@@ -98,27 +97,25 @@ class TrashActivity : AppCompatActivity() {
     }
 
     private fun confirmPurge(ids: List<Long>) {
-        AlertDialog.Builder(this)
-            .setTitle("彻底删除 " + ids.size + " 项？不可恢复。")
-            .setPositiveButton("删除") { _, _ ->
-                Repo.purge(ids)
-                sweepAndToast()
-                render()
-            }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@TrashActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.trash.purge", "彻底删除 " + ids.size + " 项？不可恢复。",
+            confirmLabel = "删除", danger = true
+        ) {
+            Repo.purge(ids)
+            sweepAndToast()
+            render()
+        }
     }
 
     private fun confirmEmpty() {
         if (Repo.trashList().isEmpty()) return
-        AlertDialog.Builder(this)
-            .setTitle("清空回收站？不可恢复。")
-            .setPositiveButton("清空") { _, _ ->
-                Repo.emptyTrash()
-                sweepAndToast()
-                render()
-            }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@TrashActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.trash.empty", "清空回收站？不可恢复。",
+            confirmLabel = "清空", danger = true
+        ) {
+            Repo.emptyTrash()
+            sweepAndToast()
+            render()
+        }
     }
 }

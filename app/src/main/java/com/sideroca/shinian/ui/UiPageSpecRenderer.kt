@@ -674,7 +674,7 @@ class UiPageSpecRenderer(
                 }
             }
             when (node.style) {
-                "button", "primary" -> {
+                "button", "primary", "danger" -> {
                     setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
                     gravity = Gravity.CENTER
                     background = GradientDrawable().apply {

@@ -138,3 +138,28 @@
 1. 本轮后，仍"看见但没接"的只剩 `MediaFullscreenDialog` 与 `ScopeEditSession` 两个浮层；两者都不是普通弹窗，需要各自处理（媒体查看器保持原样；自定义模式浮层要外包 FrameLayout 才能安全 `attachPopup`）。
 2. 后续 PageSpec 迁移优先级建议：`EditorUiKit.showColorPalette`（复用面最大）→ `EditorUiKit.showCard` 静态卡 → `LookActivity` 的 Slider/单选列表类 → `ThemeMixActivity.editColor`（结合统一颜色面板）→ 各确认型 Message 对话框。
 3. 所有弹窗迁移都需保留自动发现 id 的兼容性（历史用户可能已给 `dialog.auto.txt.应用` 等换过图）；同名按钮共用 id 的边界仍存在。
+
+## D. 弹窗 PageSpec 迁移记录（2026-12-30 B117 前 / sub/dialogs-1230）
+
+> 本轮把以下 14 个低风险确认/列表/单选/输入弹窗改为 `DialogPageSpecs` + `UiPageSpecDialog` + `UiActionRegistry`（`PageSpecDialogs` 薄封装），回调/关闭/结果行为保持不变；页面 id 可被 `UiPack.pages` 覆盖。新弹窗默认传 `tagControls=true`，控件使用稳定 `controlId`（`<pageId>.confirm` / `.cancel` / `.pick` / `.list` / `.input`），不再依赖文字自动发现 id。
+
+| pageId | 文件 · 方法 | 类型 | 备注 |
+|---|---|---|---|
+| `dialog.log.clear` | LogActivity · `confirmClear()` | 确认 | 清日志 + 清 crash 偏好 + refresh |
+| `dialog.trash.item` | TrashActivity · `itemDialog()` | 列表 | 还原 / 彻底删除（再弹 purge） |
+| `dialog.trash.purge` | TrashActivity · `confirmPurge()` | 确认 | 数量动态；彻底删除 + sweep + render |
+| `dialog.trash.empty` | TrashActivity · `confirmEmpty()` | 确认 | 清空回收站 |
+| `dialog.look.layout_new` | LookActivity · `newLayoutProfileDialog()` | 输入 | InputField；确认时按 controlId 取输入；校验/失败 toast 不变 |
+| `dialog.look.layout_delete` | LookActivity · `confirmDeleteLayoutProfile()` | 确认 | 名称动态；删除后 recreate |
+| `dialog.look.uiedit_clear` | LookActivity · `confirmClearUiEdit()` | 确认 | 清 UiEdit 后 recreate |
+| `dialog.look.font` | LookActivity · `fontDialog()` | 单选 | ChoiceList 选中项；切换后 toast + recreate |
+| `dialog.home.tools` | MainActivity · `onCreate()` tvInfo 长按 | 列表 | 无取消按钮（cancelLabel=null） |
+| `dialog.home.note_delete` | MainActivity · `confirmDeleteNote()` | 确认 | 取消/返回/点外恢复卡片 `restore` 可见 |
+| `dialog.home.folder_delete` | MainActivity · `confirmDeleteFolder()` | 确认 | 动态消息；取消恢复 `restore`；删除后 Toast |
+| `dialog.custom_style.bh_image` | CustomStyleActivity · `chooseCustomBhImage()` | 列表 | 启动系统选图（圆形/原图） |
+| `dialog.note.page_menu` | FinalEditActivity · `handleCustomLongTool()` | 列表 | 第 X 页 / 共 Y 页；删除当前书页 |
+| `dialog.ui_pagespec_validation` | UiPageSpecEditorActivity · `showValidation()` | 消息 | 无取消按钮，知道了关闭 |
+
+未迁移注意事项：
+- 需滚动长文本/可选择文本（崩溃日志、数据包说明、校验长文以外的示例）、多行 JSON、颜色面板、AI 设置/聊天、导入预览、复选/滑条等继续保留原生 AlertDialog/Dialog；后续按清单逐条迁。
+- 旧版依赖自动发现 `dialog.auto.txt.*` 的控件覆盖不会命中本轮迁移后的新 `pageId` 按钮（新控件改用稳定 `controlId`）；UiResetDialog 维持原 `tagControls=false` 不变以免影响既有覆盖。

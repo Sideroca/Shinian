@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.sideroca.shinian.ui.PageSpecDialogs
 import java.util.Locale
 
 /**
@@ -468,13 +469,12 @@ class CustomStyleActivity : AppCompatActivity() {
 
     /** 点“自定义图片”但还没有图时：直接让用户选导入方式，保证这一点有反馈 */
     private fun chooseCustomBhImage() {
-        AlertDialog.Builder(this)
-            .setTitle("自定义黑洞图片")
-            .setItems(arrayOf("圆形截取并导入", "原图不裁切")) { _, which ->
-                if (which == 0) pickBhCircle.launch("image/*") else pickBhOriginal.launch("image/*")
-            }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@CustomStyleActivity, it) }
+        PageSpecDialogs.choice(
+            this, "dialog.custom_style.bh_image", "自定义黑洞图片",
+            listOf("圆形截取并导入", "原图不裁切")
+        ) { which ->
+            if (which == 0) pickBhCircle.launch("image/*") else pickBhOriginal.launch("image/*")
+        }
     }
 
     private fun buildBlackHoleSection(body: LinearLayout) {

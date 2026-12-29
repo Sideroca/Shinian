@@ -75,6 +75,7 @@ import com.sideroca.shinian.editor.panel.EditorPanelController
 import com.sideroca.shinian.editor.scene.FinalSceneActivity
 import com.sideroca.shinian.editor.ui.EditorUiKit
 import com.sideroca.shinian.editor.panel.EditorToolPanel
+import com.sideroca.shinian.ui.PageSpecDialogs
 import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.UiControlTags
 import com.sideroca.shinian.ui.UiHitOverlay
@@ -2196,11 +2197,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             "new_page" -> {
                 val cur = editor.currentPage()
                 val count = editor.pageCount()
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("第 ${cur + 1} 页 / 共 $count 页")
-                    .setItems(arrayOf("删除当前整个书页")) { _, _ -> deleteCurrentPage() }
-                    .setNegativeButton("取消", null)
-                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, it) }
+                PageSpecDialogs.choice(
+                    this, "dialog.note.page_menu", "第 ${cur + 1} 页 / 共 $count 页",
+                    listOf("删除当前整个书页")
+                ) { _ -> deleteCurrentPage() }
             }
             "ambient" -> {
                 if (ambientConfig.path.isNotEmpty()) {

@@ -283,11 +283,10 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             return
         }
         val msg = issues.joinToString("\n") { "${it.severity.uppercase()} ${it.path}：${it.message}" }
-        AlertDialog.Builder(this)
-            .setTitle("结构校验（${issues.size} 条）")
-            .setMessage(msg)
-            .setPositiveButton("知道了", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@UiPageSpecEditorActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.ui_pagespec_validation", "结构校验（${issues.size} 条）",
+            message = msg, confirmLabel = "知道了", cancelLabel = ""
+        ) {}
     }
 
     private fun editJson() {

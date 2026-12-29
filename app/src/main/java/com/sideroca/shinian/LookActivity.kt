@@ -1,6 +1,7 @@
 package com.sideroca.shinian
 
 import android.content.Intent
+import com.sideroca.shinian.ui.PageSpecDialogs
 import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.shinianUiThemeTokens
 import com.sideroca.shinian.core.ui.UiNode
@@ -817,47 +818,32 @@ class LookActivity : AppCompatActivity() {
     }
 
     private fun newLayoutProfileDialog() {
-        val input = EditText(this).apply {
-            hint = "布局名称（如：AI主题·雪山）"
-            isSingleLine = true
-            setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
-            setHintTextColor(Themes.color(this@LookActivity, R.attr.cSub))
-        }
-        val wrap = LinearLayout(this).apply {
-            setPadding(dp(20f), dp(10f), dp(20f), 0)
-            addView(input, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("新建布局方案")
-            .setView(wrap)
-            .setPositiveButton("创建") { _, _ ->
-                val n = input.text.toString().trim()
-                if (!Settings.addUiLayoutProfile(n)) {
-                    toast("布局名不能为空/重复/超过24字")
-                } else {
-                    Settings.setUiLayoutProfile(n)
-                    recreate()
-                }
+        PageSpecDialogs.input(
+            this, "dialog.look.layout_new", "新建布局方案",
+            hint = "布局名称（如：AI主题·雪山）",
+            confirmLabel = "创建"
+        ) { raw ->
+            val n = raw.trim()
+            if (!Settings.addUiLayoutProfile(n)) {
+                toast("布局名不能为空/重复/超过24字")
+            } else {
+                Settings.setUiLayoutProfile(n)
+                recreate()
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        }
     }
 
     private fun confirmDeleteLayoutProfile(name: String) {
-        AlertDialog.Builder(this)
-            .setTitle("删除布局「$name」？")
-            .setMessage("会删除这个布局方案下的所有界面自定义（位置/文字/透明度等），不影响默认布局与其它布局。")
-            .setPositiveButton("删除") { _, _ ->
-                UiEdit.removeProfile(this, name)
-                Settings.deleteUiLayoutProfile(name)
-                Settings.setUiLayoutProfile("默认")
-                recreate()
-            }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.look.layout_delete", "删除布局「$name」？",
+            message = "会删除这个布局方案下的所有界面自定义（位置/文字/透明度等），不影响默认布局与其它布局。",
+            confirmLabel = "删除", danger = true
+        ) {
+            UiEdit.removeProfile(this, name)
+            Settings.deleteUiLayoutProfile(name)
+            Settings.setUiLayoutProfile("默认")
+            recreate()
+        }
     }
 
     private fun exportUiEditJson() {
@@ -913,16 +899,15 @@ class LookActivity : AppCompatActivity() {
     }
 
     private fun confirmClearUiEdit() {
-        AlertDialog.Builder(this)
-            .setTitle("清空全部界面自定义？")
-            .setMessage("会清除所有布局方案里的位置/文字/透明度/缩放/旋转/字号/字色/隐藏设置；不影响笔记数据与 64 配色。")
-            .setPositiveButton("清空") { _, _ ->
-                UiEdit.clearAll(this)
-                toast("已清空界面自定义")
-                recreate()
-            }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        PageSpecDialogs.confirm(
+            this, "dialog.look.uiedit_clear", "清空全部界面自定义？",
+            message = "会清除所有布局方案里的位置/文字/透明度/缩放/旋转/字号/字色/隐藏设置；不影响笔记数据与 64 配色。",
+            confirmLabel = "清空", danger = true
+        ) {
+            UiEdit.clearAll(this)
+            toast("已清空界面自定义")
+            recreate()
+        }
     }
 
     private fun updateHomeAmbientState() {
@@ -1445,19 +1430,19 @@ class LookActivity : AppCompatActivity() {
 
     private fun fontDialog() {
         val values = arrayOf("serif", "sans", "wenkai", "xingshu", "xiaowei", "smiley", "mono")
-        val options = values.map { Fonts.label(it) }.toTypedArray()
+        val options = values.map { Fonts.label(it) }
         val cur = values.indexOf(Settings.editorFont()).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("正文字体（得意黑偏展示，正文短句更合适）")
-            .setSingleChoiceItems(options, cur) { dlg, which ->
+        PageSpecDialogs.choice(
+            this, "dialog.look.font", "正文字体（得意黑偏展示，正文短句更合适）",
+            options, selectedIndex = cur
+        ) { which ->
+            if (which in values.indices) {
                 Settings.setEditorFont(values[which])
                 updateFontLabel()
-                dlg.dismiss()
                 toast("已切换：" + options[which])
                 recreate()
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        }
     }
 
     private fun updateFontLabel() {

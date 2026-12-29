@@ -18,14 +18,26 @@ object UiPageSpecDialog {
         pageId: String,
         defaultSpec: UiPageSpec,
         actions: UiActionRegistry,
-        onDismiss: () -> Unit = {}
+        onDismiss: () -> Unit = {},
+        tagControls: Boolean = false
     ): Dialog {
         val spec = UiControlRuntime.loadPageSpec(activity, pageId, defaultSpec)
         val dlg = Dialog(activity)
         dlg.setOnDismissListener { onDismiss() }
         val renderer = UiPageSpecRenderer(
             activity, actions,
-            theme = activity.shinianUiThemeTokens()
+            theme = activity.shinianUiThemeTokens(),
+            controlTag = if (tagControls) ({ v: android.view.View, id: String -> UiControlTags.tag(v, id) }) else null,
+            controlDiscovered = if (tagControls) ({ id: String, label: String ->
+                try {
+                    UiControlRuntime.discoverControl(
+                        activity, UiControlRuntime.DIALOG_PAGE,
+                        com.sideroca.shinian.core.ui.UiControlDescriptor(
+                            controlId = id, displayName = label, page = UiControlRuntime.DIALOG_PAGE
+                        )
+                    )
+                } catch (_: Throwable) {}
+            }) else null
         )
         val content = renderer.render(spec)
         val scroll = ScrollView(activity).apply {
@@ -45,5 +57,24 @@ object UiPageSpecDialog {
         } catch (_: Throwable) {}
         try { UiDialogControls.attach(activity, dlg) } catch (_: Throwable) {}
         return dlg
+    }
+
+    /** 按 InputField 的 controlId 从弹窗视图树取当前输入文本；找不到时回退 fallback。 */
+    fun inputText(dialog: Dialog?, controlId: String, fallback: String = ""): String {
+        try {
+            val root = dialog?.window?.decorView as? ViewGroup ?: return fallback
+            fun find(v: android.view.View): android.widget.EditText? {
+                if (v is android.widget.EditText && UiControlTags.idOf(v) == controlId) return v
+                if (v is ViewGroup) {
+                    for (i in 0 until v.childCount) {
+                        find(v.getChildAt(i))?.let { return it }
+                    }
+                }
+                return null
+            }
+            return find(root)?.text?.toString() ?: fallback
+        } catch (_: Throwable) {
+            return fallback
+        }
     }
 }
