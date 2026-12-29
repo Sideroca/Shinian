@@ -59,6 +59,7 @@ object UiPackGuide {
         sb.appendLine("三、页面层级 pages（AI 可不打包重排 UI 层级）")
         sb.appendLine("- 节点类型：Column/Row/Grid/Card/Section/Tabs/Text/Slider/Switch/SearchField/Condition/Stack/Free/ActionRef/ControlRef/NativeSlot/Repeat/Spacer/Divider")
         sb.appendLine("- Text/ActionRef 可带 textStyle：fontFamily/fontSizeSp/fontWeight/italic/skewXDeg/textColor/letterSpacing/lineSpacingMult/lineSpacingAddDp/gravity/maxLines/ellipsize")
+        sb.appendLine("- Styled 外壳节点可包任意子树并加 shapeStyle：fillColor/gradientStartColor/gradientEndColor/gradientAngleDeg/cornerRadiusDp/cornerRadiiDp/strokeColor/strokeWidthDp/elevationDp/paddingDp/paddingHorizontalDp/paddingVerticalDp/alpha/visible")
         sb.appendLine("- 设置页顶部标题/搜索是宿主固定 chrome（SettingsPageSpec.meta.hostChrome 标记）；PageSpec 管设置页主体层级。")
         sb.appendLine("- 结构编辑器：自定义主题 → 页面结构编辑器（重排分组/折叠/顶层标签页/JSON/校验/布局预览）")
         sb.appendLine("- Section 可折叠：collapsible/defaultOpen；Tabs 标签页：tabs[{id,label,children}]")

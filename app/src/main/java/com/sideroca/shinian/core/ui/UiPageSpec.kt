@@ -104,6 +104,13 @@ sealed class UiNode {
         val children: List<UiNode> = emptyList()
     ) : UiNode()
 
+    /** 通用外壳节点：给任意子树加背景/渐变/圆角/边框/阴影/内边距/透明度，不改子树节点类型。 */
+    data class Styled(
+        val id: String = "",
+        val shapeStyle: UiShapeStyle? = null,
+        val children: List<UiNode> = emptyList()
+    ) : UiNode()
+
     data class Free(
         val id: String = "",
         val children: List<UiNode> = emptyList()
@@ -240,6 +247,11 @@ object UiPageCodec {
             is UiNode.Stack -> {
                 put("type", "Stack"); put("id", n.id); put("children", childrenToJson(n.children))
             }
+            is UiNode.Styled -> {
+                put("type", "Styled"); put("id", n.id)
+                n.shapeStyle?.let { put("shapeStyle", it.toJson()) }
+                put("children", childrenToJson(n.children))
+            }
             is UiNode.Free -> {
                 put("type", "Free"); put("id", n.id); put("children", childrenToJson(n.children))
             }
@@ -326,6 +338,11 @@ object UiPageCodec {
             )
             "Stack" -> UiNode.Stack(o.optString("id", ""), childrenFromJson(o.optJSONArray("children")))
             "Free" -> UiNode.Free(o.optString("id", ""), childrenFromJson(o.optJSONArray("children")))
+            "Styled" -> UiNode.Styled(
+                o.optString("id", ""),
+                UiShapeStyle.fromJson(o.optJSONObject("shapeStyle")),
+                childrenFromJson(o.optJSONArray("children"))
+            )
             "ActionRef" -> UiNode.ActionRef(
                 o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),
                 o.optString("actionId", ""), o.optString("controlId", ""), o.optString("style", "entry"),

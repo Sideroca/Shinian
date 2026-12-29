@@ -33,7 +33,7 @@ object UiPageValidator {
                 is UiNode.NativeSlot -> n.id; is UiNode.Repeat -> n.id; is UiNode.Divider -> n.id
                 is UiNode.Slider -> n.id; is UiNode.Switch -> n.id; is UiNode.SearchField -> n.id
                 is UiNode.Condition -> n.id; is UiNode.Stack -> n.id; is UiNode.Free -> n.id
-                is UiNode.Unknown -> n.id; is UiNode.Spacer -> ""
+                is UiNode.Styled -> n.id; is UiNode.Unknown -> n.id; is UiNode.Spacer -> ""
             }
             if (id.isNotBlank()) {
                 if (!ids.add(id)) out.add(UiPageIssue("warning", path, "重复节点 id：$id"))
@@ -65,6 +65,7 @@ object UiPageValidator {
                 is UiNode.Condition -> n.children.forEachIndexed { i, c -> walk(c, "$path.children[$i]") }
                 is UiNode.Stack -> n.children.forEachIndexed { i, c -> walk(c, "$path.children[$i]") }
                 is UiNode.Free -> n.children.forEachIndexed { i, c -> walk(c, "$path.children[$i]") }
+                is UiNode.Styled -> n.children.forEachIndexed { i, c -> walk(c, "$path.children[$i]") }
                 else -> {}
             }
         }

@@ -236,6 +236,32 @@ class UiControlModelTest {
     }
 
     @Test
+    fun shapeStyleStyledNodeRoundTrips() {
+        val style = UiShapeStyle(
+            fillColor = 0xCCF7F3E8.toInt(),
+            gradientStartColor = 0xFF33454F.toInt(), gradientEndColor = 0xFF5AA4AE.toInt(),
+            gradientAngleDeg = 90f, cornerRadiusDp = 14f,
+            cornerRadiiDp = listOf(4f, 8f, 8f, 4f),
+            strokeColor = 0xFF9FBFBF.toInt(), strokeWidthDp = 1.5f,
+            elevationDp = 3f, paddingDp = 10f, paddingHorizontalDp = 12f,
+            paddingVerticalDp = 8f, alpha = 0.92f, visible = true
+        )
+        val node = UiNode.Styled("card1", style, listOf(UiNode.Text("t", "测试", "body")))
+        val page = UiPageSpec("p", root = node)
+        val copy = UiPageSpec.fromJson(page.toJson()).root as UiNode.Styled
+        val s = copy.shapeStyle!!
+        assertEquals(14f, s.cornerRadiusDp)
+        assertEquals(listOf(4f, 8f, 8f, 4f), s.cornerRadiiDp)
+        assertEquals(0xFF33454F.toInt(), s.gradientStartColor)
+        assertEquals(90f, s.gradientAngleDeg)
+        assertEquals(1.5f, s.strokeWidthDp)
+        assertEquals(3f, s.elevationDp)
+        assertTrue(copy.children.size == 1)
+        val scene = UiSceneBackend().render(page, UiRenderEnvironment(UiActionRegistry()))
+        assertEquals("Styled", scene.type)
+    }
+
+    @Test
     fun motionAndTransitionSpecRoundTripAndValidate() {
         val m = UiMotionSpec(type = "slideUp", durationMs = 320, delayMs = 20, easing = "easeOutCubic", fromAlpha = 0f, fromY = 36f)
         val copy = UiMotionSpec.fromJson(m.toJson())

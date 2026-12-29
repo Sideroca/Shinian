@@ -22,6 +22,7 @@ import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
 import com.sideroca.shinian.core.ui.UiRenderBackend
 import com.sideroca.shinian.core.ui.UiRenderEnvironment
+import com.sideroca.shinian.core.ui.UiShapeStyle
 import com.sideroca.shinian.core.ui.UiTextStyle
 import com.sideroca.shinian.core.ui.UiThemeTokens
 import org.json.JSONObject
@@ -78,6 +79,7 @@ class UiPageSpecRenderer(
             is UiNode.Condition -> renderCondition(node)
             is UiNode.Stack -> renderStackish(node.children)
             is UiNode.Free -> renderStackish(node.children)
+            is UiNode.Styled -> renderStyled(node)
             is UiNode.ActionRef -> renderAction(node)
             is UiNode.ControlRef -> renderControlRef(node)
             is UiNode.NativeSlot -> renderNativeSlot(node)
@@ -199,6 +201,71 @@ class UiPageSpecRenderer(
             ))
         }
         return box
+    }
+
+    private fun renderStyled(node: UiNode.Styled): View {
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        for (child in node.children) {
+            box.addView(renderNode(child), LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        applyShapeStyle(box, node.shapeStyle)
+        return box
+    }
+
+    private fun applyShapeStyle(view: View, style: UiShapeStyle?) {
+        if (style == null) return
+        style.visible?.let { view.visibility = if (it) View.VISIBLE else View.GONE }
+        style.alpha?.let { view.alpha = it.coerceIn(0f, 1f) }
+        val hasBg = style.fillColor != null ||
+            (style.gradientStartColor != null && style.gradientEndColor != null) ||
+            style.cornerRadiusDp != null || style.cornerRadiiDp != null ||
+            style.strokeColor != null || (style.strokeWidthDp ?: 0f) > 0f
+        if (hasBg) {
+            val d = GradientDrawable()
+            val gs = style.gradientStartColor
+            val ge = style.gradientEndColor
+            if (gs != null && ge != null) {
+                d.orientation = gradientOrientation(style.gradientAngleDeg)
+                d.colors = intArrayOf(gs, ge)
+            } else {
+                d.setColor(style.fillColor ?: Color.TRANSPARENT)
+            }
+            val radii = style.cornerRadiiDp
+            if (radii != null && radii.size == 4) {
+                val r = radii.map { dp(it).toFloat() }
+                d.cornerRadii = floatArrayOf(r[0], r[0], r[1], r[1], r[2], r[2], r[3], r[3])
+            } else {
+                style.cornerRadiusDp?.let { d.cornerRadius = dp(it).toFloat() }
+            }
+            style.strokeWidthDp?.let { sw ->
+                d.setStroke(dp(sw), style.strokeColor ?: Color.TRANSPARENT)
+            } ?: style.strokeColor?.let { sc ->
+                d.setStroke(dp(1f), sc)
+            }
+            view.background = d
+        }
+        style.elevationDp?.let { view.elevation = dp(it).toFloat() }
+        val h = style.paddingHorizontalDp ?: style.paddingDp
+        val v = style.paddingVerticalDp ?: style.paddingDp
+        if (h != null || v != null) {
+            view.setPadding(dp(h ?: 0f), dp(v ?: 0f), dp(h ?: 0f), dp(v ?: 0f))
+        }
+    }
+
+    private fun gradientOrientation(deg: Float): GradientDrawable.Orientation {
+        val a = ((deg % 360f) + 360f) % 360f
+        return when {
+            a < 22.5f || a >= 337.5f -> GradientDrawable.Orientation.TOP_BOTTOM
+            a < 67.5f -> GradientDrawable.Orientation.TL_BR
+            a < 112.5f -> GradientDrawable.Orientation.LEFT_RIGHT
+            a < 157.5f -> GradientDrawable.Orientation.BL_TR
+            a < 202.5f -> GradientDrawable.Orientation.BOTTOM_TOP
+            a < 247.5f -> GradientDrawable.Orientation.BR_TL
+            a < 292.5f -> GradientDrawable.Orientation.RIGHT_LEFT
+            else -> GradientDrawable.Orientation.TR_BL
+        }
     }
 
     private fun renderColumn(node: UiNode.Column): View {

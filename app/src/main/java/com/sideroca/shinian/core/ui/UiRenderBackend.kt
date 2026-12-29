@@ -49,6 +49,9 @@ class UiSceneBackend : UiRenderBackend<UiSceneNode> {
         is UiNode.Condition -> UiSceneNode("Condition", n.id, actionId = n.actionId, attrs = mapOf("whenSelected" to n.whenSelected.toString()), children = n.children.map(::map))
         is UiNode.Stack -> UiSceneNode("Stack", n.id, children = n.children.map(::map))
         is UiNode.Free -> UiSceneNode("Free", n.id, children = n.children.map(::map))
+        is UiNode.Styled -> UiSceneNode("Styled", n.id, children = n.children.map(::map), attrs = n.shapeStyle?.toJson()?.let { o ->
+            val m = HashMap<String, String>(); for (k in o.keys()) m[k] = o.optString(k, ""); m
+        } ?: emptyMap())
         is UiNode.Spacer -> UiSceneNode("Spacer", attrs = mapOf("heightDp" to n.heightDp.toString()))
         is UiNode.Divider -> UiSceneNode("Divider", n.id)
         is UiNode.Unknown -> UiSceneNode("Unknown", n.id, attrs = mapOf("type" to n.type))
