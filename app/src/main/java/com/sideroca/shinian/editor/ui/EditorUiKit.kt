@@ -311,6 +311,49 @@ object EditorUiKit {
         TextPalette.COLORS.forEach { (name, c) -> addSwatch(c, name) }
         box.addView(android.widget.HorizontalScrollView(activity).apply { addView(grid) })
 
+        // 夕汀 64 套配色预设（全部 11 个语义槽 + derived，去重后滚动选择）
+        try {
+            box.addView(TextView(activity).apply {
+                text = "夕汀 64 套配色预设"
+                textSize = 12f
+                setTextColor(sub(activity))
+                setPadding(0, dp(activity, 6f), 0, dp(activity, 2f))
+            })
+            val presetGrid = android.widget.GridLayout(activity).apply {
+                columnCount = 8
+                setPadding(dp(activity, 2f), dp(activity, 2f), dp(activity, 2f), dp(activity, 2f))
+            }
+            val seen = LinkedHashSet<Int>()
+            val slots = listOf("bg", "card", "accent", "text", "subText", "panelBg", "panelText", "panelSub", "barBg", "barText", "cardStroke")
+            for (p in com.sideroca.shinian.Themes.palettes(activity)) {
+                for (slot in slots) seen.add(p.color(slot))
+                for (v in p.derived.values) seen.add(v)
+            }
+            for (c in seen) {
+                val sw = TextView(activity).apply {
+                    text = ""
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(c)
+                        setStroke(dp(activity, 1f), 0x55000000)
+                    }
+                    setOnClickListener { setChosenColor((c and 0x00FFFFFF) or (0xFF shl 24)) }
+                }
+                presetGrid.addView(sw, android.widget.GridLayout.LayoutParams().apply {
+                    width = dp(activity, 28f); height = dp(activity, 28f)
+                    marginEnd = dp(activity, 5f); bottomMargin = dp(activity, 5f)
+                })
+            }
+            val presetScroll = android.widget.ScrollView(activity).apply {
+                addView(presetGrid)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 170f)
+                )
+            }
+            box.addView(presetScroll)
+        } catch (_: Throwable) {
+        }
+
         // 手动输入颜色（#RRGGBB / #AARRGGBB / 0x... / 整数 / R,G,B[,A]）
         val inputField = EditText(activity).apply {
             hint = "#RRGGBB / #AARRGGBB / 0xAARRGGBB / 4294198070"
@@ -386,6 +429,9 @@ object EditorUiKit {
             }
         }
         dlg.show()
+        try {
+            com.sideroca.shinian.ui.UiDialogControls.attach(activity, dlg)
+        } catch (_: Throwable) {}
     }
 
     private fun parseColorText(raw: String): Int? {

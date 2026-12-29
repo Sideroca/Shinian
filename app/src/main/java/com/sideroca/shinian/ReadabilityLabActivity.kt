@@ -375,46 +375,12 @@ class ReadabilityLabActivity : AppCompatActivity() {
     }
 
     private fun showCustomVeilColorDialog() {
-        val input = android.widget.EditText(this).apply {
-            hint = "#RRGGBB（如 #F4F6F9）"
-            setText(String.format("#%06X", labView.veilColor and 0xFFFFFF))
-            setSelection(text.length)
-            isSingleLine = true
-            textSize = 14f
-            setTextColor(Themes.color(this@ReadabilityLabActivity, R.attr.cInk))
-            setHintTextColor(Themes.color(this@ReadabilityLabActivity, R.attr.cSub))
-        }
-        val wrap = LinearLayout(this).apply {
-            setPadding(dp(20f), dp(10f), dp(20f), 0)
-            addView(input, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("纸底颜色")
-            .setView(wrap)
-            .setPositiveButton("应用") { _, _ ->
-                val raw = input.text.toString().trim().removePrefix("#").removePrefix("＃")
-                val hex = when (raw.length) {
-                    3 -> raw.map { "$it$it" }.joinToString("")
-                    6 -> raw
-                    else -> ""
-                }
-                if (hex.length != 6) {
-                    toast("请输入 #RRGGBB")
-                } else {
-                    try {
-                        val c = android.graphics.Color.parseColor("#$hex")
-                        labView.veilColor = c
-                        Settings.setPaperVeilColor(c)
-                    } catch (_: Throwable) {
-                        toast("颜色格式不对")
-                    }
-                }
+        com.sideroca.shinian.editor.ui.EditorUiKit.showColorPalette(this, "纸底颜色", labView.veilColor) { c ->
+            if (c != 0) {
+                labView.veilColor = c
+                Settings.setPaperVeilColor(c)
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
     }
 
     private fun textOn(c: Int): Int {
