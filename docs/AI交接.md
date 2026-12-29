@@ -1,7 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B72）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B73）
 
-> 仓库 `/workspace/Shinian`；**B72 / 2.6.35，versionCode 237**；HEAD `2e33c6b`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B72.apk`（27,608,373 bytes，MD5 `24148c130c07f7ca198f6162d737035a`，versionCode 237 / 2.6.35-B72）。
+> 仓库 `/workspace/Shinian`；**B73 / 2.6.36，versionCode 238**；HEAD `bc43cf3`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B73.apk`（MD5 `253a99d231449860c50bd5a71155a3a0`，versionCode 238 / 2.6.36-B73）。
+> B73：夕汀 64 套配色接入 core/ui：`UiPalette` + `UiPaletteCodec` 解析 11 槽/形状/质感/derived；Shinian `Themes` 改用它并保留 derived；`UiThemeTokens` 完整语义槽/圆角/质感；PageSpecRenderer 使用 cardRadius/btnRadius/solidBtn/elev；测试。
 > B71：`UiThemeTokens` 解耦渲染器（去除 R/Themes 依赖）；LabActivity/UiCustomHomeActivity 迁 PageSpec；bounds 批量写文件优化；UiHitOverlay 增加视图 scale/rotation 逆变换。
 > B70：B69 PageSpec 底座（UiRenderBackend+UiSceneBackend/新节点/校验器/结构编辑器/字体滑块/搜索 reveal）+ Repeat 的宿主数据绑定入口 `repeatCountProvider`。
 > **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
