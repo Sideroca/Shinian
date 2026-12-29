@@ -3,6 +3,7 @@ package com.sideroca.shinian.ui
 import android.content.Context
 import android.net.Uri
 import com.sideroca.shinian.core.ui.UiPack
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -14,6 +15,98 @@ import java.util.zip.ZipOutputStream
 /** 路线 B：ZIP 包（manifest.json + images/）；也是 AI/外部工具生成主题包的标准格式。 */
 object UiPackZip {
     private val IMAGE_FIELDS = arrayOf("normalImage", "pressedImage", "selectedImage", "disabledImage")
+
+    private fun resolveFile(ctx: Context, rawPath: String): File? {
+        if (rawPath.isBlank()) return null
+        val f = File(rawPath).let { if (it.isAbsolute) it else File(ctx.filesDir, rawPath) }
+        return if (f.exists() && f.length() > 0) f else null
+    }
+
+    private fun uniqueEntry(entries: LinkedHashMap<String, File>, base: String, ext: String): String {
+        var name = "$base.$ext"
+        var n = 1
+        while (entries.containsKey(name)) {
+            name = "${base}_${n++}.$ext"
+        }
+        return name
+    }
+
+    private fun exportAsset(
+        ctx: Context,
+        entries: LinkedHashMap<String, File>,
+        rawPath: String,
+        base: String,
+        defaultExt: String = "png"
+    ): String? {
+        val f = resolveFile(ctx, rawPath) ?: return null
+        val ext = f.extension.ifBlank { defaultExt }
+        val name = uniqueEntry(entries, base, ext)
+        entries[name] = f
+        return name
+    }
+
+    private fun exportNodeAssets(ctx: Context, entries: LinkedHashMap<String, File>, node: JSONObject?, counter: IntArray) {
+        if (node == null) return
+        node.optJSONObject("shapeStyle")?.let { sh ->
+            val p = sh.optString("imagePath", "")
+            if (p.isNotBlank()) exportAsset(ctx, entries, p, "assets/page_${counter[0]++}")?.let { sh.put("imagePath", it) }
+        }
+        node.optJSONObject("spriteSheet")?.let { ss ->
+            val p = ss.optString("image", "")
+            if (p.isNotBlank()) exportAsset(ctx, entries, p, "assets/page_${counter[0]++}")?.let { ss.put("image", it) }
+        }
+        node.optJSONObject("lottie")?.let { lo ->
+            val p = lo.optString("path", "")
+            if (p.isNotBlank()) exportAsset(ctx, entries, p, "anim/page_${counter[0]++}", "json")?.let { lo.put("path", it) }
+        }
+        val vp = node.optString("videoPath", "")
+        if (vp.isNotBlank()) {
+            exportAsset(ctx, entries, vp, "assets/page_${counter[0]++}", "mp4")?.let { node.put("videoPath", it) }
+        }
+        node.optJSONArray("children")?.let { arr ->
+            for (i in 0 until arr.length()) exportNodeAssets(ctx, entries, arr.optJSONObject(i), counter)
+        }
+        node.optJSONArray("tabs")?.let { tabs ->
+            for (i in 0 until tabs.length()) {
+                val tab = tabs.optJSONObject(i) ?: continue
+                tab.optJSONArray("children")?.let { arr ->
+                    for (j in 0 until arr.length()) exportNodeAssets(ctx, entries, arr.optJSONObject(j), counter)
+                }
+            }
+        }
+    }
+
+    private fun resolveCopied(copied: HashMap<String, String>, path: String): String? =
+        if (path.isBlank()) null else copied[path] ?: copied[path.substringAfterLast('/')]
+
+    private fun resolveNodeAssets(node: JSONObject?, copied: HashMap<String, String>) {
+        if (node == null) return
+        node.optJSONObject("shapeStyle")?.let { sh ->
+            val p = sh.optString("imagePath", "")
+            resolveCopied(copied, p)?.let { sh.put("imagePath", it) }
+        }
+        node.optJSONObject("spriteSheet")?.let { ss ->
+            val p = ss.optString("image", "")
+            resolveCopied(copied, p)?.let { ss.put("image", it) }
+        }
+        node.optJSONObject("lottie")?.let { lo ->
+            val p = lo.optString("path", "")
+            resolveCopied(copied, p)?.let { lo.put("path", it) }
+        }
+        val vp = node.optString("videoPath", "")
+        resolveCopied(copied, vp)?.let { node.put("videoPath", it) }
+        node.optJSONArray("children")?.let { arr ->
+            for (i in 0 until arr.length()) resolveNodeAssets(arr.optJSONObject(i), copied)
+        }
+        node.optJSONArray("tabs")?.let { tabs ->
+            for (i in 0 until tabs.length()) {
+                val tab = tabs.optJSONObject(i) ?: continue
+                tab.optJSONArray("children")?.let { arr ->
+                    for (j in 0 until arr.length()) resolveNodeAssets(arr.optJSONObject(j), copied)
+                }
+            }
+        }
+    }
 
     fun export(ctx: Context, name: String = "ui_pack.zip"): File? {
         val pack = UiThemePackBridge.withCurrentTheme(ctx, UiControlRuntime.loadPack(ctx))
@@ -36,6 +129,20 @@ object UiPackZip {
                     val entryName = "images/${safeId}_${field}.$ext"
                     entries[entryName] = f
                     vis.put(field, entryName)
+                }
+                vis.optJSONObject("spriteSheet")?.let { ss ->
+                    val p = ss.optString("image", "")
+                    if (p.isNotBlank()) {
+                        val safeId = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        exportAsset(ctx, entries, p, "images/${safeId}_sprite")?.let { ss.put("image", it) }
+                    }
+                }
+                vis.optJSONObject("lottie")?.let { lo ->
+                    val p = lo.optString("path", "")
+                    if (p.isNotBlank()) {
+                        val safeId = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        exportAsset(ctx, entries, p, "anim/${safeId}_lottie", "json")?.let { lo.put("path", it) }
+                    }
                 }
             }
             root.optJSONArray("batch")?.let { arr ->
@@ -78,6 +185,15 @@ object UiPackZip {
                     au.put(key, entryName)
                 }
             }
+            try {
+                val counter = intArrayOf(0)
+                root.optJSONObject("pages")?.let { ps ->
+                    for (key in ps.keys()) {
+                        val spec = ps.optJSONObject(key) ?: continue
+                        exportNodeAssets(ctx, entries, spec.optJSONObject("root"), counter)
+                    }
+                }
+            } catch (_: Throwable) {}
             ZipOutputStream(FileOutputStream(zip)).use { zos ->
                 zos.putNextEntry(ZipEntry("manifest.json"))
                 zos.write(root.toString(2).toByteArray(Charsets.UTF_8))
@@ -128,7 +244,7 @@ object UiPackZip {
                     while (e != null) {
                         if (!e.isDirectory) {
                             val nm = e.name
-                            if (nm == "manifest.json" || nm.startsWith("images/") || nm.startsWith("wallpapers/") || nm.startsWith("audio/")) {
+                            if (nm == "manifest.json" || nm.startsWith("images/") || nm.startsWith("wallpapers/") || nm.startsWith("audio/") || nm.startsWith("anim/") || nm.startsWith("assets/")) {
                                 val bytes = zis.readBytes()
                                 if (bytes.size <= 16 * 1024 * 1024) files[nm] = bytes
                             }
@@ -142,10 +258,13 @@ object UiPackZip {
             val root = JSONObject(String(manifest, Charsets.UTF_8))
             val copied = HashMap<String, String>()
             for ((nm, bytes) in files) {
-                if (!nm.startsWith("images/") && !nm.startsWith("wallpapers/") && !nm.startsWith("audio/")) continue
+                if (!nm.startsWith("images/") && !nm.startsWith("wallpapers/") && !nm.startsWith("audio/") &&
+                    !nm.startsWith("anim/") && !nm.startsWith("assets/")) continue
                 val prefix = when {
                     nm.startsWith("wallpapers/") -> "wallpaper_"
                     nm.startsWith("audio/") -> "audio_"
+                    nm.startsWith("anim/") -> "anim_"
+                    nm.startsWith("assets/") -> "page_"
                     else -> ""
                 }
                 val base = prefix + nm.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -163,6 +282,20 @@ object UiPackZip {
                     if (p.isBlank()) continue
                     val resolved = copied[p] ?: copied[p.substringAfterLast('/')]
                     if (resolved != null) vis.put(field, resolved)
+                }
+                vis.optJSONObject("spriteSheet")?.let { ss ->
+                    val p = ss.optString("image", "")
+                    resolveCopied(copied, p)?.let { ss.put("image", it) }
+                }
+                vis.optJSONObject("lottie")?.let { lo ->
+                    val p = lo.optString("path", "")
+                    resolveCopied(copied, p)?.let { lo.put("path", it) }
+                }
+            }
+            root.optJSONObject("pages")?.let { ps ->
+                for (key in ps.keys()) {
+                    val spec = ps.optJSONObject(key) ?: continue
+                    resolveNodeAssets(spec.optJSONObject("root"), copied)
                 }
             }
             root.optJSONArray("batch")?.let { arr ->
