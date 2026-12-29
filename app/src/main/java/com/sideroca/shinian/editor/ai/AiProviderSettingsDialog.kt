@@ -111,17 +111,16 @@ object AiProviderSettingsDialog {
             }
             chip.setOnLongClickListener {
                 if (profilesNow.size > 1) {
-                    android.app.AlertDialog.Builder(activity)
-                        .setTitle("删除配置档案？")
-                        .setMessage("「${p.name}」${if (p.id == activeId) "（当前使用）" else ""}")
-                        .setPositiveButton("删除") { _, _ ->
-                            if (AiSettingsStore.deleteProfile(activity, p.id)) {
-                                dlg.dismiss()
-                                show(activity, AiSettingsStore.load(activity), onSaved)
-                            }
+                    com.sideroca.shinian.ui.PageSpecDialogs.confirm(
+                        activity, "dialog.ai_profile_delete", "删除配置档案？",
+                        message = "「${p.name}」${if (p.id == activeId) "（当前使用）" else ""}",
+                        confirmLabel = "删除", danger = true
+                    ) {
+                        if (AiSettingsStore.deleteProfile(activity, p.id)) {
+                            dlg.dismiss()
+                            show(activity, AiSettingsStore.load(activity), onSaved)
                         }
-                        .setNegativeButton("取消", null)
-                        .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(activity, it) }
+                    }
                     true
                 } else {
                     android.widget.Toast.makeText(activity, "至少保留一个配置档案", android.widget.Toast.LENGTH_SHORT).show()

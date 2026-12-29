@@ -1886,43 +1886,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pageMenu(p: PageEntity) {
-        AlertDialog.Builder(this)
-            .setTitle("页面「" + p.name + "」")
-            .setItems(arrayOf("重命名", "删除")) { _, which ->
-                if (which == 0) {
-                    val et = EditText(this).apply {
-                        setText(p.name)
-                        isSingleLine = true
-                        setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
+        PageSpecDialogs.choice(
+            this, "dialog.home.page_menu", "页面「" + p.name + "」",
+            listOf("重命名", "删除"),
+            cancelLabel = null
+        ) { which ->
+            if (which == 0) {
+                val et = EditText(this).apply {
+                    setText(p.name)
+                    isSingleLine = true
+                    setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("重命名页面")
+                    .setView(et)
+                    .setPositiveButton("确定") { _, _ ->
+                        if (!Repo.renamePage(p.id, et.text.toString())) {
+                            Toast.makeText(this, "页面名最多 8 字且不能重复", Toast.LENGTH_SHORT).show()
+                        }
+                        buildPageBar()
                     }
-                    AlertDialog.Builder(this)
-                        .setTitle("重命名页面")
-                        .setView(et)
-                        .setPositiveButton("确定") { _, _ ->
-                            if (!Repo.renamePage(p.id, et.text.toString())) {
-                                Toast.makeText(this, "页面名最多 8 字且不能重复", Toast.LENGTH_SHORT).show()
-                            }
-                            buildPageBar()
-                        }
-                        .setNegativeButton("取消", null)
-                        .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
-                } else {
-                    AlertDialog.Builder(this)
-                        .setTitle("删除页面「" + p.name + "」？")
-                        .setMessage("页面内的笔记会移到其他页面。")
-                        .setPositiveButton("删除") { _, _ ->
-                            Repo.deletePage(p.id)
-                            if (Repo.pages().none { it.id == curPage }) {
-                                curPage = Repo.pages().firstOrNull()?.id ?: 1L
-                                Settings.setCurrentPage(curPage)
-                            }
-                            fillRows()
-                        }
-                        .setNegativeButton("取消", null)
-                        .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+                    .setNegativeButton("取消", null)
+                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+            } else {
+                PageSpecDialogs.confirm(
+                    this, "dialog.home.page_delete", "删除页面「" + p.name + "」？",
+                    message = "页面内的笔记会移到其他页面。",
+                    confirmLabel = "删除", danger = true
+                ) {
+                    Repo.deletePage(p.id)
+                    if (Repo.pages().none { it.id == curPage }) {
+                        curPage = Repo.pages().firstOrNull()?.id ?: 1L
+                        Settings.setCurrentPage(curPage)
+                    }
+                    fillRows()
                 }
             }
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+        }
     }
 
     private fun renderFolders(listIn: List<FolderEntity>? = null) {
@@ -3440,27 +3440,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTidyModeDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("选择整理方式")
-            .setItems(arrayOf(
+        PageSpecDialogs.choice(
+            this, "dialog.home.tidy_mode", "选择整理方式",
+            listOf(
                 "经典整理（圣诞树）",
                 "时间线整理（按创建时间 · 左早右晚）",
                 "新编辑器 · Flow（B 实验）"
-            )) { _, which ->
-                when (which) {
-                    0 -> tidyUp(TidyMode.CLASSIC)
-                    1 -> tidyUp(TidyMode.TIMELINE)
-                    2 -> {
-                        val note = Repo.allNotes()
-                            .filter { it.deletedAt == 0L }
-                            .maxByOrNull { it.updatedAt }
-                        if (note == null) android.widget.Toast.makeText(this, "还没有笔记", android.widget.Toast.LENGTH_SHORT).show()
-                        else startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", note.id))
-                    }
+            )
+        ) { which ->
+            when (which) {
+                0 -> tidyUp(TidyMode.CLASSIC)
+                1 -> tidyUp(TidyMode.TIMELINE)
+                2 -> {
+                    val note = Repo.allNotes()
+                        .filter { it.deletedAt == 0L }
+                        .maxByOrNull { it.updatedAt }
+                    if (note == null) android.widget.Toast.makeText(this, "还没有笔记", android.widget.Toast.LENGTH_SHORT).show()
+                    else startActivity(Intent(this, com.sideroca.shinian.editor.FinalEditActivity::class.java).putExtra("id", note.id))
                 }
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@MainActivity, it) }
+        }
     }
 
     /** 整理：清除全部自定义坐标，按所选方式动画归位 */

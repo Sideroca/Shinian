@@ -798,23 +798,22 @@ class LookActivity : AppCompatActivity() {
         for (p in profiles) items.add(if (p == cur) "✓ $p（当前）" else p)
         items.add("＋ 新建布局…")
         if (cur != "默认") items.add("删除当前布局「$cur」")
-        AlertDialog.Builder(this)
-            .setTitle("布局方案 · 独立于 64 配色")
-            .setItems(items.toTypedArray()) { _, which ->
-                when {
-                    which < profiles.size -> {
-                        val p = profiles[which]
-                        if (p != cur) {
-                            Settings.setUiLayoutProfile(p)
-                            recreate()
-                        }
+        PageSpecDialogs.choice(
+            this, "dialog.look.layout_profiles", "布局方案 · 独立于 64 配色",
+            items, cancelLabel = "关闭"
+        ) { which ->
+            when {
+                which < profiles.size -> {
+                    val p = profiles[which]
+                    if (p != cur) {
+                        Settings.setUiLayoutProfile(p)
+                        recreate()
                     }
-                    which == profiles.size -> newLayoutProfileDialog()
-                    else -> confirmDeleteLayoutProfile(cur)
                 }
+                which == profiles.size -> newLayoutProfileDialog()
+                else -> confirmDeleteLayoutProfile(cur)
             }
-            .setNegativeButton("关闭", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        }
     }
 
     private fun newLayoutProfileDialog() {
@@ -1564,46 +1563,43 @@ class LookActivity : AppCompatActivity() {
     // ───────────────────────── 备份与恢复 ─────────────────────────
 
     private fun backupDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("备份与恢复")
-            .setItems(
-                arrayOf(
-                    "导出全部（zip 存到「下载」）",
-                    "导入备份（选择一个 zip）",
-                    "自动备份（最近 " + Backup.listAuto(this).size + " 份）",
-                    "立即创建一份自动备份",
-                    "查看运行日志"
-                )
-            ) { _, which ->
-                when (which) {
-                    0 -> {
-                        toast("正在打包…")
-                        Thread {
-                            try {
-                                val where = Backup.exportAll(this)
-                                runOnUiThread { toast("已导出：" + where) }
-                            } catch (t: Throwable) {
-                                Logs.e("LookActivity", t, "导出备份失败")
-                                runOnUiThread { toast("导出失败：" + t.message) }
-                            }
-                        }.start()
-                    }
-                    1 -> pickZip.launch("*/*")
-                    2 -> autoBackupList()
-                    3 -> {
-                        toast("正在备份…")
-                        Thread {
-                            val f = Backup.autoNow(this)
-                            runOnUiThread {
-                                toast(if (f != null) "已备份：" + f.name else "备份失败，请查看运行日志")
-                            }
-                        }.start()
-                    }
-                    else -> startActivity(Intent(this, LogActivity::class.java))
+        PageSpecDialogs.choice(
+            this, "dialog.look.backup", "备份与恢复",
+            listOf(
+                "导出全部（zip 存到「下载」）",
+                "导入备份（选择一个 zip）",
+                "自动备份（最近 " + Backup.listAuto(this).size + " 份）",
+                "立即创建一份自动备份",
+                "查看运行日志"
+            )
+        ) { which ->
+            when (which) {
+                0 -> {
+                    toast("正在打包…")
+                    Thread {
+                        try {
+                            val where = Backup.exportAll(this)
+                            runOnUiThread { toast("已导出：" + where) }
+                        } catch (t: Throwable) {
+                            Logs.e("LookActivity", t, "导出备份失败")
+                            runOnUiThread { toast("导出失败：" + t.message) }
+                        }
+                    }.start()
                 }
+                1 -> pickZip.launch("*/*")
+                2 -> autoBackupList()
+                3 -> {
+                    toast("正在备份…")
+                    Thread {
+                        val f = Backup.autoNow(this)
+                        runOnUiThread {
+                            toast(if (f != null) "已备份：" + f.name else "备份失败，请查看运行日志")
+                        }
+                    }.start()
+                }
+                else -> startActivity(Intent(this, LogActivity::class.java))
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        }
     }
 
     /** 自动快照列表：点一份 → 确认恢复（只覆盖同 ID，不删除现有笔记） */
@@ -1621,27 +1617,27 @@ class LookActivity : AppCompatActivity() {
                 f.name
             }
             whenText + " · " + (f.length() / 1024) + " KB"
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("自动备份")
-            .setItems(labels) { _, i ->
+        }
+        PageSpecDialogs.choice(
+            this, "dialog.look.autobackup", "自动备份",
+            labels, cancelLabel = "关闭"
+        ) { i ->
+            if (i in files.indices) {
                 val f = files[i]
-                AlertDialog.Builder(this)
-                    .setTitle("恢复这份备份？")
-                    .setMessage("同 ID 笔记会被覆盖，其它笔记保留。\n" + f.name)
-                    .setPositiveButton("恢复") { _, _ ->
-                        toast("正在恢复…")
-                        Thread {
-                            val n = Backup.importAuto(this, f)
-                            runOnUiThread {
-                                toast(if (n > 0) "已恢复 " + n + " 条笔记" else "恢复失败：备份可能已损坏")
-                            }
-                        }.start()
-                    }
-                    .setNegativeButton("取消", null)
-                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+                PageSpecDialogs.confirm(
+                    this, "dialog.look.autobackup_restore", "恢复这份备份？",
+                    message = "同 ID 笔记会被覆盖，其它笔记保留。\n" + f.name,
+                    confirmLabel = "恢复"
+                ) {
+                    toast("正在恢复…")
+                    Thread {
+                        val n = Backup.importAuto(this, f)
+                        runOnUiThread {
+                            toast(if (n > 0) "已恢复 " + n + " 条笔记" else "恢复失败：备份可能已损坏")
+                        }
+                    }.start()
+                }
             }
-            .setNegativeButton("关闭", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@LookActivity, it) }
+        }
     }
 }

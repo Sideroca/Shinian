@@ -1718,35 +1718,36 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         when (obj.kind) {
             "fold" -> {
                 val title = obj.payload["title"].orEmpty()
-                AlertDialog.Builder(this)
-                    .setTitle(if (title.isNotEmpty()) "折叠：$title" else "折叠")
-                    .setItems(arrayOf("展开内容", "修改标题")) { _, which ->
-                        when (which) {
-                            0 -> {
-                                if (s.expandFold(blockId, obj.id)) editor.notifyDocumentMutated()
-                            }
-                            1 -> {
-                                val input = EditText(this).apply { setText(title); hint = "折叠标题" }
-                                AlertDialog.Builder(this)
-                                    .setTitle("修改折叠标题")
-                                    .setView(input)
-                                    .setPositiveButton("确定") { _, _ ->
-                                        val nt = input.text?.toString().orEmpty()
-                                        val b = editor.baseFontPx
-                                        val labelLen = if (nt.isNotEmpty()) nt.length else 4
-                                        val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
-                                        if (s.updateInlineObject(blockId, obj.id) {
-                                                it.copy(payload = it.payload + ("title" to nt), width = width)
-                                            }) {
-                                            editor.notifyDocumentMutated()
-                                        }
+                PageSpecDialogs.choice(
+                    this, "dialog.note.fold_menu",
+                    if (title.isNotEmpty()) "折叠：$title" else "折叠",
+                    listOf("展开内容", "修改标题")
+                ) { which ->
+                    when (which) {
+                        0 -> {
+                            if (s.expandFold(blockId, obj.id)) editor.notifyDocumentMutated()
+                        }
+                        1 -> {
+                            val input = EditText(this).apply { setText(title); hint = "折叠标题" }
+                            AlertDialog.Builder(this)
+                                .setTitle("修改折叠标题")
+                                .setView(input)
+                                .setPositiveButton("确定") { _, _ ->
+                                    val nt = input.text?.toString().orEmpty()
+                                    val b = editor.baseFontPx
+                                    val labelLen = if (nt.isNotEmpty()) nt.length else 4
+                                    val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
+                                    if (s.updateInlineObject(blockId, obj.id) {
+                                            it.copy(payload = it.payload + ("title" to nt), width = width)
+                                        }) {
+                                        editor.notifyDocumentMutated()
                                     }
-                                    .setNegativeButton("取消", null)
-                                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, it) }
-                            }
+                                }
+                                .setNegativeButton("取消", null)
+                                .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, it) }
                         }
                     }
-                    .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FinalEditActivity, it) }
+                }
             }
             "math" -> showEditFormulaDialog(blockId, obj)
             "link" -> {

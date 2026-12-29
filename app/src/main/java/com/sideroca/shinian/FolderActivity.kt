@@ -553,16 +553,16 @@ class FolderActivity : AppCompatActivity() {
 
     private fun actMove() {
         val names = Repo.folderNames()
-        AlertDialog.Builder(this)
-            .setTitle("移动到：")
-            .setItems(names.toTypedArray()) { _, i ->
+        com.sideroca.shinian.ui.PageSpecDialogs.choice(
+            this, "dialog.folder.move", "移动到：", names
+        ) { i ->
+            if (i in names.indices) {
                 val ids = selectedNotes().map { it.id }
                 Repo.moveTo(ids, names[i])
                 toast("已移动到「" + names[i] + "」（" + ids.size + " 项）")
                 reloadKeepStep()
             }
-            .setNegativeButton("取消", null)
-            .show().also { com.sideroca.shinian.ui.UiDialogControls.attach(this@FolderActivity, it) }
+        }
     }
 
     private fun actDel() {
