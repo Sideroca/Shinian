@@ -1,8 +1,8 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-30 B63）
+# 拾念 · AI 交接（当前状态 / 2026-12-30 B64）
 
-> 仓库 `/workspace/Shinian`；**B63 / 2.6.26，versionCode 228**；HEAD `e6de1c4`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
-> 最新 APK：`/workspace/拾念-B63.apk`（27,531,781 bytes，MD5 `b8513e9720c4f6d855507b3e658e7e73`，versionCode 228 / 2.6.26-B63）。
-> B63：自定义主题新增「一键恢复初始界面」（清空全部自定义/AI 覆盖，先备份可撤销）；编辑器顶部也可快速恢复默认。
+> 仓库 `/workspace/Shinian`；**B64 / 2.6.27，versionCode 229**；HEAD `50ddf0a`（main，已 push `git@github.com:Sideroca/Shinian.git`），工作区 clean。
+> 最新 APK：`/workspace/拾念-B64.apk`（27,533,589 bytes，MD5 `02c06734a38379521c7f325829742b63`，versionCode 229 / 2.6.27-B64）。
+> B64：恢复初始界面可选择全部 / 只恢复首页 / 只恢复笔记 / 只恢复无限画布 / 只恢复设置页。
 > B61：UI 编辑器改为真实页面截图 + 热点框选 + 紧凑下拉 + 仅编辑选中控件；外观页拆为逐控件编辑 / A 模板图 / B ZIP/JSON / C AI 目录四个入口；ImageView 换图隐藏旧图标；命中拖动按真实控件尺寸精确换算；预览截图/尺寸记录。
 > B60 = UI 自由化第一阶段可测试版：新入口「外观 → UI 自由化 · 首页试点编辑器（换图/命中区/拆掉）」，首页/笔记/外观页控件登记 + 命中旁路 + 模板 PNG/A、pack ZIP+JSON/B、AI 目录/C 基础 + 表面 + 旧 ThemeMix 迁移 + 撤销备份。
 > **固定更新链接（本机回环，不耗流量）**：`/workspace/update/拾念.apk` 永远放最新 APK；浏览器打开
