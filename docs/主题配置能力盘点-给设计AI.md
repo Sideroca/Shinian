@@ -1,5 +1,7 @@
 # 拾念 · 主题配置能力盘点（给设计 AI / 未来统一主题）
 
+> ⚠️ 本文档是 **B75 时点的能力盘点快照**；B76–B117 又新增了：UiThemeSpec（64 palette/11 色槽/形状/质感/字体/字号/笔画）、统一 ThemePack、ThemePack wallpapers fit/crop、audio(delete/ambient/click)、批量涂装 batch、TextStyle/ShapeStyle/背景图、SpriteSheet、Lottie、PageSpec 视频背景、InputField/ChoiceList、弹窗 PageSpec、UiPageSpec 多页编辑器等。最新状态以 `docs/AI交接.md`（B117）为准；让 GPT 设计主题前需按最新代码重新盘点。
+
 > 依据：B75 当前真实代码；不是推测。设计中如果使用本文没有列出的字段，当前版本无法保证生效。
 
 ## 0. 重要前提
