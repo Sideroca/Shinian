@@ -266,6 +266,7 @@ object ArticleCodec {
         put("paperHeightPct", s.paperHeightPct)
         put("paperAutoExclude", s.paperAutoExclude)
         put("paragraphGapPx", s.paragraphGapPx.toDouble())
+        s.fontFamily?.takeIf { it.isNotBlank() }?.let { ff -> put("fontFamily", ff) }
         s.glyphAdjust?.takeIf { !it.isDefault }?.let { ga ->
             put("glyphAdjust", JSONObject().apply {
                 put("spaceBeforeEm", ga.spaceBeforeEm.toDouble())
@@ -294,6 +295,7 @@ object ArticleCodec {
         paperHeightPct = o.optInt("paperHeightPct", 35),
         paperAutoExclude = o.optBoolean("paperAutoExclude", false),
         paragraphGapPx = o.optDouble("paragraphGapPx", 0.0).toFloat(),
+        fontFamily = o.optString("fontFamily", "").takeIf { it.isNotBlank() },
         glyphAdjust = o.optJSONObject("glyphAdjust")?.let { ga ->
             GlyphAdjust(
                 spaceBeforeEm = ga.optDouble("spaceBeforeEm", 0.0).toFloat(),

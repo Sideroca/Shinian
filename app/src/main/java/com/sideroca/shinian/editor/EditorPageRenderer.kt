@@ -485,7 +485,7 @@ class EditorPageRenderer {
     private fun applyTextStyle(st: TextStyle, theme: EditorRenderTheme) {
         val size = theme.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
         textPaint.textSize = size
-        textPaint.typeface = theme.baseTypeface
+        textPaint.typeface = theme.typefaceProvider?.invoke(st.fontFamily) ?: theme.baseTypeface
         textPaint.textSkewX = -st.italicSkew.coerceIn(0f, 0.8f)
         textPaint.isFakeBoldText = false
         textPaint.style = Paint.Style.FILL

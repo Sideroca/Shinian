@@ -25,7 +25,7 @@ class GlyphAdjustCodecTest {
         val adj = GlyphAdjust(0.25f, 0.5f, -0.1f, 0.3f, pitchDeg = 20f, rotationDeg = -35f)
         val a = Article(
             id = "a",
-            blocks = mapOf(b to TextBlock(b, "ab", spans = listOf(TextSpan(0, 1, TextStyle(glyphAdjust = adj))))),
+            blocks = mapOf(b to TextBlock(b, "ab", spans = listOf(TextSpan(0, 1, TextStyle(glyphAdjust = adj, fontFamily = "wenkai"))))),
             logicalOrder = listOf(b),
             streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
             mediaPlacements = emptyMap()
@@ -35,5 +35,6 @@ class GlyphAdjustCodecTest {
         assertNotNull(decoded)
         val block = decoded!!.blocks[b] as TextBlock
         assertEquals(adj, block.spans.single().style.glyphAdjust)
+        assertEquals("wenkai", block.spans.single().style.fontFamily)
     }
 }
