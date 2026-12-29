@@ -114,8 +114,13 @@ object UiThemeWallpapers {
                     if (sa > ta) cw = bh * ta else ch = bw / ta
                     val left = (bw - cw) * spec.focalX.coerceIn(0f, 1f)
                     val top = (bh - ch) * spec.focalY.coerceIn(0f, 1f)
-                    val sr = RectF(left, top, left + cw, top + ch)
-                    canvas.drawBitmap(bmp, sr, dst, paint)
+                    val sr = Rect(
+                        left.toInt().coerceIn(0, bw - 1),
+                        top.toInt().coerceIn(0, bh - 1),
+                        (left + cw).toInt().coerceIn(1, bw),
+                        (top + ch).toInt().coerceIn(1, bh)
+                    )
+                    if (sr.width() > 0 && sr.height() > 0) canvas.drawBitmap(bmp, sr, dst, paint)
                 }
             }
             val outFile = File(ctx.filesDir, "ui_theme_wallpaper_${key.replace(Regex("[^A-Za-z0-9._-]"), "_")}.jpg")
