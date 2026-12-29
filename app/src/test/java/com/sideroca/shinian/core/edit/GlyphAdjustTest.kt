@@ -37,7 +37,7 @@ class GlyphAdjustTest {
 
     @Test
     fun spacingChangesAdvanceAndOffsetsChangeVisualBoxOnly() {
-        val ga = GlyphAdjust(spaceBeforeEm = 0.5f, spaceAfterEm = 0.5f, offsetXEm = 0.2f, offsetYEm = -0.3f)
+        val ga = GlyphAdjust(spaceBeforeEm = 0.5f, spaceAfterEm = 0.5f, offsetXEm = 0.2f, offsetYEm = -0.3f, pitchDeg = 25f, rotationDeg = -15f)
         val a = article(TextStyle(glyphAdjust = ga))
         val page = ArticleLayout.layout(a, 0, StreamLayoutConfig(200f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f), M())
         val line = page.stream(StreamId("main"))!!.lines.single()
@@ -47,6 +47,8 @@ class GlyphAdjustTest {
         assertEquals(7f, g0.x, 0.01f)
         assertEquals(20f, g1.x, 0.01f)
         assertEquals(-3f, g0.baselineShiftY, 0.01f)
+        assertEquals(25f, g0.pitchDeg, 0.01f)
+        assertEquals(-15f, g0.rotationDeg, 0.01f)
         assertEquals(0f, g1.baselineShiftY, 0.01f)
         // 上下偏移不撑行高：行高与无调整时一致
         val plain = ArticleLayout.layout(article(TextStyle()), 0, StreamLayoutConfig(200f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f), M())

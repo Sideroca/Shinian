@@ -3,6 +3,7 @@ package com.sideroca.shinian.editor
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Camera
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -49,6 +50,8 @@ class EditorPageRenderer {
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val glyphCamera = Camera()
+    private val glyphMatrix = Matrix()
 
     fun draw(
         canvas: Canvas,
@@ -307,7 +310,27 @@ class EditorPageRenderer {
                 canvas.drawRect(g.x, top, g.x + g.width, line.bottom + g.baselineShiftY, paperPaint)
             }
             applyTextStyle(st, theme)
-            canvas.drawText(text, g.x, glyphBase, textPaint)
+            val pitch = g.pitchDeg
+            val rotation = g.rotationDeg
+            if (kotlin.math.abs(pitch) >= 0.01f || kotlin.math.abs(rotation) >= 0.01f) {
+                val cx = g.x + g.width / 2f
+                val cy = glyphBase + (g.ascent + g.descent) / 2f
+                canvas.save()
+                canvas.translate(cx, cy)
+                if (kotlin.math.abs(rotation) >= 0.01f) canvas.rotate(rotation)
+                if (kotlin.math.abs(pitch) >= 0.01f) {
+                    glyphCamera.save()
+                    // 正=朝用户（屏幕外），负=朝屏幕内；Camera 的透视矩阵围绕原点旋转。
+                    glyphCamera.rotateX(pitch)
+                    glyphCamera.getMatrix(glyphMatrix)
+                    glyphCamera.restore()
+                    canvas.concat(glyphMatrix)
+                }
+                canvas.drawText(text, g.x - cx, glyphBase - cy, textPaint)
+                canvas.restore()
+            } else {
+                canvas.drawText(text, g.x, glyphBase, textPaint)
+            }
             if (st.underline || st.strike) {
                 decorationPaint.color = textPaint.color
                 decorationPaint.strokeWidth = max(1f * d, textPaint.textSize * 0.05f)
