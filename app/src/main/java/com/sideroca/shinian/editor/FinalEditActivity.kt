@@ -2474,7 +2474,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         var mode = if (cur.mode == "fade") "fade" else "grow"
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "区域生长框"))
-        box.addView(EditorUiKit.hint(this, "插入媒体/换行切出新的横向空白区域时，两条线从左上看长到右下汇合（上→右→下；左→下→右）。只是提示，不挡文字/点击；超高空白区最多画 maxHeight。"))
+        box.addView(EditorUiKit.hint(this, "插入媒体/换行切出新的横向空白区域时，两条线从左上角长到右下角汇合（上→右→下；左→下→右）。只是提示，不挡文字/点击；超高空白区最多画 maxHeight。颜色盘含 64 套配色预设 + 手动输入数值。"))
         var popup: android.widget.PopupWindow? = null
         val toggle = EditorUiKit.chip(this, if (enabled) "效果：开" else "效果：关", selected = enabled) {
             enabled = !enabled
