@@ -40,6 +40,11 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         "theme_mix" -> "主题混搭"
         "card.paper" -> "纸底卡"
         "card.font_size" -> "字号卡"
+        "card.bold" -> "加粗卡"
+        "card.italic" -> "斜体卡"
+        "card.alpha" -> "透明卡"
+        "card.quote" -> "引用卡"
+        "card.para_gap" -> "段距卡"
         else -> page
     }
 
@@ -50,6 +55,11 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         "theme_mix" -> ThemeMixPageSpec.default()
         "card.paper" -> com.sideroca.shinian.core.ui.UiCardSpecs.paper(35, 35)
         "card.font_size" -> com.sideroca.shinian.core.ui.UiCardSpecs.fontSize(100, 100, 0)
+        "card.bold" -> com.sideroca.shinian.core.ui.UiCardSpecs.bold()
+        "card.italic" -> com.sideroca.shinian.core.ui.UiCardSpecs.italic()
+        "card.alpha" -> com.sideroca.shinian.core.ui.UiCardSpecs.alpha()
+        "card.quote" -> com.sideroca.shinian.core.ui.UiCardSpecs.quote()
+        "card.para_gap" -> com.sideroca.shinian.core.ui.UiCardSpecs.paraGap()
         else -> UiPageSpec(pageId = page)
     }
 
@@ -99,19 +109,26 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             }, weight())
         }
         root.addView(pageRow)
-        val cardPageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("card.paper" to "纸底卡", "card.font_size" to "字号卡").forEach { (id, label) ->
-            cardPageRow.addView(btn(label) {
-                if (currentPage != id) {
-                    currentPage = id
-                    spec = UiControlRuntime.loadPageSpec(this, currentPage, defaultSpecFor(currentPage))
-                    previewBuilt = false
-                    refreshHeader()
-                    rebuild()
-                }
-            }, weight())
+        val cardPages = listOf(
+            "card.paper" to "纸底", "card.font_size" to "字号", "card.bold" to "加粗",
+            "card.italic" to "斜体", "card.alpha" to "透明", "card.quote" to "引用",
+            "card.para_gap" to "段距"
+        )
+        for (chunk in cardPages.chunked(4)) {
+            val cardPageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((id, label) in chunk) {
+                cardPageRow.addView(btn(label) {
+                    if (currentPage != id) {
+                        currentPage = id
+                        spec = UiControlRuntime.loadPageSpec(this, currentPage, defaultSpecFor(currentPage))
+                        previewBuilt = false
+                        refreshHeader()
+                        rebuild()
+                    }
+                }, weight())
+            }
+            root.addView(cardPageRow)
         }
-        root.addView(cardPageRow)
 
         val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         toolbar.addView(btn("保存应用") {

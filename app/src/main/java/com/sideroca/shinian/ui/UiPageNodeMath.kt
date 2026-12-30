@@ -12,6 +12,18 @@ object UiPageNodeMath {
 
     fun sliderLabel(title: String, value: Int, unit: String): String = "$title：$value$unit"
 
+    /** 带显示缩放/小数位：存储仍是原整数，仅把显示值格式化（如 28 → 0.28）。 */
+    fun sliderLabel(title: String, value: Int, unit: String, valueScale: Float, valueDecimals: Int): String {
+        if (valueScale == 1f && valueDecimals <= 0) return sliderLabel(title, value, unit)
+        val display = value * valueScale
+        val text = if (valueDecimals <= 0) {
+            kotlin.math.round(display).toLong().toString()
+        } else {
+            String.format(java.util.Locale.US, "%.${valueDecimals.coerceIn(1, 6)}f", display)
+        }
+        return "$title：$text$unit"
+    }
+
     fun conditionVisible(selected: Boolean?, whenSelected: Boolean): Boolean =
         (selected ?: false) == whenSelected
 

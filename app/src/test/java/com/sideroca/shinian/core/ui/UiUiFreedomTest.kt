@@ -1,6 +1,8 @@
 package com.sideroca.shinian.core.ui
 
+import com.sideroca.shinian.ui.DialogPageSpecs
 import com.sideroca.shinian.ui.SettingsPageSpec
+import com.sideroca.shinian.ui.UiPageNodeMath
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -181,6 +183,235 @@ class UiUiFreedomTest {
         UiPackStore.savePack(store, pack)
         val loaded = UiPackStore.loadPageSpec(store, "look", SettingsPageSpec.default())
         assertTrue(allNodes(loaded.root).any { it is UiNode.NativeSlot && it.slotId == "look.settings_bg" })
+    }
+
+    @Test
+    fun legacyLookNativeSlotsMigrateAtLoadPreservingOtherNodes() {
+        val old = UiPageSpec(
+            pageId = "look",
+            root = UiNode.Column(
+                id = "look.root",
+                children = listOf(
+                    UiNode.Section(
+                        id = "sec.bg",
+                        title = "背景与声音",
+                        children = listOf(
+                            UiNode.NativeSlot(id = "lookbar_slot", slotId = "look.lookbar"),
+                            UiNode.NativeSlot(id = "settings_bg_slot", slotId = "look.settings_bg"),
+                            UiNode.ActionRef(
+                                id = "custom.entry",
+                                label = "用户自己加的入口",
+                                actionId = "look.custom_style",
+                                controlId = "look.entry.custom"
+                            ),
+                            UiNode.NativeSlot(id = "wall_slot", slotId = "look.wall_pan"),
+                            UiNode.NativeSlot(id = "ambient_slot", slotId = "look.home_ambient"),
+                            UiNode.NativeSlot(id = "audio_slot", slotId = "look.audio_link")
+                        )
+                    ),
+                    UiNode.Tabs(
+                        id = "look.tabs",
+                        tabs = listOf(
+                            UiTabSpec(
+                                "advanced", "高级",
+                                listOf(UiNode.NativeSlot(slotId = "look.settings_bg"))
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        val migrated = SettingsPageSpec.migrateLegacy(old)
+        assertEquals("look", migrated.pageId)
+        val nodes = allNodes(migrated.root)
+        assertTrue(nodes.none { it is UiNode.NativeSlot && it.slotId == "look.settings_bg" })
+        assertTrue(nodes.none { it is UiNode.NativeSlot && it.slotId == "look.wall_pan" })
+        assertTrue(nodes.none { it is UiNode.NativeSlot && it.slotId == "look.home_ambient" })
+        assertTrue(nodes.none { it is UiNode.NativeSlot && it.slotId == "look.audio_link" })
+        // 只看原生槽：look.lookbar 保留
+        assertEquals(listOf("look.lookbar"), nodes.filterIsInstance<UiNode.NativeSlot>().map { it.slotId })
+        // 新 settings_bg 节点与子控件稳定 id 出现（包括 Tabs 内那一个旧槽）
+        val ids = controlIdsOf(migrated)
+        assertTrue(ids.containsAll(listOf(
+            "look.settings_bg.follow", "look.settings_bg.custom", "look.settings_bg.choose",
+            "look.settings_bg.surface", "look.wall_pan", "look.home_ambient", "look.audio_link"
+        )))
+        assertEquals(2, nodes.count { it is UiNode.Styled && it.controlId == "look.settings_bg.surface" })
+        // 用户自己加的节点原样保留，位置/顺序保持
+        val sec = ((migrated.root as UiNode.Column).children[0]) as UiNode.Section
+        assertEquals("look.lookbar", (sec.children[0] as UiNode.NativeSlot).slotId)
+        assertEquals("look.settings_bg.surface", (sec.children[1] as UiNode.Styled).controlId)
+        assertEquals("look.entry.custom", (sec.children[2] as UiNode.ActionRef).controlId)
+        assertEquals("look.wall_pan", (sec.children[3] as UiNode.ActionRef).controlId)
+        assertEquals("look.home_ambient", (sec.children[4] as UiNode.ActionRef).controlId)
+        assertEquals("look.audio_link", (sec.children[5] as UiNode.ActionRef).controlId)
+        // 幂等
+        val twice = SettingsPageSpec.migrateLegacy(migrated)
+        assertEquals(migrated.toJson().toString(), twice.toJson().toString())
+        // 纯 core 替换器也能处理 Styled/嵌套容器
+        val nested = UiNode.Column(children = listOf(
+            UiNode.Styled(children = listOf(UiNode.NativeSlot(slotId = "x"))),
+            UiNode.Condition(children = listOf(UiNode.NativeSlot(slotId = "x")))
+        ))
+        val replaced = UiPageSpecMigrations.replaceNativeSlot(nested, "x", UiNode.Text(text = "新"))
+        val replacedNodes = allNodes(replaced)
+        assertTrue(replacedNodes.none { it is UiNode.NativeSlot })
+        assertEquals(2, replacedNodes.count { it is UiNode.Text && it.text == "新" })
+    }
+
+    @Test
+    fun migratedLookSpecStillWorksWithOverridesAndLegacyPackStore() {
+        val oldSpec = UiPageSpec(
+            pageId = "look",
+            root = UiNode.Column(children = listOf(
+                UiNode.NativeSlot(slotId = "look.settings_bg"),
+                UiNode.NativeSlot(slotId = "look.wall_pan")
+            ))
+        )
+        val store = MemStorage()
+        UiPackStore.savePack(store, UiPack(pages = mapOf("look" to oldSpec)))
+        val raw = UiPackStore.loadPageSpec(store, "look", SettingsPageSpec.default())
+        val migrated = SettingsPageSpec.migrateLegacy(raw)
+        val descIds = UiPageSpecCatalog.descriptors("look", migrated).map { it.controlId }.toSet()
+        assertTrue(descIds.contains("look.settings_bg.follow"))
+        assertTrue(descIds.contains("look.settings_bg.choose"))
+        assertTrue(descIds.contains("look.wall_pan"))
+        val pack = UiPack(
+            pages = mapOf("look" to migrated),
+            overrides = mapOf(
+                "look.settings_bg.custom" to UiControlOverride(
+                    controlId = "look.settings_bg.custom",
+                    visual = UiVisualSpec(
+                        shapeStyle = UiShapeStyle(cornerRadiusDp = 16f),
+                        textStyle = UiTextStyle(fontSizeSp = 15f)
+                    ),
+                    hit = UiHitRegion(UiHitKind.RECT, 0f, 0f, 200f, 56f)
+                )
+            )
+        )
+        val registry = UiControlRegistryBuilder.build(
+            UiPageSpecCatalog.descriptors("look", migrated),
+            pack.overrides, pack.batch, "look"
+        )
+        assertEquals(16f, registry.visual("look.settings_bg.custom")?.shapeStyle?.cornerRadiusDp)
+        assertEquals(15f, registry.visual("look.settings_bg.custom")?.textStyle?.fontSizeSp)
+        assertEquals(200f, registry.hit("look.settings_bg.custom")?.width)
+    }
+
+    @Test
+    fun sliderParamCardsAreValidAndRoundTripWithDisplayScale() {
+        for (id in listOf(
+            UiCardSpecs.BOLD, UiCardSpecs.ITALIC, UiCardSpecs.ALPHA,
+            UiCardSpecs.QUOTE, UiCardSpecs.PARA_GAP
+        )) {
+            val spec = UiCardSpecs.defaultSpec(id)!!
+            assertEquals(id, spec.pageId)
+            assertEquals(0, UiPageValidator.validate(spec).count { it.severity == "error" })
+            val ids = controlIdsOf(spec)
+            assertTrue(ids.containsAll(listOf(
+                "$id.current", "$id.default", "$id.cancel", "$id.apply", "$id.title", "$id.hint"
+            )))
+            val actionIds = UiCardSpecs.actionIds(spec).toSet()
+            assertTrue(actionIds.containsAll(listOf(
+                "$id.current", "$id.default", "$id.cancel", "$id.apply"
+            )))
+            val round = UiPageSpec.fromJson(JSONObject(spec.toJson().toString()))
+            assertEquals(spec.toJson().toString(), round.toJson().toString())
+        }
+        val bold = UiCardSpecs.bold(28, 100)
+        val boldSliders = allNodes(bold.root).filterIsInstance<UiNode.Slider>()
+        assertEquals(2, boldSliders.size)
+        assertEquals(28, boldSliders[0].value)
+        assertEquals(0.01f, boldSliders[0].valueScale)
+        assertEquals(2, boldSliders[0].valueDecimals)
+        val boldJson = JSONObject(bold.toJson().toString())
+        val rootChildren = boldJson.getJSONObject("root").getJSONArray("children")
+        val sliderObj = rootChildren.getJSONObject(1)
+        assertEquals(0.01, sliderObj.getDouble("valueScale"), 1e-6)
+        val roundSlider = UiPageSpec.fromJson(bold.toJson()).root.let {
+            (it as UiNode.Column).children[1] as UiNode.Slider
+        }
+        assertEquals(0.01f, roundSlider.valueScale)
+        assertEquals(2, roundSlider.valueDecimals)
+
+        // 显示格式化：28 → 0.28；整数不变
+        assertEquals("加粗力度：0.28", UiPageNodeMath.sliderLabel("加粗力度", 28, "", 0.01f, 2))
+        assertEquals("加粗力度：1.00", UiPageNodeMath.sliderLabel("加粗力度", 100, "", 0.01f, 2))
+        assertEquals("引用缩进：16 px", UiPageNodeMath.sliderLabel("引用缩进", 16, " px"))
+        assertEquals("文字透明度：180 / 255", UiPageNodeMath.sliderLabel("文字透明度", 180, " / 255"))
+        // 覆盖 + 批次组合：卡片控件可走 override，继承页规格
+        val spec = UiCardSpecs.alpha(120, 200)
+        val pack = UiPack(
+            pages = mapOf(UiCardSpecs.ALPHA to spec),
+            overrides = mapOf(
+                "card.alpha.apply" to UiControlOverride(
+                    controlId = "card.alpha.apply",
+                    visual = UiVisualSpec(shapeStyle = UiShapeStyle(fillColor = 0xFF223344.toInt())),
+                    hit = UiHitRegion(UiHitKind.OVAL, 0f, 0f, 100f, 44f)
+                )
+            ),
+            batch = listOf(UiBatchRule(targets = "card.alpha.*", fillColor = 0x11223344, backgroundOnly = true))
+        )
+        val resolved = UiCardSpecs.resolveSpec(pack, UiCardSpecs.ALPHA, UiCardSpecs.alpha(10, 10))
+        val alphaSliders = allNodes(resolved.root).filterIsInstance<UiNode.Slider>()
+        assertEquals(120, alphaSliders[0].value)
+        assertEquals(200, alphaSliders[1].value)
+        val registry = UiControlRegistryBuilder.build(
+            UiPageSpecCatalog.descriptors(UiCardSpecs.ALPHA, spec),
+            pack.overrides, pack.batch, UiCardSpecs.ALPHA
+        )
+        // 显式 override 优先于 batch
+        assertEquals(0xFF223344.toInt(), registry.visual("card.alpha.apply")?.shapeStyle?.fillColor)
+        assertTrue(registry.overrides.containsKey("card.alpha.apply"))
+        assertEquals(100f, registry.hit("card.alpha.apply")?.width)
+    }
+
+    @Test
+    fun lookParameterDialogSpecsArePageSpecWithDynamicValues() {
+        val ambient = DialogPageSpecs.lookHomeAmbient(
+            "dialog.look.home_ambient", 60, "当前：未设置", "启用"
+        )
+        assertEquals(0, UiPageValidator.validate(ambient).count { it.severity == "error" })
+        val ambientIds = controlIdsOf(ambient)
+        assertTrue(ambientIds.containsAll(listOf(
+            "dialog.look.home_ambient.status", "dialog.look.home_ambient.volume",
+            "dialog.look.home_ambient.toggle", "dialog.look.home_ambient.pick",
+            "dialog.look.home_ambient.remove", "dialog.look.home_ambient.confirm"
+        )))
+        val ambientSlider = allNodes(ambient.root).filterIsInstance<UiNode.Slider>().first()
+        assertEquals(60, ambientSlider.value)
+        assertTrue(allNodes(ambient.root).none { it is UiNode.NativeSlot })
+
+        val link = DialogPageSpecs.lookAudioLink(
+            "dialog.look.audio_link",
+            "{\"widthDp\":1.6,\"alphaPct\":100,\"glowPct\":45}",
+            1.6f, 88, 30, "当前：默认银白细线（未导入图片）"
+        )
+        assertEquals(0, UiPageValidator.validate(link).count { it.severity == "error" })
+        val linkNodes = allNodes(link.root)
+        assertTrue(linkNodes.none { it is UiNode.NativeSlot })
+        val width = linkNodes.filterIsInstance<UiNode.Slider>().first { it.controlId.endsWith(".width") }
+        assertEquals(160, width.value)
+        assertEquals(0.01f, width.valueScale)
+        assertEquals(1, width.valueDecimals)
+        val jsonInput = linkNodes.filterIsInstance<UiNode.InputField>().first { it.controlId == "dialog.look.audio_link.json" }
+        assertEquals(false, jsonInput.singleLine)
+        assertEquals(
+            setOf("dialog.look.audio_link.width", "dialog.look.audio_link.alpha", "dialog.look.audio_link.glow",
+                "dialog.look.audio_link.choose_image", "dialog.look.audio_link.clear_image",
+                "dialog.look.audio_link.apply_json", "dialog.look.audio_link.reset_default",
+                "dialog.look.audio_link.confirm"),
+            UiCardSpecs.actionIds(link).toSet()
+        )
+
+        val pan = DialogPageSpecs.panSpeed("dialog.look.pan_speed", 20, 40, 18, sliderMs = 800)
+        assertEquals(0, UiPageValidator.validate(pan).count { it.severity == "error" })
+        val panNodes = allNodes(pan.root)
+        assertTrue(panNodes.none { it is UiNode.NativeSlot && it.slotId == "dialog.look.pan_speed.ms_row" })
+        val msInput = panNodes.filterIsInstance<UiNode.InputField>()
+            .first { it.controlId == "dialog.look.pan_speed.ms_input" }
+        assertEquals("0.80", msInput.value)
+        assertTrue(panNodes.any { it is UiNode.NativeSlot && it.slotId == "dialog.look.pan_speed.preview" })
     }
 
     @Test

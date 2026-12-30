@@ -11,19 +11,26 @@
 - 旧卡继续走 `editor/ui/EditorUiKit.showCard(content)` 原生实现，不要求一次迁完；迁移时把业务状态/回调改成 `UiActionRegistry` 动作即可。
 - 页面结构编辑器已能切到 `card.paper` / `card.font_size` 预览与保存（`UiPageSpecEditorActivity`）。
 
-## 已迁移样板（2 个）
+## 已迁移样板（7 个）
 
 | pageId | 原实现 | 说明 |
 |---|---|---|
 | `card.paper` | `EditorPanelController.showPaperCard` | 当前高度/默认高度两个 Slider + 纸底色/设为默认/去纸底/取消/应用；原持久化默认参数与 `Settings.paperColor` 行为不变 |
 | `card.font_size` | `EditorPanelController.showFontSizeCard` | 当前/默认字号 Slider + 6 个预设档位 + 取消/恢复初始/设为默认/应用到选中；`Settings.defaultTextFontScale` 持久状态机不变 |
+| `card.bold` | `EditorPanelController.showParamDialog` B 分支（原 `showSliderCard`） | `UiCardSpecs.sliderCard`：当前/默认加粗力度（显示 0.xx，存储仍是百分制整数）+ 取消/应用 |
+| `card.italic` | 同上 I 分支 | 斜体倾斜 5–80（显示 0.05–0.80）+ 当前/默认 + 取消/应用 |
+| `card.alpha` | 同上 透明 分支 | 文字透明度 0–255 + 当前/默认；默认值改动仍写 `Settings.setDefaultTextAlpha` 并触发 `onDefaultsChanged` |
+| `card.quote` | 同上 引用 分支 | 引用缩进 4–200px + 当前/默认 + 取消/应用 |
+| `card.para_gap` | 同上 段距 分支 | 段距额外像素 -60–120px + 当前/默认 + 取消/应用 |
+
+> 颜色 `color` 分支仍走既有 `EditorUiKit.showColorPalette`（`dialog.color_palette` PageSpec 外壳 + 色块 NativeSlot），因为 64 套预设/色块输入/透明度滑条整体不是小卡片结构；后续若要并入卡片体系需专门设计颜色盘 PageSpec 节点。A-/A+ 的 `showSliderCard` 旧实现保留（面板默认已用字号卡）。
 
 ## 其余卡片迁移清单（按建议顺序）
 
 | # | 位置 · 方法 | 卡片 | 建议 pageId | 备注 |
 |---|---|---|---|---|
-| 1 | `EditorPanelController.showSliderCard` | 通用滑条参数卡（B/I/透明/引用/段距/A-/A+） | `card.slider.<toolId>` | 结构同纸底/字号，可直接复用 `UiCardHost`；默认值持久化回调保留 |
-| 2 | `EditorPanelController.showUnderlineCard` | 下划线参数卡 | `card.underline` | 颜色走 `dialog.color_palette`，滑条用 Slider |
+| 1 | `EditorPanelController.showUnderlineCard` | 下划线参数卡 | `card.underline` | 颜色走 `dialog.color_palette`，滑条用 Slider；可直接复用 `sliderCard` 思路 |
+| 2 | `EditorPanelController.showSliderCard`（A-/A+ 旧分支） | 缩小/放大比例卡 | `card.size_down` / `card.size_up` | 面板默认已合并为字号卡；保留旧入口兜底 |
 | 3 | `EditorPanelController.showParamDialog`（通用分支） | 其它文本参数卡 | `card.param.<actionId>` | 文本输入卡，可先用 `InputField` + NativeSlot 兜底；非 Activity 兜底保留原生 AlertDialog |
 | 4 | `FinalEditActivity.showFontCard` | 字体卡片 | `card.note.font` | 选项列表可复用 `ChoiceList` |
 | 5 | `FinalEditActivity.showCharSpacingCard` | 字符间距卡片 | `card.char_spacing` | 多分类/多滑条，可 `Tabs`/`Section` |

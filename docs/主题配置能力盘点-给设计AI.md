@@ -38,7 +38,8 @@
 - `baseThemeId` 仍是元数据/兼容入口；真正切换配色用 `theme.paletteId` + `theme.colors`（`UiThemePackBridge.applyTheme` 会写 SkinStore/字体等）。
 - `pages` 当前读取：
   - `look`、`lab`、`custom_home`、`theme_mix`：默认 PageSpec + `UiPack.pages[page]` 覆盖（B131/B133 结构编辑器可改深层节点与 Tabs）；
-  - `card.paper`、`card.font_size`：参数卡 PageSpec（`UiCardSpecs`/`UiCardHost`），可整卡重排与按 `card.*` 控件写 overrides；
+  - `card.paper`、`card.font_size`、`card.bold`、`card.italic`、`card.alpha`、`card.quote`、`card.para_gap`：参数卡 PageSpec（`UiCardSpecs`/`UiCardHost`），可整卡重排与按 `card.*` 控件写 overrides；
+  - `dialog.look.home_ambient`、`dialog.look.audio_link`、`dialog.look.pan_speed`：设置页参数弹窗正文已改为 PageSpec 节点（旧 `NativeSlot body` 覆盖仍走原生兜底）；
   - `home`：首页安全切片（底部 search/fab、页面标签栏、顶栏、搜索层）可覆盖；CanvasView/卡片/视频/拖拽仍原生；
   - `dialog.*`：`UiPageSpecDialog` 会读 `pages[pageId]` 覆盖该 PageSpec 弹窗（51 个弹窗已迁，6 个结构特殊保留原生）；
   - 笔记正文编辑器、无限画布、首页动态卡片画布尚未整页 PageSpec 化。
@@ -84,7 +85,7 @@
 
 节点：
 - 布局/容器：`Column(id,children,spacingDp,paddingDp)`、`Row`、`Grid(columns)`、`Card(title,collapsible,paddingDp)`、`Section(title,collapsible,defaultOpen)`、`Tabs(defaultTab,tabs[{id,label,children}])`、`Stack`、`Free`、`Styled(id,shapeStyle,weight,widthDp,heightDp,xDp,yDp,anchorX,anchorY,videoPath,videoLoop,videoMuted,spriteSheet,lottie,children)`。
-- 内容/交互：`Text(style,textStyle,controlId?)`、`Slider(min,max,value,unit,actionId,controlId)`、`Switch(checked)`、`SearchField`、`InputField(label,value,hint,singleLine,actionId,controlId)`、`ChoiceList(items,selectedIndex,actionId)`、`ActionRef(label,style,enabled,textStyle,actionId,controlId)`（style 新增 `pill` 气泡胶囊 / `dangerEntry` 红色文字入口）、`ControlRef`、`Condition`、`NativeSlot(slotId,kind)`、`Repeat(templateId,count)`、`Spacer`、`Divider`。`Styled` 也可带 `controlId`；`Text`/`Styled` 有 `controlId` 时可被 `UiPack.overrides` 改样式/隐藏/命中。
+- 内容/交互：`Text(style,textStyle,controlId?)`、`Slider(min,max,value,unit,actionId,controlId,valueScale?,valueDecimals?)`、`Switch(checked)`、`SearchField`、`InputField(label,value,hint,singleLine,actionId,controlId)`、`ChoiceList(items,selectedIndex,actionId)`、`ActionRef(label,style,enabled,textStyle,actionId,controlId)`（style 新增 `pill` 气泡胶囊 / `dangerEntry` 红色文字入口）、`ControlRef`、`Condition`、`NativeSlot(slotId,kind)`、`Repeat(templateId,count)`、`Spacer`、`Divider`。`Styled` 也可带 `controlId`；`Text`/`Styled` 有 `controlId` 时可被 `UiPack.overrides` 改样式/隐藏/命中。`Slider` 的 `valueScale`/`valueDecimals` 只影响显示（存储/动作仍是整数，例如加粗 28 显示 0.28）。
 
 已实现渲染能力：
 - `UiPageSpecRenderer` Android 2D 后端：全部节点、NativeSlot 注入、视频背景（TextureView+MediaPlayer）、SpriteSheet、Lottie、锚点、ActionRef selected 同步；

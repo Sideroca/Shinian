@@ -1045,7 +1045,105 @@ class LookActivity : AppCompatActivity() {
         return wrap
     }
 
+    private fun homeAmbientStatusText(cfg: AmbientConfig): String {
+        val exists = cfg.path.isNotBlank() && File(cfg.path).exists()
+        return when {
+            cfg.path.isBlank() -> "当前：未设置（不在首页显示任何媒体块，只播放声音）"
+            !exists -> "当前：文件缺失 · ${File(cfg.path).name}"
+            else -> "当前：${File(cfg.path).name} · ${if (cfg.enabled) "开启" else "关闭"} · 音量 ${cfg.volumePct}%"
+        }
+    }
+
+    private fun homeAmbientToggleLabel(cfg: AmbientConfig): String = if (cfg.enabled) "暂停" else "启用"
+
+    /** 首页氛围音乐：PageSpec 节点版内容；旧 UiPack.pages[dialog.look.home_ambient] 若仍含 NativeSlot body 则走旧逻辑兜底。 */
     private fun showHomeAmbientDialog() {
+        if (pageId <= 0) return
+        val pageKey = "dialog.look.home_ambient"
+        val key = AmbientAudioStore.homeKey(pageId)
+        var cfg = AmbientAudioStore.loadKey(this, key)
+        val baseSpec = com.sideroca.shinian.ui.DialogPageSpecs.lookHomeAmbient(
+            pageKey, cfg.volumePct, homeAmbientStatusText(cfg), homeAmbientToggleLabel(cfg)
+        )
+        val loaded = UiControlRuntime.loadPageSpec(this, pageKey, baseSpec)
+        if (com.sideroca.shinian.core.ui.UiPageSpecMigrations.hasNativeSlot(loaded, "body")) {
+            showHomeAmbientDialogLegacy()
+            return
+        }
+        var dlg: android.app.Dialog? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        fun rootView(): View? = try { dlg?.window?.decorView } catch (_: Throwable) { null }
+        fun updateViews() {
+            val root = rootView() ?: return
+            UiPageSpecViewQuery.setText(root, "$pageKey.status", homeAmbientStatusText(cfg))
+            UiPageSpecViewQuery.setActionLabel(root, "$pageKey.toggle", homeAmbientToggleLabel(cfg))
+            UiPageSpecViewQuery.find(root, "$pageKey.toggle")?.let { v ->
+                val exists = cfg.path.isNotBlank() && File(cfg.path).exists()
+                v.isEnabled = exists
+                v.alpha = if (exists) 1f else 0.45f
+            }
+            UiPageSpecViewQuery.setSliderProgress(root, "$pageKey.volume", 0, 100, cfg.volumePct)
+        }
+        actions.register(
+            "$pageKey.volume",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = cfg.volumePct) }
+        ) { args ->
+            val p = (args?.optInt("value", cfg.volumePct) ?: cfg.volumePct).coerceIn(0, 100)
+            cfg = cfg.copy(volumePct = p)
+            AmbientAudioStore.saveKey(this, key, cfg)
+            if (AmbientAudioController.currentPath() == cfg.path) AmbientAudioController.setVolume(p)
+            updateViews()
+            true
+        }
+        actions.register(
+            "$pageKey.toggle",
+            state = {
+                com.sideroca.shinian.core.ui.UiActionState(
+                    label = homeAmbientToggleLabel(cfg),
+                    enabled = cfg.path.isNotBlank() && File(cfg.path).exists()
+                )
+            }
+        ) {
+            val exists = cfg.path.isNotBlank() && File(cfg.path).exists()
+            if (exists) {
+                cfg = cfg.copy(enabled = !cfg.enabled)
+                AmbientAudioStore.saveKey(this, key, cfg)
+                if (cfg.enabled) AmbientAudioController.play(cfg.path, cfg.volumePct)
+                else if (AmbientAudioController.currentPath() == cfg.path) AmbientAudioController.pause()
+                updateViews()
+                updateHomeAmbientState()
+            }
+            true
+        }
+        actions.register("$pageKey.pick") { pickHomeAmbient.launch("audio/*"); true }
+        actions.register("$pageKey.remove") {
+            val oldPath = cfg.path
+            AmbientAudioStore.clearKey(this, key)
+            if (oldPath.isNotEmpty()) AmbientAudioController.stopIfPath(oldPath)
+            cfg = AmbientConfig()
+            updateViews()
+            updateHomeAmbientState()
+            true
+        }
+        actions.register("$pageKey.confirm") { try { dlg?.dismiss() } catch (_: Throwable) {}; true }
+        homeAmbientDialogRefresh = {
+            cfg = AmbientAudioStore.loadKey(this, key)
+            updateViews()
+        }
+        dlg = com.sideroca.shinian.ui.UiPageSpecDialog.show(
+            this, pageKey, loaded, actions,
+            onDismiss = {
+                homeAmbientDialogRefresh = null
+                updateHomeAmbientState()
+            },
+            tagControls = true
+        )
+        updateViews()
+        try { dlg.window?.decorView?.post { updateViews() } } catch (_: Throwable) {}
+    }
+
+    /** 旧原生内容兜底（旧 UiPack.pages[dialog.look.home_ambient] 仍含 NativeSlot body 时使用）。 */
+    private fun showHomeAmbientDialogLegacy() {
         if (pageId <= 0) return
         val key = AmbientAudioStore.homeKey(pageId)
         var cfg = AmbientAudioStore.loadKey(this, key)
@@ -1188,7 +1286,138 @@ class LookActivity : AppCompatActivity() {
         return wrap
     }
 
+    /** 首页声音按钮连线：PageSpec 节点版内容；旧 UiPack.pages[dialog.look.audio_link] 仍含 NativeSlot body 时走旧逻辑兜底。 */
     private fun showAudioLinkDialog() {
+        val pageKey = "dialog.look.audio_link"
+        var params = HomeAudioLinkParams.fromJson(Settings.homeAudioLinkParamsJson())
+        fun imageStatusText(): String = if (Settings.hasHomeAudioLinkImage(this)) {
+            "当前：自定义连线图片 · 模式 ${params.imageMode} · 缩放 ${params.imageScalePct}%"
+        } else "当前：默认银白细线（未导入图片）"
+        val baseSpec = com.sideroca.shinian.ui.DialogPageSpecs.lookAudioLink(
+            pageKey, params.toJson(), params.widthDp, params.alphaPct, params.glowPct, imageStatusText()
+        )
+        val loaded = UiControlRuntime.loadPageSpec(this, pageKey, baseSpec)
+        if (com.sideroca.shinian.core.ui.UiPageSpecMigrations.hasNativeSlot(loaded, "body")) {
+            showAudioLinkDialogLegacy()
+            return
+        }
+        var dlg: android.app.Dialog? = null
+        var syncing = false
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        fun rootView(): View? = try { dlg?.window?.decorView } catch (_: Throwable) { null }
+        fun jsonView(): android.widget.EditText? = com.sideroca.shinian.ui.UiPageSpecDialog.inputView(dlg, "$pageKey.json")
+        fun saveParams() {
+            Settings.setHomeAudioLinkParamsJson(params.toJson())
+            updateAudioLinkSummary()
+        }
+        fun syncUi() {
+            syncing = true
+            try {
+                rootView()?.let { root ->
+                    UiPageSpecViewQuery.setSliderProgress(root, "$pageKey.width", 60, 600, (params.widthDp * 100f).toInt().coerceIn(60, 600))
+                    UiPageSpecViewQuery.setSliderProgress(root, "$pageKey.alpha", 10, 100, params.alphaPct)
+                    UiPageSpecViewQuery.setSliderProgress(root, "$pageKey.glow", 0, 100, params.glowPct)
+                    UiPageSpecViewQuery.setText(root, "$pageKey.image_status", imageStatusText())
+                }
+                jsonView()?.let { et ->
+                    if (et.text?.toString() != params.toJson()) et.setText(params.toJson())
+                }
+            } finally {
+                syncing = false
+            }
+        }
+        actions.register(
+            "$pageKey.width",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = (params.widthDp * 100f).toInt().coerceIn(60, 600)) }
+        ) { args ->
+            if (!syncing) {
+                val v = (args?.optInt("value", (params.widthDp * 100f).toInt()) ?: (params.widthDp * 100f).toInt()).coerceIn(60, 600)
+                params = params.copy(widthDp = v / 100f).clamped()
+                saveParams()
+                syncUi()
+            }
+            true
+        }
+        actions.register(
+            "$pageKey.alpha",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = params.alphaPct.coerceIn(10, 100)) }
+        ) { args ->
+            if (!syncing) {
+                val v = (args?.optInt("value", params.alphaPct) ?: params.alphaPct).coerceIn(10, 100)
+                params = params.copy(alphaPct = v).clamped()
+                saveParams()
+                syncUi()
+            }
+            true
+        }
+        actions.register(
+            "$pageKey.glow",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = params.glowPct.coerceIn(0, 100)) }
+        ) { args ->
+            if (!syncing) {
+                val v = (args?.optInt("value", params.glowPct) ?: params.glowPct).coerceIn(0, 100)
+                params = params.copy(glowPct = v).clamped()
+                saveParams()
+                syncUi()
+            }
+            true
+        }
+        actions.register("$pageKey.choose_image") { pickAudioLinkImage.launch("image/*"); true }
+        actions.register("$pageKey.clear_image") {
+            Settings.clearHomeAudioLinkImage(this)
+            updateAudioLinkSummary()
+            syncUi()
+            toast("已清除自定义连线图片")
+            true
+        }
+        actions.register("$pageKey.apply_json") {
+            val parsed = HomeAudioLinkParams.parseOrNull(jsonView()?.text?.toString())
+            if (parsed == null) {
+                toast("JSON 格式不正确")
+            } else {
+                params = parsed
+                saveParams()
+                syncUi()
+                toast("已应用连线参数")
+            }
+            true
+        }
+        actions.register("$pageKey.reset_default") {
+            params = HomeAudioLinkParams()
+            saveParams()
+            syncUi()
+            toast("已恢复默认银白细线参数")
+            true
+        }
+        actions.register("$pageKey.confirm") { try { dlg?.dismiss() } catch (_: Throwable) {}; true }
+        audioLinkDialogRefresh = {
+            params = HomeAudioLinkParams.fromJson(Settings.homeAudioLinkParamsJson())
+            syncUi()
+            updateAudioLinkSummary()
+        }
+        dlg = com.sideroca.shinian.ui.UiPageSpecDialog.show(
+            this, pageKey, loaded, actions,
+            onDismiss = {
+                audioLinkDialogRefresh = null
+                updateAudioLinkSummary()
+            },
+            tagControls = true
+        )
+        try {
+            com.sideroca.shinian.ui.UiPageSpecDialog.inputView(dlg, "$pageKey.json")?.let { et ->
+                et.textSize = 11f
+                et.typeface = android.graphics.Typeface.MONOSPACE
+                et.gravity = Gravity.TOP or Gravity.START
+                et.minLines = 3
+                et.setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            }
+        } catch (_: Throwable) {}
+        syncUi()
+        try { dlg.window?.decorView?.post { syncUi() } } catch (_: Throwable) {}
+    }
+
+    /** 旧原生内容兜底（旧 UiPack.pages[dialog.look.audio_link] 仍含 NativeSlot body 时使用）。 */
+    private fun showAudioLinkDialogLegacy() {
         var params = HomeAudioLinkParams.fromJson(Settings.homeAudioLinkParamsJson())
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1390,17 +1619,18 @@ class LookActivity : AppCompatActivity() {
             setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
             setHintTextColor(Themes.color(this@LookActivity, R.attr.cSub))
         }
+        fun applySliderSeconds(raw: CharSequence?) {
+            val sec = raw?.toString()?.trim()?.toDoubleOrNull() ?: return
+            if (sec < 0.0) return
+            val ms = (sec * 1000.0).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()
+            Settings.setWallPanSliderMs(ms)
+            sliderLabel.text = "滑条/声音按钮停留时间：${secText(ms)} 秒"
+            updatePanSpeedLabel()
+        }
         sliderInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) {
-                val sec = s?.toString()?.trim()?.toDoubleOrNull() ?: return
-                if (sec < 0.0) return
-                val ms = (sec * 1000.0).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()
-                Settings.setWallPanSliderMs(ms)
-                sliderLabel.text = "滑条/声音按钮停留时间：${secText(ms)} 秒"
-                updatePanSpeedLabel()
-            }
+            override fun afterTextChanged(s: android.text.Editable?) { applySliderSeconds(s) }
         })
         val msRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1450,7 +1680,8 @@ class LookActivity : AppCompatActivity() {
         dlg = com.sideroca.shinian.ui.UiPageSpecDialog.show(
             this, "dialog.look.pan_speed",
             com.sideroca.shinian.ui.DialogPageSpecs.panSpeed(
-                "dialog.look.pan_speed", speed0, edge0, (hold0 / 100).coerceIn(5, 40)
+                "dialog.look.pan_speed", speed0, edge0, (hold0 / 100).coerceIn(5, 40),
+                sliderMs = Settings.wallPanSliderMs()
             ),
             actions,
             tagControls = true,
@@ -1462,6 +1693,20 @@ class LookActivity : AppCompatActivity() {
                 }
             }
         )
+        // 新版 PageSpec 内容用 InputField 承接停留秒数（旧 UiPack 仍用 ms_row 原生槽时保持旧监听）
+        try {
+            com.sideroca.shinian.ui.UiPageSpecDialog.inputView(dlg, "dialog.look.pan_speed.ms_input")?.let { et ->
+                val initialText = et.text?.toString()
+                et.inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                if (et.text.isNullOrEmpty() && !initialText.isNullOrEmpty()) et.setText(initialText)
+                et.textSize = 14f
+                et.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) { applySliderSeconds(s) }
+                })
+            }
+        } catch (_: Throwable) {}
     }
 
     private inner class WallEdgePreviewView(context: android.content.Context) : View(context) {

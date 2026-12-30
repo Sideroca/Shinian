@@ -220,7 +220,12 @@ object DialogPageSpecs {
     }
 
     /** 壁纸边缘平移手感弹窗：3 个 Slider + 预览槽 + 停留时间输入槽。动作 id 为 `.speed/.edge/.hold/.cancel/.confirm`。 */
-    fun panSpeed(pageId: String, speed: Int, edgeDp: Int, holdTenths: Int): UiPageSpec {
+    fun panSpeed(pageId: String, speed: Int, edgeDp: Int, holdTenths: Int, sliderMs: Int = 1000): UiPageSpec {
+        fun secText(ms: Int): String {
+            val v = ms / 1000.0
+            return if (kotlin.math.abs(v - v.toLong()) < 0.0001) v.toLong().toString()
+            else String.format(java.util.Locale.CHINA, "%.2f", v)
+        }
         val children = ArrayList<UiNode>()
         children.add(UiNode.Text(id = "$pageId.title", text = "壁纸边缘平移 · 手感", style = "title"))
         children.add(UiNode.Slider(
@@ -239,7 +244,19 @@ object DialogPageSpecs {
             actionId = "$pageId.hold", controlId = "$pageId.hold",
             min = 5, max = 40, value = holdTenths.coerceIn(5, 40), unit = ""
         ))
-        children.add(UiNode.NativeSlot(id = "$pageId.ms_row", slotId = "$pageId.ms_row", kind = "view"))
+        children.add(UiNode.InputField(
+            id = "$pageId.ms_input",
+            label = "滑条/声音按钮停留时间（秒）",
+            value = secText(sliderMs),
+            hint = "秒数，如 0.1 / 0.8 / 1 / 100",
+            controlId = "$pageId.ms_input",
+            singleLine = true
+        ))
+        children.add(UiNode.Text(
+            id = "$pageId.ms_hint",
+            text = "没有 6 秒上限：可输入 0.1 秒，也可输入 100 秒以上；填 0 表示立即消失。",
+            style = "hint"
+        ))
         children.add(UiNode.Text(
             id = "$pageId.hint",
             text = "首页空白处单击屏幕：如果当前壁纸确实有横向可移动内容，底部会出现一条临时滑条，左右拖动可调整壁纸位置；有可见卡片视频时右侧同时出现声音按钮，点一下静音/恢复。滑条和声音按钮停留设定时间后自动消失。原边缘长按平移仍保留：按住屏幕左/右边缘达到触发时间后，壁纸会慢慢露出横图两侧。0 = 关闭边缘自动平移。",
@@ -258,6 +275,133 @@ object DialogPageSpecs {
         return UiPageSpec(
             pageId = pageId,
             title = "壁纸边缘平移 · 手感",
+            root = UiNode.Column(id = "$pageId.root", spacingDp = 8f, paddingDp = 18f, children = children)
+        )
+    }
+
+    /** 首页氛围音乐参数内容（PageSpec 版；status/toggleLabel 为初始文案，打开后动态同步）。 */
+    fun lookHomeAmbient(pageId: String, volume: Int, status: String, toggleLabel: String): UiPageSpec {
+        val children = ArrayList<UiNode>()
+        children.add(UiNode.Text(id = "$pageId.title", text = "首页氛围音乐（当前页）", style = "title"))
+        children.add(UiNode.Text(
+            id = "$pageId.status", controlId = "$pageId.status",
+            text = status, style = "subtitle"
+        ))
+        children.add(UiNode.Slider(
+            id = "$pageId.volume", label = "音量",
+            actionId = "$pageId.volume", controlId = "$pageId.volume",
+            min = 0, max = 100, value = volume.coerceIn(0, 100), unit = "%"
+        ))
+        children.add(UiNode.Row(id = "$pageId.actions", spacingDp = 6f, children = listOf(
+            UiNode.ActionRef(
+                id = "$pageId.toggle", label = toggleLabel,
+                actionId = "$pageId.toggle", controlId = "$pageId.toggle", style = "pill"
+            ),
+            UiNode.ActionRef(
+                id = "$pageId.pick", label = "选择音频…",
+                actionId = "$pageId.pick", controlId = "$pageId.pick", style = "pill"
+            ),
+            UiNode.ActionRef(
+                id = "$pageId.remove", label = "移除",
+                actionId = "$pageId.remove", controlId = "$pageId.remove", style = "dangerEntry"
+            )
+        )))
+        children.add(UiNode.Text(
+            id = "$pageId.hint",
+            text = "首页每页可单独设置一条氛围音频；不占卡片、不显示媒体块，进入首页循环播放，离开暂停。",
+            style = "hint"
+        ))
+        children.add(UiNode.Row(id = "$pageId.buttons", spacingDp = 8f, children = listOf(
+            UiNode.ActionRef(
+                id = "$pageId.confirm", label = "完成",
+                actionId = "$pageId.confirm", controlId = "$pageId.confirm", style = "primary"
+            )
+        )))
+        return UiPageSpec(
+            pageId = pageId,
+            title = "首页氛围音乐（当前页）",
+            root = UiNode.Column(id = "$pageId.root", spacingDp = 8f, paddingDp = 18f, children = children)
+        )
+    }
+
+    /** 首页声音按钮连线参数内容（PageSpec 版；JSON 输入框可在打开后设置多行/等宽）。 */
+    fun lookAudioLink(
+        pageId: String,
+        paramsJson: String,
+        widthDp: Float,
+        alphaPct: Int,
+        glowPct: Int,
+        imageStatus: String
+    ): UiPageSpec {
+        val children = ArrayList<UiNode>()
+        children.add(UiNode.Text(id = "$pageId.title", text = "首页声音按钮连线", style = "title"))
+        children.add(UiNode.Text(
+            id = "$pageId.hint",
+            text = "默认是笔直的银白细线（不是曲线/粗光柱）。可调线宽/透明度/光晕，也可导入图片作为连线纹理，或直接编辑 JSON 参数。",
+            style = "hint"
+        ))
+        children.add(UiNode.Slider(
+            id = "$pageId.width", label = "线宽",
+            actionId = "$pageId.width", controlId = "$pageId.width",
+            min = 60, max = 600, value = (widthDp * 100f).toInt().coerceIn(60, 600),
+            unit = "dp", valueScale = 0.01f, valueDecimals = 1
+        ))
+        children.add(UiNode.Slider(
+            id = "$pageId.alpha", label = "不透明度",
+            actionId = "$pageId.alpha", controlId = "$pageId.alpha",
+            min = 10, max = 100, value = alphaPct.coerceIn(10, 100), unit = "%"
+        ))
+        children.add(UiNode.Slider(
+            id = "$pageId.glow", label = "光晕",
+            actionId = "$pageId.glow", controlId = "$pageId.glow",
+            min = 0, max = 100, value = glowPct.coerceIn(0, 100), unit = "%"
+        ))
+        children.add(UiNode.Text(
+            id = "$pageId.image_status", controlId = "$pageId.image_status",
+            text = imageStatus, style = "hint"
+        ))
+        children.add(UiNode.Row(id = "$pageId.image_actions", spacingDp = 6f, children = listOf(
+            UiNode.ActionRef(
+                id = "$pageId.choose_image", label = "选择连线图片…",
+                actionId = "$pageId.choose_image", controlId = "$pageId.choose_image", style = "pill"
+            ),
+            UiNode.ActionRef(
+                id = "$pageId.clear_image", label = "清除图片",
+                actionId = "$pageId.clear_image", controlId = "$pageId.clear_image", style = "dangerEntry"
+            )
+        )))
+        children.add(UiNode.Text(
+            id = "$pageId.json_label",
+            text = "参数 JSON（可复制修改后点「应用 JSON」）",
+            style = "hint"
+        ))
+        children.add(UiNode.InputField(
+            id = "$pageId.json",
+            label = "",
+            value = paramsJson,
+            hint = "自定义参数 JSON（可改 widthDp/alphaPct/glowPct/颜色/imageMode）",
+            controlId = "$pageId.json",
+            singleLine = false
+        ))
+        children.add(UiNode.Row(id = "$pageId.json_actions", spacingDp = 6f, children = listOf(
+            UiNode.ActionRef(
+                id = "$pageId.apply_json", label = "应用 JSON 参数",
+                actionId = "$pageId.apply_json", controlId = "$pageId.apply_json", style = "pill"
+            ),
+            UiNode.ActionRef(
+                id = "$pageId.reset_default", label = "恢复默认参数",
+                actionId = "$pageId.reset_default", controlId = "$pageId.reset_default", style = "pill"
+            )
+        )))
+        children.add(UiNode.Row(id = "$pageId.buttons", spacingDp = 8f, children = listOf(
+            UiNode.ActionRef(
+                id = "$pageId.confirm", label = "完成",
+                actionId = "$pageId.confirm", controlId = "$pageId.confirm", style = "primary"
+            )
+        )))
+        return UiPageSpec(
+            pageId = pageId,
+            title = "首页声音按钮连线",
             root = UiNode.Column(id = "$pageId.root", spacingDp = 8f, paddingDp = 18f, children = children)
         )
     }

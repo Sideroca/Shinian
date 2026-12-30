@@ -75,7 +75,11 @@ sealed class UiNode {
         val min: Int = 0,
         val max: Int = 100,
         val value: Int = 0,
-        val unit: String = ""
+        val unit: String = "",
+        /** 仅影响显示：显示值 = value * valueScale；存储/动作仍是原整数。 */
+        val valueScale: Float = 1f,
+        /** 显示小数位（valueScale != 1 时常用）；默认 0。 */
+        val valueDecimals: Int = 0
     ) : UiNode()
 
     data class Switch(
@@ -268,6 +272,8 @@ object UiPageCodec {
                 put("type", "Slider"); put("id", n.id); put("label", n.label); put("desc", n.desc)
                 put("actionId", n.actionId); put("controlId", n.controlId)
                 put("min", n.min); put("max", n.max); put("value", n.value); put("unit", n.unit)
+                if (n.valueScale != 1f) put("valueScale", n.valueScale.toDouble())
+                if (n.valueDecimals != 0) put("valueDecimals", n.valueDecimals)
             }
             is UiNode.Switch -> {
                 put("type", "Switch"); put("id", n.id); put("label", n.label); put("desc", n.desc)
@@ -385,7 +391,9 @@ object UiPageCodec {
             "Slider" -> UiNode.Slider(
                 o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),
                 o.optString("actionId", ""), o.optString("controlId", ""),
-                o.optInt("min", 0), o.optInt("max", 100), o.optInt("value", 0), o.optString("unit", "")
+                o.optInt("min", 0), o.optInt("max", 100), o.optInt("value", 0), o.optString("unit", ""),
+                o.optDouble("valueScale", 1.0).toFloat(),
+                o.optInt("valueDecimals", 0)
             )
             "Switch" -> UiNode.Switch(
                 o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),
