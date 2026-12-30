@@ -92,10 +92,23 @@ object PaperReadability {
     }
 
     fun contrastRatio(l1: Float, l2: Float): Float {
-        val hi = max(l1, l2)
-        val lo = min(l1, l2)
+        // 非有限亮度不制造虚假高对比度；非法输入按无对比度优势处理。
+        if (!l1.isFinite() || !l2.isFinite()) return 1f
+        val a = l1.coerceIn(0f, 1f)
+        val b = l2.coerceIn(0f, 1f)
+        val hi = max(a, b)
+        val lo = min(a, b)
         return (hi + 0.05f) / (lo + 0.05f)
     }
+
+    private fun safeThreshold(threshold: Float): Float =
+        if (!threshold.isFinite()) DEFAULT_THRESHOLD else threshold.coerceIn(1f, 21f)
+
+    private fun safeStrength(strength: Float): Float =
+        if (strength.isNaN()) 0f else strength.coerceIn(0f, 1f)
+
+    private fun sanitizeLuma(v: Float): Float? =
+        if (v.isFinite()) v.coerceIn(0f, 1f) else null
 
     fun withAlpha(color: Int, alpha: Int): Int =
         (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
@@ -123,14 +136,14 @@ object PaperReadability {
         scrimColor: Int = basePaperColor,
         userEnabled: Boolean = true
     ): PaperAutoProfile {
+        val safeThreshold = safeThreshold(threshold)
         val color = ensurePaperColorContrast(
             if (customVeilColor != 0) customVeilColor else basePaperColor,
             textColor,
-            threshold
+            safeThreshold
         )
-        val height = veilHeightPct.coerceIn(0, 100)
-        val strength = (strengthPct / 100f).coerceIn(0f, 1f)
-        val safeThreshold = threshold.coerceAtLeast(1f)
+        val height = if (veilHeightPct <= 0) 0 else veilHeightPct.coerceAtMost(100)
+        val strength = safeStrength(strengthPct / 100f)
         if (!userEnabled || wallpaper == null || wallpaper.luma.isEmpty()) {
             return PaperAutoProfile(
                 enabled = false, color = color, heightPct = height, strength = strength,
@@ -139,15 +152,25 @@ object PaperReadability {
             )
         }
         val textLum = relativeLuminance(textColor)
-        val scrimA = scrimPct.coerceIn(0, 100) / 100f
+        val scrimA = if (scrimPct <= 0) 0f else scrimPct.coerceAtMost(100) / 100f
         val scrimLum = relativeLuminance(scrimColor)
-        val n = wallpaper.luma.size
-        val blended = FloatArray(n) { i ->
-            wallpaper.luma[i] * (1f - scrimA) + scrimLum * scrimA
+        // 过滤 NaN/Inf 并夹到 0..1；全非法时按无壁纸处理，避免 NaN 让 enabled 误判。
+        val blendedList = ArrayList<Float>(wallpaper.luma.size)
+        for (raw in wallpaper.luma) {
+            val v = sanitizeLuma(raw) ?: continue
+            blendedList.add(v * (1f - scrimA) + scrimLum * scrimA)
         }
+        if (blendedList.isEmpty()) {
+            return PaperAutoProfile(
+                enabled = false, color = color, heightPct = height, strength = strength,
+                threshold = safeThreshold, averageLuminance = 0f,
+                worstContrast = Float.POSITIVE_INFINITY, needsBackdrop = false
+            )
+        }
+        val blended = blendedList.toFloatArray()
         var sum = 0f
         for (v in blended) sum += v
-        val avg = sum / n
+        val avg = sum / blended.size
         val sorted = blended.sortedArray()
         // 全局判断用最暗/最亮（存在任意明显对比不足区域就认为自动模式有工作可做）；
         // 逐段实际透明度由 decideRegion 用 15%/85% 分位决定，避免孤立噪点过度触发。
@@ -174,7 +197,7 @@ object PaperReadability {
         val alpha = (color ushr 24) and 0xFF
         val base = if (alpha == 0) (color or 0xFF000000.toInt()) else color
         val textLum = relativeLuminance(textColor)
-        val targetThreshold = threshold.coerceAtLeast(1f)
+        val targetThreshold = safeThreshold(threshold)
         if (contrastRatio(relativeLuminance(base), textLum) >= targetThreshold) return base
         val target = if (textLum < 0.5f) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
         var lo = 0f
@@ -234,7 +257,8 @@ object PaperReadability {
 
     /**
      * 页内坐标 → 壁纸归一化坐标（壁纸按 root 视口 centerCrop 铺满，和旧 PaperBackdropPainter.drawAuto 同一映射）。
-     * 返回 [u0,v0,u1,v1]；视口/图片非法返回 null。
+     * 返回 [u0,v0,u1,v1]；视口/图片/坐标非法（0/负/NaN/Inf）返回 null。
+     * 注意：动态/图片壁纸的 focus/zoom 取景未带入本映射，按 centerCrop 近似（见 docs/00-当前事实.md）。
      */
     fun viewportRectToNormalized(
         spec: PaperAutoRenderSpec,
@@ -244,7 +268,11 @@ object PaperReadability {
         pageBottom: Float
     ): FloatArray? {
         val img = spec.luma
+        if (!spec.rootWidth.isFinite() || !spec.rootHeight.isFinite() ||
+            !spec.editorLeftInRoot.isFinite() || !spec.editorTopInRoot.isFinite() ||
+            !spec.paddingLeft.isFinite() || !spec.paddingTop.isFinite()) return null
         if (spec.rootWidth <= 0f || spec.rootHeight <= 0f) return null
+        if (!pageLeft.isFinite() || !pageTop.isFinite() || !pageRight.isFinite() || !pageBottom.isFinite()) return null
         val iw = img.width.toFloat()
         val ih = img.height.toFloat()
         if (iw <= 0f || ih <= 0f) return null
@@ -263,6 +291,7 @@ object PaperReadability {
     /**
      * 单段纸底透明度决定：与 PaperBackdropPainter.drawAuto 同一套 WCAG 对比度公式。
      * 手动纸底/排除由 renderer 在该段跳过（手动优先），不在本函数里处理。
+     * 非有限样本被忽略；strength/threshold 非法时按安全默认（0 / 4.5）处理。
      */
     fun decideRegion(
         samples: FloatArray,
@@ -274,31 +303,37 @@ object PaperReadability {
         color: Int,
         heightPct: Int
     ): PaperAutoDecision {
-        if (samples.isEmpty() || textColors.isEmpty() || strength <= 0f) {
-            return PaperAutoDecision(0f, 0, color, heightPct.coerceIn(0, 100))
+        val safeStrength = safeStrength(strength)
+        val safeHeight = if (heightPct <= 0) 0 else heightPct.coerceAtMost(100)
+        if (samples.isEmpty() || textColors.isEmpty() || safeStrength <= 0f) {
+            return PaperAutoDecision(0f, 0, color, safeHeight)
         }
-        val scrimA = scrimPct.coerceIn(0, 100) / 100f
+        val scrimA = if (scrimPct <= 0) 0f else scrimPct.coerceAtMost(100) / 100f
         val scrimLum = relativeLuminance(scrimColor)
-        val lums = FloatArray(samples.size) { i ->
-            samples[i] * (1f - scrimA) + scrimLum * scrimA
+        val lumsList = ArrayList<Float>(samples.size)
+        for (raw in samples) {
+            val v = sanitizeLuma(raw) ?: continue
+            lumsList.add(v * (1f - scrimA) + scrimLum * scrimA)
         }
+        if (lumsList.isEmpty()) return PaperAutoDecision(0f, 0, color, safeHeight)
+        val lums = lumsList.toFloatArray()
         var sum = 0f
         for (v in lums) sum += v
         val avg = sum / lums.size
         val sorted = lums.sortedArray()
         val lo = sorted[(sorted.size * 0.15f).toInt().coerceIn(0, sorted.size - 1)]
         val hi = sorted[(sorted.size * 0.85f).toInt().coerceIn(0, sorted.size - 1)]
-        val safeThreshold = threshold.coerceAtLeast(1f)
+        val safeThreshold = safeThreshold(threshold)
         var maxEffect = 0f
         for (tc in textColors) {
             val textLum = relativeLuminance(tc)
             val worst = if (textLum <= avg) lo else hi
             val cont = contrastRatio(textLum, worst)
             val need = if (cont < safeThreshold) ((safeThreshold - cont) / safeThreshold).coerceIn(0f, 1f) else 0f
-            val effect = (need * strength.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+            val effect = (need * safeStrength).coerceIn(0f, 1f)
             if (effect > maxEffect) maxEffect = effect
         }
         val alpha = (255f * maxEffect * 0.8f).toInt().coerceIn(0, 255)
-        return PaperAutoDecision(maxEffect, alpha, color, heightPct.coerceIn(0, 100))
+        return PaperAutoDecision(maxEffect, alpha, color, safeHeight)
     }
 }

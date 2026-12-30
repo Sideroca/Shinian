@@ -77,8 +77,8 @@ import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.MediaPolygonGeometry
 import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.InlineObject
+import com.sideroca.shinian.core.paper.AutoPaperCache
 import com.sideroca.shinian.core.paper.PaperAutoContext
-import com.sideroca.shinian.core.paper.PaperLumaImage
 import com.sideroca.shinian.core.paper.PaperReadability
 import com.sideroca.shinian.paper.AutoPaperSampler
 import com.sideroca.shinian.paper.AutoPaperSource
@@ -163,8 +163,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var autoPaperToken = 0
     private var autoPaperWallpaperSource: AutoPaperSource? = null
     private var autoPaperSurfaceSource: AutoPaperSource? = null
-    private var autoPaperLuma: PaperLumaImage? = null
-    private var autoPaperLumaKey: String = ""
+    private val autoPaperCache = AutoPaperCache()
     private val audioTickHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var audioTickRunnable: Runnable? = null
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -1341,8 +1340,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val scrimPct = try { Settings.noteScrim(noteId) } catch (_: Throwable) { 0 }
         val scrimColor = themeBg
         val textColor = editor.textColor
-        val cached = autoPaperLuma
-        if (cached != null && autoPaperLumaKey == source.key) {
+        val cached = autoPaperCache.peek(source.key)
+        if (cached != null) {
             val profile = PaperReadability.analyze(
                 wallpaper = cached, basePaperColor = basePaper, textColor = textColor,
                 customVeilColor = customColor, veilHeightPct = height, strengthPct = strength,
@@ -1365,12 +1364,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             runOnUiThread {
                 if (token != autoPaperToken || isFinishing || isDestroyed || !::editor.isInitialized) return@runOnUiThread
                 if (luma != null && profile != null) {
-                    autoPaperLuma = luma
-                    autoPaperLumaKey = sourceKey
+                    autoPaperCache.put(sourceKey, luma)
                     editor.applyAutoPaper(if (profile.enabled) PaperAutoContext(luma, profile, scrimPct, scrimColor) else null)
                 } else {
-                    autoPaperLuma = null
-                    autoPaperLumaKey = ""
+                    autoPaperCache.clear()
                     editor.applyAutoPaper(null)
                 }
             }
