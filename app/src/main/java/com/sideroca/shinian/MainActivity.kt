@@ -1835,20 +1835,7 @@ class MainActivity : AppCompatActivity() {
             }
             row.addView(chip, lp)
         }
-        val add = TextView(this).apply {
-            text = "＋"
-            textSize = 15f
-            setPadding(dp(13f), dp(8f), dp(13f), dp(8f))
-            isClickable = true
-            setTextColor(Themes.color(this@MainActivity, R.attr.cSub))
-        }
-        val alp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        alp.marginEnd = dp(8f)
-        add.setOnClickListener { askNewPage() }
-        row.addView(add, alp)
+        // 页面栏不再放第二个“＋”（新建页面并入右下角唯一“＋”的下拉菜单里）。
         row.post {
             val idx = pages.indexOfFirst { it.id == curPage }
             if (idx >= 0 && idx < row.childCount) {
@@ -4692,6 +4679,10 @@ class MainActivity : AppCompatActivity() {
                 titleTv.text = if (folderScope != null) "新建子文件夹" else "新建文件夹"
                 input.hint = "文件夹名（可留空）"
                 input.filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(16))
+            } else if (mode == 2) {
+                titleTv.text = "新建页面"
+                input.hint = "页面名（可留空，最多 8 个字）"
+                input.filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(8))
             } else {
                 titleTv.text = "新建笔记"
                 input.hint = "笔记标题（可留空）"
@@ -4705,8 +4696,13 @@ class MainActivity : AppCompatActivity() {
             val pm = androidx.appcompat.widget.PopupMenu(this, titleRow)
             pm.menu.add(0, 1, 0, if (folderScope != null) "新建子文件夹" else "新建文件夹")
             pm.menu.add(0, 2, 1, "新建笔记")
+            pm.menu.add(0, 3, 2, "新建页面")
             pm.setOnMenuItemClickListener { item ->
-                mode = if (item.itemId == 2) 1 else 0
+                mode = when (item.itemId) {
+                    2 -> 1
+                    3 -> 2
+                    else -> 0
+                }
                 applyMode()
                 true
             }
@@ -4720,7 +4716,19 @@ class MainActivity : AppCompatActivity() {
             actions = listOf(
                 PageSpecDialogs.ShellAction("取消", "dialog.home.new_item.cancel"),
                 PageSpecDialogs.ShellAction("创建", "dialog.home.new_item.confirm", style = "primary", dismissOnClick = false) {
-                    if (mode == 0) {
+                    if (mode == 2) {
+                        val id = Repo.addPage(input.text.toString())
+                        if (id != null && id > 0) {
+                            curPage = id
+                            Settings.setCurrentPage(id)
+                            refreshHomeAmbient()
+                            dlg?.dismiss()
+                            fillRows()
+                            buildPageBar()
+                        } else {
+                            Toast.makeText(this, "名字不行（重复 / 超过 8 字）", Toast.LENGTH_SHORT).show()
+                        }
+                    } else if (mode == 0) {
                         val parent = folderScope ?: ROOT_PARENT
                         val pageId = if (parent.isNotEmpty()) {
                             Repo.folders().firstOrNull { it.name == parent }?.pageId ?: curPage

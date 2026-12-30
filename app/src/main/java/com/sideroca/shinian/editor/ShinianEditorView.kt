@@ -1617,7 +1617,7 @@ class ShinianEditorView @JvmOverloads constructor(
         clearComposition()
         val s = editorSession ?: return
         val p = buildPageIfNeeded()
-        if (s.insertText(text, p)) afterDocumentChanged()
+        if (s.insertAutoPairedText(text, p)) afterDocumentChanged()
     }
 
     internal fun imeSetComposing(text: String) {
@@ -1632,7 +1632,7 @@ class ShinianEditorView @JvmOverloads constructor(
             composingText = ""
             val s = editorSession ?: return
             val p = buildPageIfNeeded()
-            if (s.insertText(text, p)) afterDocumentChanged()
+            if (s.insertAutoPairedText(text, p)) afterDocumentChanged()
         } else {
             invalidate()
         }

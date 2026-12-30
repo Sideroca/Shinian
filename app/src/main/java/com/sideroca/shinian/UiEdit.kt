@@ -403,15 +403,18 @@ object UiEdit {
     fun importJson(ctx: Context, json: String): Int {
         return try {
             val root = org.json.JSONObject(json.trim())
-            // 合并布局方案列表（不删除现有）
+            // 合并布局方案列表（不删除现有）。布局主题不能叫空名：导入包若写了空名直接拒绝。
             val profiles = root.optJSONArray("layoutProfiles")
             if (profiles != null) {
                 for (i in 0 until profiles.length()) {
-                    Settings.addUiLayoutProfile(profiles.optString(i, ""))
+                    val nm = profiles.optString(i, "")
+                    if (nm.isBlank()) return -1
+                    Settings.addUiLayoutProfile(nm)
                 }
             }
-            val oldProfile = root.optString("layoutProfile", "")
-            if (oldProfile.isNotBlank()) {
+            if (root.has("layoutProfile")) {
+                val oldProfile = root.optString("layoutProfile", "")
+                if (oldProfile.isBlank()) return -1
                 Settings.addUiLayoutProfile(oldProfile)
                 Settings.setUiLayoutProfile(oldProfile)
             }

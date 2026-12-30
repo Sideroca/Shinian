@@ -529,6 +529,51 @@ class EditorSession(
         return true
     }
 
+    /**
+     * IME/键盘输入单字符时的惯用行为（纯 JVM 可测）：
+     * - 左括号/左引号 → 自动补右半边，光标留在中间；
+     * - 光标正好在相同右半边前面时，再输入右半边只跳过，不重复；
+     * - 其它文本按普通插入。
+     */
+    fun insertAutoPairedText(text: String, page: PageLayoutResult? = null): Boolean {
+        if (text.length != 1 || hasSelection()) return insertText(text, page)
+        val ch = text[0]
+        val close = AutoPairRules.closingFor(ch)
+        if (close != null) {
+            val ok = insertText(ch.toString() + close.toString(), page)
+            if (ok) moveCaretInBlock(-1)
+            return ok
+        }
+        if (AutoPairRules.isClosing(ch)) {
+            val pos = caret
+            val bid = pos?.blockId
+            if (pos != null && bid != null) {
+                val block = article.blocks[bid] as? TextBlock
+                val at = pos.offsetInBlock
+                if (block != null && at in block.text.indices && block.text[at] == ch) {
+                    caret = pos.copy(offsetInBlock = at + 1, affinity = CaretAffinity.DOWNSTREAM, rowHint = -1)
+                    return true
+                }
+            }
+        }
+        return insertText(text, page)
+    }
+
+    /** 在同一文字块内移动光标（自动配对补完右半边后回到中间等用），不产生撤销步骤。 */
+    fun moveCaretInBlock(delta: Int): Boolean {
+        val pos = caret ?: return false
+        val bid = pos.blockId ?: return false
+        val block = article.blocks[bid] as? TextBlock ?: return false
+        val to = (pos.offsetInBlock + delta).coerceIn(0, block.text.length)
+        if (to == pos.offsetInBlock) return false
+        caret = pos.copy(
+            offsetInBlock = to,
+            affinity = if (delta < 0) CaretAffinity.UPSTREAM else CaretAffinity.DOWNSTREAM,
+            rowHint = -1
+        )
+        return true
+    }
+
     /** 输入文字（含换行符）。空区域/虚拟行会先物化对应文字流里的块和前导空行。 */
     fun insertText(text: String, page: PageLayoutResult? = null): Boolean {
         if (text.isEmpty()) return false
@@ -806,6 +851,27 @@ class EditorSession(
         val at = pos.offsetInBlock.coerceIn(0, block.text.length)
 
         if (at > 0) {
+            // 光标在一对空括号/空引号中间按退格：整对删掉（常见编辑器惯例）。
+            if (at < block.text.length && AutoPairRules.isPair(block.text[at - 1], block.text[at])) {
+                val start = at - 1
+                val end = at + 1
+                val newText = block.text.removeRange(start, end)
+                val newBlock = block.copy(
+                    text = newText,
+                    spans = shiftSpansDelete(block.spans, start, end),
+                    objects = shiftObjectsDelete(block.objects, start, end)
+                )
+                pushUndo()
+                replaceBlock(newBlock)
+                caret = pos.copy(
+                    offsetInBlock = start,
+                    affinity = CaretAffinity.DOWNSTREAM,
+                    rowHint = -1,
+                    virtualY = null,
+                    virtualRowIndex = -1
+                )
+                return true
+            }
             val start = moveBackCodePoints(block.text, at, count.coerceAtLeast(1))
             if (start == at) return false
             val removed = at - start
