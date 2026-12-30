@@ -1,4 +1,5 @@
 package com.sideroca.shinian.fx
+import com.sideroca.shinian.*
 
 import android.content.Context
 import android.graphics.Bitmap

@@ -1,5 +1,6 @@
 package com.sideroca.shinian.editor
 
+import com.sideroca.shinian.Logs
 import com.sideroca.shinian.fx.BurnOverlayView
 
 import android.content.ClipData
