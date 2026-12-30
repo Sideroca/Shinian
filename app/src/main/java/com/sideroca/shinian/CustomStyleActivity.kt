@@ -449,19 +449,20 @@ class CustomStyleActivity : AppCompatActivity() {
         body.addView(state)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val items = listOf(
-            "teardrop" to "水滴",
-            "circle" to "圆点",
             "bar" to "竖条",
+            "circle" to "圆点",
+            "teardrop" to "水滴",
             "image" to "自定义图片"
         )
         fun refresh() {
             val cur = Settings.selectionHandleStyle()
             val f = Settings.selectionHandleFile(this)
             state.text = when (cur) {
-                "image" -> if (f.exists() && f.length() > 0) "当前：自定义图片" else "当前：自定义图片缺失，已回退水滴"
+                "image" -> if (f.exists() && f.length() > 0) "当前：自定义图片" else "当前：自定义图片缺失，已回退竖条"
                 "circle" -> "当前：圆点"
-                "bar" -> "当前：竖条"
-                else -> "当前：水滴（默认）"
+                "teardrop" -> "当前：水滴"
+                "bar" -> "当前：竖条（默认）"
+                else -> "当前：竖条（默认）"
             }
         }
         for ((key, label) in items) {
@@ -492,7 +493,7 @@ class CustomStyleActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(6f) }
         )
-        body.addView(hint("长按选字后两端出现的手柄。可选水滴/圆点/竖条，或导入一张 PNG/WebP 图片（透明背景最好）；命中范围仍是 26dp 以上，不受图片大小影响。"))
+        body.addView(hint("长按选字后两端出现的手柄。默认简洁竖条，可选圆点/水滴，或导入一张 PNG/WebP 图片（透明背景最好）；命中范围仍是 26dp 以上，不受图片大小影响。"))
         selectionHandleRefresh = { refresh() }
         refresh()
     }

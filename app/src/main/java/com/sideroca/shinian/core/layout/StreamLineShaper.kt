@@ -13,6 +13,7 @@ import kotlin.math.min
  * - 不处理媒体区域归属、回退流、分页等上层逻辑（仍由 StreamLayoutEngine 负责）。
  *
  * 行判定 wrapX 只累计原始字形宽度（字号/字体决定）；字符间距只影响视觉 pen x，不改变换行。
+ * 行尾回挂闭合标点带 hang=true：只视觉画到排版右缘外，不计入 wrapX/行宽/行高，也不影响后续行。
  */
 internal class StreamLineShaper(
     private val cfg: StreamLayoutConfig,
@@ -35,9 +36,20 @@ internal class StreamLineShaper(
         var off = lineStart
         var wrapX = left
         var x = left
+        var hangX = left
+        var hungAny = false
+        var overfull = false
         val glyphs = ArrayList<GlyphBox>()
         var ascent = Float.MAX_VALUE
         var descent = -Float.MAX_VALUE
+
+        fun canHang(cp: Int, st: TextStyle): Boolean {
+            // 只可在内容区右缘回挂；紧挨行内对象时禁止（避免盖在对象上）。
+            val edgeOk = region.x1 >= cfg.contentWidth - 0.5f
+            val prevIsObject = glyphs.lastOrNull()?.inlineObjectId != null
+            return edgeOk && !prevIsObject && PunctuationRules.isHangable(cp) &&
+                (st.glyphAdjust?.hangToPrevLine == true || cfg.punctuationHangEnabled)
+        }
 
         while (off < frag.end) {
             val obj = block.objects.firstOrNull { off >= it.start && off < it.end }
@@ -45,7 +57,7 @@ internal class StreamLineShaper(
                 val objEnd = min(obj.end, frag.end).coerceAtLeast(off + 1).coerceAtMost(frag.end)
                 if (objEnd <= off) break
                 val w = obj.width.coerceAtLeast(0f)
-                if (glyphs.isNotEmpty() && wrapX + w > region.x1 + 0.01f) break
+                if (overfull || (glyphs.isNotEmpty() && wrapX + w > region.x1 + 0.01f)) break
                 glyphs.add(
                     GlyphBox(
                         blockId = block.id,
@@ -80,12 +92,38 @@ internal class StreamLineShaper(
             val pitch = ga?.pitchDeg ?: 0f
             val rotation = ga?.rotationDeg ?: 0f
             // 换行判定不能用字符间距：字符间距和字号是两回事，只挪视觉位置。
-            if (glyphs.isNotEmpty() && wrapX + m.width > region.x1 + 0.01f) {
-                // 行首禁则：闭合标点允许时回挂到上一行末尾（只可在内容区右缘，紧挨媒体/对象时禁止）。
-                val edgeOk = region.x1 >= cfg.contentWidth - 0.5f
-                val allowHang = edgeOk && PunctuationRules.isHangable(cp) &&
-                    (st.glyphAdjust?.hangToPrevLine == true || cfg.punctuationHangEnabled)
-                if (!allowHang) break
+            val overflow = overfull || (glyphs.isNotEmpty() && wrapX + m.width > region.x1 + 0.01f)
+            var hang = false
+            if (overflow) {
+                if (glyphs.isEmpty() || !canHang(cp, st)) break
+                hang = true
+                overfull = true
+            }
+            if (hang) {
+                // 回挂标点“只视觉挂出”：不推进 wrapX/x，不参与行宽/行高/下一行/媒体避让/光标槽；
+                // 连续闭合标点沿 hangX 依次向外排，但不改变行的排版宽度。
+                if (!hungAny) {
+                    hangX = x
+                    hungAny = true
+                }
+                glyphs.add(
+                    GlyphBox(
+                        blockId = block.id,
+                        from = off,
+                        to = end,
+                        x = hangX + before + dx,
+                        width = m.width,
+                        ascent = m.ascent,
+                        descent = m.descent,
+                        baselineShiftY = dy,
+                        pitchDeg = pitch,
+                        rotationDeg = rotation,
+                        hang = true
+                    )
+                )
+                hangX += (before + m.width + after).coerceAtLeast(0.1f)
+                off = end
+                continue
             }
             glyphs.add(
                 GlyphBox(

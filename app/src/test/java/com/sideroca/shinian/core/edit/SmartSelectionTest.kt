@@ -3,6 +3,7 @@ package com.sideroca.shinian.core.edit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmartSelectionTest {
@@ -89,5 +90,69 @@ class SmartSelectionTest {
         val whole = SmartSelection.expand(text, para!!.first, para.second, null)
         assertEquals(0 to text.length, whole)
         assertNull(SmartSelection.expand(text, whole!!.first, whole.second, null))
+    }
+
+    @Test
+    fun longUrlAcrossVisualLinesSelectsOnlyFingerLinePart() {
+        val url = "https://example.com/" + "a".repeat(80)
+        // 软换行：每行 20 字符，URL 横跨 5 个视觉行。
+        val line2Start = 20
+        val line2End = 40
+        val sel = SmartSelection.rangeAtInLine(url, 25, line2Start, line2End)!!
+        assertTrue("不能选到别的行", sel.start >= line2Start && sel.end <= line2End)
+        assertTrue("必须包含手指位置", sel.start <= 25 && 25 < sel.end)
+        assertTrue("长度不超过 40", sel.end - sel.start <= SmartSelection.DEFAULT_LONG_PRESS_MAX_CHARS)
+        assertEquals(url.substring(line2Start, line2End), url.substring(sel.start, sel.end))
+    }
+
+    @Test
+    fun longUrlAcrossLinesWithWholeUrlSegmenterAlsoDegrades() {
+        val text = "前缀 " + "https://example.com/" + "b".repeat(60)
+        val whole = object : WordSegmenter {
+            override fun wordAt(text: String, offset: Int): Pair<Int, Int> = 0 to text.length
+        }
+        val lineStart = 10
+        val lineEnd = 30
+        val sel = SmartSelection.rangeAtInLine(text, 18, lineStart, lineEnd, whole)!!
+        assertTrue(sel.start >= lineStart && sel.end <= lineEnd)
+        assertTrue(sel.start <= 18 && 18 < sel.end)
+        assertTrue(sel.end - sel.start <= SmartSelection.DEFAULT_LONG_PRESS_MAX_CHARS)
+    }
+
+    @Test
+    fun overlongSingleLineSelectionIsCappedNearFinger() {
+        val text = "a".repeat(100)
+        val sel = SmartSelection.rangeAtInLine(text, 50, 0, text.length)!!
+        assertTrue(sel.end - sel.start <= SmartSelection.DEFAULT_LONG_PRESS_MAX_CHARS)
+        assertTrue(sel.start <= 50 && 50 < sel.end)
+        assertTrue(sel.start >= 0 && sel.end <= text.length)
+    }
+
+    @Test
+    fun shortSelectionWithinLineStaysUnchanged() {
+        val text = "你好世界"
+        val fake = WordSegmenter { _, offset -> if (offset < 2) 0 to 2 else 2 to 4 }
+        val sel = SmartSelection.rangeAtInLine(text, 1, 0, 4, fake)!!
+        assertEquals(0, sel.start)
+        assertEquals(2, sel.end)
+        assertEquals("word", sel.kind)
+
+        val urlText = "看 https://example.com/a?x=1 好"
+        val urlSel = SmartSelection.rangeAtInLine(urlText, urlText.indexOf("example"), 0, urlText.length)!!
+        assertEquals("url", urlSel.kind)
+        assertEquals("https://example.com/a?x=1", urlText.substring(urlSel.start, urlSel.end))
+    }
+
+    @Test
+    fun selectionNotOverlappingCurrentLineFallsBackToFingerWord() {
+        val text = "aaa bbb ccc"
+        val fake = WordSegmenter { _, offset -> 8 to 11 }
+        val sel = SmartSelection.clampToLine(
+            text,
+            SmartSelection.Selection(0, 3, "url"),
+            9, 8, 11, fake
+        )
+        assertEquals(8, sel.start)
+        assertEquals(11, sel.end)
     }
 }

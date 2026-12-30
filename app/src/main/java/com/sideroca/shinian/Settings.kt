@@ -808,8 +808,8 @@ object Settings {
     }
 
     // ===== 选区手柄（长按选字后两端的手柄；可自定义形状/导入图片）=====
-    /** teardrop=水滴（默认）/ circle=圆点 / bar=竖条 / image=导入图片 */
-    fun selectionHandleStyle(): String = sp.getString("selection_handle_style", "teardrop") ?: "teardrop"
+    /** bar=简洁竖条（默认）/ circle=圆点 / teardrop=水滴 / image=导入图片 */
+    fun selectionHandleStyle(): String = sp.getString("selection_handle_style", "bar") ?: "bar"
 
     fun setSelectionHandleStyle(v: String) {
         sp.edit().putString("selection_handle_style", v).apply()

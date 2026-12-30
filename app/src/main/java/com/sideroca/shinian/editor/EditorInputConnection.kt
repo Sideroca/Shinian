@@ -12,12 +12,12 @@ internal class EditorInputConnection(private val view: ShinianEditorView) :
     BaseInputConnection(view, false) {
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-        view.imeCommit(text?.toString() ?: "")
+        view.imeCommit(text?.toString() ?: "", newCursorPosition)
         return true
     }
 
     override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
-        view.imeSetComposing(text?.toString() ?: "")
+        view.imeSetComposing(text?.toString() ?: "", newCursorPosition)
         return true
     }
 
@@ -58,7 +58,7 @@ internal class EditorInputConnection(private val view: ShinianEditorView) :
 
     override fun getSelectedText(flags: Int): CharSequence? = view.imeSelectedText()
 
-    override fun setSelection(start: Int, end: Int): Boolean = true
+    override fun setSelection(start: Int, end: Int): Boolean = view.imeSetSelection(start, end)
 
     override fun getCursorCapsMode(reqModes: Int): Int = 0
 
