@@ -11,6 +11,7 @@ import com.sideroca.shinian.core.action.EditorActionState
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.editor.ui.EditorUiKit
+import com.sideroca.shinian.ui.UiPageSpecViewQuery
 
 /**
  * 面板控制器：把 ToolPanel 的点击/长按接到统一动作层。
@@ -397,62 +398,44 @@ class EditorPanelController(
         var chosen = Math.round(s.styleAtSelectionStart().fontScale.coerceIn(0.5f, 3f) * 100f)
             .coerceIn(50, 300)
         var defPct = Math.round((Settings.defaultTextFontScale() ?: 1f) * 100f).coerceIn(50, 300)
-        val box = EditorUiKit.box(act)
-        box.addView(EditorUiKit.title(act, "字号"))
-        box.addView(EditorUiKit.hint(act, "「当前字号」只改选中的文字（无选区则给下一次输入）；「默认字号」是持久状态机：之后新输入的文字都按它来，重启仍生效。"))
-        val valueTv = android.widget.TextView(act).apply {
-            text = labelFor(chosen)
-            textSize = 14f
-            setTextColor(EditorUiKit.ink(act))
-            setPadding(0, EditorUiKit.dp(act, 6f), 0, 0)
+        var popup: android.widget.PopupWindow? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        fun syncValueText() {
+            popup?.contentView?.let { root ->
+                UiPageSpecViewQuery.setText(root, "card.font_size.value", labelFor(chosen))
+            }
         }
-        box.addView(valueTv)
-        val bar = android.widget.SeekBar(act).apply {
-            max = 250
-            progress = chosen - 50
-            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
-                    if (!fromUser) return
-                    chosen = (p + 50).coerceIn(50, 300)
-                    valueTv.text = labelFor(chosen)
-                }
-                override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
-                override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
-            })
+        actions.register(
+            "card.font_size.current",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = chosen) }
+        ) { args ->
+            chosen = (args?.optInt("value", chosen) ?: chosen).coerceIn(50, 300)
+            syncValueText()
+            true
         }
-        box.addView(bar, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-        val presets = listOf(85 to "小", 100 to "标准", 115 to "较大", 130 to "大", 150 to "超大", 180 to "特大")
-        val presetRow = android.widget.LinearLayout(act).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
-        for ((pct, name) in presets) {
-            presetRow.addView(EditorUiKit.chip(act, "$name $pct%") {
-                chosen = pct
-                bar.progress = pct - 50
-                valueTv.text = labelFor(chosen)
-            }, android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = EditorUiKit.dp(act, 6f) })
-        }
-        box.addView(presetRow, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = EditorUiKit.dp(act, 6f) })
-        box.addView(EditorUiKit.sliderRow(act, "默认字号", 50, 300, defPct, { labelFor(it) }) { v ->
+        actions.register(
+            "card.font_size.default",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = defPct) }
+        ) { args ->
+            val v = (args?.optInt("value", defPct) ?: defPct).coerceIn(50, 300)
             defPct = v
             Settings.setDefaultTextFontScale(v / 100f)
             onDefaultsChanged()
-        })
-        var popup: android.widget.PopupWindow? = null
-        val row = android.widget.LinearLayout(act).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.END
-            setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
+            true
         }
-        row.addView(EditorUiKit.chip(act, "取消") { popup?.dismiss() })
-        row.addView(EditorUiKit.chip(act, "恢复初始") {
+        val presets = listOf(85 to "小", 100 to "标准", 115 to "较大", 130 to "大", 150 to "超大", 180 to "特大")
+        for ((pct, _) in presets) {
+            actions.register("card.font_size.preset_$pct") {
+                chosen = pct
+                popup?.contentView?.let { root ->
+                    UiPageSpecViewQuery.setSliderProgress(root, "card.font_size.current", 50, 300, pct)
+                    UiPageSpecViewQuery.setText(root, "card.font_size.value", labelFor(pct))
+                }
+                true
+            }
+        }
+        actions.register("card.font_size.cancel") { popup?.dismiss(); true }
+        actions.register("card.font_size.reset") {
             chosen = 100
             defPct = 100
             Settings.setDefaultTextFontScale(null)
@@ -460,31 +443,26 @@ class EditorPanelController(
             execute(spec, "1.0")
             android.widget.Toast.makeText(act, "已恢复初始字号（100%）", android.widget.Toast.LENGTH_SHORT).show()
             popup?.dismiss()
-        }, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
-        row.addView(EditorUiKit.chip(act, "设为默认") {
+            true
+        }
+        actions.register("card.font_size.set_default") {
             Settings.setDefaultTextFontScale(chosen / 100f)
             onDefaultsChanged()
             android.widget.Toast.makeText(act, "默认字号已设为 ${chosen}%", android.widget.Toast.LENGTH_SHORT).show()
             popup?.dismiss()
-        }, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
-        row.addView(EditorUiKit.chip(act, "应用到选中", selected = true) {
+            true
+        }
+        actions.register("card.font_size.apply") {
             execute(spec, (chosen / 100f).toString())
             popup?.dismiss()
-        }, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
-        box.addView(row)
-        popup = EditorUiKit.showCard(act, panel, box)
+            true
+        }
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.fontSize(chosen, defPct, basePx.toInt())
+        popup = com.sideroca.shinian.ui.UiCardHost.show(
+            act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.FONT_SIZE, defaultSpec, actions
+        )
     }
 
-    /** 下划线卡片：颜色（64 套预设 + 手动输入，走统一颜色盘）、离基线间距、粗细。 */
     private fun showUnderlineCard(act: android.app.Activity, s: EditorSession) {
         val cur = s.styleAtSelectionStart()
         var color: Int? = cur.underlineColor
@@ -558,52 +536,50 @@ class EditorPanelController(
         var defaultHeight = defHeight
         var chosenColor = st.paperColor ?: defColor
         var chosenHeight = if (st.paperColor != null) st.paperHeightPct.coerceIn(10, 100) else defHeight
-        val box = EditorUiKit.box(act)
-        box.addView(EditorUiKit.title(act, "纸底"))
-        box.addView(EditorUiKit.sliderRow(act, "当前高度", 10, 100, chosenHeight, { "$it%" }) { chosenHeight = it })
-        box.addView(EditorUiKit.sliderRow(act, "默认高度", 10, 100, defHeight, { "$it%" }) { v ->
+        var popup: android.widget.PopupWindow? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        actions.register(
+            "card.paper.height",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = chosenHeight) }
+        ) { args ->
+            chosenHeight = (args?.optInt("value", chosenHeight) ?: chosenHeight).coerceIn(10, 100)
+            true
+        }
+        actions.register(
+            "card.paper.default_height",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = defaultHeight) }
+        ) { args ->
+            val v = (args?.optInt("value", defaultHeight) ?: defaultHeight).coerceIn(10, 100)
             defaultHeight = v
             saveDefaultArg(spec, "$defaultColor,$defaultHeight")
-        })
-        val colorLabel = EditorUiKit.chip(act, "纸底颜色：点击选择") {
+            true
+        }
+        actions.register("card.paper.color") {
             EditorUiKit.showColorPalette(act, "纸底颜色", chosenColor) { c ->
                 chosenColor = if (c == 0) Settings.paperColor("note") else c
             }
+            true
         }
-        box.addView(colorLabel, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = EditorUiKit.dp(act, 6f) })
-        box.addView(EditorUiKit.chip(act, "把当前颜色设为默认") {
+        actions.register("card.paper.set_default_color") {
             defaultColor = chosenColor
             saveDefaultArg(spec, "$defaultColor,$defaultHeight")
-        }, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = EditorUiKit.dp(act, 6f) })
-        var popup: android.widget.PopupWindow? = null
-        val row = android.widget.LinearLayout(act).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.END
-            setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
+            true
         }
-        row.addView(EditorUiKit.chip(act, "去纸底") {
+        actions.register("card.paper.clear") {
             applyActionById(EditorActionIds.CLEAR_PAPER, null)
             popup?.dismiss()
-        })
-        row.addView(EditorUiKit.chip(act, "取消") { popup?.dismiss() }, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = EditorUiKit.dp(act, 8f) })
-        row.addView(EditorUiKit.chip(act, "应用", selected = true) {
+            true
+        }
+        actions.register("card.paper.cancel") { popup?.dismiss(); true }
+        actions.register("card.paper.apply") {
             execute(spec, "$chosenColor,$chosenHeight")
             popup?.dismiss()
-        }, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = EditorUiKit.dp(act, 8f) })
-        box.addView(row)
-        popup = EditorUiKit.showCard(act, panel, box)
+            true
+        }
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.paper(chosenHeight, defaultHeight)
+        popup = com.sideroca.shinian.ui.UiCardHost.show(
+            act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.PAPER, defaultSpec, actions
+        )
     }
 
     private fun applyActionById(actionId: String, arg: String?) {

@@ -38,6 +38,8 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         "lab" -> "实验室"
         "custom_home" -> "自定义主题"
         "theme_mix" -> "主题混搭"
+        "card.paper" -> "纸底卡"
+        "card.font_size" -> "字号卡"
         else -> page
     }
 
@@ -46,6 +48,8 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         "lab" -> LabPageSpec.default()
         "custom_home" -> CustomHomePageSpec.default()
         "theme_mix" -> ThemeMixPageSpec.default()
+        "card.paper" -> com.sideroca.shinian.core.ui.UiCardSpecs.paper(35, 35)
+        "card.font_size" -> com.sideroca.shinian.core.ui.UiCardSpecs.fontSize(100, 100, 0)
         else -> UiPageSpec(pageId = page)
     }
 
@@ -95,6 +99,19 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             }, weight())
         }
         root.addView(pageRow)
+        val cardPageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("card.paper" to "纸底卡", "card.font_size" to "字号卡").forEach { (id, label) ->
+            cardPageRow.addView(btn(label) {
+                if (currentPage != id) {
+                    currentPage = id
+                    spec = UiControlRuntime.loadPageSpec(this, currentPage, defaultSpecFor(currentPage))
+                    previewBuilt = false
+                    refreshHeader()
+                    rebuild()
+                }
+            }, weight())
+        }
+        root.addView(cardPageRow)
 
         val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         toolbar.addView(btn("保存应用") {

@@ -3,6 +3,7 @@ package com.sideroca.shinian
 import android.content.Intent
 import com.sideroca.shinian.ui.PageSpecDialogs
 import com.sideroca.shinian.ui.UiControlRuntime
+import com.sideroca.shinian.ui.UiPageSpecViewQuery
 import com.sideroca.shinian.ui.shinianUiThemeTokens
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
@@ -60,13 +61,14 @@ class LookActivity : AppCompatActivity() {
     private var settingsBgStatus: TextView? = null
     private var settingsBgRefreshing = false
     private var settingsBgRefresh: (() -> Unit)? = null
+    private var syncingSettingsBgSpec = false
     private val pickSettingsWallpaper = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) importSettingsWallpaper(uri)
     }
     private val panelCropResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK) {
             toast("操作面板壁纸已设置")
-            settingsBgRefresh?.invoke()
+            refreshSettingsBgAll()
         }
     }
     private val pickPanelWallpaper = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -346,6 +348,75 @@ class LookActivity : AppCompatActivity() {
         pageActions.register("look.ui_edit_clear") { confirmClearUiEdit(); true }
         pageActions.register("look.lab") { startActivity(Intent(this, LabActivity::class.java)); true }
 
+        // ── 设置页背景区（PageSpec 节点版）：稳定 actionId 与动态状态；旧 UiPack 的 NativeSlot 仍走 slotView 兜底 ──
+        pageActions.register(
+            "look.settings_bg.follow",
+            state = { com.sideroca.shinian.core.ui.UiActionState(checked = Settings.settingsWallMode() == "follow") }
+        ) { args ->
+            if (!syncingSettingsBgSpec) {
+                val mode = Settings.settingsWallMode()
+                val want = args?.optBoolean("checked", mode != "follow") ?: (mode != "follow")
+                if (want) Settings.setSettingsWallMode("follow")
+                else if (Settings.settingsWallMode() == "follow") Settings.setSettingsWallMode("theme")
+                applySettingsPageBackground()
+                refreshSettingsBgAll()
+            }
+            true
+        }
+        pageActions.register(
+            "look.settings_bg.custom",
+            state = { com.sideroca.shinian.core.ui.UiActionState(checked = Settings.settingsWallMode() == "custom") }
+        ) { args ->
+            if (!syncingSettingsBgSpec) {
+                val mode = Settings.settingsWallMode()
+                val want = args?.optBoolean("checked", mode != "custom") ?: (mode != "custom")
+                if (want) {
+                    if (Settings.hasSettingsWall(this)) {
+                        Settings.setSettingsWallMode("custom")
+                        applySettingsPageBackground()
+                    } else {
+                        // 还没有自定义图片：取消勾选并直接打开选图
+                        pickSettingsWallpaper.launch("image/*")
+                    }
+                } else {
+                    if (Settings.settingsWallMode() == "custom") Settings.setSettingsWallMode("theme")
+                    applySettingsPageBackground()
+                }
+                refreshSettingsBgAll()
+            }
+            true
+        }
+        pageActions.register("look.settings_bg.choose") { pickSettingsWallpaper.launch("image/*"); true }
+        pageActions.register("look.settings_bg.clear") {
+            try { Settings.settingsWallFile(this).delete() } catch (_: Throwable) {}
+            if (Settings.settingsWallMode() == "custom") Settings.setSettingsWallMode("theme")
+            applySettingsPageBackground()
+            refreshSettingsBgAll()
+            toast("已清除设置页自定义壁纸")
+            true
+        }
+        pageActions.register("look.settings_bg.panel_choose") { pickPanelWallpaper.launch("image/*"); true }
+        pageActions.register("look.settings_bg.panel_clear") {
+            try { Settings.panelWallpaperFile(this).delete() } catch (_: Throwable) {}
+            refreshSettingsBgAll()
+            toast("已清除操作面板壁纸")
+            true
+        }
+
+        // 其余可安全拆的 NativeSlot：单行入口 → ActionRef，状态文案由动作状态/刷新函数同步
+        pageActions.register(
+            "look.wall_pan",
+            state = { com.sideroca.shinian.core.ui.UiActionState(label = panSpeedText()) }
+        ) { panSpeedDialog(); true }
+        pageActions.register(
+            "look.home_ambient",
+            state = { com.sideroca.shinian.core.ui.UiActionState(label = homeAmbientLabel()) }
+        ) { showHomeAmbientDialog(); true }
+        pageActions.register(
+            "look.audio_link",
+            state = { com.sideroca.shinian.core.ui.UiActionState(label = audioLinkLabel()) }
+        ) { showAudioLinkDialog(); true }
+
         val slotCache = HashMap<String, View>()
         fun slotView(id: String): View? = when (id) {
             "look.lookbar" -> inner
@@ -467,7 +538,7 @@ class LookActivity : AppCompatActivity() {
         })
         setContentView(root)
         applySettingsPageBackground()
-        settingsBgRefresh?.invoke()
+        refreshSettingsBgAll()
         findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }
         try {
             UiControlRuntime.migrateLegacySkinIfNeeded(this)
@@ -479,7 +550,10 @@ class LookActivity : AppCompatActivity() {
             )
         } catch (_: Throwable) {}
         try {
-            root.post { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.LOOK_PAGE) }
+            root.post {
+                UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.LOOK_PAGE)
+                refreshSettingsBgAll()
+            }
         } catch (_: Throwable) {}
     }
 
@@ -505,6 +579,7 @@ class LookActivity : AppCompatActivity() {
             }
         } catch (_: Throwable) {}
         try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.LOOK_PAGE) } catch (_: Throwable) {}
+        refreshSettingsBgAll()
         if (themeVersion != Themes.version) {
             themeVersion = Themes.version
             recreate()
@@ -557,6 +632,51 @@ class LookActivity : AppCompatActivity() {
         } catch (t: Throwable) {
             Logs.e("LookActivity", t, "应用设置页背景失败")
         }
+    }
+
+    private fun settingsBgStatusText(): String {
+        val mode = Settings.settingsWallMode()
+        val has = Settings.hasSettingsWall(this)
+        return when {
+            mode == "follow" -> "当前：跟随首页壁纸（首页换了壁纸会自动同步）"
+            mode == "custom" && has -> "当前：设置页自定义壁纸"
+            has -> "当前：主题纸色（自定义壁纸已保存，勾选「使用设置页自定义壁纸」可启用）"
+            else -> "当前：主题纸色"
+        }
+    }
+
+    /** 同步 PageSpec 渲染出的设置页背景区控件（旧 NativeSlot 版走 settingsBgRefresh 另同步）。 */
+    private fun syncSettingsBgSpecViews() {
+        if (!::settingsRoot.isInitialized) return
+        val root = settingsRoot
+        syncingSettingsBgSpec = true
+        try {
+            val mode = Settings.settingsWallMode()
+            UiPageSpecViewQuery.setSwitchChecked(root, "look.settings_bg.follow", mode == "follow")
+            UiPageSpecViewQuery.setSwitchChecked(root, "look.settings_bg.custom", mode == "custom")
+            UiPageSpecViewQuery.setText(root, "look.settings_bg.status", settingsBgStatusText())
+            val registry = try { UiControlRuntime.registry(this, "look") } catch (_: Throwable) { null }
+            fun hideable(id: String): Boolean {
+                val ov = registry?.overrides?.get(id) ?: return true
+                return !(ov.removed || ov.hidden || ov.visual.visible == false)
+            }
+            val has = Settings.hasSettingsWall(this)
+            if (hideable("look.settings_bg.clear")) {
+                UiPageSpecViewQuery.find(root, "look.settings_bg.clear")?.visibility = if (has) View.VISIBLE else View.GONE
+            }
+            if (hideable("look.settings_bg.panel_clear")) {
+                UiPageSpecViewQuery.find(root, "look.settings_bg.panel_clear")?.visibility =
+                    if (Settings.hasPanelWallpaper(this)) View.VISIBLE else View.GONE
+            }
+        } catch (_: Throwable) {
+        } finally {
+            syncingSettingsBgSpec = false
+        }
+    }
+
+    private fun refreshSettingsBgAll() {
+        try { settingsBgRefresh?.invoke() } catch (_: Throwable) {}
+        syncSettingsBgSpecViews()
     }
 
     private fun settingsBgSection(): LinearLayout {
@@ -617,7 +737,7 @@ class LookActivity : AppCompatActivity() {
                 try { Settings.settingsWallFile(this@LookActivity).delete() } catch (_: Throwable) {}
                 if (Settings.settingsWallMode() == "custom") Settings.setSettingsWallMode("theme")
                 applySettingsPageBackground()
-                settingsBgRefresh?.invoke()
+                refreshSettingsBgAll()
                 toast("已清除设置页自定义壁纸")
             }
         }
@@ -645,7 +765,7 @@ class LookActivity : AppCompatActivity() {
             isClickable = true
             setOnClickListener {
                 try { Settings.panelWallpaperFile(this@LookActivity).delete() } catch (_: Throwable) {}
-                settingsBgRefresh?.invoke()
+                refreshSettingsBgAll()
                 toast("已清除操作面板壁纸")
             }
         }
@@ -750,7 +870,7 @@ class LookActivity : AppCompatActivity() {
                 runOnUiThread {
                     Settings.setSettingsWallMode("custom")
                     applySettingsPageBackground()
-                    settingsBgRefresh?.invoke()
+                    refreshSettingsBgAll()
                     toast("设置页壁纸已设置")
                 }
             } catch (t: Throwable) {
@@ -891,8 +1011,8 @@ class LookActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateHomeAmbientState() {
-        if (pageId <= 0) return
+    private fun homeAmbientLabel(): String {
+        if (pageId <= 0) return "首页氛围音乐（当前页）…"
         val cfg = AmbientAudioStore.loadKey(this, AmbientAudioStore.homeKey(pageId))
         val label = when {
             cfg.path.isBlank() -> "未设置"
@@ -900,7 +1020,16 @@ class LookActivity : AppCompatActivity() {
             !cfg.enabled -> "已暂停 · ${File(cfg.path).name}"
             else -> "播放中 · ${File(cfg.path).name}"
         }
-        homeAmbientState?.text = "首页氛围音乐（当前页）· $label"
+        return "首页氛围音乐（当前页）· $label"
+    }
+
+    private fun updateHomeAmbientState() {
+        if (pageId <= 0) return
+        val text = homeAmbientLabel()
+        homeAmbientState?.text = text
+        if (::settingsRoot.isInitialized) {
+            UiPageSpecViewQuery.setActionLabel(settingsRoot, "look.home_ambient", text)
+        }
     }
 
     private fun homeAmbientEntry(): LinearLayout {
@@ -1026,13 +1155,23 @@ class LookActivity : AppCompatActivity() {
 
     private fun testDummyHomeAmbientEntryUnused() {}
 
-    private fun updateAudioLinkSummary() {
+    private fun audioLinkSummaryText(): String {
         val p = HomeAudioLinkParams.fromJson(Settings.homeAudioLinkParamsJson())
         val hasImg = Settings.hasHomeAudioLinkImage(this)
-        audioLinkSummary?.text = String.format(
+        return String.format(
             java.util.Locale.US, "线宽 %.1fdp · 光晕 %d%% · %s",
             p.widthDp, p.glowPct, if (hasImg) "自定义连线图片" else "默认银白细线"
         )
+    }
+
+    private fun audioLinkLabel(): String = "首页声音按钮连线 · ${audioLinkSummaryText()}（点此调整）"
+
+    private fun updateAudioLinkSummary() {
+        val summary = audioLinkSummaryText()
+        audioLinkSummary?.text = summary
+        if (::settingsRoot.isInitialized) {
+            UiPageSpecViewQuery.setActionLabel(settingsRoot, "look.audio_link", audioLinkLabel())
+        }
     }
 
     private fun audioLinkEntry(): LinearLayout {
@@ -1205,12 +1344,20 @@ class LookActivity : AppCompatActivity() {
     private fun fmtSec(ms: Int): String =
         String.format(java.util.Locale.US, "%.1f", ms / 1000f)
 
-    private fun updatePanSpeedLabel() {
+    private fun panSpeedText(): String {
         val v = Settings.wallPanSpeed()
-        if (v <= 0) {
-            panSpeedLabel?.text = "壁纸边缘平移 · 已关闭（点此调整）"
+        return if (v <= 0) {
+            "壁纸边缘平移 · 已关闭（点此调整）"
         } else {
-            panSpeedLabel?.text = "壁纸边缘平移 · ${v}% · 边缘${Settings.wallPanEdgeDp()}dp · 长按${fmtSec(Settings.wallPanHoldMs())}s · 滑条${fmtSec(Settings.wallPanSliderMs())}s（点此调整）"
+            "壁纸边缘平移 · ${v}% · 边缘${Settings.wallPanEdgeDp()}dp · 长按${fmtSec(Settings.wallPanHoldMs())}s · 滑条${fmtSec(Settings.wallPanSliderMs())}s（点此调整）"
+        }
+    }
+
+    private fun updatePanSpeedLabel() {
+        val text = panSpeedText()
+        panSpeedLabel?.text = text
+        if (::settingsRoot.isInitialized) {
+            UiPageSpecViewQuery.setActionLabel(settingsRoot, "look.wall_pan", text)
         }
     }
 

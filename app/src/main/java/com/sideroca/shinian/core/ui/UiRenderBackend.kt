@@ -38,7 +38,7 @@ class UiSceneBackend : UiRenderBackend<UiSceneNode> {
         is UiNode.Card -> UiSceneNode("Card", n.id, text = n.title, children = n.children.map(::map))
         is UiNode.Section -> UiSceneNode("Section", n.id, text = n.title, attrs = mapOf("collapsible" to n.collapsible.toString(), "defaultOpen" to n.defaultOpen.toString()), children = n.children.map(::map))
         is UiNode.Tabs -> UiSceneNode("Tabs", n.id, children = n.tabs.map { UiSceneNode("Tab", it.id, text = it.label, children = it.children.map(::map)) })
-        is UiNode.Text -> UiSceneNode("Text", n.id, text = n.text, attrs = mapOf("style" to n.style))
+        is UiNode.Text -> UiSceneNode("Text", n.id, text = n.text, controlId = n.controlId, attrs = mapOf("style" to n.style))
         is UiNode.ActionRef -> UiSceneNode("ActionRef", n.id, text = n.label, actionId = n.actionId, controlId = n.controlId, attrs = mapOf("desc" to n.desc, "style" to n.style))
         is UiNode.ControlRef -> UiSceneNode("ControlRef", n.id, text = n.label, controlId = n.controlId)
         is UiNode.NativeSlot -> UiSceneNode("NativeSlot", n.id, attrs = mapOf("slotId" to n.slotId, "kind" to n.kind))
@@ -66,7 +66,7 @@ class UiSceneBackend : UiRenderBackend<UiSceneNode> {
             if (n.videoPath.isNotBlank()) attrs["videoPath"] = n.videoPath
             n.spriteSheet?.let { attrs["spriteSheet"] = it.image }
             n.lottie?.let { attrs["lottie"] = it.path }
-            UiSceneNode("Styled", n.id, children = n.children.map(::map), attrs = attrs)
+            UiSceneNode("Styled", n.id, controlId = n.controlId, children = n.children.map(::map), attrs = attrs)
         }
         is UiNode.Spacer -> UiSceneNode("Spacer", attrs = mapOf("heightDp" to n.heightDp.toString()))
         is UiNode.Divider -> UiSceneNode("Divider", n.id)

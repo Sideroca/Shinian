@@ -29,7 +29,10 @@ internal class UiPageSpecContainerAdapter(
     private val renderNode: (UiNode) -> View,
     private val ink: () -> Int,
     private val sub: () -> Int,
-    private val accent: () -> Int
+    private val accent: () -> Int,
+    private val controlTag: ((View, String) -> Unit)? = null,
+    private val controlDiscovered: ((String, String) -> Unit)? = null,
+    private val currentPageId: () -> String = { "" }
 ) {
     private val density: Float = ctx.resources.displayMetrics.density
     private fun dp(v: Float): Int = UiPageLayoutMath.dp(v, density)
@@ -96,6 +99,7 @@ internal class UiPageSpecContainerAdapter(
             UiPageSpecMediaBinder.applySpriteSheetBackground(ctx, content, node.spriteSheet)
             node.lottie?.let { UiLottieSkin.apply(content, it) }
             UiPageSpecMediaBinder.attachVideo(ctx, texture, node.videoPath, node.videoLoop, node.videoMuted)
+            tagStyled(node, root)
             return root
         }
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -107,7 +111,16 @@ internal class UiPageSpecContainerAdapter(
         UiPageSpecMediaBinder.applyShapeStyle(box, node.shapeStyle)
         UiPageSpecMediaBinder.applySpriteSheetBackground(ctx, box, node.spriteSheet)
         node.lottie?.let { UiLottieSkin.apply(box, it) }
+        tagStyled(node, box)
         return box
+    }
+
+    private fun tagStyled(node: UiNode.Styled, view: View) {
+        if (node.controlId.isBlank()) return
+        controlTag?.invoke(view, node.controlId)
+        if (currentPageId().isNotBlank()) {
+            controlDiscovered?.invoke(node.controlId, node.id.ifBlank { node.controlId })
+        }
     }
 
     fun renderColumn(node: UiNode.Column): View {

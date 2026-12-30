@@ -50,8 +50,9 @@ internal class UiPageSpecNodeAdapter(
         }
         val state = if (node.actionId.isNotBlank()) actions.state(node.actionId) else null
         val title = state?.label?.takeIf { it.isNotBlank() } ?: node.label
+        val initialValue = state?.value ?: node.value
         val label = TextView(ctx).apply {
-            text = UiPageNodeMath.sliderLabel(title, node.value, node.unit)
+            text = UiPageNodeMath.sliderLabel(title, initialValue, node.unit)
             textSize = 13.5f
             setTextColor(ink())
         }
@@ -64,7 +65,7 @@ internal class UiPageSpecNodeAdapter(
         val range = UiPageNodeMath.sliderRange(node.min, node.max)
         val seek = SeekBar(ctx).apply {
             max = range
-            progress = UiPageNodeMath.sliderProgress(node.value, node.min, node.max)
+            progress = UiPageNodeMath.sliderProgress(initialValue, node.min, node.max)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     val v = UiPageNodeMath.sliderValueAt(progress, node.min, node.max)
@@ -86,18 +87,21 @@ internal class UiPageSpecNodeAdapter(
     }
 
     fun renderSwitch(node: UiNode.Switch): View {
+        val state = if (node.actionId.isNotBlank()) actions.state(node.actionId) else null
+        val title = state?.label?.takeIf { it.isNotBlank() } ?: node.label
+        val checked = state?.checked ?: node.checked
         val sw = Switch(ctx).apply {
-            text = node.label + if (node.desc.isNotBlank()) " · ${node.desc}" else ""
+            text = title + if (node.desc.isNotBlank()) " · ${node.desc}" else ""
             textSize = 13.5f
             setTextColor(ink())
-            isChecked = node.checked
-            setOnCheckedChangeListener { _, checked ->
-                actions.execute(node.actionId, JSONObject().put("checked", checked))
+            isChecked = checked
+            setOnCheckedChangeListener { _, now ->
+                actions.execute(node.actionId, JSONObject().put("checked", now))
             }
         }
         if (node.controlId.isNotBlank()) {
             controlTag?.invoke(sw, node.controlId)
-            if (currentPageId().isNotBlank()) controlDiscovered?.invoke(node.controlId, node.label)
+            if (currentPageId().isNotBlank()) controlDiscovered?.invoke(node.controlId, title)
         }
         return sw
     }
@@ -207,6 +211,10 @@ internal class UiPageSpecNodeAdapter(
             setPadding(0, dp(4f), 0, dp(4f))
         }
         UiPageSpecTextStyleApplier.apply(ctx, tv, node.textStyle)
+        if (node.controlId.isNotBlank()) {
+            controlTag?.invoke(tv, node.controlId)
+            if (currentPageId().isNotBlank()) controlDiscovered?.invoke(node.controlId, node.text.take(28))
+        }
         return tv
     }
 
@@ -241,6 +249,20 @@ internal class UiPageSpecNodeAdapter(
                         }
                     }
                 }
+                "pill", "bubble" -> {
+                    // 气泡/胶囊按钮：内容宽度（见 UiPageLayoutMath.isWrapAction），浅底 + 圆角细描边
+                    setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(theme.btnRadius).toFloat()
+                        setColor(theme.card)
+                        setStroke(dp(1f), theme.line)
+                    }
+                }
+                "dangerEntry" -> {
+                    setPadding(dp(4f), dp(8f), dp(4f), dp(2f))
+                    gravity = Gravity.CENTER_VERTICAL
+                }
                 "card" -> {
                     setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
                     background = GradientDrawable().apply {
@@ -255,13 +277,18 @@ internal class UiPageSpecNodeAdapter(
             if (currentPageId().isNotBlank()) controlDiscovered?.invoke(node.controlId, label)
         }
         val color = when {
-            node.style == "danger" -> danger()
+            node.style == "danger" || node.style == "dangerEntry" -> danger()
             node.style == "primary" -> if (theme.solidBtn) Color.WHITE else accent()
             else -> ink()
         }
         val labelView = TextView(ctx).apply {
             text = label
-            textSize = when (node.style) { "card" -> 16f; "entry" -> 14f; else -> 13.5f }
+            textSize = when (node.style) {
+                "card" -> 16f
+                "entry" -> 14f
+                "pill", "bubble", "dangerEntry" -> 13f
+                else -> 13.5f
+            }
             setTextColor(if (node.style == "card") accent() else color)
             typeface = Typeface.create(
                 if (node.style == "card") "sans-serif-medium" else "sans-serif",

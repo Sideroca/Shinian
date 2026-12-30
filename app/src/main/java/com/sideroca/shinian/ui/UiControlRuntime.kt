@@ -44,7 +44,12 @@ object UiControlRuntime {
         "lab" -> com.sideroca.shinian.core.ui.UiPageSpecCatalog.descriptors(page, LabPageSpec.default())
         "custom_home" -> com.sideroca.shinian.core.ui.UiPageSpecCatalog.descriptors(page, CustomHomePageSpec.default())
         "theme_mix" -> com.sideroca.shinian.core.ui.UiPageSpecCatalog.descriptors(page, ThemeMixPageSpec.default())
-        else -> emptyList()
+        else -> {
+            val cardSpec = com.sideroca.shinian.core.ui.UiCardSpecs.defaultSpec(page)
+            if (cardSpec != null) {
+                com.sideroca.shinian.core.ui.UiPageSpecCatalog.descriptors(page, cardSpec)
+            } else emptyList()
+        }
     }
 
     fun descriptors(ctx: Context, page: String): List<UiControlDescriptor> {
@@ -132,14 +137,14 @@ object UiControlRuntime {
                 "lab" -> LabPageSpec.default()
                 "custom_home" -> CustomHomePageSpec.default()
                 "theme_mix" -> ThemeMixPageSpec.default()
-                else -> null
+                else -> com.sideroca.shinian.core.ui.UiCardSpecs.defaultSpec(page)
             }
             val ids = when (page) {
                 LOOK_PAGE -> SettingsPageSpec.actionIds
                 "lab" -> LabPageSpec.actionIds
                 "custom_home" -> CustomHomePageSpec.actionIds
                 "theme_mix" -> ThemeMixPageSpec.actionIds
-                else -> emptyList()
+                else -> defaultSpec?.let { com.sideroca.shinian.core.ui.UiCardSpecs.actionIds(it) } ?: emptyList()
             }
             if (defaultSpec != null) {
                 root.put("defaultPageSpec", defaultSpec.toJson())
@@ -152,9 +157,9 @@ object UiControlRuntime {
         root.put("packSchema", JSONObject().apply {
             put("formatVersion", 1)
             put("overrides", "map controlId -> {removed,hidden,actionId,zIndex,visual,hit}")
-            put("visual", "normalImage/pressedImage/selectedImage/disabledImage/fit/alpha/scaleX/scaleY/rotationDeg/offsetX/offsetY/tintColor/fillColor/visible/effectJson/textStyle/shapeStyle/backgroundOnly/spriteSheet")
+            put("visual", "normalImage/pressedImage/selectedImage/disabledImage/fit/alpha/scaleX/scaleY/rotationDeg/offsetX/offsetY/tintColor/fillColor/visible/effectJson/textStyle/shapeStyle/backgroundOnly/spriteSheet/lottie")
             put("hit", "kind RECT|OVAL|POLYGON|NONE, x,y,width,height,rotationDeg,points[,enabled]")
-            put("pages", "map pageId -> UiPageSpec {pageId,title,version,root,meta,enterMotion,transition}; 支持 look/lab/custom_home/theme_mix")
+            put("pages", "map pageId -> UiPageSpec {pageId,title,version,root,meta,enterMotion,transition}; 支持 look/lab/custom_home/theme_mix/card.paper/card.font_size")
             put("theme", "UiThemeSpec {paletteId,colors,shapes,effects,fontFamily,noteFontSizeSp,bodyStrokePct}")
             put("wallpapers", "map home|settings|panel -> {path,fit,crop,focalX,focalY}")
             put("audio", "map click|delete|ambient -> 音频路径")
