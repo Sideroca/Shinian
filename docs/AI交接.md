@@ -5,8 +5,8 @@
 > **读序**：`docs/00-当前事实.md`（事实入口）→ `docs/术语表.md`（叫法）→ `docs/代码地图-按系统.md`（系统→文件夹）→ `docs/交互规则/拾念-交互规则总表.md`（行为规则）→ `docs/待办需求清单-2026-12-28.md`（现行需求）→ 本文。
 > **文档收尾（每次改完代码）**：`python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；与代码冲突的旧句直接改/删；历史内容进 `docs/archive/` 并加 `> 状态：历史归档` 横幅。
 
-> 仓库 `/workspace/Shinian`；**B176 / 2.7.39，versionCode 341（待构建）**；上一版 B175 / 2.7.38，versionCode 340。
-> 最新 APK：`/workspace/update/拾念.apk`（固定链接）＝ `/workspace/拾念-B175.apk`（28,469,962 bytes，MD5 `b98be0602718b88032e15bb2bf8185e5`）。
+> 仓库 `/workspace/Shinian`；**B176 / 2.7.39，versionCode 341**；B176 代码提交 `21a5013`（main，已 push，CI 完整单测通过）；上一版 B175 / 2.7.38，versionCode 340。
+> 最新 APK：`/workspace/update/拾念.apk`（固定链接）＝ `/workspace/拾念-B176.apk`（28,487,078 bytes，MD5 `574d8253a06ec083a85a6c4e29f49b62`）。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 
 ## 构建 / 测试（2026-12-31 起）
@@ -42,7 +42,7 @@
 - **B172/B173**：排版内核阶段0-4（`RegionGeometry/XSpan`、`MediaOutline` 多边形、轮廓逐行绕排、小数行/双带字号、光标槽/选区/媒体插入/删除接入、fuzz；默认 `LEGACY_RECT`）；UI 自由度收尾（卡片18项：14 完整 PageSpec + nativeShell 外壳、`look.lookbar` 外壳/内部 controlId、旧 look 迁移、TextDefaults 默认状态机扩到 B/I/下划线/S/阴影/引用/段距/字色、引用/分割线/缩进/折叠/下划线样式）；自动可读性纸底（`PaperReadability` + `AutoPaperSampler` + Flow 编辑器）；音频条 5 槽 `UiAudioBarSpec`；全局点击音效（`ClickSoundRuntime` + `UiClickSoundSpec` + 每控件 clickSound + UI 设置）；测试补强（UI/布局/点击/纸底，共 543 项全绿 CI）。
 - **B174**：笔记外观→排版（实验）→「按形状绕排」UI 开关（`Settings.contourLayoutEnabled` → `POLYGON_V2` + `StreamLayoutConfig.useDisplayShapeContour`，默认关）；页面结构编辑器新增「卡片背景媒体…/清除卡片背景媒体」（图片/动态图/视频 → 根 Styled `imagePath`/`videoPath`，`card.media` 两页卡暂不支持）。
 - **B175（未复测）**：点击音效默认关；动态图壁纸矩阵修复（CENTER_CROP + 重试）；首页视频壁纸自动开声（每页 `videoWallSoundEnabled`，导入置 true、手动关记住）；首页视频/动态图壁纸横向平移滑条；`insertMedia` 吃掉 suffix 前导换行（消多余空行）；`fitOnLine` 只在空行/行首按行高限高，文字行右侧按可用宽度/自然尺寸（不再缩成字大小）；全屏视频先 show 再 setVideoPath + 全屏/黑状态栏/隐藏 system bars/关闭恢复。
-- **B176（待构建/未真机）**：① 路线 C 改为单页面 AI 数据包：`ui_page_<page>.zip` 只含当前页（`catalog.json` + `guide.md` + 本页 `manifest.json` + 本页素材）；导入只更新当前页（默认按页合并，可勾选整页替换当前页，其它页不变；`core/ui/UiPagePackRules.kt` + `ui/UiPagePack.kt`，`UiPackZip` 抽出 `exportPack/importUriToPack`）；② 修 B174 #8：下一行最左/跨流块首退格先导航到上一视觉行末尾或右侧媒体光标槽，再按一次才删媒体；③ 修 B174 #5：虚拟光标贴媒体槽删媒体后回到原文字插入点，不再跑到行最左；补 `UiPagePackRulesTest/UiPagePackTest/MediaDeleteFlowTest` 回归。
+- **B176（CI 绿 / 未真机）**：① 路线 C 改为单页面 AI 数据包：`ui_page_<page>.zip` 只含当前页（`catalog.json` + `guide.md` + 本页 `manifest.json` + 本页素材）；导入只更新当前页（默认按页合并，可勾选整页替换当前页，其它页不变；`core/ui/UiPagePackRules.kt` + `ui/UiPagePack.kt`，`UiPackZip` 抽出 `exportPack/importUriToPack`）；② 修 B174 #8：下一行最左/跨流块首退格先导航到上一视觉行末尾或右侧媒体光标槽，再按一次才删媒体；③ 修 B174 #5：虚拟光标贴媒体槽删媒体后回到原文字插入点，不再跑到行最左；补 `UiPagePackRulesTest/UiPagePackTest/MediaDeleteFlowTest` 回归。
 - 文档：`00-当前事实`、`术语表`、`代码地图`、`待办需求清单`（旧 42 条已归档）；`ai-neutral-kit` 尚未实现。
 
 ## 39 条 bug / B174 测试反馈
