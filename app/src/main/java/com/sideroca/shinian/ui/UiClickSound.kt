@@ -75,7 +75,8 @@ object UiClickSound {
             )) {
                 preload(ctx, p)
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            throw RuntimeException("warmUp failed: " + t.stackTraceToString().take(1200), t)
         }
     }
 
