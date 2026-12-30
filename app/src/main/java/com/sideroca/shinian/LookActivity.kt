@@ -146,7 +146,9 @@ class LookActivity : AppCompatActivity() {
                 i?.getFloatExtra("zoom", 1f) ?: 1f,
                 pageTarget
             )
-            toast("已更新视频取景")
+            applySettingsPageBackground()
+            lookBar.rebuild()
+            toast(if (DynamicWall.kind(Settings.wall(pageTarget)) == "gif") "已更新动态图取景" else "已更新视频取景")
         }
     }
 
@@ -161,16 +163,15 @@ class LookActivity : AppCompatActivity() {
         applySettingsPageBackground()
         lookBar.rebuild()
         toast(if (kind == "video") "已设置视频壁纸（静音循环）" else "已设置动态图壁纸")
-        if (kind == "video") {
-            dynPageCropResult.launch(
-                Intent(this, VideoCropActivity::class.java)
-                    .putExtra("video", dest.absolutePath)
-                    .putExtra("aspect", DynamicWall.windowAspect(this))
-                    .putExtra("focusX", Settings.dynPageCropX(pageTarget))
-                    .putExtra("focusY", Settings.dynPageCropY(pageTarget))
-                    .putExtra("zoom", Settings.dynPageCropZ(pageTarget))
-            )
-        }
+        // 动态图（GIF/动态 WebP/APNG）与视频一样必须进取景框；VideoCropActivity 取首帧预览、只存 focus/zoom，原动画保留。
+        dynPageCropResult.launch(
+            Intent(this, VideoCropActivity::class.java)
+                .putExtra("video", dest.absolutePath)
+                .putExtra("aspect", DynamicWall.windowAspect(this))
+                .putExtra("focusX", Settings.dynPageCropX(pageTarget))
+                .putExtra("focusY", Settings.dynPageCropY(pageTarget))
+                .putExtra("zoom", Settings.dynPageCropZ(pageTarget))
+        )
     }
 
     private val cropResult =

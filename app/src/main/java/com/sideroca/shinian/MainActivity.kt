@@ -391,7 +391,8 @@ class MainActivity : AppCompatActivity() {
         // 点击卡片以外的空白区域：把所有卡片视频静音（继续播放，不暂停、不改进度）
         canvasView.onTapEmpty = { showWallControlsOnTap() }
         findViewById<ImageView>(R.id.bgImage)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            applyWallpaperPanMatrix()
+            if (DynamicWall.kind(Settings.wall(Settings.pageTarget(curPage))) == "gif") applyGifWallMatrix()
+            else applyWallpaperPanMatrix()
         }
         setupDynamicWallVideo()
         setupWallPanSlider()
@@ -875,6 +876,21 @@ class MainActivity : AppCompatActivity() {
             uiOverlayGesture = false
         }
         return handled
+    }
+
+    /** 动态图壁纸（GIF/动态 WebP/APNG）也使用每页取景 focus/zoom（与视频/笔记背景动态图同一套矩阵）。 */
+    private fun applyGifWallMatrix() {
+        val iv = findViewById<ImageView>(R.id.bgImage) ?: return
+        val dr = iv.drawable ?: return
+        val w = dr.intrinsicWidth
+        val h = dr.intrinsicHeight
+        if (iv.visibility != View.VISIBLE || iv.width <= 0 || iv.height <= 0 || w <= 0 || h <= 0) return
+        val target = Settings.pageTarget(curPage)
+        iv.scaleType = ImageView.ScaleType.MATRIX
+        iv.imageMatrix = DynamicWall.videoMatrix(
+            iv.width, iv.height, w, h,
+            Settings.dynPageCropZ(target), Settings.dynPageCropX(target), Settings.dynPageCropY(target)
+        )
     }
 
     private fun applyWallpaperPanMatrix() {
@@ -4906,9 +4922,10 @@ class MainActivity : AppCompatActivity() {
                     it.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
                     it.start()
                 }
-                bg.scaleType = ImageView.ScaleType.CENTER_CROP
+                bg.scaleType = ImageView.ScaleType.MATRIX
                 bg.visibility = View.VISIBLE
                 bg.setImageDrawable(d)
+                bg.post { applyGifWallMatrix() }
             } else {
                 DynamicWall.stopAnimated(animatedWall)
                 animatedWall = null
