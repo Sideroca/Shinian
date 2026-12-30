@@ -13,9 +13,7 @@
 > - 看结果：`export GH_TOKEN=$(cat /workspace/.keys/github_token); GH=/workspace/.tools/ghcli/bin/gh; $GH run list -R Sideroca/Shinian --limit 10`；`$GH run watch <id> -R Sideroca/Shinian --exit-status`。
 > - 取 APK：`curl -L --retry 2 -o /workspace/拾念-Bxxx.apk "https://gh-proxy.com/https://github.com/Sideroca/Shinian/releases/download/latest/Shinian.apk"`，再 `cp` 到 `/workspace/update/拾念.apk`。
 > - 推送 main：`GIT_SSH_COMMAND="ssh -i /workspace/.keys/shinian_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/tmp/known_hosts_shinian" git push origin main`
-> - 子代理纪律：同时 ≤2，只可 stop 禁止删除会话；子代理必须在独立 worktree/branch 工作、不碰 main，完事只回传分支/commit/测试，主窗 review → merge/cherry-pick → 构建 → stop。当前无运行中子代理；两个已完成并 stop：
->   - `sub/ui-freedom-1230`（worktree `/workspace/Shinian-sub-uifreedom`，commit `e74ce69` + `27e28ab`，已合并 main）
->   - `sub/media-shape-1230`（worktree `/workspace/Shinian-sub-shape-1230`，commit `3e38a4e` + `a830315`，已合并 main）
+> - 子代理纪律：并发不设固定上限（原“同时 ≤2”已按用户要求删除）；只可 stop 禁止删除会话；优先复用旧子代理，唤醒前先发停手后的变更摘要让其先检查；子代理必须在独立 worktree/branch 工作、不碰 main，完事只回传分支/commit/测试，主窗 review → merge/cherry-pick → 构建 → stop。当前 4 个运行中（2026-12-31 起并发不再设固定上限）：`子·文字排版修正·1231`（089fe232，括号/#11/#9）、`子·媒体流修正·1231`（276e85e2，#1/#6/#8/#10+选区禁插媒体）、旧 `子·UI自由度·1230`（504e2de5，新任务 S/阴影长按卡+样式审计）、旧 `子·媒体形状判定·1230`（2494626b，新任务视频卡片两页/自定义多边形点编辑器）。旧分支均已合并 main：UI `e74ce69+27e28ab`、媒体形状 `3e38a4e+a830315`。
 
 ## 用户偏好 / 协作方式
 
