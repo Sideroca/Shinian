@@ -45,6 +45,7 @@ object SettingsSearchIndex {
         // 自定义外观子页内的重点设置（打开页面后自动滚动高亮匹配项）
         SettingsSearchEntry("卡片翻转 / 翻面", "自定义外观", "卡片翻转 翻面 3D 翻转 惯性", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("光标 / 光标样式", "自定义外观", "光标 光标样式 光标形状 光标图片 系统默认 火把 自定义光标 导入光标 光标高度 闪烁", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("选区手柄", "自定义外观", "选区手柄 手柄 选区 拖动手柄 选择手柄 selection handle 圆点 竖条 水滴 导入图片", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("文本删除特效", "自定义外观", "文本删除特效 删除燃烧特效 燃烧 燃烧特效 火焰 冷焰 赤焰 自定义贴图 删除特效 时长 视频 图片 折叠 公式", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("音效", "自定义外观", "音效 点击音 声音效果", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("黑洞", "自定义外观", "黑洞 颜色 大小 位置 隐身 吞噬 吸积盘", activityClass = CustomStyleActivity::class.java),

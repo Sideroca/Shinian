@@ -807,6 +807,23 @@ object Settings {
         sp.edit().putString("cursor_style", v).apply()
     }
 
+    // ===== 选区手柄（长按选字后两端的手柄；可自定义形状/导入图片）=====
+    /** teardrop=水滴（默认）/ circle=圆点 / bar=竖条 / image=导入图片 */
+    fun selectionHandleStyle(): String = sp.getString("selection_handle_style", "teardrop") ?: "teardrop"
+
+    fun setSelectionHandleStyle(v: String) {
+        sp.edit().putString("selection_handle_style", v).apply()
+    }
+
+    fun selectionHandleFile(ctx: android.content.Context): java.io.File =
+        java.io.File(ctx.filesDir, "selection_handle.png")
+
+    fun selectionHandlePath(): String = sp.getString("selection_handle_path", "") ?: ""
+
+    fun setSelectionHandlePath(v: String) {
+        sp.edit().putString("selection_handle_path", v).apply()
+    }
+
     fun burnSound(): String = sp.getString("burn_sound", "default") ?: "default"
 
     fun setBurnSound(v: String) {

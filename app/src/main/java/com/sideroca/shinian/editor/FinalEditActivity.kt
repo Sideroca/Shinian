@@ -415,6 +415,29 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val s = editor.currentSession() ?: return
         val rect = mediaRectInOuter(blockId)
         val shot = captureOuterBitmap()
+        // 视频在 TextureView 里，软件截屏截不到实时帧：把媒体缓存里的当前帧（首帧）盖到燃烧矩形上，
+        // 这样烧出来的残页是媒体自己的画面，而不是下面透出来的文字/布局。
+        try {
+            val mb = s.article.blocks[blockId] as? MediaBlock
+            val pl = s.article.mediaPlacements[blockId]
+            val bmp = if (mb != null && pl != null) mediaCache?.bitmapFor(mb, pl) else null
+            if (shot != null && rect != null && bmp != null && !bmp.isRecycled) {
+                val cv = Canvas(shot)
+                val scale = maxOf(rect.width() / bmp.width.coerceAtLeast(1), rect.height() / bmp.height.coerceAtLeast(1))
+                val dw = bmp.width * scale
+                val dh = bmp.height * scale
+                val dst = android.graphics.RectF(
+                    rect.centerX() - dw / 2f, rect.centerY() - dh / 2f,
+                    rect.centerX() + dw / 2f, rect.centerY() + dh / 2f
+                )
+                val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+                cv.save()
+                cv.clipRect(rect)
+                cv.drawBitmap(bmp, null, dst, paint)
+                cv.restore()
+            }
+        } catch (_: Throwable) {
+        }
         if (!s.deleteMediaBlock(blockId)) {
             try { shot?.recycle() } catch (_: Throwable) {}
             return

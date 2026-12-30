@@ -100,6 +100,26 @@ class CustomStyleActivity : AppCompatActivity() {
         }
     }
 
+    private var selectionHandleRefresh: (() -> Unit)? = null
+
+    private val pickSelectionHandle = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val dest = Settings.selectionHandleFile(this)
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    dest.outputStream().use { out -> ins.copyTo(out) }
+                } ?: throw java.io.IOException("无法读取图片")
+                Settings.setSelectionHandlePath(dest.absolutePath)
+                Settings.setSelectionHandleStyle("image")
+                selectionHandleRefresh?.invoke()
+                Toast.makeText(this, "已应用自定义选区手柄", Toast.LENGTH_SHORT).show()
+            } catch (t: Throwable) {
+                Logs.e("CustomStyleActivity", t, "导入选区手柄失败")
+                Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private val pickSound = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             if (BurnSound.saveImported(this, uri)) {
@@ -160,6 +180,7 @@ class CustomStyleActivity : AppCompatActivity() {
         buildMediaTextGapSection(findViewById(R.id.csBody))
         buildFlowPanelBottomSection(findViewById(R.id.csBody))
         buildLineSpacingSection(findViewById(R.id.csBody))
+        buildSelectionHandleSection(findViewById(R.id.csBody))
 
         // 第三节：黑洞配色
         buildBlackHoleSection(findViewById(R.id.csBody))
@@ -170,6 +191,7 @@ class CustomStyleActivity : AppCompatActivity() {
             val target = when {
                 query.contains("燃烧") || query.contains("删除") || query.contains("文本删除") -> "文本删除特效"
                 query.contains("光标") -> "编辑器光标"
+                query.contains("手柄") -> "选区手柄"
                 else -> ""
             }
             if (target.isNotEmpty()) {
@@ -415,6 +437,64 @@ class CustomStyleActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvCursorState).text =
             if (android.os.Build.VERSION.SDK_INT < 29) base + "（本机系统版本过低，自定义光标不生效）"
             else base
+    }
+
+    private fun buildSelectionHandleSection(body: LinearLayout) {
+        body.addView(sectionLabel("选区手柄"))
+        val state = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            setPadding(0, dp(6f), 0, dp(4f))
+        }
+        body.addView(state)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val items = listOf(
+            "teardrop" to "水滴",
+            "circle" to "圆点",
+            "bar" to "竖条",
+            "image" to "自定义图片"
+        )
+        fun refresh() {
+            val cur = Settings.selectionHandleStyle()
+            val f = Settings.selectionHandleFile(this)
+            state.text = when (cur) {
+                "image" -> if (f.exists() && f.length() > 0) "当前：自定义图片" else "当前：自定义图片缺失，已回退水滴"
+                "circle" -> "当前：圆点"
+                "bar" -> "当前：竖条"
+                else -> "当前：水滴（默认）"
+            }
+        }
+        for ((key, label) in items) {
+            row.addView(
+                com.sideroca.shinian.editor.ui.EditorUiKit.chip(
+                    this, label, selected = Settings.selectionHandleStyle() == key
+                ) {
+                    Settings.setSelectionHandleStyle(key)
+                    if (key == "image" && !Settings.selectionHandleFile(this).exists()) {
+                        pickSelectionHandle.launch("image/*")
+                    }
+                    refresh()
+                    Toast.makeText(this, "选区手柄：$label", Toast.LENGTH_SHORT).show()
+                },
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6f) }
+            )
+        }
+        body.addView(row)
+        body.addView(
+            com.sideroca.shinian.editor.ui.EditorUiKit.actionButton(this, "导入手柄图片…") {
+                pickSelectionHandle.launch("image/*")
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6f) }
+        )
+        body.addView(hint("长按选字后两端出现的手柄。可选水滴/圆点/竖条，或导入一张 PNG/WebP 图片（透明背景最好）；命中范围仍是 26dp 以上，不受图片大小影响。"))
+        selectionHandleRefresh = { refresh() }
+        refresh()
     }
 
     private fun updateSound() {

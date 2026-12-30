@@ -146,13 +146,46 @@ class EditorPageRenderer {
         }
     }
 
-    /** 选区手柄：水滴/图钉形（尖端贴文字、圆头朝下），取代之前“细线+圆环”的样式。 */
+    private var selectionHandleBitmap: Bitmap? = null
+    private var selectionHandleBitmapPath: String = ""
+
+    /** 选区手柄：可自定义形状（水滴/圆点/竖条/导入图片）；默认水滴形（尖端贴文字、圆头朝下）。 */
     private fun drawSelectionHandle(canvas: Canvas, h: SelectionHandle, theme: EditorRenderTheme) {
         val d = theme.density
         val r = 8.2f * d
         val cx = h.x
         val tipY = (h.bottom - 0.5f * d).coerceAtLeast(h.y - r)
         val cy = (h.y + r * 0.62f)
+        val style = try { com.sideroca.shinian.Settings.selectionHandleStyle() } catch (_: Throwable) { "teardrop" }
+        when (style) {
+            "circle" -> {
+                handlePaint.color = theme.caretColor
+                canvas.drawCircle(cx, cy, r * 0.80f, handlePaint)
+            }
+            "bar" -> {
+                handlePaint.color = theme.caretColor
+                canvas.drawRoundRect(
+                    RectF(cx - 2.2f * d, tipY, cx + 2.2f * d, cy + r),
+                    2.2f * d, 2.2f * d, handlePaint
+                )
+            }
+            "image" -> {
+                val bmp = loadSelectionHandleBitmap()
+                if (bmp != null) {
+                    val hgt = r * 3.2f
+                    val w = hgt * bmp.width.coerceAtLeast(1) / bmp.height.coerceAtLeast(1)
+                    canvas.drawBitmap(
+                        bmp, null,
+                        RectF(cx - w / 2f, cy - r, cx + w / 2f, cy - r + hgt),
+                        bitmapPaint
+                    )
+                } else drawTeardropHandle(canvas, cx, tipY, cy, r, theme)
+            }
+            else -> drawTeardropHandle(canvas, cx, tipY, cy, r, theme)
+        }
+    }
+
+    private fun drawTeardropHandle(canvas: Canvas, cx: Float, tipY: Float, cy: Float, r: Float, theme: EditorRenderTheme) {
         val p = Path()
         p.moveTo(cx, tipY)
         p.cubicTo(cx - r * 0.18f, tipY + r * 0.70f, cx - r, cy - r * 0.55f, cx - r, cy)
@@ -162,6 +195,18 @@ class EditorPageRenderer {
         p.close()
         handlePaint.color = theme.caretColor
         canvas.drawPath(p, handlePaint)
+    }
+
+    private fun loadSelectionHandleBitmap(): Bitmap? {
+        val path = try { com.sideroca.shinian.Settings.selectionHandlePath() } catch (_: Throwable) { "" }
+        if (path.isBlank()) return null
+        if (path == selectionHandleBitmapPath) return selectionHandleBitmap
+        selectionHandleBitmapPath = path
+        selectionHandleBitmap = try {
+            val f = java.io.File(path)
+            if (f.exists() && f.length() > 0) android.graphics.BitmapFactory.decodeFile(f.absolutePath) else null
+        } catch (_: Throwable) { null }
+        return selectionHandleBitmap
     }
 
     /**
