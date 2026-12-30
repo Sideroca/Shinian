@@ -21,6 +21,7 @@ import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.ContentBlock
 import com.sideroca.shinian.core.model.InlineObject
+import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.StreamAnchor
 import com.sideroca.shinian.core.model.StreamId
@@ -938,6 +939,81 @@ class EditorSession(
         return false
     }
 
+    /**
+     * 光标在一条视觉行的最左边时，退格先做纯导航（不删字/不删媒体）：
+     * 1) 若上一视觉行末尾是右侧媒体，把光标移到媒体右侧光标槽（含 caretOnly 窄缝/零宽槽）；
+     * 2) 否则移到上一条视觉行末尾（跨流/跨块场景，避免退格无反应）。
+     */
+    private fun moveCaretToPreviousVisualLine(page: PageLayoutResult, pos: CaretPosition): Boolean {
+        val geo = page.resolveCaret(pos) ?: return false
+        val curTop = geo.top
+        val allLines = page.streams.flatMap { it.lines }
+
+        // 1) 上一行右侧媒体：媒体底边紧贴当前行上方，且中间没有隔着别的文字行。
+        val maxGap = page.config.mediaVerticalPad +
+            page.config.textMediaGapPx + page.baseLineHeight * 2f + 1f
+        var best: Triple<com.sideroca.shinian.core.model.BlockId, com.sideroca.shinian.core.layout.TextRegion, Float>? = null
+        for (pm in page.media) {
+            val box = MediaGeometry.occupancyBox(pm.placement)
+            if (box.bottom > curTop + 0.5f) continue
+            val gap = curTop - box.bottom
+            if (gap > maxGap) continue
+            val hasLineBetween = allLines.any { l ->
+                l.glyphs.isNotEmpty() && l.y >= box.bottom - 0.5f && l.bottom <= curTop + 0.5f
+            }
+            if (hasLineBetween) continue
+            val rightRegion = page.regions.asSequence()
+                .filter { r ->
+                    r.x0 >= box.right - 0.5f &&
+                        r.y0 < box.bottom - 0.5f &&
+                        r.y1 > box.top + 0.5f
+                }
+                .minByOrNull { it.x0 } ?: continue
+            if (best == null || gap < best!!.third) best = Triple(pm.blockId, rightRegion, gap)
+        }
+        val bestMedia = best
+        if (bestMedia != null) {
+            val (blockId, region, _) = bestMedia
+            val box = MediaGeometry.occupancyBox(article.mediaPlacements[blockId] ?: return false)
+            val x = maxOf(region.x0, box.right) + 0.5f
+            val y = maxOf(region.y0, box.top) + 1f
+            val hit = page.hitTest(x, y)
+            if (hit is PageHit.Caret) {
+                caret = hit.position
+                selectionAnchor = null
+                selectedMedia = null
+                return true
+            }
+        }
+
+        // 2) 上一条视觉行末尾（按纵向最近、同一高度取更靠右的行）。
+        val curLine = page.stream(pos.streamId)?.lines?.firstOrNull { l ->
+            l.blockId == pos.blockId &&
+                pos.offsetInBlock >= l.startOffset && pos.offsetInBlock <= l.endOffset &&
+                (pos.rowHint < 0 || l.rowIndex == pos.rowHint)
+        }
+        val curLineTop = curLine?.y ?: curTop
+        val prevLine = allLines.asSequence()
+            .filter { it.blockId != pos.blockId || (curLine != null && it.rowIndex < curLine.rowIndex) }
+            .filter { it.bottom <= curLineTop + 0.5f }
+            .maxWithOrNull(compareBy<LineBox>({ it.bottom }, { it.x1 }))
+        if (prevLine != null) {
+            val blockLen = (article.blocks[prevLine.blockId] as? TextBlock)?.text?.length ?: prevLine.endOffset
+            caret = CaretPosition(
+                pageIndex = pageIndex,
+                streamId = prevLine.streamId,
+                blockId = prevLine.blockId,
+                offsetInBlock = prevLine.endOffset.coerceIn(0, blockLen),
+                affinity = CaretAffinity.DOWNSTREAM,
+                rowHint = prevLine.rowIndex
+            )
+            selectionAnchor = null
+            selectedMedia = null
+            return true
+        }
+        return false
+    }
+
     /** IME `deleteSurroundingText` 给的是 UTF-16 码元长度；换算成码点数再删，避免 emoji 被多删。 */
     fun deleteBackwardUtf16(units: Int): Boolean {
         if (units <= 0) return false
@@ -1056,7 +1132,12 @@ class EditorSession(
         // 块首：合并同流上一个文字块（按块真正所属的流，避免 caret 暂时落在回退流）
         val stream = article.streams.firstOrNull { bid in it.blockIds } ?: return false
         val idx = stream.blockIds.indexOf(bid)
-        if (idx <= 0) return false
+        if (idx <= 0) {
+            // 跨视觉行/跨流退格导航：下一行最左按退格先移到上一行末尾；
+            // 如果上一行末尾是右侧媒体，则落到媒体右侧光标槽（不直接删媒体，下一次退格才删）。
+            if (page != null && moveCaretToPreviousVisualLine(page, pos)) return true
+            return false
+        }
         val prevId = stream.blockIds[idx - 1]
         val prev = article.blocks[prevId] as? TextBlock ?: return false
         val prevLen = prev.text.length
@@ -2047,6 +2128,16 @@ class EditorSession(
         val merge = prevBlock != null && nextBlock != null
         val keepOldLen = prevBlock?.text?.length ?: 0
         val mergedLen = if (merge) keepOldLen + (nextBlock?.text?.length ?: 0) else 0
+        // 虚拟光标贴在媒体右侧/左侧槽时删媒体：删后要回到被删媒体原本的文字插入点，
+        // 而不是留在被回收流上变成“模型行最左”的虚拟光标。
+        val caretBefore = caret
+        val virtualCaretAdjacent = caretBefore?.blockId == null && caretBefore != null && run {
+            val p = currentPageOrNull()
+            p != null && (
+                MediaCaretDeletionRule.adjacentMedia(p, caretBefore, MediaDeleteDirection.BACKWARD) == blockId ||
+                    MediaCaretDeletionRule.adjacentMedia(p, caretBefore, MediaDeleteDirection.FORWARD) == blockId
+            )
+        }
 
         pushUndo()
         val newBlocks = LinkedHashMap(article.blocks)
@@ -2071,6 +2162,28 @@ class EditorSession(
         )
         caret = normalizeCaretForEdit(caret)
         selectionAnchor = normalizeCaretForEdit(selectionAnchor)
+        if (virtualCaretAdjacent) {
+            val targetId = when {
+                prevBlock != null && prevId != null -> prevId
+                nextBlock != null && nextId != null -> nextId
+                else -> null
+            }
+            if (targetId != null) {
+                val targetOffset = if (targetId == prevId) keepOldLen else 0
+                val targetLen = (article.blocks[targetId] as? TextBlock)?.text?.length ?: 0
+                val targetStream = article.streams.firstOrNull { targetId in it.blockIds }
+                    ?: article.streams.firstOrNull { it.pageIndex == pageIndex }
+                caret = CaretPosition(
+                    pageIndex = pageIndex,
+                    streamId = targetStream?.id ?: caret?.streamId ?: StreamId("main"),
+                    blockId = targetId,
+                    offsetInBlock = targetOffset.coerceIn(0, targetLen),
+                    affinity = CaretAffinity.DOWNSTREAM,
+                    rowHint = -1
+                )
+                selectionAnchor = null
+            }
+        }
         invalidateLayoutCache()
         rebalanceStreamsForMedia(lastLayoutConfig)
         if (selectedMedia == blockId) selectedMedia = null

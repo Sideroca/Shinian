@@ -9,6 +9,7 @@
 拾念目前**不是一个 CSS 式完整主题系统**，但已经有统一入口 **UiPack / ThemePack**：
 - 一个 `pack.json` / `pack.zip` 可同时携带：控件覆盖 `overrides`、页面层级 `pages`、主题 `theme`、壁纸 `wallpapers`、音频 `audio`、批量涂装 `batch`、以及 zip 里的图片/动图/精灵/Lottie/视频/音频资产。
 - 导入前会显示预览，可分别勾选/应用：主题、壁纸、音频；模板导入会与现有 UiPack 合并，不再整包覆盖。
+- 路线 C 单页面 AI 包（B176）：UI 编辑器 → C 一键导出 `ui_page_<page>.zip`，只含当前页面（本页 manifest + `catalog.json` + `guide.md` + 本页素材）；导入默认按页合并，可勾选“整页替换当前页”，其它页面不变；不要期待 C 导出全 App。
 - Android 内部仍保留旧 `SkinStore`（SharedPreferences）兼容层；`UiThemeAdapter` 会把 64 配色 + SkinStore 覆盖合流成 `UiThemeTokens` 给渲染层。`Settings` 里仍有字体/字号/笔画/壁纸等应用级设置。
 - `palettes.json`（64 套夕汀配色）仍是基础配色库：11 个语义色槽 + `shape`（cardRadius/btnRadius）+ `effects`（elev/solidBtn）+ 26 套浅色传统 `derived`（gen/ball/genText）；`derived` 目前保存但渲染层暂未消费。
 

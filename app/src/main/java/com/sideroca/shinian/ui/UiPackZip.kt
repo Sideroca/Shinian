@@ -108,9 +108,22 @@ object UiPackZip {
         }
     }
 
-    fun export(ctx: Context, name: String = "ui_pack.zip"): File? {
-        val pack = UiThemePackBridge.withCurrentTheme(ctx, UiControlRuntime.loadPack(ctx))
+    fun export(ctx: Context, name: String = "ui_pack.zip"): File? =
+        exportPack(ctx, UiThemePackBridge.withCurrentTheme(ctx, UiControlRuntime.loadPack(ctx)), name)
+
+    /**
+     * 导出给定 pack 为 zip；[extras] 是附加文本条目（路线 C 的 catalog.json / guide.md），
+     * [manifestMeta] 会写入 manifest.json 顶层（如 page/scope），UiPack.fromJson 忽略未知字段。
+     */
+    fun exportPack(
+        ctx: Context,
+        pack: UiPack,
+        name: String,
+        extras: Map<String, String> = emptyMap(),
+        manifestMeta: Map<String, String> = emptyMap()
+    ): File? {
         val root = pack.toJson()
+        for ((k, v) in manifestMeta) if (k.isNotBlank()) root.put(k, v)
         val overrides = root.optJSONObject("overrides") ?: JSONObject()
         val dir = File(ctx.filesDir, "ui_packs").apply { mkdirs() }
         val zip = File(dir, name)
@@ -206,6 +219,12 @@ object UiPackZip {
                 zos.putNextEntry(ZipEntry("manifest.json"))
                 zos.write(root.toString(2).toByteArray(Charsets.UTF_8))
                 zos.closeEntry()
+                for ((entryName, text) in extras) {
+                    if (entryName.isBlank() || entryName == "manifest.json") continue
+                    zos.putNextEntry(ZipEntry(entryName))
+                    zos.write(text.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
                 for ((entryName, f) in entries) {
                     zos.putNextEntry(ZipEntry(entryName))
                     FileInputStream(f).use { it.copyTo(zos) }
@@ -219,8 +238,8 @@ object UiPackZip {
         }
     }
 
-    /** 只读取 manifest.json 做导入前预览，不落盘、不复制图片。 */
-    fun readManifest(ctx: Context, uri: Uri): UiPack? {
+    /** 只读取 manifest.json 原始 JSON（用于读取 page/scope 等元数据）。 */
+    fun readManifestObject(ctx: Context, uri: Uri): JSONObject? {
         return try {
             ctx.contentResolver.openInputStream(uri)?.use { ins ->
                 ZipInputStream(ins).use { zis ->
@@ -229,8 +248,7 @@ object UiPackZip {
                         if (!e.isDirectory && e.name == "manifest.json") {
                             val bytes = zis.readBytes()
                             if (bytes.size <= 8 * 1024 * 1024) {
-                                val root = JSONObject(String(bytes, Charsets.UTF_8))
-                                return UiPack.fromJson(root)
+                                return JSONObject(String(bytes, Charsets.UTF_8))
                             }
                         }
                         zis.closeEntry()
@@ -242,7 +260,18 @@ object UiPackZip {
         } catch (_: Throwable) { null }
     }
 
+    /** 只读取 manifest.json 做导入前预览，不落盘、不复制图片。 */
+    fun readManifest(ctx: Context, uri: Uri): UiPack? =
+        readManifestObject(ctx, uri)?.let { UiPack.fromJson(it) }
+
     fun importUri(ctx: Context, uri: Uri): Boolean {
+        val pack = importUriToPack(ctx, uri) ?: return false
+        UiControlRuntime.savePack(ctx, pack)
+        return true
+    }
+
+    /** 读取 zip 并把图片/音频等素材复制到 ui_assets，返回解析后的 UiPack（不保存到 ui_pack.json）。 */
+    fun importUriToPack(ctx: Context, uri: Uri): UiPack? {
         return try {
             val outDir = File(ctx.filesDir, "ui_assets").apply { mkdirs() }
             val files = HashMap<String, ByteArray>()
@@ -261,8 +290,8 @@ object UiPackZip {
                         e = zis.nextEntry
                     }
                 }
-            } ?: return false
-            val manifest = files["manifest.json"] ?: return false
+            } ?: return null
+            val manifest = files["manifest.json"] ?: return null
             val root = JSONObject(String(manifest, Charsets.UTF_8))
             val copied = HashMap<String, String>()
             for ((nm, bytes) in files) {
@@ -347,11 +376,9 @@ object UiPackZip {
                     if (resolved != null) au.put(key, resolved)
                 }
             }
-            val pack = UiPack.fromJson(root)
-            UiControlRuntime.savePack(ctx, pack)
-            true
+            UiPack.fromJson(root)
         } catch (_: Throwable) {
-            false
+            null
         }
     }
 }

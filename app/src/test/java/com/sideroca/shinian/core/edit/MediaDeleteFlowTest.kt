@@ -19,6 +19,7 @@ import com.sideroca.shinian.core.model.TextStream
 import com.sideroca.shinian.core.model.TextStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -114,9 +115,12 @@ class MediaDeleteFlowTest {
         assertTrue(s.deleteBackward())
         assertFalse(s.article.mediaPlacements.containsKey(m))
         assertFalse(s.article.blocks.containsKey(m))
-        // 后续再退格不能因为 stale page 去删文字/乱跳
-        assertFalse(s.deleteBackward())
-        assertEquals("hi", (s.article.blocks[t] as TextBlock).text)
+        // 删后光标回到原文字末尾插入点，而不是留在回收流上变“行最左”虚拟光标；
+        // 再退格最多删一个字，不会因为 stale page 乱跳/多删。
+        assertEquals(t, s.caret!!.blockId)
+        assertEquals(2, s.caret!!.offsetInBlock)
+        assertTrue(s.deleteBackward())
+        assertEquals("h", (s.article.blocks[t] as TextBlock).text)
         assertTrue(s.article.validate().toString(), s.article.validate().isEmpty())
     }
 
@@ -273,6 +277,72 @@ class MediaDeleteFlowTest {
         assertEquals(2, s.caret!!.offsetInBlock)
         assertTrue(s.deleteBackward())
         assertEquals("a", (s.article.blocks[b0] as TextBlock).text)
+        assertTrue(s.article.validate().toString(), s.article.validate().isEmpty())
+    }
+
+    @Test
+    fun backspaceAtStartBelowRightMediaMovesToMediaRightSlotThenDeletes() {
+        val l = BlockId("l"); val m = BlockId("m"); val r = BlockId("r")
+        val left = StreamId("left"); val below = StreamId("below")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(
+                l to TextBlock(l, "abc"),
+                m to MediaBlock(m, MediaKind.IMAGE),
+                r to TextBlock(r, "next")
+            ),
+            logicalOrder = listOf(l, m, r),
+            streams = listOf(
+                TextStream(left, 0, StreamAnchor(1f, 1f), listOf(l)),
+                TextStream(below, 0, StreamAnchor(1f, 85f), listOf(r))
+            ),
+            // 媒体靠右且右侧只剩几像素窄缝 → 下方文字流在媒体下面；右侧仍有 caretOnly 光标槽。
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 0f, 190f, 80f))
+        )
+        val s = EditorSession(article, CaretPosition(0, below, r, 0))
+        val page = s.layout(cfg, M())
+        assertNull(MediaCaretDeletionRule.adjacentMedia(page, s.caret, MediaDeleteDirection.BACKWARD))
+        // 下一行最左按退格：只移动光标到上一行右侧媒体槽，不删媒体。
+        assertTrue(s.deleteBackward())
+        assertTrue("第一次退格不应直接删媒体", s.article.blocks.containsKey(m))
+        val afterMove = s.layout(cfg, M())
+        val geo = afterMove.resolveCaret(s.caret!!)
+        assertNotNull("光标应落到媒体右侧窄缝槽并可解析", geo)
+        assertTrue("光标应在媒体右侧（x >= 290）", geo!!.x >= 290f)
+        assertNull(s.caret!!.blockId)
+        // 再按一次退格才删媒体，并回到被删媒体原本的文字插入点。
+        assertTrue(s.deleteBackward())
+        assertFalse(s.article.blocks.containsKey(m))
+        assertFalse(s.article.mediaPlacements.containsKey(m))
+        assertEquals(l, s.caret!!.blockId)
+        assertEquals(3, s.caret!!.offsetInBlock)
+        assertEquals("abcnext", (s.article.blocks[l] as TextBlock).text)
+        assertTrue(s.article.validate().toString(), s.article.validate().isEmpty())
+    }
+
+    @Test
+    fun deletingMediaFromVirtualRightSlotKeepsCaretAtInsertionPoint() {
+        val l = BlockId("l"); val m = BlockId("m"); val left = StreamId("left")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(l to TextBlock(l, "abc"), m to MediaBlock(m, MediaKind.IMAGE)),
+            logicalOrder = listOf(l, m),
+            streams = listOf(TextStream(left, 0, StreamAnchor(1f, 1f), listOf(l))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 0f, 190f, 80f))
+        )
+        val s = EditorSession(article)
+        val page = s.layout(cfg, M())
+        val rightSlot = page.regions.firstOrNull { it.x0 >= 289f && it.y0 < 10f }
+            ?: error("need right caret slot")
+        val hit = s.placeCaretAt(page, rightSlot.x0 + 0.5f, 1f)
+        assertTrue(hit is PageHit.Caret)
+        assertNull(s.caret!!.blockId)
+        assertTrue(s.deleteBackward())
+        assertFalse(s.article.blocks.containsKey(m))
+        // 删媒体后不能变成“模型行最左”的虚拟光标：应回到前缀文字末尾插入点。
+        assertEquals(l, s.caret!!.blockId)
+        assertEquals(3, s.caret!!.offsetInBlock)
+        assertNotNull(s.layout(cfg, M()).resolveCaret(s.caret!!))
         assertTrue(s.article.validate().toString(), s.article.validate().isEmpty())
     }
 
