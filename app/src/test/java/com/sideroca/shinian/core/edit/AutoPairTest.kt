@@ -71,12 +71,23 @@ class AutoPairTest {
     }
 
     @Test
-    fun imeNewCursorPositionMinusOnePlacesCaretInsideCommittedPair() {
-        val s = EditorSession(article("ab"), CaretPosition(0, StreamId("main"), BlockId("b"), 1))
-        assertTrue(s.insertAutoPairedText("（）", newCursorPosition = -1))
-        val block = s.article.blocks[BlockId("b")] as TextBlock
-        assertEquals("a（）b", block.text)
-        assertEquals(2, s.caret!!.offsetInBlock)
+    fun imeNewCursorPositionUsesAndroidStartAndEndSemantics() {
+        // 普通文本：1=紧跟提交文本之后。
+        val s1 = EditorSession(article("ab"), CaretPosition(0, StreamId("main"), BlockId("b"), 1))
+        assertTrue(s1.insertAutoPairedText("xy", newCursorPosition = 1))
+        assertEquals("axyb", (s1.article.blocks[BlockId("b")] as TextBlock).text)
+        assertEquals(3, s1.caret!!.offsetInBlock)
+
+        // <=0 相对提交文本开头：0=提交文本开头（插入点），-1=插入点前一个字符。
+        val s2 = EditorSession(article("ab"), CaretPosition(0, StreamId("main"), BlockId("b"), 1))
+        assertTrue(s2.insertAutoPairedText("xy", newCursorPosition = 0))
+        assertEquals("axyb", (s2.article.blocks[BlockId("b")] as TextBlock).text)
+        assertEquals(1, s2.caret!!.offsetInBlock)
+
+        val s3 = EditorSession(article("ab"), CaretPosition(0, StreamId("main"), BlockId("b"), 1))
+        assertTrue(s3.insertAutoPairedText("xy", newCursorPosition = -1))
+        assertEquals("axyb", (s3.article.blocks[BlockId("b")] as TextBlock).text)
+        assertEquals(0, s3.caret!!.offsetInBlock)
     }
 
     @Test

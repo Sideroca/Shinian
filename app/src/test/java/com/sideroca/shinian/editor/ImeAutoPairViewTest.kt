@@ -74,14 +74,14 @@ class ImeAutoPairViewTest {
 
     @Test
     fun commitCompletePairFromImeCentersWithoutDoubling() {
+        // IME 自己提交完整成对文本（默认 newCursorPosition=1/0）→ 不重复补对，光标放中间。
         val (v1, s1) = viewWith("ab", 1)
-        v1.onCreateInputConnection(EditorInfo())!!.commitText("（）", -1)
+        v1.onCreateInputConnection(EditorInfo())!!.commitText("（）", 1)
         assertEquals("a（）b", blockText(s1))
         assertEquals(2, s1.caret!!.offsetInBlock)
 
-        // 即使 IME 用默认 newCursorPosition=1 提交完整成对文本，也应把光标放进中间。
         val (v2, s2) = viewWith("ab", 1)
-        v2.onCreateInputConnection(EditorInfo())!!.commitText("()", 1)
+        v2.onCreateInputConnection(EditorInfo())!!.commitText("()", 0)
         assertEquals("a()b", blockText(s2))
         assertEquals(2, s2.caret!!.offsetInBlock)
     }

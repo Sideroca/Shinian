@@ -534,7 +534,7 @@ class EditorSession(
      * - 左括号/左引号 → 自动补右半边，光标留在中间（有选区时先替换选区再补对）；
      * - 输入法自己已提交完整成对文本（如“（）”“()”““””）→ 不再重复补，只把光标放中间；
      * - 光标正好在相同右半边前面时，再输入右半边只跳过，不重复；
-     * - newCursorPosition 按 Android InputConnection 语义（相对提交文本末尾：1=紧跟末尾，-1=最后一个字符之前）；
+     * - newCursorPosition 按 Android InputConnection 语义（>0 相对提交文本末尾，<=0 相对提交文本开头）；
      * - 其它文本按普通插入。
      */
     fun insertAutoPairedText(
@@ -583,14 +583,18 @@ class EditorSession(
         return true
     }
 
-    /** 按 InputConnection.newCursorPosition 语义移动光标（相对本次提交文本末尾）。 */
+    /**
+     * 按 Android InputConnection.newCursorPosition 语义移动光标：
+     * >0 相对提交文本末尾（1=紧跟文本之后）；<=0 相对提交文本开头（0=文本前，-1=再前一个字符）。
+     */
     private fun applyImeCursorPosition(insertedLength: Int, newCursorPosition: Int): Boolean {
         if (insertedLength <= 0) return false
         val pos = caret ?: return false
         val bid = pos.blockId ?: return false
         val block = article.blocks[bid] as? TextBlock ?: return false
         val end = pos.offsetInBlock.coerceIn(0, block.text.length)
-        val target = if (newCursorPosition > 0) end + (newCursorPosition - 1) else end + newCursorPosition
+        val start = (end - insertedLength).coerceAtLeast(0)
+        val target = if (newCursorPosition > 0) end + (newCursorPosition - 1) else start + newCursorPosition
         val clamped = target.coerceIn(0, block.text.length)
         if (clamped == end) return true
         return moveCaretInBlock(clamped - end)
