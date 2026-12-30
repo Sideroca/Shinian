@@ -275,7 +275,7 @@ object UiPageCodec {
                 put("type", "Slider"); put("id", n.id); put("label", n.label); put("desc", n.desc)
                 put("actionId", n.actionId); put("controlId", n.controlId)
                 put("min", n.min); put("max", n.max); put("value", n.value); put("unit", n.unit)
-                if (n.valueScale != 1f) put("valueScale", n.valueScale.toDouble())
+                if (n.valueScale.isFinite() && n.valueScale != 1f) put("valueScale", n.valueScale.toDouble())
                 if (n.valueDecimals != 0) put("valueDecimals", n.valueDecimals)
             }
             is UiNode.Switch -> {

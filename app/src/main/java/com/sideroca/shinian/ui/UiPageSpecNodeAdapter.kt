@@ -121,7 +121,10 @@ internal class UiPageSpecNodeAdapter(
                 } else false
             }
         }
-        if (node.controlId.isNotBlank()) controlTag?.invoke(input, node.controlId)
+        if (node.controlId.isNotBlank()) {
+            controlTag?.invoke(input, node.controlId)
+            if (currentPageId().isNotBlank()) controlDiscovered?.invoke(node.controlId, node.hint.ifBlank { node.controlId })
+        }
         return input
     }
 
@@ -233,6 +236,8 @@ internal class UiPageSpecNodeAdapter(
                     isSelected = actions.state(node.actionId)?.selected == true
                 }
             }
+            // setOnClickListener 会把 clickable 置 true；禁用态需恢复，避免无障碍/点击音误判
+            isClickable = enabled
             when (node.style) {
                 "button", "primary", "danger" -> {
                     setPadding(dp(12f), dp(11f), dp(12f), dp(11f))

@@ -27,23 +27,25 @@ data class TextDefaults(
             underlineWidthEm != null || strike != null || shadow != null ||
             quoteIndent != null || paragraphGapPx != null || color != null
 
+    private fun Float?.finite(): Float? = this?.takeIf { it.isFinite() }
+
     fun applyTo(st: TextStyle): TextStyle = st.copy(
-        fontScale = fontScale?.coerceIn(0.5f, 3f) ?: st.fontScale,
+        fontScale = fontScale.finite()?.coerceIn(0.5f, 3f) ?: st.fontScale,
         alpha = alpha?.coerceIn(0, 255) ?: st.alpha,
-        bold = bold?.coerceIn(0f, 1.8f) ?: st.bold,
-        italicSkew = italicSkew?.coerceIn(0f, 0.8f) ?: st.italicSkew,
+        bold = bold.finite()?.coerceIn(0f, 1.8f) ?: st.bold,
+        italicSkew = italicSkew.finite()?.coerceIn(0f, 0.8f) ?: st.italicSkew,
         underline = underline ?: st.underline,
         underlineColor = if (underline == false) null else when {
             underlineColor == null -> st.underlineColor
             underlineColor == -1 -> null
             else -> underlineColor
         },
-        underlineOffsetEm = if (underline == false) null else underlineOffsetEm?.coerceIn(0f, 0.8f) ?: st.underlineOffsetEm,
-        underlineWidthEm = if (underline == false) null else underlineWidthEm?.coerceIn(0.01f, 0.3f) ?: st.underlineWidthEm,
+        underlineOffsetEm = if (underline == false) null else underlineOffsetEm.finite()?.coerceIn(0f, 0.8f) ?: st.underlineOffsetEm,
+        underlineWidthEm = if (underline == false) null else underlineWidthEm.finite()?.coerceIn(0.01f, 0.3f) ?: st.underlineWidthEm,
         strike = strike ?: st.strike,
         shadow = shadow ?: st.shadow,
-        quoteIndent = quoteIndent?.coerceIn(0f, 200f) ?: st.quoteIndent,
-        paragraphGapPx = paragraphGapPx?.coerceIn(-60f, 120f) ?: st.paragraphGapPx,
+        quoteIndent = quoteIndent.finite()?.coerceIn(0f, 200f) ?: st.quoteIndent,
+        paragraphGapPx = paragraphGapPx.finite()?.coerceIn(-60f, 120f) ?: st.paragraphGapPx,
         color = color ?: st.color
     )
 }

@@ -12,6 +12,16 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class SmokeTest {
 
+    @org.junit.Before
+    fun resetRepoBefore() {
+        try { Repo.resetForRecovery() } catch (_: Throwable) {}
+    }
+
+    @org.junit.After
+    fun resetRepoAfter() {
+        try { Repo.resetForRecovery() } catch (_: Throwable) {}
+    }
+
     @Test
     fun openHome() {
         Robolectric.buildActivity(MainActivity::class.java).setup()
