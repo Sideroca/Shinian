@@ -2859,9 +2859,9 @@ class MainActivity : AppCompatActivity() {
             pendingPickNoteId = note.id
             homeNoteImagePick.launch("image/*")
         })
-        addOption(optionRow("◈", "动态图背景", "GIF / 动态 WebP", current == "gif") {
+        addOption(optionRow("◈", "动态图背景", "GIF / 动态 WebP / APNG", current == "gif") {
             pendingPickNoteId = note.id
-            homeNoteGifPick.launch("image/gif")
+            homeNoteGifPick.launch("image/*")
         })
         addOption(optionRow("▶", "视频背景", "静音循环 · 铺满卡片", current == "video") {
             pendingPickNoteId = note.id

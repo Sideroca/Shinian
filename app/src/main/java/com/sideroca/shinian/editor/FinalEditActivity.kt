@@ -90,6 +90,7 @@ import com.sideroca.shinian.ui.UiControlRuntime
 import com.sideroca.shinian.ui.UiControlTags
 import com.sideroca.shinian.ui.UiHitOverlay
 import com.sideroca.shinian.core.ui.UiActionRegistry
+import com.sideroca.shinian.core.ui.UiImageFormat
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -1425,7 +1426,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         box.addView(smallSection("背景"))
         box.addView(row(
             tile("▧", "图片背景", "相册选择 · 手动取景", current == "image") { wallpaperPicker.launch("image/*") },
-            tile("◈", "动态图背景", "GIF / 动态 WebP", current == "gif") { dynamicGifPicker.launch("image/gif") }
+            tile("◈", "动态图背景", "GIF / 动态 WebP / APNG", current == "gif") { dynamicGifPicker.launch("image/*") }
         ))
         box.addView(row(
             tile("▶", "视频背景", "静音循环 · 铺满屏幕", current == "video") { dynamicVideoPicker.launch("video/*") },
@@ -1771,16 +1772,22 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         if (blockMediaInsertIfTextSelected()) return
         try {
             val dir = File(filesDir, "media").apply { mkdirs() }
-            val mime = contentResolver.getType(uri)?.lowercase() ?: ""
             val fileTmp = File(dir, "img_${System.nanoTime()}.img")
             val input = contentResolver.openInputStream(uri) ?: return
             input.use { inp ->
                 FileOutputStream(fileTmp).use { out -> inp.copyTo(out) }
             }
-            val head = ByteArray(6)
-            try { FileInputStream(fileTmp).use { it.read(head) } } catch (_: Throwable) {}
-            val isGif = mime == "image/gif" || (head.size >= 4 && String(head, 0, 3) == "GIF")
-            val file = if (isGif) File(dir, "gif_${System.nanoTime()}.gif").also { fileTmp.renameTo(it) } else fileTmp
+            // 按文件头识别真实类型：GIF、动态 WebP、APNG 都要走动画媒体层；静态 WebP 仍按普通图片。
+            val sniff = try { UiImageFormat.sniff(fileTmp) } catch (_: Throwable) { null }
+            val isAnimated = try { UiImageFormat.isAnimated(fileTmp) } catch (_: Throwable) { false }
+            val ext = when (sniff) {
+                "gif", "webp", "apng" -> sniff
+                else -> null
+            }
+            val file = if (ext != null) {
+                val renamed = File(dir, "img_${System.nanoTime()}.$ext")
+                if (fileTmp.renameTo(renamed)) renamed else fileTmp
+            } else fileTmp
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, opts)
             val bw = opts.outWidth
@@ -1800,10 +1807,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 return
             }
             val id = BlockId("m_${System.nanoTime()}")
-            val media = MediaBlock(id, if (isGif) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
+            val media = MediaBlock(id, if (isAnimated) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
             val pl = MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
             if (editor.insertMediaAtCaret(media, pl)) {
-                android.widget.Toast.makeText(this, if (isGif) "已插入动态图" else "已插入图片", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, if (isAnimated) "已插入动态图" else "已插入图片", android.widget.Toast.LENGTH_SHORT).show()
             } else {
                 android.widget.Toast.makeText(this, "插入失败", android.widget.Toast.LENGTH_SHORT).show()
             }
@@ -3803,9 +3810,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     }
                     if (path.isEmpty()) return out.put("ok", false).put("error", "media_not_found")
                     val ext = path.substringAfterLast('.', "").lowercase()
+                    val srcFile = File(path)
+                    val animatedFile = try { UiImageFormat.isAnimated(srcFile) } catch (_: Throwable) { false }
                     val kind = when {
                         args.optString("kind", "").lowercase() == "video" || ext in setOf("mp4", "webm", "mov", "mkv") -> MediaKind.VIDEO
-                        args.optString("kind", "").lowercase() == "gif" || ext == "gif" -> MediaKind.GIF
+                        args.optString("kind", "").lowercase() == "gif" || ext == "gif" || ext == "apng" ||
+                            animatedFile -> MediaKind.GIF
                         else -> MediaKind.IMAGE
                     }
                     var vw = 0; var vh = 0

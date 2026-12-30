@@ -101,7 +101,7 @@ object UiPackGuide {
         sb.appendLine("五、图片/模板")
         sb.appendLine("- A 模板图：短码条在上方，透明内容区放图；导入只切内容区，不裁剪、不强制形状；空白格跳过")
         sb.appendLine("- B 包：zip 内 manifest.json + images/ + anim/ + assets/ + wallpapers/ + audio/；控件/页面里的图片、SpriteSheet、Lottie、视频、壁纸、音频路径都会随包打包并在导入时解析。")
-        sb.appendLine("- 控件图片格式：静态 PNG/JPG/WebP；GIF/动态 WebP/APNG 在 Android 8+ 会走 ImageDecoder 动画播放。系统不做文件大小/时长硬限制，但动画太大或同屏太多会卡，只作提醒；视频按钮皮肤暂未接入。")
+        sb.appendLine("- 控件图片格式：静态 PNG/JPG/WebP；GIF/动态 WebP/APNG 在 Android 9+（API 28+）会走 ImageDecoder 动画播放（Android 8.x 只显示首帧）。系统不做文件大小/时长硬限制，但动画太大或同屏太多会卡，只作提醒；视频按钮皮肤暂未接入。")
         sb.appendLine("- Sprite Sheet：visual.spriteSheet={image,columns,rows,frameCount,fps,loop,startFrame,endFrame}；一张图按网格逐帧播放。")
         sb.appendLine("- 壁纸数据：pack.json 可带 wallpapers:{home:{path,fit,crop,focalX,focalY}, settings:..., panel:...}；fit=COVER/CONTAIN/STRETCH/TILE，crop=[left,top,right,bottom] 归一化 0..1；ZIP 内放 wallpapers/ 下图片；导入预览会询问是否同时应用壁纸（home=首页所有页面壁纸，settings=设置页壁纸，panel=底部操作面板壁纸）。")
         sb.appendLine("- 任意透明 PNG 都可以当按钮，不会自动套取景框")

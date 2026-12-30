@@ -121,7 +121,7 @@ object AiApiServer {
                     val f = assetFile(app, query["name"] ?: "")
                     if (f != null && f.exists()) {
                         val ext = f.name.substringAfterLast('.', "").lowercase()
-                        val mime = when (ext) { "png" -> "image/png"; "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; "gif" -> "image/gif"; "mp4" -> "video/mp4"; "mp3" -> "audio/mpeg"; "wav" -> "audio/wav"; "m4a" -> "audio/mp4"; "ogg" -> "audio/ogg"; else -> "application/octet-stream" }
+                        val mime = when (ext) { "png" -> "image/png"; "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; "gif" -> "image/gif"; "apng" -> "image/apng"; "mp4" -> "video/mp4"; "mp3" -> "audio/mpeg"; "wav" -> "audio/wav"; "m4a" -> "audio/mp4"; "ogg" -> "audio/ogg"; else -> "application/octet-stream" }
                         sendBytes(c, 200, mime, f.readBytes())
                     } else sendJson(c, 404, JSONObject().put("ok", false).put("error", "asset_not_found"))
                 }
@@ -270,7 +270,7 @@ object AiApiServer {
     private fun kindOfName(name: String): String {
         val e = name.substringAfterLast('.', "").lowercase()
         return when (e) {
-            "png", "jpg", "jpeg", "webp", "gif", "bmp" -> "image"
+            "png", "jpg", "jpeg", "webp", "gif", "apng", "bmp" -> "image"
             "mp4", "webm", "mkv", "mov" -> "video"
             "mp3", "wav", "m4a", "ogg", "flac" -> "audio"
             else -> "file"

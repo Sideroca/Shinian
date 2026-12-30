@@ -42,6 +42,23 @@ object UiImageFormat {
     fun isAnimatedKind(kind: String?): Boolean =
         kind == "gif" || kind == "webp" || kind == "apng"
 
+    /**
+     * 这个文件是否真的是动态图：GIF / APNG 直接算；WebP 要看是否存在 ANIM 块
+     * （静态 WebP 应继续当普通图片，不能误标成 MediaKind.GIF）。
+     */
+    fun isAnimated(file: File): Boolean {
+        val kind = sniff(file) ?: return false
+        if (kind == "gif" || kind == "apng") return true
+        if (kind != "webp") return false
+        val buf = ByteArray(64 * 1024)
+        val n = try {
+            FileInputStream(file).use { it.read(buf) }
+        } catch (_: Throwable) {
+            return false
+        }
+        return n >= 4 && indexOfAscii(buf, n, "ANIM") >= 0
+    }
+
     /** 由 MIME / 原文件名推断保存扩展名；认不出返回 png。 */
     fun preferredExtension(mime: String?, fileName: String?): String {
         when (mime?.lowercase()) {
