@@ -130,6 +130,7 @@ class ShinianEditorView @JvmOverloads constructor(
     private var layoutWidth = -1
     private var layoutArticle: Article? = null
     private var composingText = ""
+    private var composingNewCursorPosition = 1
     private var caretVisible = true
     private var imeVisible = false
     private var inputConnection: EditorInputConnection? = null
@@ -194,6 +195,7 @@ class ShinianEditorView @JvmOverloads constructor(
         editorSession = EditorSession(article)
         refreshTextDefaults()
         composingText = ""
+        composingNewCursorPosition = 1
         invalidatePageCache()
         invalidate()
         requestLayout()
@@ -207,6 +209,7 @@ class ShinianEditorView @JvmOverloads constructor(
         editorSession = session
         refreshTextDefaults()
         composingText = ""
+        composingNewCursorPosition = 1
         invalidatePageCache()
         invalidate()
         requestLayout()
@@ -1021,6 +1024,21 @@ class ShinianEditorView @JvmOverloads constructor(
         return after ?: before
     }
 
+    /** 当前光标/长按位置所在视觉行的块内 offset 范围 [start,end)。 */
+    private fun visualLineOffsets(p: PageLayoutResult, pos: CaretPosition, textLength: Int): Pair<Int, Int>? {
+        val bid = pos.blockId ?: return null
+        val lines = p.streams.asSequence().flatMap { it.lines.asSequence() }.filter { it.blockId == bid }.toList()
+        if (lines.isEmpty()) return null
+        val line = lines.firstOrNull {
+            it.rowIndex == pos.rowHint && pos.offsetInBlock >= it.startOffset && pos.offsetInBlock <= it.endOffset
+        } ?: lines.firstOrNull { pos.offsetInBlock >= it.startOffset && pos.offsetInBlock <= it.endOffset }
+            ?: lines.firstOrNull { it.rowIndex == pos.rowHint }
+            ?: return null
+        val s = line.startOffset.coerceIn(0, textLength)
+        val e = line.endOffset.coerceIn(s, textLength)
+        return s to e
+    }
+
     /** 仅当点击位置真的落在行内对象（音频条/折叠胶囊/公式等）的字形盒内才返回它，避免点右侧空白也触发。 */
     private fun inlineObjectAtTap(p: PageLayoutResult, blockId: BlockId, offset: Int, lx: Float, ly: Float): InlineObject? {
         val s = editorSession ?: return null
@@ -1076,8 +1094,12 @@ class ShinianEditorView @JvmOverloads constructor(
         val bid = pos.blockId ?: return
         val block = s.article.blocks[bid] as? com.sideroca.shinian.core.model.TextBlock ?: return
         if (block.text.isEmpty()) return
-        // 智能选区：URL/邮箱/手机号 > ICU 词 > 旧单字回退（CJK 不再每次都只选一个字）
-        val sel = SmartSelection.rangeAt(block.text, pos.offsetInBlock, wordSegmenter) ?: return
+        // 智能选区：URL/邮箱/手机号 > ICU 词 > 旧单字回退（CJK 不再每次都只选一个字）。
+        // 若结果跨多视觉行或超长（如无空格长 URL），退化到只选当前视觉行内、手指附近的一段。
+        val raw = SmartSelection.rangeAt(block.text, pos.offsetInBlock, wordSegmenter) ?: return
+        val sel = visualLineOffsets(p, pos, block.text.length)?.let { (ls, le) ->
+            SmartSelection.clampToLine(block.text, raw, pos.offsetInBlock, ls, le, wordSegmenter)
+        } ?: raw
         val a = sel.start
         val b = sel.end
         if (b <= a) return
@@ -1609,9 +1631,9 @@ class ShinianEditorView @JvmOverloads constructor(
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         outAttrs.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
-        val sel = editorSession?.caret?.offsetInBlock ?: 0
-        outAttrs.initialSelStart = sel
-        outAttrs.initialSelEnd = sel
+        val sel = editorSession?.imeCursorOffsets()
+        outAttrs.initialSelStart = sel?.first ?: 0
+        outAttrs.initialSelEnd = sel?.second ?: 0
         val ic = EditorInputConnection(this)
         inputConnection = ic
         return ic
@@ -1619,15 +1641,16 @@ class ShinianEditorView @JvmOverloads constructor(
 
     // ─────────────── 输入法桥回调（internal，仅 EditorInputConnection 用） ───────────────
 
-    internal fun imeCommit(text: String) {
+    internal fun imeCommit(text: String, newCursorPosition: Int = 1) {
         clearComposition()
         val s = editorSession ?: return
         val p = buildPageIfNeeded()
-        if (s.insertAutoPairedText(text, p)) afterDocumentChanged()
+        if (s.insertAutoPairedText(text, p, newCursorPosition)) afterDocumentChanged()
     }
 
-    internal fun imeSetComposing(text: String) {
+    internal fun imeSetComposing(text: String, newCursorPosition: Int = 1) {
         composingText = text
+        composingNewCursorPosition = newCursorPosition
         resetBlink()
         invalidate()
     }
@@ -1635,13 +1658,27 @@ class ShinianEditorView @JvmOverloads constructor(
     internal fun imeFinishComposing() {
         if (composingText.isNotEmpty()) {
             val text = composingText
+            val ncp = composingNewCursorPosition
             composingText = ""
+            composingNewCursorPosition = 1
             val s = editorSession ?: return
             val p = buildPageIfNeeded()
-            if (s.insertAutoPairedText(text, p)) afterDocumentChanged()
+            if (s.insertAutoPairedText(text, p, ncp)) afterDocumentChanged()
         } else {
+            composingNewCursorPosition = 1
             invalidate()
         }
+    }
+
+    internal fun imeSetSelection(start: Int, end: Int): Boolean {
+        val s = editorSession ?: return false
+        if (!s.applyImeSelection(start, end)) return false
+        resetBlink()
+        invalidate()
+        onCaretChanged?.invoke(s.caret)
+        onSelectionChanged?.invoke()
+        notifyImeSelection()
+        return true
     }
 
     internal fun imeDelete(beforeIn: Int, after: Int, codePoints: Boolean = false) {
@@ -1807,6 +1844,18 @@ class ShinianEditorView @JvmOverloads constructor(
 
     private fun clearComposition() {
         if (composingText.isNotEmpty()) composingText = ""
+        composingNewCursorPosition = 1
+    }
+
+    /** 输入法维护的选区可能停在旧的块内偏移；文档/光标变化后同步过去，避免 IME 把光标摆错。 */
+    private fun notifyImeSelection() {
+        val s = editorSession ?: return
+        val sel = s.imeCursorOffsets() ?: return
+        try {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.updateSelection(this, sel.first, sel.second, -1, -1)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun afterDocumentChanged() {
@@ -1817,6 +1866,7 @@ class ShinianEditorView @JvmOverloads constructor(
         resetBlink()
         requestLayout()
         invalidate()
+        notifyImeSelection()
         onArticleChanged?.invoke(s.article)
         onCaretChanged?.invoke(s.caret)
         onSelectionChanged?.invoke()

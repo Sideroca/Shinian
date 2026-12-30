@@ -190,6 +190,8 @@ object MediaInsertionAnchorResolver {
         var prev: GlyphBox? = null
         var next: GlyphBox? = null
         for (g in line.glyphs) {
+            // 回挂标点只视觉挂出行尾，不参与排版宽度/“字间”判定。
+            if (g.hang) continue
             if (g.from < offset && offset < g.to) return false
             if (g.to == offset && g.from < g.to) {
                 if (prev == null || g.x > prev.x) prev = g

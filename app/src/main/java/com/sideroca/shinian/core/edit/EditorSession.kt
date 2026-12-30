@@ -531,32 +531,103 @@ class EditorSession(
 
     /**
      * IME/键盘输入单字符时的惯用行为（纯 JVM 可测）：
-     * - 左括号/左引号 → 自动补右半边，光标留在中间；
+     * - 左括号/左引号 → 自动补右半边，光标留在中间（有选区时先替换选区再补对）；
+     * - 输入法自己已提交完整成对文本（如“（）”“()”““””）→ 不再重复补，只把光标放中间；
      * - 光标正好在相同右半边前面时，再输入右半边只跳过，不重复；
+     * - newCursorPosition 按 Android InputConnection 语义（相对提交文本末尾：1=紧跟末尾，-1=最后一个字符之前）；
      * - 其它文本按普通插入。
      */
-    fun insertAutoPairedText(text: String, page: PageLayoutResult? = null): Boolean {
-        if (text.length != 1 || hasSelection()) return insertText(text, page)
-        val ch = text[0]
-        val close = AutoPairRules.closingFor(ch)
-        if (close != null) {
-            val ok = insertText(ch.toString() + close.toString(), page)
-            if (ok) moveCaretInBlock(-1)
+    fun insertAutoPairedText(
+        text: String,
+        page: PageLayoutResult? = null,
+        newCursorPosition: Int = 1
+    ): Boolean {
+        if (text.isEmpty()) return false
+        if (text.length == 1) {
+            val ch = text[0]
+            val close = AutoPairRules.closingFor(ch)
+            if (close != null) {
+                val ok = insertText(ch.toString() + close.toString(), page)
+                if (ok) moveCaretInBlock(-1)
+                return ok
+            }
+            if (AutoPairRules.isClosing(ch)) {
+                if (!hasSelection()) {
+                    val pos = caret
+                    val bid = pos?.blockId
+                    if (pos != null && bid != null) {
+                        val block = article.blocks[bid] as? TextBlock
+                        val at = pos.offsetInBlock
+                        if (block != null && at in block.text.indices && block.text[at] == ch) {
+                            caret = pos.copy(offsetInBlock = at + 1, affinity = CaretAffinity.DOWNSTREAM, rowHint = -1)
+                            return true
+                        }
+                    }
+                }
+                val ok = insertText(text, page)
+                if (ok) applyImeCursorPosition(text.length, newCursorPosition)
+                return ok
+            }
+            val ok = insertText(text, page)
+            if (ok) applyImeCursorPosition(text.length, newCursorPosition)
             return ok
         }
-        if (AutoPairRules.isClosing(ch)) {
-            val pos = caret
-            val bid = pos?.blockId
-            if (pos != null && bid != null) {
-                val block = article.blocks[bid] as? TextBlock
-                val at = pos.offsetInBlock
-                if (block != null && at in block.text.indices && block.text[at] == ch) {
-                    caret = pos.copy(offsetInBlock = at + 1, affinity = CaretAffinity.DOWNSTREAM, rowHint = -1)
-                    return true
-                }
-            }
+        val completePair = text.length == 2 && AutoPairRules.isPair(text[0], text[1])
+        val ok = insertText(text, page)
+        if (!ok) return false
+        if (completePair && newCursorPosition in 0..1) {
+            moveCaretInBlock(-1)
+        } else {
+            applyImeCursorPosition(text.length, newCursorPosition)
         }
-        return insertText(text, page)
+        return true
+    }
+
+    /** 按 InputConnection.newCursorPosition 语义移动光标（相对本次提交文本末尾）。 */
+    private fun applyImeCursorPosition(insertedLength: Int, newCursorPosition: Int): Boolean {
+        if (insertedLength <= 0) return false
+        val pos = caret ?: return false
+        val bid = pos.blockId ?: return false
+        val block = article.blocks[bid] as? TextBlock ?: return false
+        val end = pos.offsetInBlock.coerceIn(0, block.text.length)
+        val target = if (newCursorPosition > 0) end + (newCursorPosition - 1) else end + newCursorPosition
+        val clamped = target.coerceIn(0, block.text.length)
+        if (clamped == end) return true
+        return moveCaretInBlock(clamped - end)
+    }
+
+    /** 给 IME 的选区/光标偏移（UTF-16，相对当前文字块开头）；无真实光标返回 null。 */
+    fun imeCursorOffsets(): Pair<Int, Int>? {
+        val pos = caret ?: return null
+        val bid = pos.blockId ?: return null
+        val block = article.blocks[bid] as? TextBlock ?: return null
+        val c = pos.offsetInBlock.coerceIn(0, block.text.length)
+        val a = selectionAnchor
+        if (a != null && a.blockId == bid && hasSelection()) {
+            val ao = a.offsetInBlock.coerceIn(0, block.text.length)
+            return minOf(ao, c) to maxOf(ao, c)
+        }
+        return c to c
+    }
+
+    /** 供 InputConnection.setSelection 使用：只接受当前块内的合法偏移，越界/虚拟光标时忽略。 */
+    fun applyImeSelection(start: Int, end: Int): Boolean {
+        val pos = caret ?: return false
+        val bid = pos.blockId ?: return false
+        val block = article.blocks[bid] as? TextBlock ?: return false
+        val len = block.text.length
+        if (start !in 0..len || end !in 0..len) return false
+        val s = minOf(start, end)
+        val e = maxOf(start, end)
+        if (s == e) {
+            caret = pos.copy(offsetInBlock = s, affinity = CaretAffinity.DOWNSTREAM, rowHint = -1)
+            selectionAnchor = null
+        } else {
+            selectionAnchor = pos.copy(offsetInBlock = s, affinity = CaretAffinity.UPSTREAM, rowHint = -1)
+            caret = pos.copy(offsetInBlock = e, affinity = CaretAffinity.DOWNSTREAM, rowHint = -1)
+        }
+        selectedMedia = null
+        return true
     }
 
     /** 在同一文字块内移动光标（自动配对补完右半边后回到中间等用），不产生撤销步骤。 */

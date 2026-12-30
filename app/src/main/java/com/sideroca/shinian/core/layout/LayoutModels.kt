@@ -57,7 +57,12 @@ data class GlyphBox(
     /** 立体朝向（度）：正=朝用户，负=朝屏幕内，绕字中心水平轴带透视。 */
     val pitchDeg: Float = 0f,
     /** 左右旋转（度）：绕字中心平面内旋转。 */
-    val rotationDeg: Float = 0f
+    val rotationDeg: Float = 0f,
+    /**
+     * 行尾回挂的闭合标点：只视觉画在本行排版右缘之外，
+     * 不计入 wrapX/行宽，不影响下一行/后续区域/媒体避让/行高/光标槽。
+     */
+    val hang: Boolean = false
 )
 
 /** 一个视觉行。它引用原文块和字符范围，不复制文字。 */
@@ -180,18 +185,22 @@ class PageLayoutResult(
                 x = line.x0
                 m = baseMetrics
             } else {
+                fun hangSlotX(g: GlyphBox): Float =
+                    g.x.coerceIn(line.x0, line.x1.coerceAtLeast(line.x0))
                 var found = false
-                x = glyphs.last().x + glyphs.last().width
-                m = TextMetrics(0f, glyphs.last().ascent, glyphs.last().descent)
+                val lastGlyph = glyphs.last()
+                x = if (lastGlyph.hang) hangSlotX(lastGlyph) else lastGlyph.x + lastGlyph.width
+                m = TextMetrics(0f, lastGlyph.ascent, lastGlyph.descent)
                 for (g in glyphs) {
                     if (offset < g.from) {
-                        x = g.x
+                        x = if (g.hang) hangSlotX(g) else g.x
                         m = TextMetrics(0f, g.ascent, g.descent)
                         found = true
                         break
                     }
                     if (offset >= g.from && offset <= g.to) {
-                        x = when {
+                        // 回挂标点只视觉挂出、不占排版宽：光标槽收在行排版右缘内，不跟着漂到页边距。
+                        x = if (g.hang) hangSlotX(g) else when {
                             offset <= g.from -> g.x
                             offset >= g.to -> g.x + g.width
                             g.to - g.from <= 1 -> if (offset == g.from) g.x else g.x + g.width
@@ -204,7 +213,7 @@ class PageLayoutResult(
                 }
                 if (!found) {
                     val last = glyphs.last()
-                    x = last.x + last.width
+                    x = if (last.hang) hangSlotX(last) else last.x + last.width
                     m = TextMetrics(0f, last.ascent, last.descent)
                 }
             }

@@ -15,6 +15,7 @@ import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionMath
 import com.sideroca.shinian.core.edit.SelectionHandle
 import com.sideroca.shinian.core.edit.SelectionHandles
+import com.sideroca.shinian.core.edit.SelectionHighlight
 import com.sideroca.shinian.core.edit.TextStyleOps
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutResult
@@ -152,26 +153,20 @@ class EditorPageRenderer {
     private var selectionHandleBitmap: Bitmap? = null
     private var selectionHandleBitmapPath: String = ""
 
-    /** 选区手柄：可自定义形状（水滴/圆点/竖条/导入图片）；默认水滴形（尖端贴文字、圆头朝下）。 */
+    /** 选区手柄：可自定义形状（简洁竖条/圆点/水滴/导入图片）；默认简洁竖条。 */
     private fun drawSelectionHandle(canvas: Canvas, h: SelectionHandle, theme: EditorRenderTheme) {
         val d = theme.density
         val r = 8.2f * d
         val cx = h.x
         val tipY = (h.bottom - 0.5f * d).coerceAtLeast(h.y - r)
         val cy = (h.y + r * 0.62f)
-        val style = try { com.sideroca.shinian.Settings.selectionHandleStyle() } catch (_: Throwable) { "teardrop" }
+        val style = try { com.sideroca.shinian.Settings.selectionHandleStyle() } catch (_: Throwable) { "bar" }
         when (style) {
             "circle" -> {
                 handlePaint.color = theme.caretColor
                 canvas.drawCircle(cx, cy, r * 0.80f, handlePaint)
             }
-            "bar" -> {
-                handlePaint.color = theme.caretColor
-                canvas.drawRoundRect(
-                    RectF(cx - 2.2f * d, tipY, cx + 2.2f * d, cy + r),
-                    2.2f * d, 2.2f * d, handlePaint
-                )
-            }
+            "teardrop" -> drawTeardropHandle(canvas, cx, tipY, cy, r, theme)
             "image" -> {
                 val bmp = loadSelectionHandleBitmap()
                 if (bmp != null) {
@@ -182,10 +177,20 @@ class EditorPageRenderer {
                         RectF(cx - w / 2f, cy - r, cx + w / 2f, cy - r + hgt),
                         bitmapPaint
                     )
-                } else drawTeardropHandle(canvas, cx, tipY, cy, r, theme)
+                } else drawBarHandle(canvas, cx, tipY, cy, r, theme)
             }
-            else -> drawTeardropHandle(canvas, cx, tipY, cy, r, theme)
+            else -> drawBarHandle(canvas, cx, tipY, cy, r, theme)
         }
+    }
+
+    /** 简洁竖条手柄（默认）：比水滴更轻，不遮挡文字。 */
+    private fun drawBarHandle(canvas: Canvas, cx: Float, tipY: Float, cy: Float, r: Float, theme: EditorRenderTheme) {
+        val d = theme.density
+        handlePaint.color = theme.caretColor
+        canvas.drawRoundRect(
+            RectF(cx - 1.9f * d, tipY, cx + 1.9f * d, cy + r),
+            1.9f * d, 1.9f * d, handlePaint
+        )
     }
 
     private fun drawTeardropHandle(canvas: Canvas, cx: Float, tipY: Float, cy: Float, r: Float, theme: EditorRenderTheme) {
@@ -283,21 +288,9 @@ class EditorPageRenderer {
         val f = session.caret ?: return
         val ranges = SelectionMath.textRanges(article, a, f)
         if (ranges.isEmpty()) return
-        val d = theme.density
         selectionPaint.color = (theme.selectionColor and 0x00FFFFFF) or (0x55 shl 24)
-        for (r in ranges) {
-            for (stream in page.streams) {
-                for (line in stream.lines) {
-                    if (line.blockId != r.blockId) continue
-                    for (g in line.glyphs) {
-                        if (g.to <= r.start || g.from >= r.end) continue
-                        val x0 = if (g.from >= r.start) g.x else g.x + g.width * (r.start - g.from) / max(1, g.to - g.from)
-                        val x1 = if (g.to <= r.end) g.x + g.width else g.x + g.width * (r.end - g.from) / max(1, g.to - g.from)
-                        val dy = g.baselineShiftY
-                        canvas.drawRect(x0, line.y + 1f * d + dy, x1, line.bottom - 0.5f * d + dy, selectionPaint)
-                    }
-                }
-            }
+        for (r in SelectionHighlight.rects(article, page, ranges)) {
+            canvas.drawRect(r.left, r.top, r.right, r.bottom, selectionPaint)
         }
     }
 

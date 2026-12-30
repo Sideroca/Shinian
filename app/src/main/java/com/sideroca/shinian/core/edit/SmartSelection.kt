@@ -27,6 +27,9 @@ object SmartSelection {
     private const val TRAILING_PUNCT = ".,;:!?)]}，。；：！？）】》…"
     private const val CLOSERS = "”’」』）】》\"'"
 
+    /** 长按选区默认长度上限（UTF-16）；超过或跨多个视觉行就退化到当前视觉行内的一段。 */
+    const val DEFAULT_LONG_PRESS_MAX_CHARS = 40
+
     private const val CJK_SURNAMES =
         "王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤"
     private val compoundSurnames = listOf(
@@ -66,6 +69,97 @@ object SmartSelection {
         )
         val (s, e) = WordSelection.rangeAt(block, probe)
         return Selection(s, e, "word")
+    }
+
+    /**
+     * 长按位置 → 当前视觉行内、不超过 maxChars 的选中范围：
+     * 分词/URL 结果若跨多行或超长（如无空格长 URL），只保留当前视觉行内、手指附近的一段，
+     * 用户仍可拖选区手柄继续扩展。
+     */
+    fun rangeAtInLine(
+        text: String,
+        offset: Int,
+        lineStart: Int,
+        lineEnd: Int,
+        wordSegmenter: WordSegmenter? = null,
+        maxChars: Int = DEFAULT_LONG_PRESS_MAX_CHARS
+    ): Selection? {
+        val base = rangeAt(text, offset, wordSegmenter) ?: return null
+        return clampToLine(text, base, offset, lineStart, lineEnd, wordSegmenter, maxChars)
+    }
+
+    /**
+     * 把任意 SmartSelection 结果限制在 [lineStart,lineEnd) 视觉行内且长度不超过 maxChars。
+     * 不跨行且不超长时原样返回（保持实体类型）；退化时优先取手指附近的分词，再退化为窗口。
+     */
+    fun clampToLine(
+        text: String,
+        selection: Selection,
+        offset: Int,
+        lineStart: Int,
+        lineEnd: Int,
+        wordSegmenter: WordSegmenter? = null,
+        maxChars: Int = DEFAULT_LONG_PRESS_MAX_CHARS
+    ): Selection {
+        if (text.isEmpty()) return Selection(0, 0, selection.kind)
+        val limit = maxChars.coerceAtLeast(1)
+        val ls = lineStart.coerceIn(0, text.length)
+        val le = lineEnd.coerceIn(ls, text.length)
+        val at = offset.coerceIn(ls, le)
+        val crosses = selection.start < ls || selection.end > le
+        val tooLong = selection.end - selection.start > limit
+        if (!crosses && !tooLong) return selection
+        var s = maxOf(selection.start, ls)
+        var e = minOf(selection.end, le)
+        if (e <= s) {
+            val w = wordNear(text, at, ls, le, wordSegmenter)
+            if (w != null) {
+                s = w.first; e = w.second
+            } else if (le > ls) {
+                s = at.coerceIn(ls, le - 1)
+                e = minOf(le, s + 1)
+            } else {
+                return Selection(ls, ls, selection.kind)
+            }
+        }
+        if (e - s > limit) {
+            val w = wordNear(text, at, ls, le, wordSegmenter)
+            if (w != null && w.second - w.first in 1..limit) {
+                s = w.first; e = w.second
+            } else {
+                val maxStart = (e - limit).coerceAtLeast(s)
+                s = (at - limit / 2).coerceIn(s, maxStart)
+                e = minOf(e, s + limit)
+            }
+        }
+        if (e <= s) return Selection(ls, ls, selection.kind)
+        return Selection(s, e, selection.kind)
+    }
+
+    private fun wordNear(
+        text: String,
+        offset: Int,
+        lineStart: Int,
+        lineEnd: Int,
+        wordSegmenter: WordSegmenter?
+    ): Pair<Int, Int>? {
+        if (lineEnd <= lineStart) return null
+        val probe = (if (offset >= lineEnd) lineEnd - 1 else offset).coerceIn(lineStart, lineEnd - 1)
+        if (wordSegmenter != null) {
+            val w = try { wordSegmenter.wordAt(text, probe) } catch (_: Throwable) { null }
+            if (w != null && w.second > w.first) {
+                val s = maxOf(w.first, lineStart)
+                val e = minOf(w.second, lineEnd)
+                if (e > s) return s to e
+            }
+        }
+        val block = com.sideroca.shinian.core.model.TextBlock(
+            com.sideroca.shinian.core.model.BlockId("__smart_select_line_probe"), text
+        )
+        val (rs, re) = WordSelection.rangeAt(block, probe)
+        val s = maxOf(rs, lineStart)
+        val e = minOf(re, lineEnd)
+        return if (e > s) s to e else null
     }
 
     /** 整段文本是否为 URL / 邮箱（供选区操作条显示“打开链接/发邮件”）。 */
