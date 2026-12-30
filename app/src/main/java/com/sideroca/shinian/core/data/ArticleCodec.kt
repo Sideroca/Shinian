@@ -8,6 +8,7 @@ import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.LayoutContourMode
 import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.PageBreakBlock
 import com.sideroca.shinian.core.model.StreamAnchor
@@ -87,6 +88,9 @@ object ArticleCodec {
             if (pl.shapeAspectRatio != 0f) o.put("shapeAspectRatio", pl.shapeAspectRatio.toDouble())
             if (pl.customShapePath.isNotEmpty()) o.put("customShapePath", pl.customShapePath)
             if (pl.customPolygonPoints.isNotEmpty()) o.put("customPolygonPoints", pl.customPolygonPoints)
+            if (pl.layoutContour != LayoutContourMode.OCCUPANCY_RECT) {
+                o.put("layoutContour", pl.layoutContour.name)
+            }
             media.put(o)
         }
         root.put("media", media)
@@ -165,7 +169,11 @@ object ArticleCodec {
                     placeholderFixed = o.optBoolean("placeholderFixed", false),
                     shapeAspectRatio = o.optDouble("shapeAspectRatio", 0.0).toFloat(),
                     customShapePath = o.optString("customShapePath", ""),
-                    customPolygonPoints = o.optString("customPolygonPoints", "")
+                    customPolygonPoints = o.optString("customPolygonPoints", ""),
+                    layoutContour = when (o.optString("layoutContour", "OCCUPANCY_RECT")) {
+                        "OCCUPANCY_SHAPE" -> LayoutContourMode.OCCUPANCY_SHAPE
+                        else -> LayoutContourMode.OCCUPANCY_RECT
+                    }
                 )
             }
             Article(id, title, blocks, order, streams, placements)

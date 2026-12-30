@@ -25,6 +25,22 @@ internal object StreamLayoutEngine {
         cfg: StreamLayoutConfig,
         measurer: TextMeasurer
     ): StreamLayoutResult {
+        // 默认总开关：旧矩形路径完全沿用旧实现，保证旧笔记逐行逐坐标不变。
+        if (cfg.layoutMode == LayoutMode.LEGACY_RECT) {
+            return layoutLegacy(article, streamId, region, fragments, initialMinY, cfg, measurer)
+        }
+        return layoutGeometry(article, streamId, region, fragments, initialMinY, cfg, measurer)
+    }
+
+    private fun layoutLegacy(
+        article: Article,
+        streamId: StreamId,
+        region: TextRegion,
+        fragments: List<TextFragment>,
+        initialMinY: Float?,
+        cfg: StreamLayoutConfig,
+        measurer: TextMeasurer
+    ): StreamLayoutResult {
         if (fragments.isEmpty()) {
             return StreamLayoutResult(streamId, region, emptyList())
         }
@@ -165,6 +181,293 @@ internal object StreamLayoutEngine {
                 )
                 y = bottom
 
+                if (soft) {
+                    val rem = ArrayList<TextFragment>()
+                    if (off < frag.end) rem.add(TextFragment(frag.blockId, off, frag.end))
+                    for (j in fi + 1 until fragments.size) rem.add(fragments[j])
+                    pending = rem
+                    pendingMinY = y
+                    stopped = true
+                    break
+                }
+            }
+            if (stopped) break
+            fi++
+        }
+
+        if (guard >= 100_000) notes.add("文字流 ${streamId.value} 行数保护触发")
+        return StreamLayoutResult(
+            streamId = streamId,
+            region = region,
+            lines = lines.map { it.copy(pageIndex = 0) },
+            pending = pending,
+            pendingMinY = pendingMinY,
+            notes = notes
+        )
+    }
+
+    /**
+     * 新几何排版路径（POLYGON_V1/V2）：
+     * - 每行通过 RegionGeometry 查询 [y, y+h] 可用 span；
+     * - 行高按本行实际字形/字号计算，可用小数 y/height，不做整数取整；
+     * - 无可用 span 时尝试 nextStartY 连续推进，否则交给 pending/fallback；
+     * - 保持与旧路径相同的字符消费、段距、软越界与文字守恒语义。
+     */
+    private fun layoutGeometry(
+        article: Article,
+        streamId: StreamId,
+        region: TextRegion,
+        fragments: List<TextFragment>,
+        initialMinY: Float?,
+        cfg: StreamLayoutConfig,
+        measurer: TextMeasurer
+    ): StreamLayoutResult {
+        if (fragments.isEmpty()) {
+            return StreamLayoutResult(streamId, region, emptyList())
+        }
+        val base = measurer.base(cfg.baseFontPx)
+        val shaper = StreamLineShaper(cfg, measurer)
+        val baseHeight = ((base.descent - base.ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
+            .coerceAtLeast(1f)
+        var y = max(region.y0, initialMinY ?: region.y0)
+        val lines = ArrayList<LineBox>()
+        val notes = ArrayList<String>()
+        var rowIndex = 0
+        var fi = 0
+        var pending: List<TextFragment> = emptyList()
+        var pendingMinY: Float? = null
+        var stopped = false
+        var guard = 0
+        val minW = cfg.minTextWidth.coerceAtLeast(0.01f)
+        var lastSpan: XSpan? = null
+
+        fun canStartLine(atY: Float): Boolean = region.geometry.canStartLine(atY)
+
+        fun remainingFrom(index: Int, currentOff: Int, inclusiveCurrent: Boolean): List<TextFragment> {
+            val out = ArrayList<TextFragment>()
+            if (index < fragments.size) {
+                val f = fragments[index]
+                if (inclusiveCurrent) {
+                    val s = currentOff.coerceIn(f.start, f.end)
+                    if (s < f.end || (f.start == f.end && inclusiveCurrent && currentOff <= f.end)) {
+                        out.add(TextFragment(f.blockId, s, f.end))
+                    }
+                }
+                for (j in (if (inclusiveCurrent) index + 1 else index) until fragments.size) {
+                    out.add(fragments[j])
+                }
+            }
+            return out
+        }
+
+        fun chooseSpan(spans: List<XSpan>): XSpan? {
+            if (spans.isEmpty()) return null
+            val preferred = lastSpan?.let { (it.x0 + it.x1) / 2f }
+            if (preferred != null) {
+                spans.maxByOrNull { s ->
+                    when {
+                        preferred < s.x0 -> -(s.x0 - preferred)
+                        preferred > s.x1 -> -(preferred - s.x1)
+                        else -> 1_000_000f + s.width
+                    }
+                }?.let { return it }
+            }
+            return spans.firstOrNull()
+        }
+
+        fun spanFor(yTop: Float, height: Float): XSpan? {
+            if (!canStartLine(yTop)) return null
+            val spans = region.geometry.spansForBand(yTop, yTop + height.coerceAtLeast(0.01f))
+            val usable = if (region.caretOnly) spans else spans.filter { it.width >= minW - 0.01f }
+            return chooseSpan(usable)
+        }
+
+        fun nextUsableY(fromY: Float, height: Float): Float? {
+            val next = region.geometry.nextStartY(fromY, height, minW) ?: return null
+            return if (next > fromY + 0.001f) next else null
+        }
+
+        fun computeLineHeight(
+            shapedAscent: Float,
+            shapedDescent: Float,
+            off: Int,
+            frag: TextFragment,
+            block: TextBlock,
+            lineStart: Int
+        ): Float {
+            val paraGap = if (off >= frag.end && off > lineStart) {
+                styleAt(block, (off - 1).coerceAtLeast(lineStart)).paragraphGapPx
+            } else 0f
+            val natural = (shapedDescent - shapedAscent).coerceAtLeast(1f)
+            return ((shapedDescent - shapedAscent) * cfg.lineSpacingMultiplier +
+                cfg.lineSpacingExtra + paraGap).coerceAtLeast(natural)
+        }
+
+        while (fi < fragments.size && !stopped && guard++ < 100_000) {
+            val frag = fragments[fi]
+            val block = article.blocks[frag.blockId] as? TextBlock
+            if (block == null) {
+                notes.add("文字流 ${streamId.value} 引用了非文字块：${frag.blockId.value}")
+                fi++
+                continue
+            }
+            if (frag.start < 0 || frag.end > block.text.length || frag.start > frag.end) {
+                notes.add("文字流 ${streamId.value} 片段越界：${frag.blockId.value} ${frag.start}..${frag.end}")
+                fi++
+                continue
+            }
+
+            // 空段落（包括刚回车出的空行）：仍占一个视觉行，供光标站立。
+            if (frag.start == frag.end) {
+                var span: XSpan? = spanFor(y, baseHeight)
+                var advanceTries = 0
+                while (span == null && advanceTries++ < 64) {
+                    val nextY = nextUsableY(y, baseHeight)
+                    if (nextY == null) break
+                    y = nextY
+                    span = spanFor(y, baseHeight)
+                }
+                if (!canStartLine(y)) {
+                    pending = remainingFrom(fi, frag.start, true)
+                    pendingMinY = y
+                    stopped = true
+                    break
+                }
+                if (span == null) {
+                    if (region.caretOnly) span = XSpan(region.x0, region.x1) else {
+                        pending = remainingFrom(fi, frag.start, true)
+                        pendingMinY = y
+                        stopped = true
+                        break
+                    }
+                }
+                // 空行按该处样式字号算行高（同带不同字号时不被基准行高钉死）。
+                val st = styleAt(block, (frag.start - 1).coerceAtLeast(0).coerceAtMost(block.text.length))
+                val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
+                val em = if (fs == cfg.baseFontPx) base else measurer.base(fs)
+                val natural = (em.descent - em.ascent).coerceAtLeast(1f)
+                val h = ((em.descent - em.ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
+                    .coerceAtLeast(natural)
+                val baseline = y - em.ascent
+                val bottom = y + h
+                val soft = region.y1 < MAX_INFINITY_HALF && bottom > region.y1 + 0.01f
+                lines.add(
+                    LineBox(
+                        pageIndex = -1,
+                        streamId = streamId,
+                        rowIndex = rowIndex++,
+                        x0 = span!!.x0,
+                        x1 = span.x1,
+                        y = y,
+                        height = h,
+                        baseline = baseline,
+                        glyphs = emptyList(),
+                        blockId = frag.blockId,
+                        startOffset = frag.start,
+                        endOffset = frag.end,
+                        softOverflow = soft,
+                        quoteIndent = 0f,
+                        isGhost = true,
+                        regionKey = region.key
+                    )
+                )
+                lastSpan = span
+                y = bottom
+                if (soft) {
+                    pending = if (fi + 1 < fragments.size) fragments.subList(fi + 1, fragments.size).toList() else emptyList()
+                    pendingMinY = y
+                    stopped = true
+                    break
+                }
+                fi++
+                continue
+            }
+
+            var off = frag.start
+            while (off < frag.end && !stopped) {
+                if (!canStartLine(y)) {
+                    pending = remainingFrom(fi, off, true)
+                    pendingMinY = y
+                    stopped = true
+                    break
+                }
+                val lineStart = off
+                val style0 = styleAt(block, off)
+                var span: XSpan? = spanFor(y, baseHeight)
+                var advanceTries = 0
+                while (span == null && advanceTries++ < 64) {
+                    val nextY = nextUsableY(y, baseHeight)
+                    if (nextY == null) break
+                    y = nextY
+                    span = spanFor(y, baseHeight)
+                }
+                if (!canStartLine(y)) {
+                    pending = remainingFrom(fi, off, true)
+                    pendingMinY = y
+                    stopped = true
+                    break
+                }
+                if (span == null) {
+                    pending = remainingFrom(fi, off, true)
+                    pendingMinY = y
+                    stopped = true
+                    break
+                }
+                var chosen: XSpan = span
+                var left = max(chosen.x0, style0.quoteIndent)
+                var shaped = shaper.shapeLine(
+                    block, frag, lineStart, left, chosen.x1,
+                    contentRightEdge = chosen.x1 >= cfg.contentWidth - 0.5f
+                )
+                var h = computeLineHeight(shaped.ascent, shaped.descent, shaped.off, frag, block, lineStart)
+                // 行高取决于行内实际字号；若高度变化会改变该 y 带的可用 span，则用实际高度重查并最多重排两次。
+                var refine = 0
+                while (refine++ < 2) {
+                    val newSpan = spanFor(y, h)
+                    if (newSpan == null) break
+                    if (newSpan.x0 == chosen.x0 && newSpan.x1 == chosen.x1) break
+                    chosen = newSpan
+                    left = max(chosen.x0, style0.quoteIndent)
+                    shaped = shaper.shapeLine(
+                        block, frag, lineStart, left, chosen.x1,
+                        contentRightEdge = chosen.x1 >= cfg.contentWidth - 0.5f
+                    )
+                    h = computeLineHeight(shaped.ascent, shaped.descent, shaped.off, frag, block, lineStart)
+                }
+                val glyphs = shaped.glyphs
+                off = shaped.off
+                if (off <= lineStart) {
+                    // 理论上 shapeLine 有强制推进；防止异常死循环。
+                    pending = remainingFrom(fi, lineStart, true)
+                    pendingMinY = y
+                    stopped = true
+                    break
+                }
+                val baseline = y - shaped.ascent
+                val bottom = y + h
+                val soft = region.y1 < MAX_INFINITY_HALF && bottom > region.y1 + 0.01f
+                lines.add(
+                    LineBox(
+                        pageIndex = -1,
+                        streamId = streamId,
+                        rowIndex = rowIndex++,
+                        x0 = left,
+                        x1 = chosen.x1,
+                        y = y,
+                        height = h,
+                        baseline = baseline,
+                        glyphs = glyphs,
+                        blockId = block.id,
+                        startOffset = lineStart,
+                        endOffset = off,
+                        softOverflow = soft,
+                        quoteIndent = left - chosen.x0,
+                        isGhost = false,
+                        regionKey = region.key
+                    )
+                )
+                lastSpan = chosen
+                y = bottom
                 if (soft) {
                     val rem = ArrayList<TextFragment>()
                     if (off < frag.end) rem.add(TextFragment(frag.blockId, off, frag.end))

@@ -19,7 +19,11 @@ data class TextRegion(
     val y0: Float,
     val y1: Float,
     /** 仅用于落光标的右缘窄缝/零宽槽；不接管已有真实文字流的区域分配（用户在其中输入后靠 home 保持）。 */
-    val caretOnly: Boolean = false
+    val caretOnly: Boolean = false,
+    /** 区域几何查询接口；默认是旧矩形退化实现（与四元组逐值等价）。 */
+    val geometry: RegionGeometry = RectRegionGeometry(RegionBounds(x0, x1, y0, y1)),
+    /** 稳定区域键；null = 旧矩形路径（兼容旧 LineBox/hitTest）。 */
+    val key: String? = null
 ) {
     val width: Float get() = x1 - x0
     val height: Float get() = y1 - y0
@@ -28,6 +32,10 @@ data class TextRegion(
     fun coversY(y: Float): Boolean = y >= y0 - 0.5f && y < y1 - 0.5f
     fun coversPoint(x: Float, y: Float): Boolean =
         coversY(y) && x >= x0 - 0.5f && x <= x1 + 0.5f
+
+    fun spansAt(y: Float): List<XSpan> = geometry.spansAt(y)
+    fun spansForBand(yTop: Float, yBottom: Float): List<XSpan> = geometry.spansForBand(yTop, yBottom)
+    fun distanceTo(x: Float, y: Float): Float = geometry.horizontalDistanceAt(x, y)
 }
 
 /**
@@ -141,7 +149,7 @@ object TextRegions {
         if (regions.isEmpty()) return null
         val atY = regions.filter { it.coversY(anchor.y) }
         if (atY.isNotEmpty()) {
-            return atY.minByOrNull { horizontalDistance(anchor.x, it) }
+            return atY.minByOrNull { it.distanceTo(anchor.x, anchor.y) }
         }
         return regions.minByOrNull { region ->
             val dy = when {
@@ -149,7 +157,7 @@ object TextRegions {
                 anchor.y > region.y1 -> anchor.y - region.y1
                 else -> 0f
             }
-            dy * 1000f + horizontalDistance(anchor.x, region)
+            dy * 1000f + region.distanceTo(anchor.x, anchor.y)
         }
     }
 
