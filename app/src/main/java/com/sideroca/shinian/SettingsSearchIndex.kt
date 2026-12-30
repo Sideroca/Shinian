@@ -23,6 +23,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry("配色主题 · 64 套", "主题", "配色 主题 64套 颜色 皮肤 palette theme", activityClass = ThemeActivity::class.java),
         SettingsSearchEntry("主题混搭 · 色槽 / 按钮图片", "主题", "主题混搭 色槽 按钮图片 控件 覆盖 颜色 皮肤", activityClass = ThemeMixActivity::class.java),
         SettingsSearchEntry("色槽覆盖", "主题", "色槽 颜色 覆盖 主题色 6 11 个语义色", activityClass = ThemeMixActivity::class.java),
+        SettingsSearchEntry("音频条配色", "主题", "音频条 语音条 音频 配色 底色 边框 播放钮 文字 进度 颜色 audio bar", activityClass = ThemeMixActivity::class.java),
         SettingsSearchEntry("工具按钮图片", "主题", "按钮图片 控件图片 底部工具 自定义按钮", activityClass = ThemeMixActivity::class.java),
         SettingsSearchEntry("文件夹按钮 · 形状 / 大小 / 颜色", "外观", "文件夹按钮 文件夹 形状 大小 颜色 folder shape", activityClass = ButtonStyleActivity::class.java),
         SettingsSearchEntry("自定义外观", "外观", "自定义外观 光标 音效 黑洞 卡片翻转 翻面 惯性 视频 声音 热区 行距 媒体上下距离", activityClass = CustomStyleActivity::class.java),

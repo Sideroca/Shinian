@@ -11,7 +11,9 @@ data class UiThemeSpec(
     /** 主题细项：正文字体 id（拾念为 serif/sans/wenkai/xingshu/xiaowei/smiley/mono） */
     val fontFamily: String = "",
     val noteFontSizeSp: Float? = null,
-    val bodyStrokePct: Int? = null
+    val bodyStrokePct: Int? = null,
+    /** 音频条配色（底色/边框/播放钮/文字/进度）；默认跟随主题强调色/文字色，旧数据零变化。 */
+    val audioBar: UiAudioBarSpec = UiAudioBarSpec()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         if (paletteId.isNotBlank()) put("paletteId", paletteId)
@@ -27,6 +29,8 @@ data class UiThemeSpec(
         if (effects.isNotEmpty()) put("effects", JSONObject().apply {
             for ((k, v) in effects) put(k, v)
         })
+        // 旧导出无音频条自定义时不写该字段，保持旧 JSON 形状。
+        if (!audioBar.isDefault) put("audioBar", audioBar.toJson())
     }
 
     companion object {
@@ -48,10 +52,11 @@ data class UiThemeSpec(
             val font = o.optString("fontFamily", "")
             val size = if (o.has("noteFontSizeSp") && !o.isNull("noteFontSizeSp")) o.optDouble("noteFontSizeSp", 15.0).toFloat() else null
             val stroke = if (o.has("bodyStrokePct") && !o.isNull("bodyStrokePct")) o.optInt("bodyStrokePct", 0) else null
+            val audioBar = UiAudioBarSpec.fromJson(o.optJSONObject("audioBar")) ?: UiAudioBarSpec.DEFAULT
             if (id.isBlank() && colors.isEmpty() && shapes.isEmpty() && effects.isEmpty() &&
-                font.isBlank() && size == null && stroke == null
+                font.isBlank() && size == null && stroke == null && audioBar.isDefault
             ) return null
-            return UiThemeSpec(id, colors, shapes, effects, font, size, stroke)
+            return UiThemeSpec(id, colors, shapes, effects, font, size, stroke, audioBar)
         }
     }
 }

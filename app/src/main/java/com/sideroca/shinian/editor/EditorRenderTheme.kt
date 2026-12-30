@@ -2,6 +2,7 @@ package com.sideroca.shinian.editor
 
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import com.sideroca.shinian.core.ui.AudioBarColors
 
 /** 编辑器渲染主题：只放外观参数，和文档/排版完全分开（后续接 64 主题与卡片外观）。 */
 data class EditorRenderTheme(
@@ -32,5 +33,7 @@ data class EditorRenderTheme(
     val shadowDxDp: Float = 0f,
     val shadowDyDp: Float = 2f,
     val shadowColor: Int = 0xFF000000.toInt(),
-    val shadowAlphaPct: Int = 40
+    val shadowAlphaPct: Int = 40,
+    /** 音频条配色；null=按 accent/paper/text 的旧默认（旧调用方零变化）。 */
+    val audioBarColors: AudioBarColors? = null
 )

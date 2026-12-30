@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import com.sideroca.shinian.core.layout.RegionGrowStyle
+import com.sideroca.shinian.core.ui.UiAudioBarSpec
 import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.GlyphCategory
 import com.sideroca.shinian.core.model.GlyphDefaults
@@ -745,6 +746,35 @@ object Settings {
     fun setShadowColor(c: Int) { sp.edit().putInt("shadow_color", c or 0xFF000000.toInt()).apply() }
     fun shadowAlpha(): Int = sp.getInt("shadow_alpha", 40).coerceIn(0, 100)
     fun setShadowAlpha(v: Int) { sp.edit().putInt("shadow_alpha", v.coerceIn(0, 100)).apply() }
+
+    // ===== 音频条配色（底色/边框/播放钮/文字/进度；独立于 11 色槽）=====
+    fun audioBarSpec(): UiAudioBarSpec {
+        val def = UiAudioBarSpec.DEFAULT
+        return UiAudioBarSpec(
+            bg = sp.getString("audio_bar_bg", def.bg) ?: def.bg,
+            border = sp.getString("audio_bar_border", def.border) ?: def.border,
+            play = sp.getString("audio_bar_play", def.play) ?: def.play,
+            text = sp.getString("audio_bar_text", def.text) ?: def.text,
+            progress = sp.getString("audio_bar_progress", def.progress) ?: def.progress
+        ).normalized()
+    }
+
+    fun setAudioBarSpec(spec: UiAudioBarSpec) {
+        val n = spec.normalized()
+        val def = UiAudioBarSpec.DEFAULT
+        val ed = sp.edit()
+        fun putOrRemove(key: String, value: String, default: String) {
+            if (value == default) ed.remove(key) else ed.putString(key, value)
+        }
+        putOrRemove("audio_bar_bg", n.bg, def.bg)
+        putOrRemove("audio_bar_border", n.border, def.border)
+        putOrRemove("audio_bar_play", n.play, def.play)
+        putOrRemove("audio_bar_text", n.text, def.text)
+        putOrRemove("audio_bar_progress", n.progress, def.progress)
+        ed.apply()
+    }
+
+    fun resetAudioBarSpec() = setAudioBarSpec(UiAudioBarSpec.DEFAULT)
 
     // 引用
     fun quoteBarWidthDp(): Float = sp.getFloat("quote_bar_width_dp", 4f).coerceIn(1f, 10f)
