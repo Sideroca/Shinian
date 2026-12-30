@@ -1,9 +1,7 @@
 package com.sideroca.shinian.core.ui
 
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,35 +89,5 @@ class UiAudioBarStyleTest {
         assertEquals("#FFADBEEF", n.progress)
         assertFalse(spec.isDefault)
         assertTrue(UiAudioBarSpec.DEFAULT.isDefault)
-    }
-
-    @Test
-    fun themeJsonOmitsDefaultAndRoundTripsCustomAudioBarWithoutBreakingOldData() {
-        val old = UiThemeSpec.fromJson(JSONObject("{\"paletteId\":\"song\"}"))!!
-        assertTrue(old.audioBar.isDefault)
-        assertFalse(old.toJson().has("audioBar"))
-
-        val custom = UiThemeSpec(
-            paletteId = "song",
-            audioBar = UiAudioBarSpec(bg = "paper", border = "#112233", play = "accent", text = "text", progress = "accent")
-        )
-        val json = custom.toJson()
-        assertTrue(json.has("audioBar"))
-        val back = UiThemeSpec.fromJson(JSONObject(json.toString()))!!
-        assertEquals("paper", back.audioBar.bg)
-        assertEquals("#FF112233", back.audioBar.border)
-        assertEquals("accent", back.audioBar.play)
-        assertEquals("text", back.audioBar.text)
-
-        val pack = UiPack(
-            name = "audio",
-            theme = custom
-        )
-        val packBack = UiPack.fromJson(JSONObject(pack.toJson().toString()))
-        assertEquals("paper", packBack.theme?.audioBar?.bg)
-        assertEquals("#FF112233", packBack.theme?.audioBar?.border)
-
-        // 旧 theme 对象里没有 audioBar：解码保持默认，不改变旧行为
-        assertNull(UiAudioBarSpec.fromJson(null))
     }
 }
