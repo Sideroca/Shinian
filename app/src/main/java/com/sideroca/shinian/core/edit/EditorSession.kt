@@ -1032,8 +1032,9 @@ class EditorSession(
             return true
         }
 
-        val stream = article.streams.firstOrNull { it.id == pos.streamId }
-            ?: article.streams.firstOrNull { bid in it.blockIds } ?: run {
+        // 以“块真正所属的流”为准；caret.streamId 可能是合并/撤销后残留的旧流 id（存在但已不含这个块）。
+        val stream = article.streams.firstOrNull { bid in it.blockIds }
+            ?: article.streams.firstOrNull { it.id == pos.streamId } ?: run {
                 undoStack.removeLastOrNull()
                 return false
             }
@@ -1104,7 +1105,12 @@ class EditorSession(
                 rowHint = -1
             )
         } else {
-            pos.copy(offsetInBlock = prefix.text.length, rowHint = -1, affinity = CaretAffinity.DOWNSTREAM)
+            pos.copy(
+                streamId = stream.id,
+                offsetInBlock = prefix.text.length,
+                rowHint = -1,
+                affinity = CaretAffinity.DOWNSTREAM
+            )
         }
         return true
     }
