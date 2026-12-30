@@ -3,6 +3,7 @@ package com.sideroca.shinian.core.edit
 import com.sideroca.shinian.core.layout.ArticleLayout
 import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
+import com.sideroca.shinian.core.layout.LayoutMode
 import com.sideroca.shinian.core.layout.LineBox
 import com.sideroca.shinian.core.media.MediaCaretDeletionRule
 import com.sideroca.shinian.core.media.MediaDeleteDirection
@@ -13,6 +14,7 @@ import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
 import com.sideroca.shinian.core.layout.TextMeasurer
 import com.sideroca.shinian.core.layout.TextRegions
+import com.sideroca.shinian.core.layout.XSpan
 import com.sideroca.shinian.core.layout.MediaRect
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
@@ -214,10 +216,17 @@ class EditorSession(
             if (st.pageIndex == pageIndex && st.home == null && !st.id.value.startsWith("__empty")) {
                 val res = page.stream(st.id)
                 val r = res?.region
-                if (r != null && r.x1 > r.x0 + 0.5f) {
-                    homeChanged = true
-                    val y1 = if (r.y1 > 1e7f) 1e7f else r.y1
-                    st.copy(home = com.sideroca.shinian.core.model.StreamHome(r.x0, r.x1, r.y0.coerceAtLeast(0f), y1))
+                if (r != null) {
+                    val span = if (config.layoutMode == LayoutMode.LEGACY_RECT) null
+                    else r.geometry.spansAt(r.y0.coerceAtLeast(0f)).firstOrNull()
+                        ?: r.geometry.spansAt(r.y0.coerceAtLeast(0f) + 0.5f).firstOrNull()
+                    val hx0 = span?.x0 ?: r.x0
+                    val hx1 = span?.x1 ?: r.x1
+                    if (hx1 > hx0 + 0.5f) {
+                        homeChanged = true
+                        val y1 = if (r.y1 > 1e7f) 1e7f else r.y1
+                        st.copy(home = com.sideroca.shinian.core.model.StreamHome(hx0, hx1, r.y0.coerceAtLeast(0f), y1))
+                    } else st
                 } else st
             } else st
         }
@@ -323,9 +332,35 @@ class EditorSession(
 
     /** 设置选区（anchor 为固定端，focus 为焦点端，可跨文字块/媒体/文字流）。 */
     fun setSelection(anchor: CaretPosition, focus: CaretPosition) {
-        selectionAnchor = if (SelectionMath.hasSelection(article, anchor, focus)) anchor else null
-        caret = focus
+        val a = normalizeCaretForEdit(anchor)
+        val f = normalizeCaretForEdit(focus)
+        selectionAnchor = if (a != null && f != null && SelectionMath.hasSelection(article, a, f)) a else null
+        caret = f ?: focus
         selectedMedia = null
+    }
+
+    /**
+     * 统一清理光标/选区端点：
+     * - 文字块存在时把 offset 夹/blocks 所属流/页号纠正（旧流被合并/删除后不残留）；
+     * - 虚拟光标流不存在时改指同页第一条流；
+     * - 块不存在返回 null（调用方据此不建立无效选区）。
+     */
+    private fun normalizeCaretForEdit(pos: CaretPosition?): CaretPosition? {
+        if (pos == null) return null
+        val bid = pos.blockId
+        if (bid == null) {
+            val target = article.streams.firstOrNull { it.id == pos.streamId }
+                ?: article.streams.firstOrNull { it.pageIndex == pos.pageIndex }
+            if (target != null && target.id != pos.streamId) return pos.copy(streamId = target.id)
+            return pos
+        }
+        val block = article.blocks[bid] as? TextBlock ?: return null
+        val stream = article.streams.firstOrNull { bid in it.blockIds }
+        return pos.copy(
+            pageIndex = stream?.pageIndex ?: pos.pageIndex,
+            streamId = stream?.id ?: pos.streamId,
+            offsetInBlock = pos.offsetInBlock.coerceIn(0, block.text.length)
+        )
     }
 
     /** 全选逻辑顺序中的全部文字（跨流可继续用格式动作）。 */
@@ -725,13 +760,18 @@ class EditorSession(
                 pushUndo()
                 alreadyPushed = true
             }
+            val topY = pos.virtualY?.coerceAtLeast(region.y0) ?: region.y0
+            val span = if (page.config.layoutMode == LayoutMode.LEGACY_RECT) null
+                else region.geometry.spansAt(topY).ifEmpty { region.geometry.spansAt(region.y0) }.firstOrNull()
+            val hx0 = span?.x0 ?: region.x0
+            val hx1 = span?.x1 ?: region.x1
             stream = TextStream(
                 id = pos.streamId,
                 pageIndex = pageIndex,
-                anchor = com.sideroca.shinian.core.model.StreamAnchor(region.x0 + 1f, region.y0 + 1f),
+                anchor = com.sideroca.shinian.core.model.StreamAnchor(hx0 + 1f, region.y0 + 1f),
                 blockIds = emptyList(),
                 home = com.sideroca.shinian.core.model.StreamHome(
-                    region.x0, region.x1, region.y0.coerceAtLeast(0f),
+                    hx0, hx1, region.y0.coerceAtLeast(0f),
                     if (region.y1 > 1e7f) 1e7f else region.y1
                 )
             )
@@ -830,11 +870,17 @@ class EditorSession(
         val region = page?.stream(pos.streamId)?.region
         val vy = pos.virtualY ?: region?.y0 ?: 0f
         if (page != null && region != null) {
+            val spansAtVy = if (page.config.layoutMode == LayoutMode.LEGACY_RECT) null
+                else region.geometry.spansAt(vy).ifEmpty { region.geometry.spansAt(region.y0) }
             val above = page.streams.asSequence().flatMap { it.lines.asSequence() }
                 .filter {
                     it.glyphs.isNotEmpty() &&
                         it.y + it.height <= vy + 0.5f &&
-                        it.x1 > region.x0 + 0.5f && it.x0 < region.x1 - 0.5f
+                        if (spansAtVy == null) {
+                            it.x1 > region.x0 + 0.5f && it.x0 < region.x1 - 0.5f
+                        } else {
+                            spansAtVy.any { sp -> it.x1 > sp.x0 + 0.5f && it.x0 < sp.x1 - 0.5f }
+                        }
                 }
                 .maxByOrNull { it.y + it.height }
             if (above != null) {
@@ -873,7 +919,12 @@ class EditorSession(
         // 空页面/纯空白虚拟行：只向上移动虚拟行，绝不删远处的文字
         if (region != null) {
             val minY = region.y0.coerceAtLeast(0f)
-            val lineH = (page?.baseLineHeight ?: lastLayoutConfig?.baseFontPx ?: 1f).coerceAtLeast(1f)
+            val lineH = if (page != null && page.config.layoutMode != LayoutMode.LEGACY_RECT) {
+                page.resolveCaret(pos)?.let { (it.bottom - it.top).coerceAtLeast(1f) }
+                    ?: page.baseLineHeight
+            } else {
+                (page?.baseLineHeight ?: lastLayoutConfig?.baseFontPx ?: 1f).coerceAtLeast(1f)
+            }
             if (vy > minY + 0.5f) {
                 caret = pos.copy(
                     blockId = null,
@@ -1036,6 +1087,7 @@ class EditorSession(
             rowHint = -1
         )
         selectedMedia = null
+        selectionAnchor = null
         return true
     }
 
@@ -1105,7 +1157,17 @@ class EditorSession(
         }
         val newOrder = article.logicalOrder.filter { it != nextId }
         article = article.copy(blocks = newBlocks, streams = newStreams, logicalOrder = newOrder)
-        caret = pos.copy(offsetInBlock = block.text.length, rowHint = -1)
+        caret = pos.copy(
+            streamId = stream.id,
+            blockId = bid,
+            offsetInBlock = block.text.length,
+            affinity = CaretAffinity.DOWNSTREAM,
+            rowHint = -1,
+            virtualY = null,
+            virtualRowIndex = -1
+        )
+        selectedMedia = null
+        selectionAnchor = null
         return true
     }
 
@@ -1462,6 +1524,16 @@ class EditorSession(
                     rowHint = -1
                 )
             }
+            val a = selectionAnchor
+            if (a?.blockId == block.id && a.offsetInBlock >= at) {
+                selectionAnchor = a.copy(
+                    pageIndex = newPage,
+                    streamId = newStreamId,
+                    blockId = sid,
+                    offsetInBlock = a.offsetInBlock - at,
+                    rowHint = -1
+                )
+            }
         } else if (at == 0) {
             // 整块移动到下一页
             val idxStream = newStreams.indexOfFirst { it.id == stream.id }
@@ -1484,6 +1556,10 @@ class EditorSession(
             if (c?.blockId == block.id) {
                 pageIndex = newPage
                 caret = c.copy(pageIndex = newPage, streamId = newStreamId, rowHint = -1)
+            }
+            val a = selectionAnchor
+            if (a?.blockId == block.id) {
+                selectionAnchor = a.copy(pageIndex = newPage, streamId = newStreamId, rowHint = -1)
             }
         } else {
             undoStack.removeLastOrNull()
@@ -1984,6 +2060,8 @@ class EditorSession(
             keepOldLength = keepOldLen,
             mergedLength = mergedLen
         )
+        caret = normalizeCaretForEdit(caret)
+        selectionAnchor = normalizeCaretForEdit(selectionAnchor)
         invalidateLayoutCache()
         rebalanceStreamsForMedia(lastLayoutConfig)
         if (selectedMedia == blockId) selectedMedia = null

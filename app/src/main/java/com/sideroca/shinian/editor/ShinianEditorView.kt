@@ -27,6 +27,7 @@ import com.sideroca.shinian.core.edit.SelectionMath
 import com.sideroca.shinian.core.edit.SmartSelection
 import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.PageHit
+import com.sideroca.shinian.core.layout.LayoutMode
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
 import com.sideroca.shinian.core.media.MediaInsertionRule
@@ -919,19 +920,41 @@ class ShinianEditorView @JvmOverloads constructor(
                 if (pl != null && np != null) {
                     val mediaRight = pl.x + pl.occupancyWidth
                     val mediaBottom = pl.y + pl.occupancyHeight
-                    val rightRegion = np.regions
-                        .filter { it.x0 >= mediaRight - 0.5f && it.y0 < mediaBottom - 0.5f && it.y1 > pl.y + 0.5f }
-                        .minByOrNull { it.x0 }
-                    if (rightRegion != null) {
-                        val tx = maxOf(rightRegion.x0, mediaRight) + 0.5f
-                        val lo = rightRegion.y0 + 0.5f
-                        val hi = (rightRegion.y1 - 0.5f).coerceAtLeast(lo)
-                        val ty = if (rightRegion.y1 > 1e6f) {
-                            (pl.y + baseFontPx * 0.5f).coerceAtLeast(lo)
-                        } else {
-                            (pl.y + 1f).coerceIn(lo, hi)
+                    if (np.config.layoutMode == LayoutMode.LEGACY_RECT) {
+                        val rightRegion = np.regions
+                            .filter { it.x0 >= mediaRight - 0.5f && it.y0 < mediaBottom - 0.5f && it.y1 > pl.y + 0.5f }
+                            .minByOrNull { it.x0 }
+                        if (rightRegion != null) {
+                            val tx = maxOf(rightRegion.x0, mediaRight) + 0.5f
+                            val lo = rightRegion.y0 + 0.5f
+                            val hi = (rightRegion.y1 - 0.5f).coerceAtLeast(lo)
+                            val ty = if (rightRegion.y1 > 1e6f) {
+                                (pl.y + baseFontPx * 0.5f).coerceAtLeast(lo)
+                            } else {
+                                (pl.y + 1f).coerceIn(lo, hi)
+                            }
+                            s.placeCaretAt(np, tx, ty)
                         }
-                        s.placeCaretAt(np, tx, ty)
+                    } else {
+                        // 新几何：按媒体高度带内真实可用 span 找右缘之后的落点。
+                        val probeY = (pl.y + minOf(pl.occupancyHeight * 0.5f, baseFontPx * 0.5f))
+                            .coerceAtLeast(pl.y + 0.5f)
+                        val candidate = np.regions.asSequence()
+                            .filter { it.y0 < mediaBottom - 0.5f && it.y1 > pl.y + 0.5f }
+                            .mapNotNull { r ->
+                                val spans = r.geometry.spansForBand(probeY, probeY + baseFontPx)
+                                val span = spans.filter { it.x0 >= mediaRight - 0.5f }.minByOrNull { it.x0 }
+                                if (span == null) null else r to span
+                            }
+                            .minByOrNull { it.second.x0 }
+                        if (candidate != null) {
+                            val (r, span) = candidate
+                            val tx = maxOf(span.x0, mediaRight) + 0.5f
+                            val lo = maxOf(r.y0, pl.y) + 0.5f
+                            val hi = (minOf(r.y1, mediaBottom).coerceAtLeast(lo + 1f) - 0.5f)
+                            val ty = probeY.coerceIn(lo, hi.coerceAtLeast(lo))
+                            s.placeCaretAt(np, tx, ty)
+                        }
                     }
                 }
             } catch (_: Throwable) {}

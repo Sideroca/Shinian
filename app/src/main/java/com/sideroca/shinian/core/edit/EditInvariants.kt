@@ -36,6 +36,18 @@ object EditInvariants {
             for (m in SelectionMath.mediaIds(article, selectionAnchor, caret)) {
                 if (!article.blocks.containsKey(m)) errors.add("选区媒体不存在：${m.value}")
             }
+            if (page != null) {
+                if (selectionAnchor != null && selectionAnchor.pageIndex == page.pageIndex &&
+                    selectionAnchor.blockId != null && page.resolveCaret(selectionAnchor) == null
+                ) {
+                    errors.add("选区起点无法解析：block=${selectionAnchor.blockId?.value} off=${selectionAnchor.offsetInBlock}")
+                }
+                if (caret != null && caret.pageIndex == page.pageIndex &&
+                    caret.blockId != null && page.resolveCaret(caret) == null
+                ) {
+                    errors.add("选区终点无法解析：block=${caret.blockId?.value} off=${caret.offsetInBlock}")
+                }
+            }
         }
         return errors
     }
@@ -103,7 +115,7 @@ object EditInvariants {
             if (abs(pl.rotationDeg) > 3600f) errors.add("媒体旋转角非法：${pm.blockId.value} ${pl.rotationDeg}")
         }
 
-        // 3) 光标必须能在当前页解析
+        // 3) 光标/选区端点必须能在当前页解析（跨页端点由各自页负责）
         if (caret != null && caret.pageIndex == page.pageIndex) {
             if (page.resolveCaret(caret) == null) {
                 errors.add("光标无法解析：block=${caret.blockId?.value} off=${caret.offsetInBlock} stream=${caret.streamId.value}")

@@ -3,8 +3,11 @@ package com.sideroca.shinian.core.media
 import com.sideroca.shinian.core.layout.CaretGeometry
 import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.GlyphBox
+import com.sideroca.shinian.core.layout.LayoutMode
 import com.sideroca.shinian.core.layout.LineBox
+import com.sideroca.shinian.core.layout.MediaOutlines
 import com.sideroca.shinian.core.layout.PageLayoutResult
+import com.sideroca.shinian.core.layout.XSpan
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.StreamId
 import kotlin.math.abs
@@ -36,6 +39,8 @@ data class MediaInsertionAnchor(
     val isBetweenGlyphs: Boolean,
     /** 可写区域/列右缘（region.x1 或 contentWidth）；求解器算右侧可用宽度以它为准，不能用短行文字右缘。 */
     val regionRight: Float = lineRight,
+    /** 新几何下本行实际选中的可用区间（旧矩形默认等于 [lineLeft,lineRight]）。 */
+    val lineSpan: XSpan? = null,
     /** 本列下方最近已有媒体的顶边 y；null = 无遮挡。 */
     val belowObstacleTop: Float? = null,
     val streamId: StreamId? = null,
@@ -71,17 +76,29 @@ object MediaInsertionAnchorResolver {
         } else {
             if (!geo.isVirtual) return null
             val region = page.stream(geo.streamId)?.region ?: return null
-            val x0 = region.x0.coerceIn(0f, cw)
-            val x1 = region.x1.coerceIn(x0, cw)
-            if (x1 <= x0 + EPS) return null
             val top = max(geo.top, region.y0.coerceAtLeast(0f))
             val h = (geo.bottom - geo.top).coerceAtLeast(page.baseLineHeight).coerceAtLeast(1f)
+            var x0 = region.x0.coerceIn(0f, cw)
+            var x1 = region.x1.coerceIn(x0, cw)
+            var lineSpan: XSpan? = null
+            if (page.config.layoutMode != LayoutMode.LEGACY_RECT) {
+                // 新几何：虚拟插入点按该 y 的真实可用 span（没有则找最近可用 y/span）。
+                val spans = region.geometry.spansAt(top).ifEmpty { region.geometry.spansAt(region.y0) }
+                val chosen = spans.filter { it.width > EPS }.maxByOrNull { it.width }
+                if (chosen != null) {
+                    x0 = chosen.x0.coerceIn(0f, cw)
+                    x1 = chosen.x1.coerceIn(x0, cw)
+                    lineSpan = XSpan(x0, x1)
+                }
+            }
+            if (x1 <= x0 + EPS) return null
             anchor = MediaInsertionAnchor(
                 lineLeft = x0, lineRight = x1, lineTop = top, lineHeight = h,
                 caretX = x0, isGhostLine = true,
                 hasTextBelow = hasTextBelow(page, x0, x1, top, h),
                 isBetweenGlyphs = false,
                 regionRight = x1,
+                lineSpan = lineSpan,
                 belowObstacleTop = nearestObstacleTop(page, x0, x1, top + h),
                 streamId = geo.streamId, rowIndex = geo.rowIndex,
                 blockId = null, offsetInBlock = 0
@@ -116,9 +133,18 @@ object MediaInsertionAnchorResolver {
         val cw = contentWidth.coerceAtLeast(1f)
         val x0 = line.x0.coerceIn(0f, cw)
         val x1 = line.x1.coerceIn(x0, cw)
+        val region = page.stream(line.streamId)?.region
         // 行文字右缘（x1）与可写区域右缘分开：短行文字末尾右侧仍有一大片可写空白。
-        val regionRight = page.stream(line.streamId)?.region?.x1
-            ?.coerceIn(x0, cw)?.let { maxOf(x1, it) } ?: maxOf(x1, cw)
+        // 新轮廓几何下，可写右缘取本行 y 带实际可用 span 的右缘（不是整列包络）。
+        val regionRight = if (page.config.layoutMode == LayoutMode.LEGACY_RECT) {
+            region?.x1?.coerceIn(x0, cw)?.let { maxOf(x1, it) } ?: maxOf(x1, cw)
+        } else {
+            val spans = region?.geometry?.spansForBand(line.y, line.bottom).orEmpty()
+            val containing = spans.firstOrNull { it.x0 <= x0 + 0.5f && it.x1 >= x1 - 0.5f }
+                ?: spans.maxByOrNull { s -> max(0f, minOf(s.x1, x1) - maxOf(s.x0, x0)) }
+            val edge = containing?.x1 ?: region?.x1 ?: cw
+            edge.coerceIn(x0, cw).let { maxOf(x1, it) }
+        }
         val ghost = line.glyphs.isEmpty()
         val cx = if (ghost) x0 else caretX.coerceIn(x0, regionRight)
         val h = line.height.coerceAtLeast(1f)
@@ -136,6 +162,7 @@ object MediaInsertionAnchorResolver {
             hasTextBelow = hasTextBelow(page, x0, regionRight, line.y, h),
             isBetweenGlyphs = between,
             regionRight = regionRight,
+            lineSpan = XSpan(x0, regionRight),
             belowObstacleTop = nearestObstacleTop(page, x0, regionRight, line.y + h),
             streamId = line.streamId, rowIndex = line.rowIndex,
             blockId = line.blockId, offsetInBlock = off
@@ -181,7 +208,19 @@ object MediaInsertionAnchorResolver {
         var best: Float? = null
         for (pm in page.media) {
             val pl = pm.placement
-            // 避让用占位框（不按显示框/显示形状）。
+            // 避让用占位框；新轮廓模式下若该媒体显式开启轮廓，按轮廓顶边近似（保守取轮廓 y 范围与 x 范围相交）。
+            if (page.config.layoutMode != LayoutMode.LEGACY_RECT &&
+                pl.layoutContour == com.sideroca.shinian.core.model.LayoutContourMode.OCCUPANCY_SHAPE
+            ) {
+                val outline = MediaOutlines.fromPlacement(pl, page.config.contentWidth)
+                if (outline != null) {
+                    if (outline.bounds.x1 <= x0 + EPS || outline.bounds.x0 >= x1 - EPS) continue
+                    val top = outline.bounds.y0
+                    if (top < fromY - EPS) continue
+                    if (best == null || top < best) best = top
+                    continue
+                }
+            }
             if (pl.x + pl.occupancyWidth <= x0 + EPS || pl.x >= x1 - EPS) continue
             if (pl.y < fromY - EPS) continue
             if (best == null || pl.y < best) best = pl.y
