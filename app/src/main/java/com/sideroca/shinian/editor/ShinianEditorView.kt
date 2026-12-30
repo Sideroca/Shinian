@@ -134,6 +134,8 @@ class ShinianEditorView @JvmOverloads constructor(
     private var regionHintImage: android.graphics.Bitmap? = null
 
     private var editorSession: EditorSession? = null
+    /** 测试/预览用：覆盖布局模式；null = 默认 LEGACY_RECT（旧行为）。 */
+    internal var layoutModeOverride: LayoutMode? = null
     private var page: PageLayoutResult? = null
     private var layoutWidth = -1
     private var layoutArticle: Article? = null
@@ -370,12 +372,16 @@ class ShinianEditorView @JvmOverloads constructor(
             mediaVerticalPad = lineSpacingExtraPx,
             punctuationHangEnabled = try { Settings.punctuationHangEnabled() } catch (_: Throwable) { true },
             defaultGlyphAdjust = try { Settings.defaultGlyphAdjust() } catch (_: Throwable) { null },
-            glyphDefaults = try { Settings.glyphDefaults() } catch (_: Throwable) { com.sideroca.shinian.core.model.GlyphDefaults.EMPTY }
+            glyphDefaults = try { Settings.glyphDefaults() } catch (_: Throwable) { com.sideroca.shinian.core.model.GlyphDefaults.EMPTY },
+            layoutMode = layoutModeOverride ?: LayoutMode.LEGACY_RECT
         )
     }
 
     private fun contentWidthPx(): Float =
         (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
+
+    /** 仅供 Robolectric/纯测试读取当前 View 实际排版结果（与绘制同一份）。 */
+    internal fun debugPageForTest(): PageLayoutResult? = buildPageIfNeeded()
 
     private fun buildPageIfNeeded(): PageLayoutResult? {
         val s = editorSession ?: return null
