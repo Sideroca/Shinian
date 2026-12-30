@@ -1058,7 +1058,9 @@ class EditorSession(
         if (suffix.text.isNotEmpty()) {
             val sid = nextBlockId("t")
             suffixId = sid
-            newBlocks[sid] = suffix
+            // clipSuffix 保留的是原 block.id；放进新 key 时必须把块自身的 id 也改成 sid，
+            // 否则 prefix/suffix 两个块都叫 t_0，排版行/光标按 blockId 会撞在一起。
+            newBlocks[sid] = suffix.copy(id = sid)
             order.add(ai + 1, media.id)
             order.add(ai + 2, sid)
             val rightStart = placement.x + placement.width + mediaGap
@@ -1307,7 +1309,7 @@ class EditorSession(
             val suffix = TextStyleOps.clipSuffix(block, at)
             newBlocks[block.id] = prefix
             val sid = nextBlockId("t")
-            newBlocks[sid] = suffix
+            newBlocks[sid] = suffix.copy(id = sid)
             val ns = TextStream(
                 id = newStreamId,
                 pageIndex = newPage,
