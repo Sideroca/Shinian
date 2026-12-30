@@ -118,6 +118,11 @@ object UiPackZip {
         try {
             for (id in overrides.keys()) {
                 val ov = overrides.optJSONObject(id) ?: continue
+                val safeId = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val clickPath = ov.optString("clickSound", "")
+                if (clickPath.isNotBlank()) {
+                    exportAsset(ctx, entries, clickPath, "audio/clicks/${safeId}_click", "ogg")?.let { ov.put("clickSound", it) }
+                }
                 val vis = ov.optJSONObject("visual") ?: continue
                 for (field in IMAGE_FIELDS) {
                     val path = vis.optString(field, "")
@@ -180,7 +185,10 @@ object UiPackZip {
                     if (!f.exists() || f.length() <= 0) continue
                     val ext = f.extension.ifBlank { "mp3" }
                     val safeKey = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                    val entryName = "audio/${safeKey}.$ext"
+                    val lower = key.lowercase()
+                    val isClick = lower == "click" || lower == "click_sound" || lower.startsWith("click.") ||
+                        lower == "tap" || lower == "cursor"
+                    val entryName = if (isClick) "audio/clicks/${safeKey}.$ext" else "audio/${safeKey}.$ext"
                     entries[entryName] = f
                     au.put(key, entryName)
                 }
@@ -267,16 +275,28 @@ object UiPackZip {
                     nm.startsWith("assets/") -> "page_"
                     else -> ""
                 }
-                val base = prefix + nm.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val rel = if (nm.startsWith("audio/")) {
+                    nm.removePrefix("audio/").replace('/', '_')
+                } else {
+                    nm.substringAfterLast('/')
+                }
+                val base = prefix + rel.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 if (base.isBlank()) continue
                 val out = File(outDir, base)
                 out.writeBytes(bytes)
                 copied[nm] = out.absolutePath
                 copied[base] = out.absolutePath
+                val fileName = nm.substringAfterLast('/')
+                if (!copied.containsKey(fileName)) copied[fileName] = out.absolutePath
             }
             val overrides = root.optJSONObject("overrides") ?: JSONObject()
             for (id in overrides.keys()) {
-                val vis = overrides.optJSONObject(id)?.optJSONObject("visual") ?: continue
+                val ov = overrides.optJSONObject(id) ?: continue
+                val clickPath = ov.optString("clickSound", "")
+                if (clickPath.isNotBlank()) {
+                    resolveCopied(copied, clickPath)?.let { ov.put("clickSound", it) }
+                }
+                val vis = ov.optJSONObject("visual") ?: continue
                 for (field in IMAGE_FIELDS) {
                     val p = vis.optString(field, "")
                     if (p.isBlank()) continue

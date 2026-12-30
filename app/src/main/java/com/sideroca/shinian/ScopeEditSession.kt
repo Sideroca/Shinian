@@ -527,8 +527,14 @@ class ScopeEditSession(
             onChange(v)
         })
         val w = dp(220f)
+        val popContent = com.sideroca.shinian.ui.ClickSoundFrameLayout(act).apply {
+            addView(wrap, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
         val pop = android.widget.PopupWindow(
-            wrap, w, LinearLayout.LayoutParams.WRAP_CONTENT, true
+            popContent, w, LinearLayout.LayoutParams.WRAP_CONTENT, true
         ).apply {
             isOutsideTouchable = true
             isClippingEnabled = false
@@ -555,8 +561,14 @@ class ScopeEditSession(
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
         }
         val w = dp(288f)
+        val popContent = com.sideroca.shinian.ui.ClickSoundFrameLayout(act).apply {
+            addView(scroll, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
         val pop = android.widget.PopupWindow(
-            scroll, w, LinearLayout.LayoutParams.WRAP_CONTENT, true
+            popContent, w, LinearLayout.LayoutParams.WRAP_CONTENT, true
         ).apply {
             isOutsideTouchable = true
             isClippingEnabled = false

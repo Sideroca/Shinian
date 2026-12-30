@@ -74,7 +74,7 @@ object UiPageSpecDialog {
             dlg.window?.setLayout(w, h)
             dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
         } catch (_: Throwable) {}
-        try { UiDialogControls.attach(activity, dlg) } catch (_: Throwable) {}
+        try { UiDialogControls.attach(activity, dlg, page = pageId) } catch (_: Throwable) {}
         return dlg
     }
 

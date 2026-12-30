@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.Shinian" parent="Theme.AppCompat.Light.NoActionBar">
+        <!-- 点击音统一由 UiClickSound 全局系统播放，关闭 View 自带的系统 click 音避免一次点击响两声 -->
+        <item name="android:soundEffectsEnabled">false</item>
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
         <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
         <item name="android:windowBackground">@color/bg</item>
@@ -32,6 +34,7 @@
     </style>
 
     <style name="ThemeOverlay.Shinian.DialogAlert" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:soundEffectsEnabled">false</item>
         <item name="android:backgroundDimAmount">0.15</item>
     </style>
 

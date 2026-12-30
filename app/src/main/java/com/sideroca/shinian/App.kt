@@ -24,14 +24,19 @@ class App : Application() {
         appContext = applicationContext
         Settings.init(this)
         AiApiServer.start(this)
+        // 全局点击音播放器：建池并预加载内置默认短音（无自定义音时也保证有点击声）
+        try { com.sideroca.shinian.ui.UiClickSound.warmUp(this) } catch (_: Throwable) {}
         // 自定义模式（狙击镜）的跨页面入口球 + 自动还原 + 返回键拦截
         UiEditHost.install(this)
         // 氛围音乐全局前后台：App 切到别的软件暂停并保留进度，回来继续播放
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) { AmbientAudioController.onActivityStarted() }
             override fun onActivityStopped(activity: Activity) { AmbientAudioController.onActivityStopped() }
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                try { com.sideroca.shinian.ui.ClickSoundRuntime.installActivity(activity) } catch (_: Throwable) {}
+            }
             override fun onActivityResumed(activity: Activity) {
+                try { com.sideroca.shinian.ui.ClickSoundRuntime.installActivity(activity) } catch (_: Throwable) {}
                 try { SettingsSearchUi.highlightFromIntent(activity) } catch (_: Throwable) {}
             }
             override fun onActivityPaused(activity: Activity) {}

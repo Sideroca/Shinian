@@ -11,7 +11,13 @@ import com.sideroca.shinian.core.ui.UiActionRegistry
  * 弹窗内部控件统一归到 dialog 页，可通过 UiPack.overrides 统一改样式/拆掉/命中区。
  */
 object UiDialogControls {
-    fun attach(activity: Activity, dialog: Dialog, actions: UiActionRegistry = UiActionRegistry()) {
+    fun attach(
+        activity: Activity,
+        dialog: Dialog,
+        actions: UiActionRegistry = UiActionRegistry(),
+        page: String = UiControlRuntime.DIALOG_PAGE
+    ) {
+        try { ClickSoundRuntime.installDialog(activity, dialog, page) } catch (_: Throwable) {}
         try {
             val root = dialog.window?.decorView as? ViewGroup ?: return
             attachRoot(activity, root, actions)

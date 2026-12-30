@@ -52,16 +52,26 @@ object UiThemePackBridge {
             } catch (_: Throwable) {}
         }
         val audio = LinkedHashMap(pack.audio)
-        if (audio.isEmpty()) {
-            try {
+        try {
+            if (audio.isEmpty()) {
                 val burn = BurnSound.customFile(ctx)
                 if (burn != null && burn.exists() && burn.length() > 0) audio["delete"] = burn.absolutePath
                 val amb = AmbientAudioStore.loadKey(ctx, AmbientAudioStore.homeKey(Settings.currentPage()))
                 if (amb.path.isNotBlank() && File(amb.path).exists()) audio["ambient"] = amb.path
+            }
+            if (!audio.containsKey("click")) {
                 val click = UiClickSound.currentFile(ctx)
                 if (click != null && click.exists()) audio["click"] = click.absolutePath
-            } catch (_: Throwable) {}
-        }
+            }
+            if (!audio.containsKey("click.tap")) {
+                val tap = Settings.blankClickSoundPath().takeIf { it.isNotBlank() }
+                if (tap != null && File(tap).exists()) audio["click.tap"] = tap
+            }
+            if (!audio.containsKey("click.cursor")) {
+                val cur = Settings.cursorClickSoundPath().takeIf { it.isNotBlank() }
+                if (cur != null && File(cur).exists()) audio["click.cursor"] = cur
+            }
+        } catch (_: Throwable) {}
         return pack.copy(
             theme = theme,
             baseThemeId = theme.paletteId.ifBlank { pack.baseThemeId },

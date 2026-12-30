@@ -101,6 +101,28 @@ class CustomStyleActivity : AppCompatActivity() {
     }
 
     private var selectionHandleRefresh: (() -> Unit)? = null
+    private var clickSoundRefresh: (() -> Unit)? = null
+    private var clickSoundTarget: String? = null
+
+    private val pickClickSound = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        val slot = clickSoundTarget
+        clickSoundTarget = null
+        if (uri == null || slot == null) return@registerForActivityResult
+        val out = com.sideroca.shinian.ui.UiClickSound.importFile(this, slot, uri)
+        if (out != null) {
+            when (slot) {
+                "global" -> Settings.setClickSoundPath(out.absolutePath)
+                "tap" -> Settings.setBlankClickSoundPath(out.absolutePath)
+                "cursor" -> Settings.setCursorClickSoundPath(out.absolutePath)
+            }
+            com.sideroca.shinian.ui.UiClickSound.reset()
+            com.sideroca.shinian.ui.UiClickSound.warmUp(this)
+            clickSoundRefresh?.invoke()
+            Toast.makeText(this, "已应用点击音效", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "音频读取失败（支持 mp3 / ogg / wav / m4a）", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private val pickSelectionHandle = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -181,6 +203,7 @@ class CustomStyleActivity : AppCompatActivity() {
         buildFlowPanelBottomSection(findViewById(R.id.csBody))
         buildLineSpacingSection(findViewById(R.id.csBody))
         buildSelectionHandleSection(findViewById(R.id.csBody))
+        buildClickSoundSection(findViewById(R.id.csBody))
 
         // 第三节：黑洞配色
         buildBlackHoleSection(findViewById(R.id.csBody))
@@ -192,6 +215,7 @@ class CustomStyleActivity : AppCompatActivity() {
                 query.contains("燃烧") || query.contains("删除") || query.contains("文本删除") -> "文本删除特效"
                 query.contains("光标") -> "编辑器光标"
                 query.contains("手柄") -> "选区手柄"
+                query.contains("点击音") || query.contains("点击声") || query.contains("音效") -> "点击音效"
                 else -> ""
             }
             if (target.isNotEmpty()) {
@@ -504,6 +528,149 @@ class CustomStyleActivity : AppCompatActivity() {
             Settings.burnSound() == "custom" -> "当前：自定义文件缺失，已回退内置"
             else -> "当前：内置 · 篝火噼啪"
         }
+    }
+
+    // ───────────────────────── 点击音效 ─────────────────────────
+
+    private fun clickSoundName(path: String): String =
+        if (path.isBlank()) "默认短音" else java.io.File(path).name
+
+    private fun buildClickSoundSection(body: LinearLayout) {
+        body.addView(sectionLabel("点击音效"))
+        val cInk = Themes.color(this, R.attr.cInk)
+        val cSub = Themes.color(this, R.attr.cSub)
+        val cAccent = Themes.color(this, R.attr.cAccent)
+        val state = TextView(this).apply {
+            textSize = 12.5f
+            setTextColor(cInk)
+            setPadding(0, dp(4f), 0, dp(2f))
+        }
+        fun refreshClickSoundState() {
+            val on = Settings.clickSoundEnabled()
+            state.text = if (!on) "当前：点击音已关闭" else
+                "全局：${clickSoundName(Settings.clickSoundPath())} · 空白：${clickSoundName(Settings.blankClickSoundPath())} · 光标：${clickSoundName(Settings.cursorClickSoundPath())}"
+            state.setTextColor(if (on) cSub else cAccent)
+        }
+        val master = android.widget.Switch(this).apply {
+            text = "点击屏幕/按钮时播放音效（总开关）"
+            textSize = 14f
+            setTextColor(cInk)
+            isChecked = Settings.clickSoundEnabled()
+            setOnCheckedChangeListener { _, checked ->
+                Settings.setClickSoundEnabled(checked)
+                refreshClickSoundState()
+            }
+        }
+        body.addView(master)
+
+        fun btn(label: String, run: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setTextColor(cInk)
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
+            isClickable = true
+            setOnClickListener { run() }
+        }
+
+        val row1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8f), 0, 0)
+        }
+        row1.addView(btn("选择全局点击音…") {
+            clickSoundTarget = "global"
+            pickClickSound.launch("audio/*")
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row1.addView(btn("试听") {
+            com.sideroca.shinian.ui.UiClickSound.play(this@CustomStyleActivity, Settings.clickSoundPath())
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        row1.addView(btn("恢复默认") {
+            Settings.setClickSoundPath("")
+            com.sideroca.shinian.ui.UiClickSound.reset()
+            com.sideroca.shinian.ui.UiClickSound.warmUp(this@CustomStyleActivity)
+            refreshClickSoundState()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        body.addView(row1)
+
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6f), 0, 0)
+        }
+        row2.addView(btn("选择空白点击音…") {
+            clickSoundTarget = "tap"
+            pickClickSound.launch("audio/*")
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row2.addView(btn("试听") {
+            com.sideroca.shinian.ui.UiClickSound.play(
+                this@CustomStyleActivity,
+                Settings.blankClickSoundPath().ifBlank { Settings.clickSoundPath() }
+            )
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        row2.addView(btn("跟随全局") {
+            Settings.setBlankClickSoundPath("")
+            com.sideroca.shinian.ui.UiClickSound.reset()
+            com.sideroca.shinian.ui.UiClickSound.warmUp(this@CustomStyleActivity)
+            refreshClickSoundState()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        body.addView(row2)
+
+        val row3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6f), 0, 0)
+        }
+        row3.addView(btn("选择光标点击音…") {
+            clickSoundTarget = "cursor"
+            pickClickSound.launch("audio/*")
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row3.addView(btn("试听") {
+            com.sideroca.shinian.ui.UiClickSound.play(
+                this@CustomStyleActivity,
+                Settings.cursorClickSoundPath().ifBlank {
+                    Settings.blankClickSoundPath().ifBlank { Settings.clickSoundPath() }
+                }
+            )
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        row3.addView(btn("跟随空白") {
+            Settings.setCursorClickSoundPath("")
+            com.sideroca.shinian.ui.UiClickSound.reset()
+            com.sideroca.shinian.ui.UiClickSound.warmUp(this@CustomStyleActivity)
+            refreshClickSoundState()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        body.addView(row3)
+
+        val volLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(cInk)
+            setPadding(0, dp(8f), 0, 0)
+        }
+        val volBar = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = Settings.clickSoundVolumePct()
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        volBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                Settings.setClickSoundVolumePct(progress)
+                volLabel.text = "点击音音量 · $progress%"
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+        })
+        volLabel.text = "点击音音量 · ${Settings.clickSoundVolumePct()}%"
+        body.addView(volLabel)
+        body.addView(volBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        body.addView(state)
+        clickSoundRefresh = { refreshClickSoundState() }
+        refreshClickSoundState()
+        body.addView(hint(
+            "默认使用内置短音（首次加载前用系统点击音兜底）；可分别给全局按钮、空白区域、编辑器光标指定自定义音效。\n" +
+                "只对真正点击生效：滚动、拖动、滑条拖动、双指、长按不会连续误响；一次点击只响一次。\n" +
+                "单个按钮的专属音效：自定义主题 → 逐控件编辑 → 选中控件 → 「按钮点击音」。"
+        ))
     }
 
     // ───────────────────────── 黑洞配色 ─────────────────────────

@@ -14,4 +14,6 @@
     <!-- UI 自由化：控件稳定 ID 与初始状态缓存 -->
     <item name="ui_control_id" type="id" />
     <item name="ui_control_base" type="id" />
+    <item name="ui_action_id" type="id" />
+    <item name="ui_page_id" type="id" />
 </resources>

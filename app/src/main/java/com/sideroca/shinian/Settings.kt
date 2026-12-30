@@ -941,6 +941,37 @@ object Settings {
         sp.edit().putString("burn_sound", v).apply()
     }
 
+    // ===== 点击音效（全局/空白/编辑器光标；空路径=内置短音/系统点击音）=====
+    fun clickSoundEnabled(): Boolean = sp.getBoolean("click_sound_enabled", true)
+
+    fun setClickSoundEnabled(v: Boolean) {
+        sp.edit().putBoolean("click_sound_enabled", v).apply()
+    }
+
+    fun clickSoundPath(): String = sp.getString("click_sound_path", "") ?: ""
+
+    fun setClickSoundPath(v: String) {
+        sp.edit().putString("click_sound_path", v).apply()
+    }
+
+    fun blankClickSoundPath(): String = sp.getString("blank_click_sound_path", "") ?: ""
+
+    fun setBlankClickSoundPath(v: String) {
+        sp.edit().putString("blank_click_sound_path", v).apply()
+    }
+
+    fun cursorClickSoundPath(): String = sp.getString("cursor_click_sound_path", "") ?: ""
+
+    fun setCursorClickSoundPath(v: String) {
+        sp.edit().putString("cursor_click_sound_path", v).apply()
+    }
+
+    fun clickSoundVolumePct(): Int = sp.getInt("click_sound_volume_pct", 70).coerceIn(0, 100)
+
+    fun setClickSoundVolumePct(v: Int) {
+        sp.edit().putInt("click_sound_volume_pct", v.coerceIn(0, 100)).apply()
+    }
+
     // ===== 删除燃烧特效（视频/图片/折叠/文字） =====
     /** 燃烧特效预设：classic=经典 / cold=冷焰 / crimson=赤焰 / custom=导入贴图。 */
     fun burnEffectStyle(): String = sp.getString("burn_effect_style", "classic") ?: "classic"

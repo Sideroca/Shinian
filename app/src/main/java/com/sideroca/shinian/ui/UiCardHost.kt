@@ -44,7 +44,7 @@ object UiCardHost {
         } catch (_: Throwable) {
             defaultSpec
         }
-        val root = FrameLayout(activity)
+        val root = ClickSoundFrameLayout(activity).apply { clickSoundPageHint = pageId }
         val wrap = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = ContextCompat.getDrawable(activity, R.drawable.bg_card)
