@@ -60,6 +60,7 @@ import com.sideroca.shinian.Repo
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
 import com.sideroca.shinian.VideoNormalizer
+import com.sideroca.shinian.WallDrawable
 import com.sideroca.shinian.core.data.ArticleCodec
 import com.sideroca.shinian.core.data.ArticlePlainText
 import com.sideroca.shinian.core.data.LegacyRichTextMigration
@@ -76,6 +77,11 @@ import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.MediaPolygonGeometry
 import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.InlineObject
+import com.sideroca.shinian.core.paper.PaperAutoContext
+import com.sideroca.shinian.core.paper.PaperLumaImage
+import com.sideroca.shinian.core.paper.PaperReadability
+import com.sideroca.shinian.paper.AutoPaperSampler
+import com.sideroca.shinian.paper.AutoPaperSource
 import com.sideroca.shinian.editor.ai.AiChatDialog
 import com.sideroca.shinian.editor.audio.AmbientAudioController
 import com.sideroca.shinian.editor.audio.AmbientConfig
@@ -153,6 +159,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var legacyBackedUp = false
     private var mediaCache: EditorMediaCache? = null
     private var formulaCache: EditorFormulaCache? = null
+    // 自动可读性纸底：壁纸/背景图亮度只在来源变化时采样一次并缓存（不每帧重算）
+    private var autoPaperToken = 0
+    private var autoPaperWallpaperSource: AutoPaperSource? = null
+    private var autoPaperSurfaceSource: AutoPaperSource? = null
+    private var autoPaperLuma: PaperLumaImage? = null
+    private var autoPaperLumaKey: String = ""
     private val audioTickHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var audioTickRunnable: Runnable? = null
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -1162,16 +1174,29 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val vis = reg.overrides["note.surface.paper"]?.visual
         if (vis == null) {
             editor.applyPaperSurface(null, null)
+            autoPaperSurfaceSource = null
+            refreshAutoPaper()
             return
         }
         var bmp: android.graphics.Bitmap? = null
+        var sourceFile: File? = null
         if (vis.normalImage.isNotBlank()) {
             try {
                 val f = File(vis.normalImage).let { if (it.isAbsolute) it else File(filesDir, vis.normalImage) }
+                sourceFile = f
                 if (f.exists() && f.length() > 0) bmp = BitmapFactory.decodeFile(f.absolutePath)
             } catch (_: Throwable) {}
         }
         editor.applyPaperSurface(bmp, vis.fillColor)
+        autoPaperSurfaceSource = when {
+            bmp != null -> AutoPaperSource.BitmapRef(
+                "ui_paper|${sourceFile?.absolutePath.orEmpty()}|${sourceFile?.length() ?: 0}|${sourceFile?.lastModified() ?: 0}|${bmp.width}x${bmp.height}",
+                bmp
+            )
+            vis.fillColor != null -> AutoPaperSource.SolidColor(vis.fillColor)
+            else -> null
+        }
+        refreshAutoPaper()
     }
 
     private fun applyNoteGifMatrix() {
@@ -1206,6 +1231,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         bgImage.setImageDrawable(null)
         bgImage.scaleType = ImageView.ScaleType.CENTER_CROP
         bgImage.imageMatrix = null
+        autoPaperWallpaperSource = null
 
         fun showScrim() {
             val pct = try { Settings.noteScrim(noteId).coerceIn(0, 100) } catch (_: Throwable) { 0 }
@@ -1220,6 +1246,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 scrim.visibility = View.GONE
                 editor.drawPaperBackground = true
                 editor.paperColor = themeBg
+                refreshAutoPaper()
                 return
             }
             bgVideoPath = f.absolutePath
@@ -1230,6 +1257,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             if (tv != null && tv.isAvailable) prepareBgVideo()
             showScrim()
             editor.drawPaperBackground = false
+            autoPaperWallpaperSource = AutoPaperSource.ImageFile(f, "video")
+            refreshAutoPaper()
             return
         }
         if (kind == "gif") {
@@ -1249,6 +1278,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 bgImage.post { applyNoteGifMatrix() }
                 showScrim()
                 editor.drawPaperBackground = false
+                autoPaperWallpaperSource = AutoPaperSource.ImageFile(f, "gif")
+                refreshAutoPaper()
                 return
             }
         }
@@ -1265,12 +1296,85 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             scrim.visibility = View.GONE
             editor.drawPaperBackground = true
             editor.paperColor = themeBg
+            refreshAutoPaper()
             return
         }
-        bgImage.setImageDrawable(drawable)
+        val d = drawable
+        bgImage.setImageDrawable(d)
         bgImage.visibility = View.VISIBLE
         showScrim()
         editor.drawPaperBackground = false
+        autoPaperWallpaperSource = when {
+            d is WallDrawable -> {
+                val custom = File(filesDir, "wallnote_${noteId}.jpg")
+                val key = "wall_bmp|$wall|$noteId|${custom.length()}|${custom.lastModified()}|${Settings.paperColor("note")}"
+                AutoPaperSource.BitmapRef(key, d.bmp)
+            }
+            d is android.graphics.drawable.BitmapDrawable -> {
+                val bmp = d.bitmap
+                if (bmp != null) AutoPaperSource.BitmapRef("wall_bmp|$wall|$noteId|${bmp.width}x${bmp.height}", bmp) else null
+            }
+            else -> AutoPaperSource.DrawableRef("wall_drawable|$wall|$noteId|${Settings.paperColor("note")}", d)
+        }
+        refreshAutoPaper()
+    }
+
+    /**
+     * 自动可读性纸底刷新：壁纸/背景图来源、主题变化或设置改动时调用。
+     * 亮度图只在来源 key 变化时后台采样一次并缓存；其它变化只重算 profile/直接清空。
+     */
+    private fun refreshAutoPaper() {
+        if (!::editor.isInitialized) return
+        val enabled = try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false }
+        val source = autoPaperWallpaperSource ?: autoPaperSurfaceSource
+        if (!enabled || source == null) {
+            autoPaperToken++
+            editor.applyAutoPaper(null)
+            return
+        }
+        val token = ++autoPaperToken
+        val basePaper = try { Settings.paperColor("note") } catch (_: Throwable) { themeBg }
+        val customColor = try { Settings.paperVeilColor() } catch (_: Throwable) { 0 }
+        val height = try { Settings.paperVeilHeight() } catch (_: Throwable) { 35 }
+        val strength = try { Settings.notePaperAutoStrength(noteId) } catch (_: Throwable) { 70 }
+        val threshold = try { Settings.paperVeilThresholdX10() / 10f } catch (_: Throwable) { 4.5f }
+        val scrimPct = try { Settings.noteScrim(noteId) } catch (_: Throwable) { 0 }
+        val scrimColor = themeBg
+        val textColor = editor.textColor
+        val cached = autoPaperLuma
+        if (cached != null && autoPaperLumaKey == source.key) {
+            val profile = PaperReadability.analyze(
+                wallpaper = cached, basePaperColor = basePaper, textColor = textColor,
+                customVeilColor = customColor, veilHeightPct = height, strengthPct = strength,
+                threshold = threshold, scrimPct = scrimPct, scrimColor = scrimColor, userEnabled = true
+            )
+            editor.applyAutoPaper(if (profile.enabled) PaperAutoContext(cached, profile, scrimPct, scrimColor) else null)
+            return
+        }
+        editor.applyAutoPaper(null)
+        val sourceKey = source.key
+        Thread {
+            val luma = AutoPaperSampler.sample(source, maxSide = 64)
+            val profile = if (luma != null) {
+                PaperReadability.analyze(
+                    wallpaper = luma, basePaperColor = basePaper, textColor = textColor,
+                    customVeilColor = customColor, veilHeightPct = height, strengthPct = strength,
+                    threshold = threshold, scrimPct = scrimPct, scrimColor = scrimColor, userEnabled = true
+                )
+            } else null
+            runOnUiThread {
+                if (token != autoPaperToken || isFinishing || isDestroyed || !::editor.isInitialized) return@runOnUiThread
+                if (luma != null && profile != null) {
+                    autoPaperLuma = luma
+                    autoPaperLumaKey = sourceKey
+                    editor.applyAutoPaper(if (profile.enabled) PaperAutoContext(luma, profile, scrimPct, scrimColor) else null)
+                } else {
+                    autoPaperLuma = null
+                    autoPaperLumaKey = ""
+                    editor.applyAutoPaper(null)
+                }
+            }
+        }.start()
     }
 
     private fun prepareBgVideo() {
@@ -1491,6 +1595,30 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             box.addView(navRow("▣", "背景动态图取景", noteBgGifCropSummaryText(), false) { launchNoteBgGifCrop() },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         }
+
+        box.addView(smallSection("自动可读性纸底"))
+        val autoPaperOn = try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false }
+        val autoPaperCheck = CheckBox(this).apply {
+            text = "按壁纸对比度自动垫纸底"
+            textSize = 13f
+            setTextColor(themeInk)
+            isChecked = autoPaperOn
+            setPadding(0, dp(4f), 0, dp(2f))
+        }
+        autoPaperCheck.setOnCheckedChangeListener { _, checked ->
+            try { Settings.setNotePaperBackdrop(noteId, checked) } catch (_: Throwable) {}
+            refreshAutoPaper()
+        }
+        box.addView(autoPaperCheck)
+        box.addView(EditorUiKit.hint(this, "默认关闭；只给对比度不足的段落垫主题纸色/自定义纸底色，手动纸底优先；不改排版、不挡字。"))
+        box.addView(EditorUiKit.sliderRow(
+            this, "自动纸底强度", 0, 100,
+            try { Settings.notePaperAutoStrength(noteId) } catch (_: Throwable) { 70 },
+            { "$it%" }
+        ) { v ->
+            try { Settings.setNotePaperAutoStrength(noteId, v) } catch (_: Throwable) {}
+            refreshAutoPaper()
+        })
 
         box.addView(smallSection("首页封面"))
         val coverW = Settings.noteCoverWall(noteId)

@@ -2,6 +2,7 @@ package com.sideroca.shinian.editor
 
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import com.sideroca.shinian.core.paper.PaperAutoRenderSpec
 
 /** 编辑器渲染主题：只放外观参数，和文档/排版完全分开（后续接 64 主题与卡片外观）。 */
 data class EditorRenderTheme(
@@ -32,5 +33,7 @@ data class EditorRenderTheme(
     val shadowDxDp: Float = 0f,
     val shadowDyDp: Float = 2f,
     val shadowColor: Int = 0xFF000000.toInt(),
-    val shadowAlphaPct: Int = 40
+    val shadowAlphaPct: Int = 40,
+    /** 自动可读性纸底缓存（null=关闭/无壁纸/未加载；壁纸或主题变化才更新，不每帧重采样）。 */
+    val autoPaper: PaperAutoRenderSpec? = null
 )

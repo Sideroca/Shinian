@@ -30,6 +30,8 @@ import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextStyle
+import com.sideroca.shinian.core.paper.PaperAutoRenderSpec
+import com.sideroca.shinian.core.paper.PaperReadability
 import kotlin.math.max
 
 /**
@@ -227,6 +229,11 @@ class EditorPageRenderer {
         page: PageLayoutResult,
         theme: EditorRenderTheme
     ) {
+        // 自动可读性纸底（可选、缓存；旧笔记默认关）：只画文字下方的羽化底，不改排版。
+        val auto = theme.autoPaper
+        if (auto != null && auto.profile.enabled) {
+            drawAutoPaperBackdrops(canvas, article, page, theme, auto)
+        }
         data class Run(
             val color: Int, val pct: Int,
             var left: Float, var top: Float, var right: Float, var bottom: Float
@@ -273,6 +280,107 @@ class EditorPageRenderer {
                 }
             }
             for (r in active.values) flush(r)
+        }
+    }
+
+    /**
+     * 自动可读性纸底：按自然段（同块连续视觉行）合成一块羽化纸底，
+     * 用缓存的下采样壁纸亮度图按页内位置采样对比度决定透明度。
+     * - 手动纸底优先：段内任一字符有 paperColor 或 paperAutoExclude → 整段跳过自动纸底；
+     * - 仅使用缓存 luma/profile，不每帧解码/分析壁纸；不改排版/不挡字。
+     */
+    private fun drawAutoPaperBackdrops(
+        canvas: Canvas,
+        article: Article,
+        page: PageLayoutResult,
+        theme: EditorRenderTheme,
+        auto: PaperAutoRenderSpec
+    ) {
+        val profile = auto.profile
+        if (!profile.enabled || profile.strength <= 0f) return
+        val d = theme.density
+        for (stream in page.streams) {
+            val lines = stream.lines
+            var i = 0
+            while (i < lines.size) {
+                val startLine = lines[i]
+                val block = article.blocks[startLine.blockId] as? TextBlock
+                if (block == null) {
+                    i++
+                    continue
+                }
+                var j = i
+                while (j + 1 < lines.size) {
+                    val cur = lines[j]
+                    val next = lines[j + 1]
+                    if (next.blockId != startLine.blockId) break
+                    // 段落内软换行的下一行 startOffset == 上一行 endOffset；跨过换行符则 > endOffset。
+                    if (next.startOffset > cur.endOffset) break
+                    j++
+                }
+                var left = Float.MAX_VALUE
+                var right = -Float.MAX_VALUE
+                var top = Float.MAX_VALUE
+                var bottom = -Float.MAX_VALUE
+                var hasText = false
+                var skip = false
+                val colors = LinkedHashSet<Int>()
+                for (k in i..j) {
+                    val line = lines[k]
+                    for (g in line.glyphs) {
+                        if (g.inlineObjectId != null) continue
+                        val st = TextStyleOps.styleAt(block, g.from)
+                        if (st.paperColor != null || st.paperAutoExclude) {
+                            skip = true
+                            break
+                        }
+                        val from = g.from.coerceIn(0, block.text.length)
+                        val to = g.to.coerceIn(from, block.text.length)
+                        if (from >= to) continue
+                        var onlySpace = true
+                        for (idx in from until to) {
+                            if (!block.text[idx].isWhitespace()) {
+                                onlySpace = false
+                                break
+                            }
+                        }
+                        if (onlySpace) continue
+                        if (g.x < left) left = g.x
+                        if (g.x + g.width > right) right = g.x + g.width
+                        if (line.y < top) top = line.y
+                        if (line.bottom > bottom) bottom = line.bottom
+                        hasText = true
+                        val base = st.color ?: theme.textColor
+                        colors.add(withAlpha(base, ((Color.alpha(base) * st.alpha.coerceIn(0, 255)) / 255f).toInt()))
+                    }
+                    if (skip) break
+                }
+                if (!skip && hasText && right > left && bottom > top && colors.isNotEmpty()) {
+                    val norm = PaperReadability.viewportRectToNormalized(auto, left, top, right, bottom)
+                    if (norm != null) {
+                        val samples = PaperReadability.sampleNormalizedRect(
+                            auto.luma, norm[0], norm[1], norm[2], norm[3]
+                        )
+                        val dec = PaperReadability.decideRegion(
+                            samples = samples,
+                            textColors = colors.toIntArray(),
+                            scrimPct = auto.scrimPct,
+                            scrimColor = auto.scrimColor,
+                            threshold = profile.threshold,
+                            strength = profile.strength,
+                            color = profile.color,
+                            heightPct = profile.heightPct
+                        )
+                        if (dec.alpha > 0) {
+                            com.sideroca.shinian.paper.PaperBackdropPainter.drawFeathered(
+                                canvas, RectF(left, top, right, bottom),
+                                dec.color, dec.alpha, dec.heightPct, d
+                            )
+                        }
+                    }
+                }
+                i = j + 1
+            }
         }
     }
 

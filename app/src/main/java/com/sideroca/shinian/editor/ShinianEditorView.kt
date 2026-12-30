@@ -37,6 +37,8 @@ import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.paper.PaperAutoContext
+import com.sideroca.shinian.core.paper.PaperAutoRenderSpec
 import kotlin.math.max
 
 /**
@@ -68,6 +70,8 @@ class ShinianEditorView @JvmOverloads constructor(
     private var paperSurfaceBitmap: android.graphics.Bitmap? = null
     private var paperSurfaceFill: Int? = null
     private var paperSurfacePaint: android.graphics.Paint? = null
+    /** 自动可读性纸底缓存上下文（由页面层在壁纸/主题/设置变化时更新；绘制只做轻量采样）。 */
+    private var autoPaperContext: PaperAutoContext? = null
     var caretColor: Int = 0xFFD65A31.toInt()
     var accentColor: Int = 0xFF9C7A54.toInt()
     var mediaPlaceholderColor: Int = 0xFFE7E1D7.toInt()
@@ -286,6 +290,37 @@ class ShinianEditorView @JvmOverloads constructor(
         invalidate()
     }
 
+    /** 自动可读性纸底：由 FinalEditActivity 采样壁纸/背景图后缓存传入；null=关闭。 */
+    fun applyAutoPaper(context: PaperAutoContext?) {
+        autoPaperContext = context
+        invalidate()
+    }
+
+    private fun autoPaperRenderSpec(): PaperAutoRenderSpec? {
+        val ctx = autoPaperContext ?: return null
+        if (!ctx.profile.enabled) return null
+        val root: View? = rootView
+        val rw = (root?.width ?: width).toFloat()
+        val rh = (root?.height ?: height).toFloat()
+        if (rw <= 0f || rh <= 0f) return null
+        val loc = IntArray(2)
+        val rootLoc = IntArray(2)
+        getLocationInWindow(loc)
+        root?.getLocationInWindow(rootLoc)
+        return PaperAutoRenderSpec(
+            luma = ctx.luma,
+            profile = ctx.profile,
+            scrimPct = ctx.scrimPct,
+            scrimColor = ctx.scrimColor,
+            rootWidth = rw,
+            rootHeight = rh,
+            editorLeftInRoot = (if (root != null) loc[0] - rootLoc[0] else loc[0]).toFloat(),
+            editorTopInRoot = (if (root != null) loc[1] - rootLoc[1] else loc[1]).toFloat(),
+            paddingLeft = paddingLeft.toFloat(),
+            paddingTop = paddingTop.toFloat()
+        )
+    }
+
     fun refreshStyle() {
         basePaint.typeface = baseTypeface
         basePaint.textSize = baseFontPx
@@ -451,7 +486,8 @@ class ShinianEditorView @JvmOverloads constructor(
         shadowDxDp = try { Settings.shadowDxDp() } catch (_: Throwable) { 0f },
         shadowDyDp = try { Settings.shadowDyDp() } catch (_: Throwable) { 2f },
         shadowColor = try { Settings.shadowColor() } catch (_: Throwable) { 0xFF000000.toInt() },
-        shadowAlphaPct = try { Settings.shadowAlpha() } catch (_: Throwable) { 40 }
+        shadowAlphaPct = try { Settings.shadowAlpha() } catch (_: Throwable) { 40 },
+        autoPaper = autoPaperRenderSpec()
     )
 
     override fun onDraw(canvas: Canvas) {
