@@ -64,7 +64,10 @@ class UiPageSpecRenderer(
             renderNode = { renderNode(it) },
             ink = { ink() },
             sub = { sub() },
-            accent = { accent() }
+            accent = { accent() },
+            controlTag = controlTag,
+            controlDiscovered = controlDiscovered,
+            currentPageId = { currentPageId }
         )
     }
 

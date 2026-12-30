@@ -31,6 +31,7 @@ object UiControlApplier {
         val text: String?,
         val imageDrawable: Drawable?,
         val textSnapshot: UiTextStyleApplier.Snapshot?,
+        val childTextSnapshots: List<Pair<TextView, UiTextStyleApplier.Snapshot>>,
         val elevation: Float,
         val textShadowColor: Int,
         val textShadowRadius: Float,
@@ -64,6 +65,7 @@ object UiControlApplier {
             text = (v as? TextView)?.text?.toString(),
             imageDrawable = (v as? ImageView)?.drawable,
             textSnapshot = (v as? TextView)?.let { UiTextStyleApplier.snapshot(it) },
+            childTextSnapshots = if (v is ViewGroup) collectChildTextViews(v).map { it to UiTextStyleApplier.snapshot(it) } else emptyList(),
             elevation = v.elevation,
             textShadowColor = (v as? TextView)?.shadowColor ?: 0,
             textShadowRadius = (v as? TextView)?.shadowRadius ?: 0f,
@@ -92,6 +94,7 @@ object UiControlApplier {
                 t.setShadowLayer(0f, 0f, 0f, 0)
             }
         }
+        for ((tv, snap) in base.childTextSnapshots) UiTextStyleApplier.restore(tv, snap)
         (v as? ImageView)?.setImageDrawable(base.imageDrawable)
 
         val ov = registry.overrides[controlId]
@@ -186,7 +189,7 @@ object UiControlApplier {
                 }
             }
         } else {
-            (v as? TextView)?.let { t -> UiTextStyleApplier.apply(t, visual.textStyle) }
+            applyTextStyle(v, base, visual)
             val shapeBg = UiShapeStyleApplier.buildBackground(
                 visual.shapeStyle, v.resources.displayMetrics.density, visual.fillColor
             )
@@ -230,6 +233,25 @@ object UiControlApplier {
         v.rotation = base.rotation + visual.rotationDeg
         v.translationX = base.translationX + visual.offsetX
         v.translationY = base.translationY + visual.offsetY
+    }
+
+    /** visual.textStyle 既作用于 TextView 自身，也作用于 ActionRef/容器控件里的文字子视图。 */
+    private fun applyTextStyle(v: View, base: BaseState, visual: UiVisualSpec) {
+        if (visual.textStyle == null) return
+        (v as? TextView)?.let { UiTextStyleApplier.apply(it, visual.textStyle) }
+        for ((tv, _) in base.childTextSnapshots) UiTextStyleApplier.apply(tv, visual.textStyle)
+    }
+
+    private fun collectChildTextViews(group: ViewGroup): List<TextView> {
+        val out = ArrayList<TextView>()
+        fun walk(node: View) {
+            if (node is TextView) out.add(node)
+            if (node is ViewGroup) {
+                for (i in 0 until node.childCount) walk(node.getChildAt(i))
+            }
+        }
+        for (i in 0 until group.childCount) walk(group.getChildAt(i))
+        return out
     }
 
     private fun resolveFile(filesDir: File, path: String): File? {

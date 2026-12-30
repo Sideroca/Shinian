@@ -38,6 +38,7 @@
 - `baseThemeId` 仍是元数据/兼容入口；真正切换配色用 `theme.paletteId` + `theme.colors`（`UiThemePackBridge.applyTheme` 会写 SkinStore/字体等）。
 - `pages` 当前读取：
   - `look`、`lab`、`custom_home`、`theme_mix`：默认 PageSpec + `UiPack.pages[page]` 覆盖（B131/B133 结构编辑器可改深层节点与 Tabs）；
+  - `card.paper`、`card.font_size`：参数卡 PageSpec（`UiCardSpecs`/`UiCardHost`），可整卡重排与按 `card.*` 控件写 overrides；
   - `home`：首页安全切片（底部 search/fab、页面标签栏、顶栏、搜索层）可覆盖；CanvasView/卡片/视频/拖拽仍原生；
   - `dialog.*`：`UiPageSpecDialog` 会读 `pages[pageId]` 覆盖该 PageSpec 弹窗（51 个弹窗已迁，6 个结构特殊保留原生）；
   - 笔记正文编辑器、无限画布、首页动态卡片画布尚未整页 PageSpec 化。
@@ -83,7 +84,7 @@
 
 节点：
 - 布局/容器：`Column(id,children,spacingDp,paddingDp)`、`Row`、`Grid(columns)`、`Card(title,collapsible,paddingDp)`、`Section(title,collapsible,defaultOpen)`、`Tabs(defaultTab,tabs[{id,label,children}])`、`Stack`、`Free`、`Styled(id,shapeStyle,weight,widthDp,heightDp,xDp,yDp,anchorX,anchorY,videoPath,videoLoop,videoMuted,spriteSheet,lottie,children)`。
-- 内容/交互：`Text(style,textStyle)`、`Slider(min,max,value,unit,actionId,controlId)`、`Switch(checked)`、`SearchField`、`InputField(label,value,hint,singleLine,actionId,controlId)`、`ChoiceList(items,selectedIndex,actionId)`、`ActionRef(label,style,enabled,textStyle,actionId,controlId)`、`ControlRef`、`Condition`、`NativeSlot(slotId,kind)`、`Repeat(templateId,count)`、`Spacer`、`Divider`。
+- 内容/交互：`Text(style,textStyle,controlId?)`、`Slider(min,max,value,unit,actionId,controlId)`、`Switch(checked)`、`SearchField`、`InputField(label,value,hint,singleLine,actionId,controlId)`、`ChoiceList(items,selectedIndex,actionId)`、`ActionRef(label,style,enabled,textStyle,actionId,controlId)`（style 新增 `pill` 气泡胶囊 / `dangerEntry` 红色文字入口）、`ControlRef`、`Condition`、`NativeSlot(slotId,kind)`、`Repeat(templateId,count)`、`Spacer`、`Divider`。`Styled` 也可带 `controlId`；`Text`/`Styled` 有 `controlId` 时可被 `UiPack.overrides` 改样式/隐藏/命中。
 
 已实现渲染能力：
 - `UiPageSpecRenderer` Android 2D 后端：全部节点、NativeSlot 注入、视频背景（TextureView+MediaPlayer）、SpriteSheet、Lottie、锚点、ActionRef selected 同步；
@@ -119,6 +120,12 @@
 7. 颜色面板/AI 表单/聊天多使用 PageSpec 外壳 + NativeSlot；内部仍是原生控件。
 8. 旧按钮点击音效未全挂；视频按钮皮肤未覆盖所有旧控件；表格按用户安排暂不做。
 9. `UiPack.pages` 只对已列出的页面/弹窗生效；不存在“任意页面全字段都能靠 JSON 改”的现状。
+
+## 7.1 设置页背景控件与示例包（2026-12-30）
+
+- `look.settings_bg` 已拆为 PageSpec 节点：`look.settings_bg.title` / `.follow`（Switch）/ `.custom`（Switch）/ `.choose`（ActionRef pill）/ `.status` / `.clear`（dangerEntry）/ `.panel_title` / `.panel_choose` / `.panel_clear` / `.surface`（外层 Styled 分组）。
+- 可用 `UiPack.overrides` 改这些 controlId 的 `visual.shapeStyle`、`visual.textStyle`、`visible`/`hidden`/`removed` 和 `hit`；`Text`/`Styled` 节点写 `controlId` 后同样可覆盖。示例：`docs/examples/ui-pack-settings-bg.json`。
+- 验证路径：在“主题与 UI / 编辑器 → B 包导入导出”导出 `pack.json` → 用文本改 `overrides` → 用“导入 pack.json”导回 → 返回外观页即生效；纯 JVM 回归在 `core/ui/UiUiFreedomTest`。
 
 ## 8. 给设计 AI 的输出建议
 - 配色：输出 `theme.paletteId` 或 `theme.colors` 11 槽覆盖；需要新系统色时先确认 token 是否消费。

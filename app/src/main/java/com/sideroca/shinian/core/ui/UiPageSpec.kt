@@ -61,7 +61,9 @@ sealed class UiNode {
         val id: String = "",
         val text: String = "",
         val style: String = "body", // title / subtitle / body / hint
-        val textStyle: UiTextStyle? = null
+        val textStyle: UiTextStyle? = null,
+        /** 可选稳定控件 id：有值时渲染层打 tag，可按 UiPack.overrides 改文字样式/隐藏/命中区。 */
+        val controlId: String = ""
     ) : UiNode()
 
     data class Slider(
@@ -140,7 +142,9 @@ sealed class UiNode {
         val videoMuted: Boolean = true,
         val spriteSheet: UiSpriteSheetSpec? = null,
         val lottie: UiLottieSpec? = null,
-        val children: List<UiNode> = emptyList()
+        val children: List<UiNode> = emptyList(),
+        /** 可选稳定控件 id：有值时渲染层打 tag，可按 UiPack.overrides 改外形/隐藏/命中区。 */
+        val controlId: String = ""
     ) : UiNode()
 
     data class Free(
@@ -258,6 +262,7 @@ object UiPageCodec {
             is UiNode.Text -> {
                 put("type", "Text"); put("id", n.id); put("text", n.text); put("style", n.style)
                 n.textStyle?.let { put("textStyle", it.toJson()) }
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
             }
             is UiNode.Slider -> {
                 put("type", "Slider"); put("id", n.id); put("label", n.label); put("desc", n.desc)
@@ -307,6 +312,7 @@ object UiPageCodec {
                 n.spriteSheet?.let { put("spriteSheet", it.toJson()) }
                 n.lottie?.let { put("lottie", it.toJson()) }
                 put("children", childrenToJson(n.children))
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
             }
             is UiNode.Free -> {
                 put("type", "Free"); put("id", n.id); put("children", childrenToJson(n.children))
@@ -373,7 +379,8 @@ object UiPageCodec {
             }
             "Text" -> UiNode.Text(
                 o.optString("id", ""), o.optString("text", ""), o.optString("style", "body"),
-                UiTextStyle.fromJson(o.optJSONObject("textStyle"))
+                UiTextStyle.fromJson(o.optJSONObject("textStyle")),
+                o.optString("controlId", "")
             )
             "Slider" -> UiNode.Slider(
                 o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),
@@ -423,7 +430,8 @@ object UiPageCodec {
                 o.optBoolean("videoMuted", true),
                 UiSpriteSheetSpec.fromJson(o.optJSONObject("spriteSheet")),
                 UiLottieSpec.fromJson(o.optJSONObject("lottie")),
-                childrenFromJson(o.optJSONArray("children"))
+                childrenFromJson(o.optJSONArray("children")),
+                o.optString("controlId", "")
             )
             "ActionRef" -> UiNode.ActionRef(
                 o.optString("id", ""), o.optString("label", ""), o.optString("desc", ""),

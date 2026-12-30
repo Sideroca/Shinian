@@ -1,0 +1,36 @@
+{
+  "formatVersion": 1,
+  "name": "设置页背景气泡示例",
+  "overrides": {
+    "look.settings_bg.follow": {
+      "controlId": "look.settings_bg.follow",
+      "removed": false,
+      "hidden": false,
+      "visual": {
+        "shapeStyle": { "fillColor": "#142B6FD6", "cornerRadiusDp": 12, "strokeColor": "#2B6FD6", "strokeWidthDp": 1 },
+        "textStyle": { "fontSizeSp": 15, "fontWeight": 600, "textColor": "#2B6FD6" },
+        "alpha": 1.0,
+        "visible": true
+      },
+      "hit": { "kind": "RECT", "x": 0, "y": 0, "width": 0, "height": 0, "rotationDeg": 0, "enabled": true }
+    },
+    "look.settings_bg.custom": {
+      "controlId": "look.settings_bg.custom",
+      "visual": {
+        "textStyle": { "fontSizeSp": 15, "textColor": "#2B6FD6" }
+      }
+    },
+    "look.settings_bg.choose": {
+      "controlId": "look.settings_bg.choose",
+      "visual": {
+        "shapeStyle": { "fillColor": "#22F0C239", "cornerRadiusDp": 16, "strokeColor": "#F0C239", "strokeWidthDp": 1 },
+        "textStyle": { "fontSizeSp": 13.5, "textColor": "#8A6A12" }
+      },
+      "hit": { "kind": "OVAL", "x": -8, "y": -4, "width": 300, "height": 56, "enabled": true }
+    },
+    "look.settings_bg.panel_clear": {
+      "controlId": "look.settings_bg.panel_clear",
+      "hidden": true
+    }
+  }
+}

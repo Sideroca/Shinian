@@ -28,6 +28,11 @@ object UiPageSpecCatalog {
                 is UiNode.InputField -> add(n.controlId, n.label, n.actionId)
                 is UiNode.ChoiceList -> add(n.controlId, n.label, n.actionId)
                 is UiNode.ControlRef -> add(n.controlId, n.label, "")
+                is UiNode.Text -> add(n.controlId, n.text.take(28), "")
+                is UiNode.Styled -> {
+                    add(n.controlId, n.id, "")
+                    n.children.forEach { walk(it) }
+                }
                 is UiNode.Column -> n.children.forEach { walk(it) }
                 is UiNode.Row -> n.children.forEach { walk(it) }
                 is UiNode.Grid -> n.children.forEach { walk(it) }
@@ -38,7 +43,6 @@ object UiPageSpecCatalog {
                 is UiNode.Condition -> n.children.forEach { walk(it) }
                 is UiNode.Stack -> n.children.forEach { walk(it) }
                 is UiNode.Free -> n.children.forEach { walk(it) }
-                is UiNode.Styled -> n.children.forEach { walk(it) }
                 else -> {}
             }
         }

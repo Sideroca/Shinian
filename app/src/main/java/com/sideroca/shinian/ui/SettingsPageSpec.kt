@@ -3,6 +3,8 @@ package com.sideroca.shinian.ui
 import com.sideroca.shinian.core.ui.UiMotionSpec
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
+import com.sideroca.shinian.core.ui.UiShapeStyle
+import com.sideroca.shinian.core.ui.UiTextStyle
 
 /** 设置页（外观页）的默认 PageSpec 数据：AI 可通过 UiPack.pages["look"] 改写这份层级树。 */
 object SettingsPageSpec {
@@ -25,10 +27,28 @@ object SettingsPageSpec {
                     defaultOpen = true,
                     children = listOf(
                         UiNode.NativeSlot(slotId = "look.lookbar"),
-                        UiNode.NativeSlot(slotId = "look.settings_bg"),
-                        UiNode.NativeSlot(slotId = "look.wall_pan"),
-                        UiNode.NativeSlot(slotId = "look.home_ambient"),
-                        UiNode.NativeSlot(slotId = "look.audio_link")
+                        settingsBgNode(),
+                        UiNode.ActionRef(
+                            id = "look.wall_pan",
+                            label = "壁纸边缘平移（点此调整）",
+                            actionId = "look.wall_pan",
+                            controlId = "look.wall_pan",
+                            style = "entry"
+                        ),
+                        UiNode.ActionRef(
+                            id = "look.home_ambient",
+                            label = "首页氛围音乐（当前页）…",
+                            actionId = "look.home_ambient",
+                            controlId = "look.home_ambient",
+                            style = "entry"
+                        ),
+                        UiNode.ActionRef(
+                            id = "look.audio_link",
+                            label = "首页声音按钮连线 · 粗细 / 图片 / 参数…",
+                            actionId = "look.audio_link",
+                            controlId = "look.audio_link",
+                            style = "entry"
+                        )
                     )
                 ),
                 UiNode.Section(
@@ -83,7 +103,87 @@ object SettingsPageSpec {
         )
     )
 
+    /**
+     * 设置页背景区从 NativeSlot 迁到 PageSpec 节点后的默认结构：
+     * 气泡按钮（ActionRef style=pill/dangerEntry）+ 两个复选框（Switch）+ 文本（Text）都带稳定 controlId，
+     * 可通过 UiPack.overrides 改 shapeStyle/textStyle/可见性/命中区；动态选中态与状态文案由 LookActivity 的
+     * UiActionRegistry 状态提供，旧 UiPack 里仍写 NativeSlot look.settings_bg 时走 slotProvider 原生兜底。
+     */
+    fun settingsBgNode(): UiNode = UiNode.Styled(
+        id = "look.settings_bg.group",
+        controlId = "look.settings_bg.surface",
+        shapeStyle = UiShapeStyle(paddingVerticalDp = 12f),
+        children = listOf(
+            UiNode.Text(
+                id = "look.settings_bg.title",
+                controlId = "look.settings_bg.title",
+                text = "设置页背景",
+                style = "body",
+                textStyle = UiTextStyle(fontSizeSp = 14f, fontWeight = 600)
+            ),
+            UiNode.Switch(
+                id = "look.settings_bg.follow",
+                label = "跟随首页壁纸",
+                actionId = "look.settings_bg.follow",
+                controlId = "look.settings_bg.follow",
+                checked = false
+            ),
+            UiNode.Switch(
+                id = "look.settings_bg.custom",
+                label = "使用设置页自定义壁纸",
+                actionId = "look.settings_bg.custom",
+                controlId = "look.settings_bg.custom",
+                checked = false
+            ),
+            UiNode.ActionRef(
+                id = "look.settings_bg.choose",
+                label = "选择 / 更换设置页自定义壁纸…",
+                actionId = "look.settings_bg.choose",
+                controlId = "look.settings_bg.choose",
+                style = "pill"
+            ),
+            UiNode.Text(
+                id = "look.settings_bg.status",
+                controlId = "look.settings_bg.status",
+                text = "当前：主题纸色",
+                style = "hint",
+                textStyle = UiTextStyle(fontSizeSp = 12f)
+            ),
+            UiNode.ActionRef(
+                id = "look.settings_bg.clear",
+                label = "清除设置页自定义壁纸",
+                actionId = "look.settings_bg.clear",
+                controlId = "look.settings_bg.clear",
+                style = "dangerEntry"
+            ),
+            UiNode.Text(
+                id = "look.settings_bg.panel_title",
+                controlId = "look.settings_bg.panel_title",
+                text = "操作面板壁纸（底部操作按钮背景）",
+                style = "body",
+                textStyle = UiTextStyle(fontSizeSp = 13.5f)
+            ),
+            UiNode.ActionRef(
+                id = "look.settings_bg.panel_choose",
+                label = "选择 / 更换操作面板壁纸…（手动缩放截取）",
+                actionId = "look.settings_bg.panel_choose",
+                controlId = "look.settings_bg.panel_choose",
+                style = "pill"
+            ),
+            UiNode.ActionRef(
+                id = "look.settings_bg.panel_clear",
+                label = "清除操作面板壁纸",
+                actionId = "look.settings_bg.panel_clear",
+                controlId = "look.settings_bg.panel_clear",
+                style = "dangerEntry"
+            )
+        )
+    )
+
     val actionIds: List<String> = listOf(
+        "look.settings_bg.follow", "look.settings_bg.custom", "look.settings_bg.choose",
+        "look.settings_bg.clear", "look.settings_bg.panel_choose", "look.settings_bg.panel_clear",
+        "look.wall_pan", "look.home_ambient", "look.audio_link",
         "look.theme", "look.theme_mix", "look.folder_button", "look.custom_style",
         "look.font", "look.note_font_size", "look.body_stroke",
         "look.backup", "look.trash", "look.logs", "look.custom_mode",

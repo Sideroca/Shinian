@@ -31,12 +31,19 @@ object UiPageLayoutMath {
 
     fun dp(value: Float, density: Float): Int = (value * density).toInt()
 
+    /** 气泡/胶囊样式按钮：内容宽度，不拉满整行（与旧设置页 pill 按钮一致）。 */
+    internal fun isWrapAction(child: UiNode): Boolean =
+        child is UiNode.ActionRef && child.style in setOf("pill", "bubble")
+
     /** Column 子项：默认 match×wrap，i>0 加 topMargin；Styled 可覆盖宽高/weight。 */
     fun columnChild(child: UiNode, index: Int, spacingPx: Int, density: Float): ChildLayout {
         var width = MATCH_PARENT
         var height = WRAP_CONTENT
         var weight = 0f
         val top = if (index > 0) spacingPx else 0
+        if (isWrapAction(child)) {
+            width = WRAP_CONTENT
+        }
         if (child is UiNode.Styled) {
             child.widthDp?.let { width = dp(it, density) }
             child.heightDp?.let { height = dp(it, density) }
@@ -51,6 +58,10 @@ object UiPageLayoutMath {
         var height = WRAP_CONTENT
         var weight = 1f
         val start = if (index > 0) spacingPx else 0
+        if (isWrapAction(child)) {
+            width = WRAP_CONTENT
+            weight = 0f
+        }
         if (child is UiNode.Styled) {
             child.widthDp?.let {
                 width = dp(it, density)
@@ -74,6 +85,10 @@ object UiPageLayoutMath {
         var height = WRAP_CONTENT
         var weight = 1f
         val start = if (index % cols != 0) spacingPx else 0
+        if (isWrapAction(child)) {
+            width = WRAP_CONTENT
+            weight = 0f
+        }
         if (child is UiNode.Styled) {
             child.widthDp?.let {
                 width = dp(it, density)

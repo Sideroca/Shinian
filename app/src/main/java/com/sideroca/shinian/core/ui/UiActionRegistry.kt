@@ -7,7 +7,11 @@ data class UiActionState(
     val enabled: Boolean = true,
     val selected: Boolean = false,
     val visible: Boolean = true,
-    val label: String? = null
+    val label: String? = null,
+    /** Switch 节点的当前勾选状态；null 时回退到 PageSpec 节点里的 checked。 */
+    val checked: Boolean? = null,
+    /** Slider 节点的当前值；null 时回退到 PageSpec 节点里的 value。 */
+    val value: Int? = null
 )
 
 /**
