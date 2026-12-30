@@ -10,6 +10,7 @@ import android.view.ViewOutlineProvider
 import androidx.core.graphics.PathParser
 import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.MediaPolygonGeometry
 import com.sideroca.shinian.core.model.MediaShape
 import kotlin.math.min
 
@@ -112,27 +113,15 @@ object MediaShapeRender {
     }
 
     private fun polygonPath(raw: String, rect: RectF): Path? {
-        val text = raw.trim()
-        if (text.isEmpty()) return null
-        val pairs = text.split(';', '\n', '|')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .mapNotNull { seg ->
-                val nums = seg.replace(',', ' ').trim().split(Regex("\\s+"))
-                if (nums.size < 2) null else {
-                    val x = nums[0].toFloatOrNull() ?: return@mapNotNull null
-                    val y = nums[1].toFloatOrNull() ?: return@mapNotNull null
-                    x to y
-                }
-            }
-        if (pairs.size < 3) return null
-        val normalized = pairs.all { (x, y) -> x in 0f..1f && y in 0f..1f }
+        // 与多边形点编辑器共用 core 解析：0..1 归一化或旧数据局部像素（按显示框换算）。
+        val points = MediaPolygonGeometry.parse(raw, rect.width(), rect.height())
+        if (points.size < 3) return null
         val w = rect.width()
         val h = rect.height()
         val path = Path()
-        pairs.forEachIndexed { i, (x, y) ->
-            val px = if (normalized) rect.left + x * w else rect.left + x
-            val py = if (normalized) rect.top + y * h else rect.top + y
+        points.forEachIndexed { i, p ->
+            val px = rect.left + p.x * w
+            val py = rect.top + p.y * h
             if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
         }
         path.close()
