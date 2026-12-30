@@ -85,7 +85,7 @@ class ClickSoundSettingsUiTest {
         assertNotNull(findText(decor, "选择全局点击音…"))
         assertNotNull(findText(decor, "选择空白点击音…"))
         assertNotNull(findText(decor, "选择光标点击音…"))
-        assertNotNull(findTextContains(decor, "全局：默认短音"))
+        assertNotNull(findTextContains(decor, "当前：点击音已关闭"))
         assertNotNull(findTextContains(decor, "点击音音量 · 70%"))
 
         val sw = findSwitch(decor, "点击屏幕/按钮时播放音效")
@@ -95,6 +95,7 @@ class ClickSoundSettingsUiTest {
         sw.performClick()
         assertTrue("点开启后应真实写入设置", Settings.clickSoundEnabled())
         assertTrue(sw.isChecked)
+        assertNotNull(findTextContains(decor, "全局：默认短音"))
         sw.performClick()
         assertFalse(Settings.clickSoundEnabled())
         assertFalse(sw.isChecked)
