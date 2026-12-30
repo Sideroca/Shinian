@@ -47,6 +47,7 @@ class UiPackZipRoundTripTest {
 
     @After
     fun tearDown() {
+        try { UiControlRuntime.savePack(app, UiPack()) } catch (_: Throwable) {}
         for (f in tempFiles) try { f.delete() } catch (_: Throwable) {}
         tempFiles.clear()
     }

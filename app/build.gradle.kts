@@ -47,6 +47,8 @@ android {
         unitTests.all {
             it.systemProperty("robolectric.sqliteMode", "LEGACY")
             it.systemProperty("robolectric.graphicsMode", "LEGACY")
+            // 完整套件（500+ 测试含大量 Robolectric Activity/Canvas）默认 512m 堆容易在代理/资源类初始化时 OOM
+            it.maxHeapSize = "2g"
         }
     }
     buildFeatures {

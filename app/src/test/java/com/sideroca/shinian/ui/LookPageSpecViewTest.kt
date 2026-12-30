@@ -62,6 +62,7 @@ class LookPageSpecViewTest {
     fun tearDown() {
         // LookActivity/Room 单例连接跨 Robolectric 测试会变成失效指针，测试结束主动释放
         try { Repo.resetForRecovery() } catch (_: Throwable) {}
+        try { UiControlRuntime.savePack(app, UiPack()) } catch (_: Throwable) {}
     }
 
     private fun layout(v: View, w: Int = 720, h: Int = 2400) {

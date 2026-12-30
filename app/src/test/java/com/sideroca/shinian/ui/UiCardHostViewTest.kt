@@ -70,6 +70,7 @@ class UiCardHostViewTest {
     @After
     fun tearDown() {
         try { ClickSoundRuntime.testSink = null } catch (_: Throwable) {}
+        try { UiControlRuntime.savePack(app, UiPack()) } catch (_: Throwable) {}
     }
 
     private fun idle() = ShadowLooper.idleMainLooper()
