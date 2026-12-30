@@ -50,6 +50,8 @@ class EditorSession(
     /** 无选区时点击格式按钮（B/I/U/字色等）暂存给下一次输入使用的样式。 */
     var pendingStyle: TextStyle? = null
         private set
+    /** 新输入文字的持久化默认（字号/透明度…）；null 字段不覆盖继承样式。 */
+    var textDefaults: com.sideroca.shinian.core.model.TextDefaults? = null
 
     private data class Snapshot(
         val article: Article,
@@ -591,6 +593,9 @@ class EditorSession(
             val leadingText = "\n".repeat(leading)
             val blockText = leadingText + text
             var block = TextBlock(newId, blockText)
+            textDefaults?.takeIf { it.fontScale != null || it.alpha != null }?.let { d ->
+                block = TextStyleOps.applyStyleRange(block, leadingText.length, block.text.length) { d.applyTo(it) }
+            }
             pendingStyle?.let { ps ->
                 block = TextStyleOps.applyStyleRange(block, leadingText.length, block.text.length) { ps }
             }
@@ -623,6 +628,11 @@ class EditorSession(
             spans = shiftSpansInsert(block.spans, at, text.length),
             objects = shiftObjectsInsert(block.objects, at, text.length)
         )
+        textDefaults?.takeIf { it.fontScale != null || it.alpha != null }?.let { d ->
+            // 默认状态机：只覆盖它明确设过的字段（字号/透明度），其余字段仍继承光标处（如粗体/字色）。
+            // 新插入的文字若被原 span 覆盖会带着旧样式进来，这里在它基础上套默认值。
+            newBlock = TextStyleOps.applyStyleRange(newBlock, at, at + text.length) { d.applyTo(it) }
+        }
         pendingStyle?.let { ps ->
             // 待用样式是完整快照（含清除过的字段），直接套给新输入，不再只能叠加不能清除
             newBlock = TextStyleOps.applyStyleRange(newBlock, at, at + text.length) { ps }

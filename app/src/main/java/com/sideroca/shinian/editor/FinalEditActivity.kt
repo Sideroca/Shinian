@@ -991,7 +991,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             getSession = { editor.currentSession() },
             onChanged = { editor.notifyDocumentMutated() },
             onCustomTool = { id -> handleCustomTool(id) },
-            onCustomLongTool = { id -> handleCustomLongTool(id) }
+            onCustomLongTool = { id -> handleCustomLongTool(id) },
+            onDefaultsChanged = { editor.refreshTextDefaults() }
         )
 
         selectionBar?.visibility = View.GONE

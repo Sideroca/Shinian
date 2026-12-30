@@ -622,6 +622,26 @@ object Settings {
         sp.edit().putFloat("note_font_base_$noteId", v.coerceIn(8f, 48f)).apply()
     }
 
+    // ===== 新输入文字的默认状态机（持久化；null = 未设，不覆盖继承样式）=====
+    fun defaultTextFontScale(): Float? =
+        if (sp.contains("default_text_font_scale")) sp.getFloat("default_text_font_scale", 1f).coerceIn(0.5f, 3f) else null
+
+    fun setDefaultTextFontScale(v: Float?) {
+        if (v == null) sp.edit().remove("default_text_font_scale").apply()
+        else sp.edit().putFloat("default_text_font_scale", v.coerceIn(0.5f, 3f)).apply()
+    }
+
+    fun defaultTextAlpha(): Int? =
+        if (sp.contains("default_text_alpha")) sp.getInt("default_text_alpha", 255).coerceIn(0, 255) else null
+
+    fun setDefaultTextAlpha(v: Int?) {
+        if (v == null) sp.edit().remove("default_text_alpha").apply()
+        else sp.edit().putInt("default_text_alpha", v.coerceIn(0, 255)).apply()
+    }
+
+    fun textDefaults(): com.sideroca.shinian.core.model.TextDefaults =
+        com.sideroca.shinian.core.model.TextDefaults(defaultTextFontScale(), defaultTextAlpha())
+
     // ===== 自动备份的节流标记 =====
     fun autoBackupDay(): String = sp.getString("auto_backup_day", "") ?: ""
 

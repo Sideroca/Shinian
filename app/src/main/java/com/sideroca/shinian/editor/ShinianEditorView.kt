@@ -191,6 +191,7 @@ class ShinianEditorView @JvmOverloads constructor(
 
     fun setArticle(article: Article) {
         editorSession = EditorSession(article)
+        refreshTextDefaults()
         composingText = ""
         invalidatePageCache()
         invalidate()
@@ -203,6 +204,7 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 供页面层接管/保存当前编辑会话（例如恢复光标、跨配置重建）。 */
     fun attachSession(session: EditorSession) {
         editorSession = session
+        refreshTextDefaults()
         composingText = ""
         invalidatePageCache()
         invalidate()
@@ -210,6 +212,14 @@ class ShinianEditorView @JvmOverloads constructor(
         onCaretChanged?.invoke(session.caret)
         onSelectionChanged?.invoke()
         post { postLayoutChanged() }
+    }
+
+    /** 重新从设置读取“新输入文字默认状态机”（默认字号/透明度），并套到当前会话。 */
+    fun refreshTextDefaults() {
+        try {
+            editorSession?.textDefaults = Settings.textDefaults()
+        } catch (_: Throwable) {
+        }
     }
 
     val session: EditorSession? get() = editorSession

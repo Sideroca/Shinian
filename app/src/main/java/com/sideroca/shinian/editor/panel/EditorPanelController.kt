@@ -22,14 +22,20 @@ class EditorPanelController(
     private val registry: EditorActionRegistry = BuiltInActions.registry,
     private val onChanged: () -> Unit,
     private val onCustomTool: (String) -> Unit = {},
-    private val onCustomLongTool: (String) -> Unit = onCustomTool
+    private val onCustomLongTool: (String) -> Unit = onCustomTool,
+    /** 默认值（字号/透明度等）改了：通知页面把新的默认状态机套到当前会话。 */
+    private val onDefaultsChanged: () -> Unit = {}
 ) {
     private var tools: List<PanelToolSpec> = orderedTools()
 
     private fun orderedTools(): List<PanelToolSpec> {
         val base = EditorPanelSpecs.defaultTools()
         val byId = base.associateBy { it.id }
-        val saved = try { Settings.flowToolOrder() } catch (_: Throwable) { emptyList() }
+        val rawSaved = try { Settings.flowToolOrder() } catch (_: Throwable) { emptyList() }
+        // 旧面板的 A+/A- 两按钮合并成「字号」一个按钮：把旧顺序里的两个 id 原位并成 font_size。
+        val saved = rawSaved.map {
+            if (it == "size_up" || it == "size_down") "font_size" else it
+        }.distinct()
         val ordered = ArrayList<PanelToolSpec>()
         for (id in saved) {
             val sp = byId[id] ?: continue
@@ -37,8 +43,8 @@ class EditorPanelController(
         }
         for (sp in base) if (ordered.none { it.id == sp.id }) ordered.add(sp)
         val normalized = normalizeSpecialOrder(ordered)
-        // 旧的已保存顺序也顺一下：A+ 在 A- 前且相邻；图片/视频/音频相邻
-        if (saved.isNotEmpty() && normalized.map { it.id } != saved) {
+        // 旧的已保存顺序也顺一下：图片/视频/音频相邻
+        if (rawSaved.isNotEmpty() && normalized.map { it.id } != rawSaved) {
             try { Settings.setFlowToolOrder(normalized.map { it.id }) } catch (_: Throwable) {}
         }
         return normalized
@@ -124,6 +130,9 @@ class EditorPanelController(
         return when (spec.actionId) {
             EditorActionIds.BOLD -> Settings.boldWeight().toString()
             EditorActionIds.ITALIC -> Settings.italicSkew().toString()
+            // 字号默认用持久化“绝对比例”（重启仍生效），不再沿用 A+/A- 的乘倍率。
+            EditorActionIds.FONT_SIZE -> (Settings.defaultTextFontScale() ?: 1f).toString()
+            EditorActionIds.ALPHA -> Settings.defaultTextAlpha()?.toString() ?: (spec.defaultArg ?: "180")
             // 纸底默认跟随“笔记纸色/主题纸色 + 纸底高度设置”，不再写死黄色。
             EditorActionIds.PAPER -> {
                 val color = try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFF4F6F9.toInt() }
@@ -228,7 +237,15 @@ class EditorPanelController(
                     val init = if (cur != 255) cur else def
                     showSliderCard(act, "文字透明度", 0, 255, init, { "$it / 255" },
                         { v -> execute(spec, v.toString()) },
-                        def, { v -> saveDefaultArg(spec, v.toString()) })
+                        def, { v ->
+                            saveDefaultArg(spec, v.toString())
+                            Settings.setDefaultTextAlpha(v)
+                            onDefaultsChanged()
+                        })
+                    return
+                }
+                EditorActionIds.FONT_SIZE -> {
+                    showFontSizeCard(act, spec)
                     return
                 }
                 EditorActionIds.QUOTE -> {
@@ -345,7 +362,7 @@ class EditorPanelController(
                 defaultVal = def
                 onDefaultChange?.invoke(def)
             })
-            box.addView(EditorUiKit.hint(act, "「当前值」只应用到这次选中的文字；「默认值」会被记住，下次点按按钮或打开卡片时使用。"))
+            box.addView(EditorUiKit.hint(act, "「当前值」只应用到这次选中的文字；「默认值」是持久状态机：之后新输入的文字都按它来（重启仍生效）。"))
         }
         var popup: android.widget.PopupWindow? = null
         val row = android.widget.LinearLayout(act).apply {
@@ -361,6 +378,108 @@ class EditorPanelController(
             android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
             android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = EditorUiKit.dp(act, 8f) })
+        box.addView(row)
+        popup = EditorUiKit.showCard(act, panel, box)
+    }
+
+    /**
+     * 统一“字号”卡片：预设档位 + 当前字号滑条 + 持久化默认字号 + 恢复初始。
+     * 字号用绝对比例（作用于 baseFontPx 的倍率）表示，同时显示换算后的 px，不再用 A+/A- 乘倍率。
+     */
+    private fun showFontSizeCard(act: android.app.Activity, spec: PanelToolSpec) {
+        val s = getSession() ?: return
+        val basePx = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_SP,
+            Settings.noteFontSize(),
+            act.resources.displayMetrics
+        )
+        fun labelFor(pct: Int): String = "$pct% · 约${(basePx * pct / 100f).toInt()}px"
+        var chosen = Math.round(s.styleAtSelectionStart().fontScale.coerceIn(0.5f, 3f) * 100f)
+            .coerceIn(50, 300)
+        var defPct = Math.round((Settings.defaultTextFontScale() ?: 1f) * 100f).coerceIn(50, 300)
+        val box = EditorUiKit.box(act)
+        box.addView(EditorUiKit.title(act, "字号"))
+        box.addView(EditorUiKit.hint(act, "「当前字号」只改选中的文字（无选区则给下一次输入）；「默认字号」是持久状态机：之后新输入的文字都按它来，重启仍生效。"))
+        val valueTv = android.widget.TextView(act).apply {
+            text = labelFor(chosen)
+            textSize = 14f
+            setTextColor(EditorUiKit.ink(act))
+            setPadding(0, EditorUiKit.dp(act, 6f), 0, 0)
+        }
+        box.addView(valueTv)
+        val bar = android.widget.SeekBar(act).apply {
+            max = 250
+            progress = chosen - 50
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    chosen = (p + 50).coerceIn(50, 300)
+                    valueTv.text = labelFor(chosen)
+                }
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+            })
+        }
+        box.addView(bar, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        val presets = listOf(85 to "小", 100 to "标准", 115 to "较大", 130 to "大", 150 to "超大", 180 to "特大")
+        val presetRow = android.widget.LinearLayout(act).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+        for ((pct, name) in presets) {
+            presetRow.addView(EditorUiKit.chip(act, "$name $pct%") {
+                chosen = pct
+                bar.progress = pct - 50
+                valueTv.text = labelFor(chosen)
+            }, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = EditorUiKit.dp(act, 6f) })
+        }
+        box.addView(presetRow, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = EditorUiKit.dp(act, 6f) })
+        box.addView(EditorUiKit.sliderRow(act, "默认字号", 50, 300, defPct, { labelFor(it) }) { v ->
+            defPct = v
+            Settings.setDefaultTextFontScale(v / 100f)
+            onDefaultsChanged()
+        })
+        var popup: android.widget.PopupWindow? = null
+        val row = android.widget.LinearLayout(act).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END
+            setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(act, "取消") { popup?.dismiss() })
+        row.addView(EditorUiKit.chip(act, "恢复初始") {
+            chosen = 100
+            defPct = 100
+            Settings.setDefaultTextFontScale(null)
+            onDefaultsChanged()
+            execute(spec, "1.0")
+            android.widget.Toast.makeText(act, "已恢复初始字号（100%）", android.widget.Toast.LENGTH_SHORT).show()
+            popup?.dismiss()
+        }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
+        row.addView(EditorUiKit.chip(act, "设为默认") {
+            Settings.setDefaultTextFontScale(chosen / 100f)
+            onDefaultsChanged()
+            android.widget.Toast.makeText(act, "默认字号已设为 ${chosen}%", android.widget.Toast.LENGTH_SHORT).show()
+            popup?.dismiss()
+        }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
+        row.addView(EditorUiKit.chip(act, "应用到选中", selected = true) {
+            execute(spec, (chosen / 100f).toString())
+            popup?.dismiss()
+        }, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
         box.addView(row)
         popup = EditorUiKit.showCard(act, panel, box)
     }

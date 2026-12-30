@@ -54,6 +54,7 @@ object EditorActionIds {
     const val ALPHA = "alpha"
     const val SIZE_DOWN = "size_down"
     const val SIZE_UP = "size_up"
+    const val FONT_SIZE = "font_size"
     const val QUOTE = "quote"
     const val PARA_GAP = "para_gap"
     const val PAPER = "paper"
@@ -182,6 +183,16 @@ object BuiltInActions {
             override fun execute(session: EditorSession, arg: String?): Boolean {
                 val f = arg?.toFloatOrNull()?.coerceIn(1.01f, 2f) ?: 1.12f
                 return styleAction(session) { it.copy(fontScale = (it.fontScale * f).coerceIn(0.5f, 3f)) }
+            }
+        },
+        object : EditorAction {
+            override val id = EditorActionIds.FONT_SIZE
+            override val label = "字号"
+            override val longPressDescription = "字号比例 0.5–3.0（绝对比例，不是乘倍率）"
+            override fun isEnabled(session: EditorSession) = true
+            override fun execute(session: EditorSession, arg: String?): Boolean {
+                val scale = arg?.toFloatOrNull()?.coerceIn(0.5f, 3f) ?: return false
+                return styleAction(session) { it.copy(fontScale = scale) }
             }
         },
         object : EditorAction {
