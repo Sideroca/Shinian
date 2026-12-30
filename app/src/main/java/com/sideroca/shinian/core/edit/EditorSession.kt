@@ -4,7 +4,10 @@ import com.sideroca.shinian.core.layout.ArticleLayout
 import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.LineBox
+import com.sideroca.shinian.core.media.MediaCaretDeletionRule
+import com.sideroca.shinian.core.media.MediaDeleteDirection
 import com.sideroca.shinian.core.media.MediaFit
+import com.sideroca.shinian.core.media.MediaInsertionRule
 import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
@@ -68,7 +71,10 @@ class EditorSession(
     private var mediaGestureSnapshot: Snapshot? = null
     private var mediaGestureBlock: BlockId? = null
     private var lastLayoutConfig: StreamLayoutConfig? = null
+    private var lastMeasurer: TextMeasurer? = null
+    private var lastFallback: Map<StreamId, StreamId> = emptyMap()
     private var lastPage: PageLayoutResult? = null
+    private var lastPageArticle: Article? = null
     private var glyphPreviewSnapshot: Snapshot? = null
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
@@ -198,6 +204,8 @@ class EditorSession(
         fallback: Map<StreamId, StreamId> = emptyMap()
     ): PageLayoutResult {
         lastLayoutConfig = config
+        lastMeasurer = measurer
+        lastFallback = fallback
         val page = ArticleLayout.layout(article, pageIndex, config, measurer, fallback)
         // 首次排版时记下每条文字流的原区域 home（只补 null，不改已有 home）。
         // 新语义：home 只存列偏好 x0/x1 + 起始 y0；y1 仅兼容旧数据保存，布局不再用它截断。
@@ -215,7 +223,30 @@ class EditorSession(
         }
         if (homeChanged) article = article.copy(streams = newStreams)
         lastPage = page
+        lastPageArticle = article
         return page
+    }
+
+    /**
+     * 取当前文档的排版结果：
+     * - 缓存与当前 article 对得上才复用；
+     * - 编辑/删除媒体后旧缓存一律失效，用上次布局配置与测量器按当前文档重算，
+     *   绝不把旧布局的行/媒体/光标槽拿去决定下一次删除（避免 stale page 双删/闪烁）。
+     */
+    private fun currentPageOrNull(): PageLayoutResult? {
+        val cached = lastPage
+        if (cached != null && lastPageArticle === article) return cached
+        val cfg = lastLayoutConfig ?: return null
+        val measurer = lastMeasurer ?: return null
+        val fresh = ArticleLayout.layout(article, pageIndex, cfg, measurer, lastFallback)
+        lastPage = fresh
+        lastPageArticle = article
+        return fresh
+    }
+
+    private fun invalidateLayoutCache() {
+        lastPage = null
+        lastPageArticle = null
     }
 
     private fun pushUndo() {
@@ -223,6 +254,7 @@ class EditorSession(
         undoStack.addLast(Snapshot(article, caret, selectionAnchor, selectedMedia, pageIndex))
         while (undoStack.size > 100) undoStack.removeFirst()
         redoStack.clear()
+        invalidateLayoutCache()
     }
 
     fun clearHistory() {
@@ -238,6 +270,7 @@ class EditorSession(
         selectionAnchor = snap.selectionAnchor
         selectedMedia = snap.selectedMedia
         pageIndex = snap.pageIndex
+        invalidateLayoutCache()
         restoring = false
         return true
     }
@@ -251,6 +284,7 @@ class EditorSession(
         selectionAnchor = snap.selectionAnchor
         selectedMedia = snap.selectedMedia
         pageIndex = snap.pageIndex
+        invalidateLayoutCache()
         restoring = false
         return true
     }
@@ -705,17 +739,19 @@ class EditorSession(
         selectionAnchor = snap.selectionAnchor
         selectedMedia = snap.selectedMedia
         pageIndex = snap.pageIndex
+        invalidateLayoutCache()
         restoring = false
     }
 
     /**
      * 空白区域/虚拟光标上的退格（安全版）：
      * 1) 同列上方有真实文字行 → 光标移到最近一行末尾（只移动，不删字；绝不跳到流最后一块去删）；
-     * 2) 前面没有文字 → 保留旧规则：删掉紧邻空白区的媒体（左侧/上方）；
+     * 2) 前面没有文字 → 按纯规则删光标左侧紧邻媒体（不要求媒体独占一行/媒体右侧无文字即可）；
      * 3) 空页面/纯空白虚拟行 → 只向上移动一格虚拟行，不删任何文字。
+     * 页面永远取当前文档的新布局（不使用 stale lastPage）。
      */
     private fun deleteAtVirtualCaret(pos: CaretPosition, count: Int): Boolean {
-        val page = lastPage
+        val page = currentPageOrNull()
         val region = page?.stream(pos.streamId)?.region
         val vy = pos.virtualY ?: region?.y0 ?: 0f
         if (page != null && region != null) {
@@ -739,21 +775,26 @@ class EditorSession(
                 return true
             }
         }
-        val stream = article.streams.firstOrNull { it.id == pos.streamId }
-        if (stream != null) {
-            val firstId = stream.blockIds.firstOrNull()
-            if (firstId != null) {
-                val idx = article.logicalOrder.indexOf(firstId)
-                if (idx > 0) {
-                    val prev = article.blocks[article.logicalOrder[idx - 1]]
-                    if (prev is com.sideroca.shinian.core.model.MediaBlock) {
-                        return deleteMediaBlock(prev.id)
+        // 光标紧邻媒体（左侧；不看媒体高度/是否独占一行）：纯 JVM 规则判定后删媒体。
+        if (page != null) {
+            val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.BACKWARD)
+            if (adjacent != null) return deleteMediaBlock(adjacent)
+        } else {
+            // 没有布局上下文时的兼容兜底：流第一块前的逻辑媒体。
+            val stream = article.streams.firstOrNull { it.id == pos.streamId }
+            if (stream != null) {
+                val firstId = stream.blockIds.firstOrNull()
+                if (firstId != null) {
+                    val idx = article.logicalOrder.indexOf(firstId)
+                    if (idx > 0) {
+                        val prev = article.blocks[article.logicalOrder[idx - 1]]
+                        if (prev is com.sideroca.shinian.core.model.MediaBlock) {
+                            return deleteMediaBlock(prev.id)
+                        }
                     }
                 }
             }
         }
-        val mg = findAdjacentMediaForBlankCaret(pos)
-        if (mg != null) return deleteMediaBlock(mg)
         // 空页面/纯空白虚拟行：只向上移动虚拟行，绝不删远处的文字
         if (region != null) {
             val minY = region.y0.coerceAtLeast(0f)
@@ -769,36 +810,6 @@ class EditorSession(
             }
         }
         return false
-    }
-
-    private fun findAdjacentMediaForBlankCaret(pos: CaretPosition): BlockId? {
-        val page = lastPage ?: return null
-        val region = page.stream(pos.streamId)?.region ?: return null
-        val cfg = lastLayoutConfig
-        val gap = cfg?.textMediaGapPx ?: 0f
-        val vPad = cfg?.mediaVerticalPad ?: 0f
-        var best: BlockId? = null
-        var bestScore = Float.MAX_VALUE
-        for ((id, pl) in article.mediaPlacements) {
-            if (pl.pageIndex != pageIndex) continue
-            // 1) 紧邻空白区域左侧的媒体（右侧文字区/右侧多行空白）；几何统一用占位框
-            val occW = pl.occupancyWidth
-            val occH = pl.occupancyHeight
-            val leftGap = region.x0 - (pl.x + occW + gap)
-            val vOverlap = pl.y < region.y1 + 0.5f && pl.y + occH > region.y0 - 0.5f
-            if (vOverlap && leftGap >= -1f && leftGap <= 24f) {
-                val score = kotlin.math.abs(leftGap)
-                if (score < bestScore) { bestScore = score; best = id }
-            }
-            // 2) 紧邻空白区域上方的媒体（媒体下方整行空白）
-            val aboveGap = region.y0 - (pl.y + occH + vPad)
-            val hOverlap = pl.x < region.x1 - 0.5f && pl.x + occW > region.x0 + 0.5f
-            if (hOverlap && aboveGap >= -1f && aboveGap <= 24f) {
-                val score = kotlin.math.abs(aboveGap) + 0.5f
-                if (score < bestScore) { bestScore = score; best = id }
-            }
-        }
-        return best
     }
 
     /** IME `deleteSurroundingText` 给的是 UTF-16 码元长度；换算成码点数再删，避免 emoji 被多删。 */
@@ -820,7 +831,9 @@ class EditorSession(
             i = block.text.offsetByCodePoints(i, 1)
             cp++
         }
-        return cp > 0 && deleteBackward(cp)
+        // 块首没有可删字符：仍交给 deleteBackward 走“紧邻媒体/合并上一块”规则（Backspace 与界面键同规则）。
+        if (cp == 0) return at == 0 && deleteBackward(1)
+        return deleteBackward(cp)
     }
 
     fun deleteForwardUtf16(units: Int): Boolean {
@@ -840,7 +853,9 @@ class EditorSession(
             i = block.text.offsetByCodePoints(i, 1)
             cp++
         }
-        return cp > 0 && deleteForward(cp)
+        // 块尾没有可删字符：仍交给 deleteForward 走“紧邻媒体/合并下一块”规则。
+        if (cp == 0) return at == block.text.length && deleteForward(1)
+        return deleteForward(cp)
     }
 
     /** 退格：删除光标前字符；在文字块开头则与同一文字流的上一个文字块合并。保留光标删媒体的规则，媒体删除由后续命令层处理。 */
@@ -895,12 +910,20 @@ class EditorSession(
             return true
         }
 
-        // 块首：如果逻辑顺序前一个是媒体，光标退格先删媒体（保留用户要求的“光标可删除媒体”）。
-        val orderIdx = article.logicalOrder.indexOf(bid)
-        if (orderIdx > 0) {
-            val prevLogical = article.blocks[article.logicalOrder[orderIdx - 1]]
-            if (prevLogical is com.sideroca.shinian.core.model.MediaBlock) {
-                return deleteMediaBlock(prevLogical.id)
+        // 块首：纯 JVM 规则判断光标是否直接贴着左侧媒体（光标与媒体之间没有文字/别的对象），
+        // 不看媒体高度/是否独占一行；不满足规则就不删远处媒体。
+        val page = currentPageOrNull()
+        if (page != null) {
+            val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.BACKWARD)
+            if (adjacent != null) return deleteMediaBlock(adjacent)
+        } else {
+            // 没有布局上下文（老调用/未 layout）的兼容兜底：逻辑顺序前一个是媒体。
+            val orderIdx = article.logicalOrder.indexOf(bid)
+            if (orderIdx > 0) {
+                val prevLogical = article.blocks[article.logicalOrder[orderIdx - 1]]
+                if (prevLogical is com.sideroca.shinian.core.model.MediaBlock) {
+                    return deleteMediaBlock(prevLogical.id)
+                }
             }
         }
 
@@ -941,10 +964,15 @@ class EditorSession(
         return true
     }
 
-    /** 向前删除（Delete 键）：删光标后字符；块尾则吞并同一文字流下一个文字块。 */
+    /** 向前删除（Delete 键）：删光标后字符；块尾则删紧邻媒体或吞并同一文字流下一个文字块（与退格同规则）。 */
     fun deleteForward(count: Int = 1): Boolean {
         if (hasSelection()) return deleteSelection()
         val pos = caret ?: return false
+        if (pos.blockId == null) {
+            val page = currentPageOrNull() ?: return false
+            val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.FORWARD)
+            return adjacent != null && deleteMediaBlock(adjacent)
+        }
         val bid = pos.blockId ?: return false
         val block = article.blocks[bid] as? TextBlock ?: return false
         val at = pos.offsetInBlock.coerceIn(0, block.text.length)
@@ -965,12 +993,18 @@ class EditorSession(
             )
             return true
         }
-        // 块尾：如果逻辑顺序后一个是媒体，向前删除先删媒体。
-        val orderIdx = article.logicalOrder.indexOf(bid)
-        if (orderIdx >= 0 && orderIdx + 1 < article.logicalOrder.size) {
-            val nextLogical = article.blocks[article.logicalOrder[orderIdx + 1]]
-            if (nextLogical is com.sideroca.shinian.core.model.MediaBlock) {
-                return deleteMediaBlock(nextLogical.id)
+        // 块尾：与退格同一纯 JVM 规则（方向向前）判断是否删光标右侧紧邻媒体。
+        val page = currentPageOrNull()
+        if (page != null) {
+            val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.FORWARD)
+            if (adjacent != null) return deleteMediaBlock(adjacent)
+        } else {
+            val orderIdx = article.logicalOrder.indexOf(bid)
+            if (orderIdx >= 0 && orderIdx + 1 < article.logicalOrder.size) {
+                val nextLogical = article.blocks[article.logicalOrder[orderIdx + 1]]
+                if (nextLogical is com.sideroca.shinian.core.model.MediaBlock) {
+                    return deleteMediaBlock(nextLogical.id)
+                }
             }
         }
         val stream = article.streams.firstOrNull { bid in it.blockIds } ?: return false
@@ -1012,6 +1046,8 @@ class EditorSession(
         minTextWidth: Float,
         mediaGap: Float
     ): Boolean {
+        // 选中文字时禁止插入媒体；必须在任何状态变更（pushUndo/选区删除）之前拒绝，选区原样保留。
+        if (!MediaInsertionRule.allowsMediaInsert(hasSelection())) return false
         if (article.blocks.containsKey(media.id)) return false
         if (placement.width <= 0f || placement.height <= 0f) return false
         if (placement.occupancyWidth <= 0f || placement.occupancyHeight <= 0f) return false
@@ -1226,6 +1262,8 @@ class EditorSession(
         page: PageLayoutResult? = null
     ): Boolean {
         if (width <= 0f) return false
+        // 音频是媒体：选中文字时拒绝且保留选区；折叠（kind=fold）不是媒体，放行。
+        if (!MediaInsertionRule.allowsInlineInsert(hasSelection(), kind)) return false
         pushUndo()
         if (hasSelection()) {
             if (!deleteSelectionInternal()) {
@@ -1736,6 +1774,7 @@ class EditorSession(
         val map = LinkedHashMap(article.mediaPlacements)
         map[blockId] = next
         article = article.copy(mediaPlacements = squeezeRightNeighborsAfterGrow(blockId, old, next, map))
+        invalidateLayoutCache()
         return true
     }
 
@@ -1764,6 +1803,7 @@ class EditorSession(
         selectionAnchor = snap.selectionAnchor
         selectedMedia = snap.selectedMedia
         pageIndex = snap.pageIndex
+        invalidateLayoutCache()
         restoring = false
     }
 
@@ -1815,24 +1855,126 @@ class EditorSession(
         return out
     }
 
-    /** 删除媒体块及其空间位置；内容块编号从逻辑顺序移除；可撤销。 */
+    /**
+     * 删除媒体块及其空间位置；一次完整事务：
+     * 删媒体 → 合并被它切开的前后文字块/流 → 无媒体页面恢复整行 home →
+     * 映射/清理旧光标槽（blockId/offset/streamId/rowHint/virtualY）→ 失效旧布局；
+     * 可撤销。
+     */
     fun deleteMediaBlock(blockId: BlockId): Boolean {
         val block = article.blocks[blockId] as? com.sideroca.shinian.core.model.MediaBlock ?: return false
+        val idx = article.logicalOrder.indexOf(blockId)
+        val prevId = if (idx > 0) {
+            article.logicalOrder[idx - 1].takeIf { article.blocks[it] is TextBlock }
+        } else null
+        val nextId = if (idx >= 0 && idx + 1 < article.logicalOrder.size) {
+            article.logicalOrder[idx + 1].takeIf { article.blocks[it] is TextBlock }
+        } else null
+        val prevBlock = prevId?.let { article.blocks[it] as? TextBlock }
+        val nextBlock = nextId?.let { article.blocks[it] as? TextBlock }
+        val merge = prevBlock != null && nextBlock != null
+        val keepOldLen = prevBlock?.text?.length ?: 0
+        val mergedLen = if (merge) keepOldLen + (nextBlock?.text?.length ?: 0) else 0
+
         pushUndo()
         val newBlocks = LinkedHashMap(article.blocks)
         newBlocks.remove(blockId)
         val newPlacements = LinkedHashMap(article.mediaPlacements)
         newPlacements.remove(blockId)
         val newOrder = article.logicalOrder.filter { it != blockId }
-        article = article.copy(
+        var nextArticle = article.copy(
             blocks = newBlocks,
             mediaPlacements = newPlacements,
             logicalOrder = newOrder
         )
-        article = normalizeAfterMediaRemoved(article)
+        // 插入媒体时把原文字块切成 prefix + media + suffix；删媒体时把紧邻两侧文字块拼回原段落。
+        if (merge) nextArticle = mergeTextBlockKeeping(nextArticle, prevId!!, nextId!!)
+        nextArticle = normalizeAfterMediaRemoved(nextArticle)
+        article = nextArticle
+        stabilizeCaretAfterMediaChange(
+            mergeKeepId = if (merge) prevId else null,
+            mergeDropId = if (merge) nextId else null,
+            keepOldLength = keepOldLen,
+            mergedLength = mergedLen
+        )
+        invalidateLayoutCache()
         rebalanceStreamsForMedia(lastLayoutConfig)
         if (selectedMedia == blockId) selectedMedia = null
         return true
+    }
+
+    /** 把 [dropId] 文字块拼到 [keepId] 后面（保留 keepId），并从流里移除 dropId；样式/对象偏移一起平移。 */
+    private fun mergeTextBlockKeeping(src: Article, keepId: BlockId, dropId: BlockId): Article {
+        val keep = src.blocks[keepId] as? TextBlock ?: return src
+        val drop = src.blocks[dropId] as? TextBlock ?: return src
+        val merged = TextStyleOps.concatWithShift(keep, drop)
+        val newBlocks = LinkedHashMap(src.blocks)
+        newBlocks[keepId] = merged
+        newBlocks.remove(dropId)
+        val newOrder = src.logicalOrder.filter { it != dropId }
+        val newStreams = ArrayList<TextStream>()
+        for (st in src.streams) {
+            val ids = st.blockIds.filter { it != dropId }
+            if (ids.isEmpty() && st.blockIds.isNotEmpty()) continue
+            newStreams.add(if (ids.size != st.blockIds.size) st.copy(blockIds = ids) else st)
+        }
+        return src.copy(blocks = newBlocks, logicalOrder = newOrder, streams = newStreams)
+    }
+
+    /** 删媒体事务后重映射光标/选区：被合并块偏移映射到保留块，其他块清掉旧行槽；流消失则改指所在流。 */
+    private fun stabilizeCaretAfterMediaChange(
+        mergeKeepId: BlockId?,
+        mergeDropId: BlockId?,
+        keepOldLength: Int,
+        mergedLength: Int
+    ) {
+        fun remap(pos: CaretPosition?): CaretPosition? {
+            if (pos == null) return null
+            var p = pos
+            val bid = p.blockId
+            if (bid != null) {
+                if (mergeKeepId != null && mergeDropId != null && bid == mergeDropId) {
+                    val st = article.streams.firstOrNull { mergeKeepId in it.blockIds }
+                    p = p.copy(
+                        blockId = mergeKeepId,
+                        offsetInBlock = (keepOldLength + p.offsetInBlock.coerceAtLeast(0))
+                            .coerceIn(0, mergedLength),
+                        streamId = st?.id ?: p.streamId,
+                        rowHint = -1,
+                        virtualY = null,
+                        virtualRowIndex = -1
+                    )
+                } else if (mergeKeepId != null && bid == mergeKeepId) {
+                    val st = article.streams.firstOrNull { mergeKeepId in it.blockIds }
+                    p = p.copy(
+                        offsetInBlock = p.offsetInBlock.coerceIn(0, mergedLength),
+                        streamId = st?.id ?: p.streamId,
+                        rowHint = -1,
+                        virtualY = null,
+                        virtualRowIndex = -1
+                    )
+                }
+                val block = article.blocks[p.blockId] as? TextBlock
+                if (block != null) {
+                    val st = article.streams.firstOrNull { p.blockId in it.blockIds }
+                    p = p.copy(
+                        offsetInBlock = p.offsetInBlock.coerceIn(0, block.text.length),
+                        streamId = st?.id ?: p.streamId,
+                        rowHint = -1,
+                        virtualY = null,
+                        virtualRowIndex = -1
+                    )
+                }
+            } else {
+                val target = article.streams.firstOrNull { it.id == p.streamId }
+                    ?: article.streams.firstOrNull { it.pageIndex == p.pageIndex }
+                if (target != null && target.id != p.streamId) p = p.copy(streamId = target.id)
+                p = p.copy(rowHint = -1)
+            }
+            return p
+        }
+        caret = remap(caret)
+        selectionAnchor = remap(selectionAnchor)
     }
 
     fun insertNewline(page: PageLayoutResult? = null): Boolean = insertText("\n", page)
@@ -1860,6 +2002,7 @@ class EditorSession(
         val newBlocks = LinkedHashMap(article.blocks)
         newBlocks[newBlock.id] = newBlock
         article = article.copy(blocks = newBlocks)
+        invalidateLayoutCache()
     }
 
     /**
@@ -1879,28 +2022,30 @@ class EditorSession(
         // 保留接口给现有媒体事务调用；不再修改 article.streams / caret.streamId。
     }
 
-    /** 某页已经没有媒体时，把该页的多条文字流合并回一条（按逻辑顺序），避免失去区域后多流重叠。 */
+    /**
+     * 某页已经没有媒体时，把该页的多条文字流合并回一条（按逻辑顺序），并清掉旧 home
+     * （旧 home 可能是被媒体挤成的窄列，媒体删掉后必须重新按整行区域算，文字才会回到原位）。
+     */
     private fun normalizeStreamsWithoutMedia(src: Article): Article {
         val pagesWithMedia = src.mediaPlacements.values.map { it.pageIndex }.toSet()
         val byPage = src.streams.groupBy { it.pageIndex }
-        if (byPage.none { (page, list) -> page !in pagesWithMedia && list.size > 1 }) return src
+        val resetPages = byPage.filter { (page, list) ->
+            page !in pagesWithMedia && (list.size > 1 || list.any { it.home != null })
+        }.keys
+        if (resetPages.isEmpty()) return src
         val emittedPages = HashSet<Int>()
         val out = ArrayList<TextStream>()
         for (st in src.streams) {
-            if (st.pageIndex in pagesWithMedia) {
-                out.add(st)
-                continue
-            }
-            val list = byPage[st.pageIndex].orEmpty()
-            if (list.size <= 1) {
+            if (st.pageIndex in pagesWithMedia || st.pageIndex !in resetPages) {
                 out.add(st)
                 continue
             }
             if (!emittedPages.add(st.pageIndex)) continue
+            val list = byPage[st.pageIndex].orEmpty()
             val blockSet = list.flatMap { it.blockIds }.toSet()
             val ordered = src.logicalOrder.filter { it in blockSet }
             val extra = list.flatMap { it.blockIds }.filter { it !in ordered }
-            out.add(list.first().copy(blockIds = ordered + extra))
+            out.add(list.first().copy(blockIds = (ordered + extra).distinct(), home = null))
         }
         return src.copy(streams = out)
     }
@@ -1910,16 +2055,7 @@ class EditorSession(
         // 直接回收（至少保留一条流，避免出现零流文章）。
         val nonEmpty = src.streams.filter { it.blockIds.isNotEmpty() }
         val cleaned = if (nonEmpty.isEmpty()) src else src.copy(streams = nonEmpty)
-        val result = normalizeStreamsWithoutMedia(cleaned)
-        val c = caret
-        if (c != null && result.streams.none { it.id == c.streamId }) {
-            val target = result.streams.firstOrNull { c.blockId != null && c.blockId in it.blockIds }
-                ?: result.streams.firstOrNull { it.pageIndex == c.pageIndex }
-            if (target != null) {
-                caret = c.copy(streamId = target.id, rowHint = -1)
-            }
-        }
-        return result
+        return normalizeStreamsWithoutMedia(cleaned)
     }
 
     private fun nextBlockId(prefix: String): BlockId {

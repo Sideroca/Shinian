@@ -30,8 +30,13 @@ class MediaDeleteNormalizeTest {
         )
         val s = EditorSession(a, CaretPosition(0, StreamId("right"), r, 0))
         assertTrue(s.deleteBackward())
+        // 删除媒体后：被切开的文字块/流合并回原段落，光标映射到原插入点
         assertEquals(1, s.article.streams.size)
-        assertEquals(listOf(l, r), s.article.streams[0].blockIds)
+        assertEquals(listOf(l), s.article.streams[0].blockIds)
+        assertEquals(1, s.article.blocks.size)
+        assertEquals("leftright", (s.article.blocks[l] as TextBlock).text)
+        assertEquals(l, s.caret!!.blockId)
+        assertEquals(4, s.caret!!.offsetInBlock)
         assertEquals(s.article.streams[0].id, s.caret!!.streamId)
         assertTrue(s.article.validate().isEmpty())
     }

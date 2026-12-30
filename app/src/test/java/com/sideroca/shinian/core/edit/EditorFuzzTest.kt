@@ -5,6 +5,8 @@ import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
 import com.sideroca.shinian.core.layout.TextMeasurer
 import com.sideroca.shinian.core.layout.TextMetrics
+import com.sideroca.shinian.core.media.MediaInsertionAnchorResolver
+import com.sideroca.shinian.core.media.MediaPlacementSolver
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
@@ -149,6 +151,83 @@ class EditorFuzzTest {
                 assertTrue(true)
             }
             // 编码往返放到 Robolectric/Android 测试里做（纯 JVM 环境没有 org.json 实现）。
+        }
+    }
+
+    @Test
+    fun mediaInsertDeleteBackspaceLongSequenceKeepsInvariants() {
+        for (seed in 1..6) {
+            val rnd = Random(seed * 31337)
+            val s = newSession()
+            s.insertText("你好abc第一段文字\n第二段内容", null)
+            var mediaSeq = 0
+            for (step in 0 until 220) {
+                val pageBefore = s.layout(cfg, measurer)
+                val cmd = rnd.nextInt(10)
+                val desc: String
+                when (cmd) {
+                    0 -> { desc = "insertText"; s.insertText(listOf("a", "字", "\n", " ")[rnd.nextInt(4)], pageBefore) }
+                    1 -> {
+                        desc = "insertMedia(solver)"
+                        val ctx = MediaInsertionAnchorResolver.resolve(pageBefore, s.caret, 300f)
+                        val solved = MediaPlacementSolver.solve(
+                            ctx, 20f + rnd.nextInt(140), 15f + rnd.nextInt(100),
+                            300f, 5f, 7f, 1f, allowPush = true
+                        )
+                        val id = BlockId("fm${mediaSeq++}")
+                        val media = MediaBlock(id, if (rnd.nextBoolean()) MediaKind.IMAGE else MediaKind.VIDEO, "/tmp/f.png")
+                        val pl = if (solved != null) {
+                            MediaPlacement(0, solved.x, solved.y, solved.width, solved.height)
+                        } else {
+                            MediaPlacement(0, rnd.nextInt(0, 220).toFloat(), rnd.nextInt(0, 300).toFloat(), 60f, 40f)
+                        }
+                        s.insertMedia(media, pl, 300f, 7f, 5f)
+                    }
+                    2 -> { desc = "backspace"; s.deleteBackward(1) }
+                    3 -> { desc = "deleteForward"; s.deleteForward(1) }
+                    4 -> {
+                        desc = "deleteMediaBlock"
+                        val media = s.article.blocks.values.filterIsInstance<MediaBlock>()
+                        if (media.isNotEmpty()) s.deleteMediaBlock(media[rnd.nextInt(media.size)].id)
+                    }
+                    5 -> {
+                        desc = "selectPart"
+                        val blocks = s.article.blocks.values.filterIsInstance<TextBlock>().filter { it.text.length >= 2 }
+                        if (blocks.isNotEmpty()) {
+                            val b = blocks[rnd.nextInt(blocks.size)]
+                            val a = rnd.nextInt(b.text.length + 1)
+                            val f = rnd.nextInt(b.text.length + 1)
+                            val sid = s.article.streams.firstOrNull { b.id in it.blockIds }?.id ?: StreamId("main")
+                            s.setSelection(CaretPosition(0, sid, b.id, a), CaretPosition(0, sid, b.id, f))
+                        }
+                    }
+                    6 -> {
+                        desc = "insertMediaWhileSelected(blocked)"
+                        val id = BlockId("fs${mediaSeq++}")
+                        val media = MediaBlock(id, MediaKind.IMAGE, "/tmp/f.png")
+                        s.insertMedia(media, MediaPlacement(0, 20f, 20f, 60f, 40f), 300f, 7f, 5f)
+                    }
+                    7 -> { desc = "deleteSelection"; s.deleteSelection() }
+                    8 -> { desc = "undo"; s.undo() }
+                    else -> { desc = "redo"; s.redo() }
+                }
+                val page = s.layout(cfg, measurer)
+                val errs = EditInvariants.check(s.article, page, s.caret, s.selectionAnchor)
+                if (errs.isNotEmpty()) {
+                    fail(
+                        "seed=$seed step=$step cmd=$desc\n" + errs.joinToString("\n") +
+                            "\ncaret=${s.caret}" +
+                            "\nstreams=" + s.article.streams.joinToString(" | ") { st ->
+                                "${st.id.value}[${st.blockIds.joinToString(",") { it.value }}]"
+                            } +
+                            "\nmedia=" + s.article.mediaPlacements.entries.joinToString("; ") { (id, p) ->
+                                "${id.value}=(${p.x},${p.y},${p.width}x${p.height})"
+                            } +
+                            "\nissues=${page.issues}"
+                    )
+                }
+                assertTrue(true)
+            }
         }
     }
 

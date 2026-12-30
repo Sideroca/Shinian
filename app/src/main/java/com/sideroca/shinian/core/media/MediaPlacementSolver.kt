@@ -23,6 +23,7 @@ import kotlin.math.min
  */
 data class MediaInsertionAnchor(
     val lineLeft: Float,
+    /** 本行文字右缘（LineBox.x1；短行时可能远小于可写区域右缘）。 */
     val lineRight: Float,
     val lineTop: Float,
     val lineHeight: Float,
@@ -33,6 +34,8 @@ data class MediaInsertionAnchor(
     val hasTextBelow: Boolean,
     /** 光标是否在同一行两个真实字形之间（且程序判定字距≈0）。 */
     val isBetweenGlyphs: Boolean,
+    /** 可写区域/列右缘（region.x1 或 contentWidth）；求解器算右侧可用宽度以它为准，不能用短行文字右缘。 */
+    val regionRight: Float = lineRight,
     /** 本列下方最近已有媒体的顶边 y；null = 无遮挡。 */
     val belowObstacleTop: Float? = null,
     val streamId: StreamId? = null,
@@ -78,6 +81,7 @@ object MediaInsertionAnchorResolver {
                 caretX = x0, isGhostLine = true,
                 hasTextBelow = hasTextBelow(page, x0, x1, top, h),
                 isBetweenGlyphs = false,
+                regionRight = x1,
                 belowObstacleTop = nearestObstacleTop(page, x0, x1, top + h),
                 streamId = geo.streamId, rowIndex = geo.rowIndex,
                 blockId = null, offsetInBlock = 0
@@ -90,7 +94,7 @@ object MediaInsertionAnchorResolver {
         for (st in page.streams) {
             for (l in st.lines) {
                 if (l.y < anchor.lineTop + anchor.lineHeight - EPS) continue
-                if (l.x1 <= anchor.lineLeft + EPS || l.x0 >= anchor.lineRight - EPS) continue
+                if (l.x1 <= anchor.lineLeft + EPS || l.x0 >= anchor.regionRight - EPS) continue
                 val key = "${l.streamId.value}:${l.rowIndex}"
                 if (!seen.add(key)) continue
                 val a = anchorFromLine(page, l, l.x0, cw, null)
@@ -112,8 +116,11 @@ object MediaInsertionAnchorResolver {
         val cw = contentWidth.coerceAtLeast(1f)
         val x0 = line.x0.coerceIn(0f, cw)
         val x1 = line.x1.coerceIn(x0, cw)
+        // 行文字右缘（x1）与可写区域右缘分开：短行文字末尾右侧仍有一大片可写空白。
+        val regionRight = page.stream(line.streamId)?.region?.x1
+            ?.coerceIn(x0, cw)?.let { maxOf(x1, it) } ?: maxOf(x1, cw)
         val ghost = line.glyphs.isEmpty()
-        val cx = if (ghost) x0 else caretX.coerceIn(x0, x1)
+        val cx = if (ghost) x0 else caretX.coerceIn(x0, regionRight)
         val h = line.height.coerceAtLeast(1f)
         var between = false
         var off = 0
@@ -126,9 +133,10 @@ object MediaInsertionAnchorResolver {
         return MediaInsertionAnchor(
             lineLeft = x0, lineRight = x1, lineTop = line.y, lineHeight = h,
             caretX = cx, isGhostLine = ghost,
-            hasTextBelow = hasTextBelow(page, x0, x1, line.y, h),
+            hasTextBelow = hasTextBelow(page, x0, regionRight, line.y, h),
             isBetweenGlyphs = between,
-            belowObstacleTop = nearestObstacleTop(page, x0, x1, line.y + h),
+            regionRight = regionRight,
+            belowObstacleTop = nearestObstacleTop(page, x0, regionRight, line.y + h),
             streamId = line.streamId, rowIndex = line.rowIndex,
             blockId = line.blockId, offsetInBlock = off
         )
@@ -241,13 +249,14 @@ object MediaPlacementSolver {
         val nh = naturalHeight.coerceAtLeast(0.01f)
         val lineLeft = anchor.lineLeft.coerceIn(0f, cw)
         val lineRight = anchor.lineRight.coerceIn(lineLeft, cw)
+        val regionRight = anchor.regionRight.coerceIn(lineRight, cw)
         val top = anchor.lineTop.coerceAtLeast(0f)
         val lineH = anchor.lineHeight.coerceAtLeast(1f)
         val gapSafe = gap.coerceAtLeast(0f)
 
         // 唯一例外：光标在同行两个字形之间且字距≈0 → 允许原尺寸（内容宽封顶）并推挤后面的文字
         if (allowPush && anchor.isBetweenGlyphs) {
-            val caretX = anchor.caretX.coerceIn(lineLeft, lineRight)
+            val caretX = anchor.caretX.coerceIn(lineLeft, regionRight)
             val maxW = max(0f, cw - caretX)
             val scale = if (nw <= 0f) 1f else min(1f, maxW / nw)
             val w = nw * scale
@@ -256,10 +265,11 @@ object MediaPlacementSolver {
         }
 
         val atLineStart = anchor.isGhostLine || anchor.caretX <= lineLeft + 0.5f
-        val anchorX = if (atLineStart) lineLeft else anchor.caretX.coerceIn(lineLeft, lineRight)
-        // anchorX 是“文字结束点 / 行左边界”；非行首时媒体本身还要再让出 gap（文字↔媒体间距）
-        val availW = max(0f, lineRight - anchorX - gapSafe)
-        val mediaX = if (atLineStart) lineLeft else (anchorX + gapSafe).coerceAtMost(lineRight)
+        val anchorX = if (atLineStart) lineLeft else anchor.caretX.coerceIn(lineLeft, regionRight)
+        // anchorX 是“文字结束点 / 行左边界”；非行首时媒体本身还要再让出 gap（文字↔媒体间距）。
+        // 右侧可用宽度必须按可写区域右缘算，不能按短行文字右缘（否则短行尾插入会被缩成字大小/掉到下一行）。
+        val availW = max(0f, regionRight - anchorX - gapSafe)
+        val mediaX = if (atLineStart) lineLeft else (anchorX + gapSafe).coerceAtMost(regionRight)
 
         // 行下方有文字：高度 <= 本行行高；否则不设硬上限（但仍不能压到本列下方已有媒体）
         var availH = if (anchor.hasTextBelow) lineH else INF
