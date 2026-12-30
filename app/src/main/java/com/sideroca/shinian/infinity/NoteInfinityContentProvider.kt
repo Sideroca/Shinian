@@ -20,6 +20,8 @@ class NoteInfinityContentProvider(
     private val maxWidthPx: Int = 512,
     private val maxHeightPx: Int = 256
 ) {
+    val noteCount: Int get() = notes.size
+
     /** 用当前页的首页笔记（Repo.homeNotes 按 updatedAt DESC；homeNotes 是只读查询）整批刷新快照。 */
     fun updateNotes(newNotes: List<Note>) {
         notes = newNotes

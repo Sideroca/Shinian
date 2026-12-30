@@ -16,6 +16,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.sideroca.shinian.Repo
+import com.sideroca.shinian.Settings
+import com.sideroca.shinian.ui.TextTextureService
 
 /**
  * P2 隔离原型：不碰 MainActivity。
@@ -28,6 +31,9 @@ class InfinityProtoActivity : AppCompatActivity() {
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: InfinityRenderer
     private lateinit var hud: TextView
+
+    private lateinit var textService: TextTextureService
+    private lateinit var contentProvider: NoteInfinityContentProvider
 
     private lateinit var scaleDetector: ScaleGestureDetector
     private var lastX = 0f
@@ -44,6 +50,10 @@ class InfinityProtoActivity : AppCompatActivity() {
                 "FPS %.1f · %.2f ms/帧 · %s · %d 批 · %s 面\n槽 %d · %dx%d · 拖动转视角 / 双指缩放",
                 renderer.fps, renderer.frameMs, lod, renderer.partCount, triText,
                 renderer.slots.size, glView.width, glView.height
+            ) + String.format(
+                "\n页 %d · 当前页笔记 %d · 槽0「%s」",
+                Settings.currentPage(), contentProvider.noteCount,
+                contentProvider.textFor(contentProvider.contentKeyFor(0))?.lineSequence()?.firstOrNull()?.take(24) ?: "—"
             )
             handler.postDelayed(this, 500)
         }
@@ -56,7 +66,9 @@ class InfinityProtoActivity : AppCompatActivity() {
         glView = GLSurfaceView(this)
         glView.setEGLContextClientVersion(3)
         glView.setEGLConfigChooser(8, 8, 8, 8, 24, 0)
-        renderer = InfinityRenderer(this)
+        textService = TextTextureService()
+        contentProvider = NoteInfinityContentProvider.fromRepoPage(Settings.currentPage())
+        renderer = InfinityRenderer(this, contentProvider.toContentTextureProvider(textService))
         glView.setRenderer(renderer)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         glView.holder.addCallback(object : SurfaceHolder.Callback {
@@ -157,6 +169,7 @@ class InfinityProtoActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshContent()
         glView.onResume()
         handler.removeCallbacks(poll)
         handler.post(poll)
@@ -166,5 +179,17 @@ class InfinityProtoActivity : AppCompatActivity() {
         handler.removeCallbacks(poll)
         glView.onPause()
         super.onPause()
+    }
+
+    /** 当前页笔记快照刷新（只读 Repo；缺数据仍走占位）。 */
+    private fun refreshContent() {
+        val page = Settings.currentPage()
+        contentProvider.updateNotes(Repo.homeNotes().filter { it.pageId == page })
+    }
+
+    override fun onDestroy() {
+        glView.queueEvent { renderer.release() }
+        textService.release()
+        super.onDestroy()
     }
 }

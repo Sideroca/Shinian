@@ -69,6 +69,9 @@ class InfinityRenderer(
     val partCount: Int get() = sceneRenderer.partCount
     val activeTris: Int get() = sceneRenderer.trisPerBox * slots.size
 
+    /** 释放 GL 资源（须在 GL 线程调用，宿主经 glView.queueEvent）。 */
+    fun release() { sceneRenderer.release() }
+
     fun toggleLod(): Int {
         lod = if (lod == LOD_LOW) LOD_FULL else LOD_LOW
         return lod
