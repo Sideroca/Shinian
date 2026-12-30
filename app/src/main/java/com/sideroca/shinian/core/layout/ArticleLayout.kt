@@ -273,7 +273,6 @@ object ArticleLayout {
         // （测试里同时断言“所有文字块被行覆盖”，防止这个兜底掩盖真正的回退 bug。）
         val realWithOverflow = ArrayList<StreamLayoutResult>()
         realWithOverflow.addAll(orderedReal)
-        var overflowRegion: TextRegion? = null
         run {
             val textBlockIds = LinkedHashSet<BlockId>()
             for (st in streamsForPage) for (bid in st.blockIds) {
@@ -295,12 +294,24 @@ object ArticleLayout {
                     if (e > s) intervals.add(s to e)
                 }
                 intervals.sortBy { it.first }
+                // 只统计“可见字符”：换行符不参与行 glyph 覆盖，不能把 \n 当成丢字去兜底。
+                fun addGap(from: Int, to: Int) {
+                    if (to <= from) return
+                    var segStart = from
+                    for (i in from until to) {
+                        if (block.text[i] == '\n' || block.text[i] == '\r') {
+                            if (i > segStart) missing.add(TextFragment(bid, segStart, i))
+                            segStart = i + 1
+                        }
+                    }
+                    if (to > segStart) missing.add(TextFragment(bid, segStart, to))
+                }
                 var cur = 0
                 for ((s, e) in intervals) {
-                    if (s > cur) missing.add(TextFragment(bid, cur, s))
+                    if (s > cur) addGap(cur, s)
                     if (e > cur) cur = e
                 }
-                if (cur < len) missing.add(TextFragment(bid, cur, len))
+                if (cur < len) addGap(cur, len)
             }
             if (missing.isNotEmpty()) {
                 var maxBottom = 0f
@@ -329,7 +340,6 @@ object ArticleLayout {
                             pendingMinY = res.pendingMinY
                         )
                     )
-                    overflowRegion = region
                 }
                 if (res.pending.isNotEmpty()) {
                     issues.add("文字兜底区仍有 ${res.pending.size} 个片段放不下")
@@ -339,8 +349,8 @@ object ArticleLayout {
 
         // 没有任何文字流认领的空区域：给每个空区域一个合成空流，让点击空白能落虚拟光标；
         // 用户第一次输入时 EditorSession 才会按该区域锚点真正创建 TextStream。
+        // 注意：不要因为兜底区在底部把整个底部区域“认领”掉，否则会漏掉点击空白所需的合成流。
         val claimed = regionByStream.values.toMutableSet()
-        overflowRegion?.let { claimed.add(it) }
         fun overlapsClaimed(r: TextRegion): Boolean = claimed.any { c ->
             c.x1 > r.x0 + 0.5f && c.x0 < r.x1 - 0.5f && c.y1 > r.y0 + 0.5f && c.y0 < r.y1 - 0.5f
         }

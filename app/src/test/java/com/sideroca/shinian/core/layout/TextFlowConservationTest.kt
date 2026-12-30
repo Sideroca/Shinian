@@ -40,14 +40,13 @@ class TextFlowConservationTest {
             val intervals = page.streams.asSequence().flatMap { it.lines.asSequence() }
                 .filter { it.blockId == id && it.endOffset > it.startOffset }
                 .map { it.startOffset.coerceIn(0, len) to it.endOffset.coerceIn(0, len) }
-                .sortedBy { it.first }
                 .toList()
-            var cur = 0
-            for ((s, e) in intervals) {
-                assertTrue("块 ${id.value} 有缺口：已覆盖到 $cur，下一段从 $s 开始", s <= cur)
-                if (e > cur) cur = e
+            for (i in 0 until len) {
+                val ch = b.text[i]
+                if (ch == '\n' || ch == '\r') continue // 换行不是可见字形
+                val covered = intervals.any { i >= it.first && i < it.second }
+                assertTrue("块 ${id.value} 的第 $i 个字符没有被排版（会被静默不画）", covered)
             }
-            assertEquals("块 ${id.value} 的文字没有全部被排版（会被静默不画）", len, cur)
         }
     }
 
