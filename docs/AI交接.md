@@ -5,8 +5,8 @@
 > **读序**：`docs/00-当前事实.md`（事实入口）→ `docs/术语表.md`（叫法）→ `docs/代码地图-按系统.md`（系统→文件夹）→ `docs/交互规则/拾念-交互规则总表.md`（行为规则）→ `docs/待办需求清单-2026-12-28.md`（现行需求）→ 本文。
 > **文档收尾（每次改完代码）**：`python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；与代码冲突的旧句直接改/删；历史内容进 `docs/archive/` 并加 `> 状态：历史归档` 横幅。
 
-> 仓库 `/workspace/Shinian`；**B176 / 2.7.39，versionCode 341**；B176 代码提交 `21a5013`（main，已 push，CI 完整单测通过）；上一版 B175 / 2.7.38，versionCode 340。
-> 最新 APK：`/workspace/update/拾念.apk`（固定链接）＝ `/workspace/拾念-B176.apk`（28,487,078 bytes，MD5 `574d8253a06ec083a85a6c4e29f49b62`）。
+> 仓库 `/workspace/Shinian`；**B177 / 2.7.40，versionCode 342（构建中/待真机）**；上一版 B176 / 2.7.39，versionCode 341（其中单页 C 改动已在 B177 撤回并重做）。
+> 最新 APK：构建完成后更新（B176 为 `/workspace/拾念-B176.apk`，MD5 `574d8253a06ec083a85a6c4e29f49b62`；B175 在 `/workspace/拾念-B175.apk`）。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 
 ## 构建 / 测试（2026-12-31 起）
@@ -17,7 +17,7 @@
 - 取包：`curl -L --retry 2 -o /workspace/拾念-Bxxx.apk "https://gh-proxy.com/https://github.com/Sideroca/Shinian/releases/download/latest/Shinian.apk"`，再 `cp` 到 `/workspace/update/拾念.apk`。
 - 推送 main：`GIT_SSH_COMMAND="ssh -i /workspace/.keys/shinian_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/tmp/known_hosts_shinian" git push origin main`
 - 测试注意：`App.onCreate` **不再**预热 SoundPool（避免 Robolectric Application 反复创建污染代理）；SoundPool 首次点击懒加载；没有 `isUnitTest` 生产判断（已撤）。
-- 本地 aarch64 上 4 个 Robolectric SQLite 用例（`SmokeTest` 3 个 + `LookPageSpecViewTest.lookActivitySmokeExposesStableControlIdsAndClickInteractions`）因 SQLite 原生库不支持 aarch64 会失败，是环境限制；CI x86 全过。本地完整套件 549 项中其余全部通过（B176 本地实测 545 过 / 4 环境失败）。
+- 本地 aarch64 上 4 个 Robolectric SQLite 用例（`SmokeTest` 3 个 + `LookPageSpecViewTest.lookActivitySmokeExposesStableControlIdsAndClickInteractions`）因 SQLite 原生库不支持 aarch64 会失败，是环境限制；CI x86 全过。本地完整套件 546 项中其余全部通过（B177 本地实测 542 过 / 4 环境失败）。
 
 ## 子代理纪律 / 当前状态
 
@@ -31,7 +31,7 @@
 - 中文交流，称 AI「小鲸鱼」；禁用「铁律」；用户不是程序员，少术语，讲“用户会看到什么/怎么操作”。
 - 纯本地离线、无账号/云同步、不因体积削弱功能、三键导航；不降分辨率/效果；老笔记文本绝不能丢。
 - **表格近期不做；无限画布先别动**；实验室 6 个入口保留不删、不纳入 UI 主线（以后可收纳 `labs/`）。
-- 外部 AI 主题包：**文件导入导出是主路径**（聊天复制粘贴易被富文本/半角空格弄坏）；B 是整套包本体；**C 是单页面数据包**（用户 2026-12-31 明确：C 不能“一个按钮导出所有数据”，它只导出当前单个页面）：当前页一键导出 `ui_page_<page>.zip`（本页 manifest + catalog + guide + 本页素材），导入只更新当前页（按页合并/可整页替换当前页），其它页不动。不要按旧文档把 C 做成全 App 一键包。
+- 外部 AI 主题包：**文件导入导出是主路径**（聊天复制粘贴易被富文本/半角空格弄坏）；B 是整套包本体；**C 是全页面 AI 数据包**（用户 2026-12-31 纠正：C 当前是逐页导出，希望点一下按钮导出所有页面数据，不用挨个导出）：一键导出 `ui_all_pages_ai_pack.zip`（全页面 `catalog_all.json` + `guide.md` + `palettes.json` + 当前整套 `manifest.json` + 全部引用素材）；逐页 catalog 保留备用。之前 B176 把 C 做成“单页导出/按页合并”是理解反了，已在 B177 撤回。
 - 不要用生产代码里的测试环境判断（曾用 `Class.forName("org.robolectric...")`，已撤）。
 - 3D/∞/Interior Mapping（看穿卡片/传送门）是用户期待的未来方向；**莱茵生命 ∞ 盒子复刻由另一个子代理负责**，本主线只做接口/数据配合，不接手该项目。
 
@@ -42,7 +42,8 @@
 - **B172/B173**：排版内核阶段0-4（`RegionGeometry/XSpan`、`MediaOutline` 多边形、轮廓逐行绕排、小数行/双带字号、光标槽/选区/媒体插入/删除接入、fuzz；默认 `LEGACY_RECT`）；UI 自由度收尾（卡片18项：14 完整 PageSpec + nativeShell 外壳、`look.lookbar` 外壳/内部 controlId、旧 look 迁移、TextDefaults 默认状态机扩到 B/I/下划线/S/阴影/引用/段距/字色、引用/分割线/缩进/折叠/下划线样式）；自动可读性纸底（`PaperReadability` + `AutoPaperSampler` + Flow 编辑器）；音频条 5 槽 `UiAudioBarSpec`；全局点击音效（`ClickSoundRuntime` + `UiClickSoundSpec` + 每控件 clickSound + UI 设置）；测试补强（UI/布局/点击/纸底，共 543 项全绿 CI）。
 - **B174**：笔记外观→排版（实验）→「按形状绕排」UI 开关（`Settings.contourLayoutEnabled` → `POLYGON_V2` + `StreamLayoutConfig.useDisplayShapeContour`，默认关）；页面结构编辑器新增「卡片背景媒体…/清除卡片背景媒体」（图片/动态图/视频 → 根 Styled `imagePath`/`videoPath`，`card.media` 两页卡暂不支持）。
 - **B175（未复测）**：点击音效默认关；动态图壁纸矩阵修复（CENTER_CROP + 重试）；首页视频壁纸自动开声（每页 `videoWallSoundEnabled`，导入置 true、手动关记住）；首页视频/动态图壁纸横向平移滑条；`insertMedia` 吃掉 suffix 前导换行（消多余空行）；`fitOnLine` 只在空行/行首按行高限高，文字行右侧按可用宽度/自然尺寸（不再缩成字大小）；全屏视频先 show 再 setVideoPath + 全屏/黑状态栏/隐藏 system bars/关闭恢复。
-- **B176（CI 绿 / 未真机）**：① 路线 C 改为单页面 AI 数据包：`ui_page_<page>.zip` 只含当前页（`catalog.json` + `guide.md` + 本页 `manifest.json` + 本页素材）；导入只更新当前页（默认按页合并，可勾选整页替换当前页，其它页不变；`core/ui/UiPagePackRules.kt` + `ui/UiPagePack.kt`，`UiPackZip` 抽出 `exportPack/importUriToPack`）；② 修 B174 #8：下一行最左/跨流块首退格先导航到上一视觉行末尾或右侧媒体光标槽，再按一次才删媒体；③ 修 B174 #5：虚拟光标贴媒体槽删媒体后回到原文字插入点，不再跑到行最左；补 `UiPagePackRulesTest/UiPagePackTest/MediaDeleteFlowTest` 回归。
+- **B176（CI 绿 / 未真机）**：修 B174 #8：下一行最左/跨流块首退格先导航到上一视觉行末尾或右侧媒体光标槽，再按一次才删媒体；修 B174 #5：虚拟光标贴媒体槽删媒体后回到原文字插入点，不再跑到行最左；补 `MediaDeleteFlowTest` 回归。**注意**：B176 里误做的“C 单页导出/按页合并导入”已在 B177 撤回。
+- **B177（待真机）**：路线 C 按用户真实需求重做为**全页面 AI 数据包**：C 入口一键导出 `ui_all_pages_ai_pack.zip`（`catalog_all.json` 全页面目录 + `guide.md` + `palettes.json` 64 配色 + 当前整套 `manifest.json` + 全部引用素材；`ui/UiAllPagesPack.kt` + `UiPackZip.exportPack`）；C 导入自动识别 ZIP/JSON 走整包预览；保留单页目录备用。B176 的两条媒体/退格修复保留。
 - 文档：`00-当前事实`、`术语表`、`代码地图`、`待办需求清单`（旧 42 条已归档）；`ai-neutral-kit` 尚未实现。
 
 ## 39 条 bug / B174 测试反馈
@@ -56,7 +57,7 @@
 1. 页面覆盖：笔记主体（chrome/选择条/工具面板）、首页动态卡片画布仍原生；设置页 `look.lookbar` 是外壳+原生内嵌；15 张 nativeShell 卡内部仍原生。
 2. 控件登记/动作表：全 App 稳定 controlId/actionId 仍需清零；`dialog.color_palette` 仍 NativeSlot。
 3. 自由布局/判定/表面：zIndex 只命中不绘制；锚点/响应式偏旧 UiEdit；壁纸/纸张/卡片/面板 Surface 未统一。
-4. 批量 A/B/C：A/B/C 基础已有；B176 已把 **C 做成单页面 AI 数据包**（当前页 zip + 本页按页合并/可整页替换导入，不动其它页）；仍缺剪贴板小补丁导入；全 App `catalog_all`/64 色清单/原始素材如要做需另行设计（不要冒充 C）。
+4. 批量 A/B/C：A 模板图、B 整包已有；**C 全页面 AI 数据包（B177）** 一键导出所有页面（catalog_all + guide + palettes + 当前整套 pack + 素材），导入走整包 ZIP/JSON 预览；仍缺剪贴板小补丁导入与 merge/补丁式导入。
 5. 247 条 `docs/第一阶段真机回归清单.md` 尚未系统跑。
 
 ## 已知边界 / 风险

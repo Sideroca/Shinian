@@ -81,40 +81,6 @@ class UiEditorActivity : AppCompatActivity() {
         }
     }
 
-    private val pagePackPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        try {
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return@registerForActivityResult
-            val isZip = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
-            val declaredPage: String
-            val previewPack: com.sideroca.shinian.core.ui.UiPack?
-            if (isZip) {
-                val manifest = UiPackZip.readManifestObject(this, uri)
-                declaredPage = manifest?.optString("page", "") ?: ""
-                previewPack = manifest?.let { com.sideroca.shinian.core.ui.UiPack.fromJson(it) }
-            } else {
-                val raw = bytes.toString(Charsets.UTF_8)
-                declaredPage = UiPagePack.declaredPageJson(raw)
-                previewPack = UiPagePack.parseJson(raw)
-            }
-            if (previewPack == null) {
-                toast("页面包读取失败（需要有效的 ZIP 或 JSON）")
-                return@registerForActivityResult
-            }
-            if (declaredPage.isNotBlank() && declaredPage != currentPage) {
-                toast("这是${UiPagePack.pageLabel(declaredPage)}（$declaredPage）的页面包，请先切到对应页面再导入")
-                return@registerForActivityResult
-            }
-            val old = UiControlRuntime.loadPack(this)
-            confirmPagePackImport(old, previewPack) {
-                if (isZip) UiPackZip.importUriToPack(this, uri) else previewPack
-            }
-        } catch (t: Throwable) {
-            toast("页面包读取失败：${t.message}")
-        }
-    }
-
     private val templatePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@registerForActivityResult
         val sheet = UiTemplateImage.loadSheet(this, currentPage)
@@ -143,11 +109,30 @@ class UiEditorActivity : AppCompatActivity() {
     }
 
     private val zipPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) handleZipPack(uri)
+    }
+
+    private val jsonPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) handleJsonPack(uri)
+    }
+
+    private val jsonOrZipPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@registerForActivityResult
+        val isZip = try {
+            contentResolver.openInputStream(uri)?.use { ins ->
+                val head = ByteArray(2)
+                val n = ins.read(head)
+                n >= 2 && head[0] == 0x50.toByte() && head[1] == 0x4B.toByte()
+            } ?: false
+        } catch (_: Throwable) { false }
+        if (isZip) handleZipPack(uri) else handleJsonPack(uri)
+    }
+
+    private fun handleZipPack(uri: android.net.Uri) {
         val incoming = UiPackZip.readManifest(this, uri)
         if (incoming == null) {
             toast("ZIP 包读取失败（需要 manifest.json + images/）")
-            return@registerForActivityResult
+            return
         }
         confirmPackImport("导入 UiPack ZIP", incoming) { applyWallpapers, applyTheme, applyAudio ->
             UiControlRuntime.backupPack(this)
@@ -170,17 +155,16 @@ class UiEditorActivity : AppCompatActivity() {
         }
     }
 
-    private val jsonPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@registerForActivityResult
+    private fun handleJsonPack(uri: android.net.Uri) {
         try {
             val raw = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                ?: return@registerForActivityResult
+                ?: return
             val incoming = try {
                 UiPack.fromJson(org.json.JSONObject(raw))
             } catch (_: Throwable) { null }
             if (incoming == null) {
                 toast("JSON 格式不对")
-                return@registerForActivityResult
+                return
             }
             confirmPackImport("导入 pack.json", incoming) { applyWallpapers, applyTheme, applyAudio ->
                 UiControlRuntime.backupPack(this)
@@ -266,64 +250,6 @@ class UiEditorActivity : AppCompatActivity() {
         )
     }
 
-    private fun confirmPagePackImport(
-        old: UiPack,
-        previewIncoming: UiPack,
-        resolveIncoming: () -> UiPack?
-    ) {
-        val page = currentPage
-        val label = UiPagePack.pageLabel(page)
-        val previewMerge = UiPagePack.merge(this, old, previewIncoming, page, replacePage = false)
-        val previewReplace = UiPagePack.merge(this, old, previewIncoming, page, replacePage = true)
-        val s = previewMerge.stats
-        val summary = buildString {
-            append("仅影响当前页面：$label（$page）；其它页面保持不变。\n")
-            append("控件覆盖（按页合并）：新增 ${s.added} / 改动 ${s.changed} / 清除 ${s.removed}\n")
-            append("页面结构：${s.pagesChanged} 页有变化")
-            if (s.skippedOutOfPage > 0) append("\n非本页控件覆盖：${s.skippedOutOfPage} 项会被忽略")
-            if (previewReplace.stats.removed > 0) {
-                append("\n若勾选整页替换，会额外清除本页旧覆盖 ${previewReplace.stats.removed} 项")
-            }
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
-        }
-        box.addView(TextView(this).apply {
-            text = summary + "\n\n应用前会备份当前状态，可撤销上一步。"
-            textSize = 13f
-            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
-        })
-        val replaceBox = android.widget.CheckBox(this).apply {
-            text = "整页替换当前页（清除本页包内没写的旧覆盖/旧页面结构；其它页面不变）"
-            isChecked = false
-            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
-        }
-        box.addView(replaceBox)
-        PageSpecDialogs.shellDialog(
-            this, "dialog.ui_page_import_preview", "导入预览 · $label 页面包",
-            slots = listOf("body" to box),
-            actions = listOf(
-                PageSpecDialogs.ShellAction("取消", "dialog.ui_page_import_preview.cancel"),
-                PageSpecDialogs.ShellAction("应用", "dialog.ui_page_import_preview.confirm", style = "primary") {
-                    val incoming = resolveIncoming()
-                    if (incoming == null) {
-                        toast("页面包读取失败")
-                    } else {
-                        val replace = replaceBox.isChecked
-                        val result = UiPagePack.merge(this, old, incoming, page, replacePage = replace)
-                        UiControlRuntime.backupPack(this)
-                        pack = result.pack
-                        UiControlRuntime.savePack(this, pack)
-                        rebuild()
-                        toast("已导入${label}页面包（" + (if (replace) "整页替换" else "按页合并") + "）")
-                    }
-                }
-            ),
-            paddingDp = 4f
-        )
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.applyTheme(this)
         super.onCreate(savedInstanceState)
@@ -350,7 +276,7 @@ class UiEditorActivity : AppCompatActivity() {
             text = when (mode) {
                 "template" -> "A 模板图批量"
                 "pack" -> "B 包导入导出（ZIP / JSON）"
-                "ai" -> "C 单页面 AI 数据包"
+                "ai" -> "C 全页面 AI 数据包"
                 else -> "逐控件编辑"
             }
             textSize = 20f
@@ -363,7 +289,7 @@ class UiEditorActivity : AppCompatActivity() {
             text = when (mode) {
                 "template" -> "导出模板图 → 往格子内容区贴图 → 导回。格子只是打包容器，图片不裁剪、不强制形状；空白格自动跳过。"
                 "pack" -> "整个 UiPack 导出/导入；素材和布局/命中/外观一起走。修改前自动备份，可撤销上一步。"
-                "ai" -> "按当前选中的单个页面导出 AI 包（目录+说明+当前页数据+素材）；AI 改完导回只更新这一页。"
+                "ai" -> "一键导出所有页面的数据（全页面目录+说明+64 配色+当前整套包+素材），不用逐页导出；也保留单页目录备用。"
                 else -> "上方是当前页面的真实截图，点图里的按钮选中要改的控件；只显示当前选中控件，不再铺长列表。"
             }
             textSize = 12.5f
@@ -535,28 +461,30 @@ class UiEditorActivity : AppCompatActivity() {
     }
 
     private fun addAiTools(b: LinearLayout) {
-        val pageLabel = UiPagePack.pageLabel(currentPage)
-        val pageBox = LinearLayout(this).apply {
+        val allBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
             setBackgroundColor(Color.argb(14, 0, 0, 0))
         }
-        pageBox.addView(action("导出当前页面 AI 包（仅${pageLabel} · .zip）") {
+        allBox.addView(action("一键导出全部页面 AI 数据包（.zip）") {
             try {
-                val f = UiPagePack.export(this, currentPage)
-                if (f != null) saveViaPicker(f, "application/zip", UiPagePack.zipName(currentPage))
-                else toast("页面包导出失败")
-            } catch (t: Throwable) { toast("页面包导出失败：${t.message}") }
+                val f = UiAllPagesPack.export(this)
+                if (f != null) saveViaPicker(f, "application/zip", UiAllPagesPack.ZIP_NAME)
+                else toast("全页面数据包导出失败")
+            } catch (t: Throwable) { toast("全页面数据包导出失败：${t.message}") }
         })
-        pageBox.addView(hintText("只打包当前页面（$currentPage）：控件目录 catalog.json、说明 guide.md、当前页数据 manifest.json 和它引用的图片/音频等素材。不会导出其它页面或全局主题。"))
-        pageBox.addView(action("导入当前页面包（仅更新${pageLabel}）") { pagePackPicker.launch("*/*") })
-        pageBox.addView(hintText("支持本页导出的 .zip，或 AI 返回的 .json；默认按页合并，也可在预览里选整页替换。其它页面不会被覆盖。"))
-        b.addView(pageBox, LinearLayout.LayoutParams(
+        allBox.addView(hintText("一个包包含所有页面：catalog_all.json（全页面控件目录/页面结构/动作/字段）、guide.md（全页面说明）、palettes.json（64 配色）、manifest.json（当前整套 UiPack 数据）和引用素材；不用再逐页导出。"))
+        allBox.addView(action("导入 AI 生成的 pack.json / ZIP（整包）") {
+            // 根据文件头自动分流：ZIP 走 UiPackZip，JSON 走 jsonPicker 逻辑。
+            jsonOrZipPicker.launch("*/*")
+        })
+        allBox.addView(hintText("AI 返回的 pack.json 或你导出的全页面包 ZIP 都在这里导回；导入前预览统计，应用前自动备份，可撤销。"))
+        b.addView(allBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10f) })
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(action("导出控件目录 JSON") {
+        row.addView(action("导出当前页控件目录（备用）") {
             try {
                 val dir = File(filesDir, "ui_packs").apply { mkdirs() }
                 val f = File(dir, "catalog_${currentPage}.json")
@@ -577,9 +505,8 @@ class UiEditorActivity : AppCompatActivity() {
                 saveViaPicker(f, "text/markdown", "ui_pack_guide.md")
             } catch (t: Throwable) { toast("导出失败：${t.message}") }
         }, weight())
-        row2.addView(action("导入整包 pack.json（B 路线）") { jsonPicker.launch("*/*") }, weight())
         b.addView(row2)
-        b.addView(hintText("C 是单页面数据包：每次只处理当前页。需要整套主题/全 App 数据时用 B 路线；需要贴图批量用 A 路线。"))
+        b.addView(hintText("主路径：点上面「一键导出全部页面 AI 数据包」；把 zip 给 AI，让它输出 pack.json（overrides 按 controlId 写外观/命中/布局，pages 按 pageId 写页面结构），再用上面的导入按钮导回。"))
     }
 
     private fun showGuideDialog() {

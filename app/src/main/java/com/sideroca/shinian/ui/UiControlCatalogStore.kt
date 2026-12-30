@@ -18,6 +18,12 @@ object UiControlCatalogStore {
         return try { JSONObject(f.readText()) } catch (_: Throwable) { JSONObject() }
     }
 
+    /** 运行时登记过的所有页面 key（供全页面目录/导出使用）。 */
+    fun catalogPages(ctx: Context): List<String> {
+        val all = loadAll(ctx)
+        return all.keys().asSequence().map { it }.filter { it.isNotBlank() }.toList()
+    }
+
     fun discoveredDescriptors(ctx: Context, page: String): List<UiControlDescriptor> {
         val arr = loadAll(ctx).optJSONObject(page)?.optJSONArray("controls") ?: return emptyList()
         val out = ArrayList<UiControlDescriptor>()
