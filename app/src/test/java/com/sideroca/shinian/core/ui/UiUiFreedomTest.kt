@@ -415,6 +415,87 @@ class UiUiFreedomTest {
     }
 
     @Test
+    fun strikeAndShadowCardsDefineStableControlsDefaultsAndOverrides() {
+        val strike = UiCardSpecs.defaultSpec(UiCardSpecs.STRIKE)!!
+        assertEquals("card.strike", strike.pageId)
+        assertEquals(0, UiPageValidator.validate(strike).count { it.severity == "error" })
+        val strikeIds = controlIdsOf(strike)
+        assertTrue(strikeIds.containsAll(listOf(
+            "card.strike.title", "card.strike.hint", "card.strike.width", "card.strike.pos",
+            "card.strike.color", "card.strike.follow", "card.strike.reset", "card.strike.close"
+        )))
+        assertEquals(
+            setOf("card.strike.width", "card.strike.pos", "card.strike.color",
+                "card.strike.follow", "card.strike.reset", "card.strike.close"),
+            UiCardSpecs.actionIds(strike).toSet()
+        )
+        val strikeSliders = allNodes(strike.root).filterIsInstance<UiNode.Slider>()
+        val width = strikeSliders.first { it.controlId == "card.strike.width" }
+        assertEquals(11, width.value)
+        assertEquals(0.1f, width.valueScale)
+        assertEquals(1, width.valueDecimals)
+        assertEquals("dp", width.unit)
+        val pos = strikeSliders.first { it.controlId == "card.strike.pos" }
+        assertEquals(0, pos.value)
+        assertEquals(-30, pos.min)
+        assertEquals(30, pos.max)
+        assertEquals("%", pos.unit)
+
+        val shadow = UiCardSpecs.defaultSpec(UiCardSpecs.SHADOW)!!
+        assertEquals("card.shadow", shadow.pageId)
+        assertEquals(0, UiPageValidator.validate(shadow).count { it.severity == "error" })
+        val shadowIds = controlIdsOf(shadow)
+        assertTrue(shadowIds.containsAll(listOf(
+            "card.shadow.title", "card.shadow.hint", "card.shadow.radius", "card.shadow.dx",
+            "card.shadow.dy", "card.shadow.alpha", "card.shadow.color", "card.shadow.reset", "card.shadow.close"
+        )))
+        assertEquals(
+            setOf("card.shadow.radius", "card.shadow.dx", "card.shadow.dy", "card.shadow.alpha",
+                "card.shadow.color", "card.shadow.reset", "card.shadow.close"),
+            UiCardSpecs.actionIds(shadow).toSet()
+        )
+        val shadowSliders = allNodes(shadow.root).filterIsInstance<UiNode.Slider>()
+        assertEquals(40, shadowSliders.first { it.controlId == "card.shadow.radius" }.value)
+        assertEquals(0, shadowSliders.first { it.controlId == "card.shadow.dx" }.value)
+        assertEquals(20, shadowSliders.first { it.controlId == "card.shadow.dy" }.value)
+        assertEquals(40, shadowSliders.first { it.controlId == "card.shadow.alpha" }.value)
+        assertEquals("粗细：1.1dp", UiPageNodeMath.sliderLabel("粗细", 11, "dp", 0.1f, 1))
+
+        assertEquals("颜色：跟随文字", UiCardSpecs.strikeColorLabel(0))
+        assertEquals("颜色：#12AB34", UiCardSpecs.strikeColorLabel(0xFF12AB34.toInt()))
+        assertEquals("阴影颜色：#000000", UiCardSpecs.shadowColorLabel(0xFF000000.toInt()))
+        assertEquals("阴影颜色：#12AB34", UiCardSpecs.shadowColorLabel(0xFF12AB34.toInt()))
+
+        // 与其它卡一致的 JSON 往返 + 覆盖/批次组合
+        for (spec in listOf(strike, shadow)) {
+            val round = UiPageSpec.fromJson(JSONObject(spec.toJson().toString()))
+            assertEquals(spec.toJson().toString(), round.toJson().toString())
+        }
+        val custom = UiCardSpecs.strike(35, -12, 0xFFAA0000.toInt())
+        val pack = UiPack(
+            pages = mapOf(UiCardSpecs.STRIKE to custom),
+            overrides = mapOf(
+                "card.strike.color" to UiControlOverride(
+                    controlId = "card.strike.color",
+                    visual = UiVisualSpec(shapeStyle = UiShapeStyle(cornerRadiusDp = 13f)),
+                    hit = UiHitRegion(UiHitKind.RECT, 0f, 0f, 160f, 48f)
+                )
+            ),
+            batch = listOf(UiBatchRule(targets = "card.strike.*", fillColor = 0x11223344, backgroundOnly = true))
+        )
+        val resolved = UiCardSpecs.resolveSpec(pack, UiCardSpecs.STRIKE, UiCardSpecs.strike())
+        val resolvedSliders = allNodes(resolved.root).filterIsInstance<UiNode.Slider>()
+        assertEquals(35, resolvedSliders.first { it.controlId == "card.strike.width" }.value)
+        assertEquals(-12, resolvedSliders.first { it.controlId == "card.strike.pos" }.value)
+        val registry = UiControlRegistryBuilder.build(
+            UiPageSpecCatalog.descriptors(UiCardSpecs.STRIKE, custom),
+            pack.overrides, pack.batch, UiCardSpecs.STRIKE
+        )
+        assertEquals(13f, registry.visual("card.strike.color")?.shapeStyle?.cornerRadiusDp)
+        assertEquals(160f, registry.hit("card.strike.color")?.width)
+    }
+
+    @Test
     fun cardSpecsAreValidOverridableAndHostIndependent() {
         val paper = UiCardSpecs.paper(40, 60)
         val font = UiCardSpecs.fontSize(120, 100, 45)

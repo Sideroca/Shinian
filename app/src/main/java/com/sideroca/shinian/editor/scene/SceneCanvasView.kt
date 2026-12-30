@@ -176,7 +176,15 @@ class SceneCanvasView @JvmOverloads constructor(
         caretColor = accentColor,
         accentColor = accentColor,
         mediaPlaceholderColor = 0xFFE7E1D7.toInt(),
-        baseTypeface = basePaint.typeface
+        baseTypeface = basePaint.typeface,
+        strikeWidthDp = try { com.sideroca.shinian.Settings.strikeWidthDp() } catch (_: Throwable) { 1.1f },
+        strikePosPct = try { com.sideroca.shinian.Settings.strikePosPct() } catch (_: Throwable) { 0 },
+        strikeColor = try { com.sideroca.shinian.Settings.strikeColor() } catch (_: Throwable) { 0 },
+        shadowRadiusDp = try { com.sideroca.shinian.Settings.shadowRadiusDp() } catch (_: Throwable) { 4f },
+        shadowDxDp = try { com.sideroca.shinian.Settings.shadowDxDp() } catch (_: Throwable) { 0f },
+        shadowDyDp = try { com.sideroca.shinian.Settings.shadowDyDp() } catch (_: Throwable) { 2f },
+        shadowColor = try { com.sideroca.shinian.Settings.shadowColor() } catch (_: Throwable) { 0xFF000000.toInt() },
+        shadowAlphaPct = try { com.sideroca.shinian.Settings.shadowAlpha() } catch (_: Throwable) { 40 }
     )
 
     override fun onDraw(canvas: Canvas) {

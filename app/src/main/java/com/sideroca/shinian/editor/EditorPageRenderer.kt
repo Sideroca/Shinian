@@ -450,9 +450,15 @@ class EditorPageRenderer {
                     canvas.drawLine(g.x, y, right, y, decorationPaint)
                 }
                 if (st.strike) {
-                    decorationPaint.color = textPaint.color
-                    decorationPaint.strokeWidth = max(1f * d, textPaint.textSize * 0.05f)
-                    val y = glyphBase - textPaint.textSize * 0.30f
+                    decorationPaint.color = com.sideroca.shinian.core.model.TextDecorationMath.strikeColor(
+                        textPaint.color, theme.strikeColor
+                    )
+                    decorationPaint.strokeWidth = com.sideroca.shinian.core.model.TextDecorationMath.strikeWidthPx(
+                        theme.strikeWidthDp, d
+                    )
+                    val y = com.sideroca.shinian.core.model.TextDecorationMath.strikeY(
+                        glyphBase, textPaint.textSize, theme.strikePosPct
+                    )
                     canvas.drawLine(g.x, y, right, y, decorationPaint)
                 }
             }
@@ -610,7 +616,13 @@ class EditorPageRenderer {
         textPaint.color = withAlpha(base, ((Color.alpha(base) * st.alpha.coerceIn(0, 255)) / 255f).toInt())
         if (st.shadow) {
             val d = theme.density
-            textPaint.setShadowLayer(4f * d, 2f * d, 2f * d, 0x66000000)
+            val math = com.sideroca.shinian.core.model.TextDecorationMath
+            textPaint.setShadowLayer(
+                math.shadowPx(theme.shadowRadiusDp, d),
+                math.shadowPx(theme.shadowDxDp, d),
+                math.shadowPx(theme.shadowDyDp, d),
+                math.shadowLayerColor(theme.shadowColor, theme.shadowAlphaPct)
+            )
         } else {
             textPaint.clearShadowLayer()
         }

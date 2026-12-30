@@ -1,4 +1,4 @@
-# 拾念 · 参数卡 PageSpec 迁移清单（2026-12-30）
+# 拾念 · 参数卡 PageSpec 迁移清单（2026-12-31）
 
 > 状态：现行清单｜参数卡 PageSpec 契约与已迁/待迁列表；能力事实以 `docs/00-当前事实.md` 为准。
 
@@ -11,7 +11,7 @@
 - 旧卡继续走 `editor/ui/EditorUiKit.showCard(content)` 原生实现，不要求一次迁完；迁移时把业务状态/回调改成 `UiActionRegistry` 动作即可。
 - 页面结构编辑器已能切到 `card.paper` / `card.font_size` 预览与保存（`UiPageSpecEditorActivity`）。
 
-## 已迁移样板（7 个）
+## 已迁移样板（9 个）
 
 | pageId | 原实现 | 说明 |
 |---|---|---|
@@ -22,6 +22,8 @@
 | `card.alpha` | 同上 透明 分支 | 文字透明度 0–255 + 当前/默认；默认值改动仍写 `Settings.setDefaultTextAlpha` 并触发 `onDefaultsChanged` |
 | `card.quote` | 同上 引用 分支 | 引用缩进 4–200px + 当前/默认 + 取消/应用 |
 | `card.para_gap` | 同上 段距 分支 | 段距额外像素 -60–120px + 当前/默认 + 取消/应用 |
+| `card.strike` | 新增（面板 S 长按） | 删除线粗细（0.5–4.0dp，十分位存储）、上下位置（-30..30% 字号）、颜色盘/跟随文字、恢复默认、完成；写 `Settings.strike*` 并触发重绘 |
+| `card.shadow` | 新增（面板 阴影 长按） | 模糊半径（0–16dp）、X/Y 偏移（-10..10dp）、浓度（0–100%）、颜色盘、恢复默认、完成；写 `Settings.shadow*` 并触发重绘 |
 
 > 颜色 `color` 分支仍走既有 `EditorUiKit.showColorPalette`（`dialog.color_palette` PageSpec 外壳 + 色块 NativeSlot），因为 64 套预设/色块输入/透明度滑条整体不是小卡片结构；后续若要并入卡片体系需专门设计颜色盘 PageSpec 节点。A-/A+ 的 `showSliderCard` 旧实现保留（面板默认已用字号卡）。
 
@@ -49,3 +51,20 @@
 | 18 | `UiEditHost.showBallCard` | 自定义模式悬浮球卡 | `card.custom_mode.ball` | 非 Activity 页面浮层，先 NativeSlot 外壳 |
 
 > 说明：`EditorUiKit.showColorPalette` 已走 `dialog.color_palette` 弹窗外壳（PageSpec + NativeSlot），不列为卡片；`EditorUiKit.showCard` 仍是未迁移卡片的原生基础设施。
+
+## 操作按钮样式设置 / 卡片审计（2026-12-31）
+
+> 范围：底部操作面板 + 笔记内联对象的样式按钮；目标=“Settings 有字段就应被渲染器读取，并能通过长按卡片调整”。本次修 S 删除线 / 阴影，其余列清单供后续单系统处理。
+
+| 按钮 | Settings 字段 | 渲染器是否消费 | 长按卡片 | 状态 / 说明 |
+|---|---|---|---|---|
+| S 删除线 | `strikeWidthDp/strikePosPct/strikeColor` | ✅ 已接 `EditorRenderTheme` + `TextDecorationMath`（原硬编码） | ✅ `card.strike` | 已修（本轮） |
+| 阴影 | `shadowRadiusDp/shadowDxDp/shadowDyDp/shadowColor/shadowAlpha` | ✅ 已接（原硬编码 4/2/2/0x66000000） | ✅ `card.shadow` | 已修（本轮） |
+| U 下划线 | `underlineWidthDp/underlineGapDp/underlineStyle/underlineColor` | ❌ 未读 Settings；当前读取 `TextStyle` 内每段 `underlineWidthEm/OffsetEm/Color`（卡片写入） | ✅ `showUnderlineCard`（原生） | 显示/卡片可用；上述 4 个全局 Settings 是遗留死字段，待统一/清理 |
+| 引用 | `quoteBarWidthDp/quoteGapDp/quoteBarColor/quoteTextAlphaPct` | ❌ `drawQuoteBars` 硬编码 3dp/8dp/accent@150；仅旧 `QuoteTextSpan` 读 `quoteTextAlphaPct` | ⚠️ `card.quote` 只调缩进，无竖条样式卡 | 待迁：先确认默认视觉再接线，避免改变现有引用条外观 |
+| 分割线 | `dividerStyle/dividerStepPct/dividerChar` | ❌ 渲染器固定 1dp/accent@110；`insertDivider` 固定 78% 宽，未读 style/step | ❌ 无；长按走 fallback 还会再插入一条 | 待修：样式卡 + 长按不进插入 |
+| 缩进 | `indentCount/indentHalfWidth` | ❌ `indentParagraphs()` 未读这两个 Settings | ❌ 无 | 待修（先确认是否影响输入/排版核心，勿碰选区/流） |
+| 清理 | `cleanupConfirm/cleanupDefaultAction` | ❌ `showCleanupDialog` 未读 | ✅ 原生清理卡 | 低优先：Settings 是遗留默认值 |
+| 折叠 | `foldLabelStyle/foldChipAlphaPct/foldAskTitle` | ❌ 渲染器固定 accent@34；折叠样式卡只改形状/填充 | ✅ 原生 `showFoldStyleCard` | 待接：折叠标签样式/底色透明度/是否弹标题 |
+| 插图 | `insertImageInlineDefault/insertImageMaxDim` | ❌ 当前插入路径未读这两个 Settings | ❌ 无 | 待确认新插入流程是否还需；属媒体系统，勿与本系统混做 |
+

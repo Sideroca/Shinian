@@ -38,7 +38,7 @@
 - `baseThemeId` 仍是元数据/兼容入口；真正切换配色用 `theme.paletteId` + `theme.colors`（`UiThemePackBridge.applyTheme` 会写 SkinStore/字体等）。
 - `pages` 当前读取：
   - `look`、`lab`、`custom_home`、`theme_mix`：默认 PageSpec + `UiPack.pages[page]` 覆盖（B131/B133 结构编辑器可改深层节点与 Tabs）；
-  - `card.paper`、`card.font_size`、`card.bold`、`card.italic`、`card.alpha`、`card.quote`、`card.para_gap`：参数卡 PageSpec（`UiCardSpecs`/`UiCardHost`），可整卡重排与按 `card.*` 控件写 overrides；
+  - `card.paper`、`card.font_size`、`card.bold`、`card.italic`、`card.alpha`、`card.quote`、`card.para_gap`、`card.strike`、`card.shadow`：参数卡 PageSpec（`UiCardSpecs`/`UiCardHost`），可整卡重排与按 `card.*` 控件写 overrides；
   - `dialog.look.home_ambient`、`dialog.look.audio_link`、`dialog.look.pan_speed`：设置页参数弹窗正文已改为 PageSpec 节点（旧 `NativeSlot body` 覆盖仍走原生兜底）；
   - `home`：首页安全切片（底部 search/fab、页面标签栏、顶栏、搜索层）可覆盖；CanvasView/卡片/视频/拖拽仍原生；
   - `dialog.*`：`UiPageSpecDialog` 会读 `pages[pageId]` 覆盖该 PageSpec 弹窗（51 个弹窗已迁，6 个结构特殊保留原生）；

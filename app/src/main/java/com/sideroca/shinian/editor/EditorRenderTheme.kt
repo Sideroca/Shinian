@@ -21,5 +21,16 @@ data class EditorRenderTheme(
     /** 火把/自定义光标图片；null 表示系统细线 */
     val caretDrawable: Drawable? = null,
     /** 光标热点：火把 0.5（杆在中间），导入图 0（左边缘） */
-    val caretHotspot: Float = 0.5f
+    val caretHotspot: Float = 0.5f,
+    /** 删除线样式（来自 Settings.strike*；默认值同 Settings 默认）。 */
+    val strikeWidthDp: Float = 1.1f,
+    val strikePosPct: Int = 0,
+    /** 0 = 跟随文字颜色；否则为 ARGB/RGB 色值。 */
+    val strikeColor: Int = 0,
+    /** 阴影样式（来自 Settings.shadow*；默认值同 Settings 默认）。 */
+    val shadowRadiusDp: Float = 4f,
+    val shadowDxDp: Float = 0f,
+    val shadowDyDp: Float = 2f,
+    val shadowColor: Int = 0xFF000000.toInt(),
+    val shadowAlphaPct: Int = 40
 )

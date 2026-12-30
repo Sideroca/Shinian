@@ -272,6 +272,14 @@ class EditorPanelController(
                     )
                     return
                 }
+                EditorActionIds.STRIKE -> {
+                    showStrikeCard(act)
+                    return
+                }
+                EditorActionIds.SHADOW -> {
+                    showShadowCard(act)
+                    return
+                }
                 EditorActionIds.SIZE_DOWN -> {
                     val def = ((defaultArgFor(spec).toFloatOrNull() ?: 0.9f) * 100f).toInt().coerceIn(50, 99)
                     showSliderCard(act, "缩小比例", 50, 99, def, { String.format("×%.2f", it / 100f) },
@@ -636,6 +644,166 @@ class EditorPanelController(
         val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.paper(chosenHeight, defaultHeight)
         popup = com.sideroca.shinian.ui.UiCardHost.show(
             act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.PAPER, defaultSpec, actions
+        )
+    }
+
+    /** S 删除线参数卡：粗细/上下位置/颜色（或跟随文字）/恢复默认；改动直接写 Settings 并触发重绘。 */
+    private fun showStrikeCard(act: android.app.Activity) {
+        var widthTenths = Math.round(Settings.strikeWidthDp() * 10f).coerceIn(5, 40)
+        var posPct = Settings.strikePosPct().coerceIn(-30, 30)
+        var color = Settings.strikeColor()
+        var popup: android.widget.PopupWindow? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        fun colorLabel(): String = com.sideroca.shinian.core.ui.UiCardSpecs.strikeColorLabel(color)
+        actions.register(
+            "card.strike.width",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = widthTenths) }
+        ) { args ->
+            widthTenths = (args?.optInt("value", widthTenths) ?: widthTenths).coerceIn(5, 40)
+            Settings.setStrikeWidthDp(widthTenths / 10f)
+            onDefaultsChanged()
+            true
+        }
+        actions.register(
+            "card.strike.pos",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = posPct) }
+        ) { args ->
+            posPct = (args?.optInt("value", posPct) ?: posPct).coerceIn(-30, 30)
+            Settings.setStrikePosPct(posPct)
+            onDefaultsChanged()
+            true
+        }
+        actions.register("card.strike.color") {
+            EditorUiKit.showColorPalette(
+                act, "删除线颜色", if (color != 0) color else 0xFF1F2329.toInt()
+            ) { c ->
+                color = if (c == 0) 0 else (c or 0xFF000000.toInt())
+                Settings.setStrikeColor(color)
+                popup?.contentView?.let { root ->
+                    UiPageSpecViewQuery.setActionLabel(root, "card.strike.color", colorLabel())
+                }
+                onDefaultsChanged()
+            }
+            true
+        }
+        actions.register("card.strike.follow") {
+            color = 0
+            Settings.setStrikeColor(0)
+            popup?.contentView?.let { root ->
+                UiPageSpecViewQuery.setActionLabel(root, "card.strike.color", colorLabel())
+            }
+            onDefaultsChanged()
+            true
+        }
+        actions.register("card.strike.reset") {
+            widthTenths = 11
+            posPct = 0
+            color = 0
+            Settings.setStrikeWidthDp(1.1f)
+            Settings.setStrikePosPct(0)
+            Settings.setStrikeColor(0)
+            popup?.contentView?.let { root ->
+                UiPageSpecViewQuery.setSliderProgress(root, "card.strike.width", 5, 40, 11)
+                UiPageSpecViewQuery.setSliderProgress(root, "card.strike.pos", -30, 30, 0)
+                UiPageSpecViewQuery.setActionLabel(root, "card.strike.color", colorLabel())
+            }
+            onDefaultsChanged()
+            true
+        }
+        actions.register("card.strike.close") { popup?.dismiss(); true }
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.strike(widthTenths, posPct, color)
+        popup = com.sideroca.shinian.ui.UiCardHost.show(
+            act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.STRIKE, defaultSpec, actions
+        )
+    }
+
+    /** 阴影参数卡：模糊半径/X/Y 偏移/颜色/浓度/恢复默认；改动直接写 Settings 并触发重绘。 */
+    private fun showShadowCard(act: android.app.Activity) {
+        var radiusTenths = Math.round(Settings.shadowRadiusDp() * 10f).coerceIn(0, 160)
+        var dxTenths = Math.round(Settings.shadowDxDp() * 10f).coerceIn(-100, 100)
+        var dyTenths = Math.round(Settings.shadowDyDp() * 10f).coerceIn(-100, 100)
+        var alphaPct = Settings.shadowAlpha().coerceIn(0, 100)
+        var color = Settings.shadowColor()
+        var popup: android.widget.PopupWindow? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        fun colorLabel(): String = com.sideroca.shinian.core.ui.UiCardSpecs.shadowColorLabel(color)
+        fun updateAllViews() {
+            popup?.contentView?.let { root ->
+                UiPageSpecViewQuery.setSliderProgress(root, "card.shadow.radius", 0, 160, radiusTenths)
+                UiPageSpecViewQuery.setSliderProgress(root, "card.shadow.dx", -100, 100, dxTenths)
+                UiPageSpecViewQuery.setSliderProgress(root, "card.shadow.dy", -100, 100, dyTenths)
+                UiPageSpecViewQuery.setSliderProgress(root, "card.shadow.alpha", 0, 100, alphaPct)
+                UiPageSpecViewQuery.setActionLabel(root, "card.shadow.color", colorLabel())
+            }
+        }
+        actions.register(
+            "card.shadow.radius",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = radiusTenths) }
+        ) { args ->
+            radiusTenths = (args?.optInt("value", radiusTenths) ?: radiusTenths).coerceIn(0, 160)
+            Settings.setShadowRadiusDp(radiusTenths / 10f)
+            onDefaultsChanged()
+            true
+        }
+        actions.register(
+            "card.shadow.dx",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = dxTenths) }
+        ) { args ->
+            dxTenths = (args?.optInt("value", dxTenths) ?: dxTenths).coerceIn(-100, 100)
+            Settings.setShadowDxDp(dxTenths / 10f)
+            onDefaultsChanged()
+            true
+        }
+        actions.register(
+            "card.shadow.dy",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = dyTenths) }
+        ) { args ->
+            dyTenths = (args?.optInt("value", dyTenths) ?: dyTenths).coerceIn(-100, 100)
+            Settings.setShadowDyDp(dyTenths / 10f)
+            onDefaultsChanged()
+            true
+        }
+        actions.register(
+            "card.shadow.alpha",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = alphaPct) }
+        ) { args ->
+            alphaPct = (args?.optInt("value", alphaPct) ?: alphaPct).coerceIn(0, 100)
+            Settings.setShadowAlpha(alphaPct)
+            onDefaultsChanged()
+            true
+        }
+        actions.register("card.shadow.color") {
+            EditorUiKit.showColorPalette(act, "阴影颜色", color) { c ->
+                color = if (c == 0) 0xFF000000.toInt() else (c or 0xFF000000.toInt())
+                Settings.setShadowColor(color)
+                popup?.contentView?.let { root ->
+                    UiPageSpecViewQuery.setActionLabel(root, "card.shadow.color", colorLabel())
+                }
+                onDefaultsChanged()
+            }
+            true
+        }
+        actions.register("card.shadow.reset") {
+            radiusTenths = 40
+            dxTenths = 0
+            dyTenths = 20
+            alphaPct = 40
+            color = 0xFF000000.toInt()
+            Settings.setShadowRadiusDp(4f)
+            Settings.setShadowDxDp(0f)
+            Settings.setShadowDyDp(2f)
+            Settings.setShadowAlpha(40)
+            Settings.setShadowColor(color)
+            updateAllViews()
+            onDefaultsChanged()
+            true
+        }
+        actions.register("card.shadow.close") { popup?.dismiss(); true }
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.shadow(
+            radiusTenths, dxTenths, dyTenths, color, alphaPct
+        )
+        popup = com.sideroca.shinian.ui.UiCardHost.show(
+            act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.SHADOW, defaultSpec, actions
         )
     }
 
