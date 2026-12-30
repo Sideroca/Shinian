@@ -65,6 +65,32 @@
 - `UiPack.pages.look` 旧 NativeSlot 自动迁移；旧 dialog `NativeSlot("body")` 走原生兜底；旧 `MediaShape.CIRCLE`+宽高比0仍是椭圆。
 - 撤销栈只在内存；保存前有文字骤减留底；实验室保留不删。
 
+## 实用经验 / 技巧 / 过去走的歪路
+
+### 实用技巧
+- **读代码先看地图**：`python3 tools/code_map.py --file <大文件>` 看结构，再 grep 定位；不要整段读 5000 行 `MainActivity/FinalEditActivity`。
+- **测试分层**：改核心逻辑先跑目标测试类（`ANDROID_HOME=/workspace/.tools/android /workspace/.tools/gradle-8.9/bin/gradle :app:testDebugUnitTest --tests "com.sideroca.shinian.core.media.MediaPlacementSolverTest" --offline --console=plain`）；批量收口再跑完整套件/推 main；不要在云端反复磨“只在全量 Robolectric 出现的环境问题”。
+- **CI 关键点**：JDK 21（JDK17 下 Robolectric SoundPool 动态代理会失败）；Android workflow 预下载 Robolectric `android-all`（双源/超时重试）；`unitTests.maxHeapSize=2g`、`forkEvery=16`；主 CI 已改为完整 `:app:testDebugUnitTest`。本地 aarch64 的 4 个 `SmokeTest` SQLite 失败是机器环境，不是代码 bug。
+- **APK 下载慢**：用 `https://gh-proxy.com/https://github.com/Sideroca/Shinian/releases/download/latest/Shinian.apk`；下载后 `cp` 到 `/workspace/update/拾念.apk` 并更新 `AI交接` 的 MD5。
+- **文档命令**：改完代码 `python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；自动事实区不要手改；旧文档要归档到 `docs/archive/` 并加 `> 状态：历史归档` 头，不要留两份平行现行文。
+- **子代理**：一代理一系统；最多 4 个；优先复用旧窗（先 `rikka_bus.py ls`），唤醒先发“停手后变化摘要”；不碰 main，独立 worktree；只 stop 不删除会话；任务要给写清文件清单、边界和测试标准。
+- **拆分文本块**：`insertMedia/splitOverflow` 生成 suffix 必须 `suffix.copy(id = 新 id)`，否则 prefix/suffix 同 BlockId 会撞行/撞光标（fuzz 抓到的严重 bug）；媒体插入若 suffix 以 `\n` 开头要吃掉一个前导换行，否则下方多空行。
+- **媒体形状/排版**：显示形状（绘制裁切）与占位框（排版/命中/选择/面积）已分离；旧笔记默认 `LEGACY_RECT`，新轮廓开关 `Settings.contourLayoutEnabled()` 默认关；命中/选择仍按占位矩形，`customShapePath` 不参与绕排。
+- **动态图**：GIF/动态 WebP/APNG 动画需 API28+（Android 8 只首帧）；按文件头嗅探，不靠扩展名；动态壁纸 `applyGifWallMatrix` 必须等 drawable intrinsic 尺寸可用后再设 MATRIX，否则缩到左上角。
+- **媒体插入尺寸**：`hasTextBelow` 只在空行/行首按行高限高；文字行右侧按可写宽度/自然尺寸等比，别缩成字高。
+- **UI/主题**：旧 `UiPack.pages.look` 里 NativeSlot 要 migration；旧整页 `pages.look` 会盖住新默认控件；nativeShell 卡内部原生控件会盖住外壳背景媒体；`card.media` 两页卡不走 UiCardHost；`importPackJson` 是**整包替换**。
+- **测试隔离**：写 Robolectric 测试必须清 `Settings` prefs、`UiControlRuntime.savePack(app, UiPack())`、`Repo.resetForRecovery()`、`ClickSoundRuntime.resetForTest()`、`UiClickSound.reset()`，否则测试互相污染；静态单例（SoundPool/DB/SharedPreferences/UiPack 文件）是主要坑。
+- **文件 vs 剪贴板**：AI 主题包一定走文件（`pack.json`/`pack.zip`），聊天复制粘贴容易被富文本/全角空格弄坏；剪贴板只做小补丁辅助。
+
+### 过去走的歪路（别重复）
+- **不要在生产代码里写“检测 Robolectric/测试环境”**：曾为绕 SoundPool 代理问题在 `App.onCreate` 加 `Class.forName("org.robolectric...")`，已撤；正确做法是 SoundPool 首次点击懒加载 + 测试显式 warmUp。
+- **不要为小功能专门开新子代理**（音频条配色就开了一个新窗）：小改动主线程自己改，或并进同系统旧代理；一度开了 3 个新代理又停掉改派旧代理，浪费上下文。
+- **不要把所有系统合完再跑全量测试**：UI/排版/点击/纸底的跨测试问题最后才爆发，跑了多轮云 CI；以后每系统合入前先带目标测试，再全量。
+- **不要追着云端 Robolectric 环境失败反复 push 重跑**：先本地单测/单类复现，确认是环境问题就记下来/加隔离，不要为此花上百步。
+- **不要用“行高限高”偷懒**：媒体一缩成文字大小用户直接说“设计太懒惰”；按可用区域等比缩小/放大。
+- **不要坚持旧“home 是有限矩形”/旧 `MediaFit.fit` 横向跳列**：已改成列偏好 + 无限 y/宽度优先只向下；旧测试若冲突先看需求是否已被用户更新。
+- **不要把“代码完成”说成“真机完成”**：39/39 是代码层，7 条待真机；B175 用户 10 条反馈里 8 还没修；必须真机复测。
+
 ## 关键文档索引
 
 - `docs/00-当前事实.md`：唯一事实入口 + 手写边界（优先读）
