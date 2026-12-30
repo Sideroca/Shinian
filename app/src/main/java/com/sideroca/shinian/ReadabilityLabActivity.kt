@@ -1,5 +1,7 @@
 package com.sideroca.shinian
 
+import com.sideroca.shinian.paper.ReadabilityLabView
+
 import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle

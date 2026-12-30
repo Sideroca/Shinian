@@ -1,5 +1,7 @@
 package com.sideroca.shinian.editor
 
+import com.sideroca.shinian.fx.BurnOverlayView
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.Manifest
@@ -416,7 +418,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             try { shot?.recycle() } catch (_: Throwable) {}
             return
         }
-        try { com.sideroca.shinian.BurnSound.play(this) } catch (_: Throwable) {}
+        try { com.sideroca.shinian.fx.BurnSound.play(this) } catch (_: Throwable) {}
         editor.notifyDocumentMutated()
         val root = outerRoot
         if (root != null && shot != null && rect != null) {
@@ -473,7 +475,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             try { shot?.recycle() } catch (_: Throwable) {}
             return
         }
-        try { com.sideroca.shinian.BurnSound.play(this) } catch (_: Throwable) {}
+        try { com.sideroca.shinian.fx.BurnSound.play(this) } catch (_: Throwable) {}
         val root = outerRoot
         if (root != null && shot != null && rect != null) {
             val ov = BurnOverlayView(this)
@@ -879,14 +881,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             onTextDeleteFx = { snippet, items ->
                 val root = outerRoot
                 if (root != null && snippet.isNotEmpty() && items.isNotEmpty()) {
-                    try { com.sideroca.shinian.BurnSound.play(this@FinalEditActivity) } catch (_: Throwable) {}
+                    try { com.sideroca.shinian.fx.BurnSound.play(this@FinalEditActivity) } catch (_: Throwable) {}
                     val le = IntArray(2)
                     val lo = IntArray(2)
                     editor.getLocationOnScreen(le)
                     root.getLocationOnScreen(lo)
                     val dx = (le[0] - lo[0]).toFloat()
                     val dy = (le[1] - lo[1]).toFloat()
-                    val shifted = items.map { com.sideroca.shinian.BurnFx.GlyphPos(it.x + dx, it.y + dy, it.size) }
+                    val shifted = items.map { com.sideroca.shinian.fx.BurnFx.GlyphPos(it.x + dx, it.y + dy, it.size) }
                     val ov = BurnOverlayView(this@FinalEditActivity)
                     root.addView(ov, FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT,
@@ -3115,6 +3117,26 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val article = editor.currentArticle() ?: return
         try {
             val encoded = ArticleCodec.encode(article)
+            // 保存前文字守恒保护：非删除操作若让正文文字骤减，至少把上一版完整留底并写日志。
+            try {
+                val oldRaw = n.content
+                if (oldRaw.isNotBlank()) {
+                    val oldArticle = ArticleCodec.decode(oldRaw)
+                    if (oldArticle != null) {
+                        val oldLen = ArticlePlainText.plain(oldArticle).length
+                        val newLen = ArticlePlainText.plain(article).length
+                        if (oldLen >= 100 && newLen < oldLen * 0.4 && oldLen - newLen > 60) {
+                            val dir = File(filesDir, "pre_shrink_backup").apply { mkdirs() }
+                            File(dir, "note_${noteId}_pre_shrink.json").writeText(oldRaw)
+                            Logs.w(
+                                "FinalEditActivity",
+                                "保存时文字骤减 ${oldLen}→${newLen}（note=$noteId），已把上一版留底到 pre_shrink_backup"
+                            )
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
             if (backMode) {
                 BackNoteStore.save(this, noteId, backTitleText, encoded)
                 Repo.byId(noteId)?.let { cur -> Repo.update(cur.copy(updatedAt = System.currentTimeMillis())) }
@@ -3126,7 +3148,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             n.updatedAt = System.currentTimeMillis()
             Repo.update(n)
             dirty = false
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Logs.e("FinalEditActivity", t, "flushSave 失败 noteId=$noteId")
         }
     }
 
@@ -3697,7 +3720,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         videoLayer?.onResume()
         gifLayer?.onResume()
         try { if (::editor.isInitialized) editor.refreshStyle() } catch (_: Throwable) {}
-        try { com.sideroca.shinian.BurnSound.warmUp(this) } catch (_: Throwable) {}
+        try { com.sideroca.shinian.fx.BurnSound.warmUp(this) } catch (_: Throwable) {}
         startAmbient()
         try {
             if (bgVideoPrepared && bgVideoView?.visibility == View.VISIBLE && bgVideoPlayer?.isPlaying == false) {

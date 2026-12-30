@@ -1,5 +1,6 @@
-package com.sideroca.shinian.core.layout
+package com.sideroca.shinian.core.media
 
+import com.sideroca.shinian.core.layout.*
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.StreamId
 import org.junit.Assert.assertEquals

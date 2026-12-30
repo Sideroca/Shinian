@@ -180,7 +180,7 @@ class EditorPageRenderer {
         )
         fun flush(r: Run) {
             val alpha = Color.alpha(r.color).let { if (it == 0) 255 else it }
-            com.sideroca.shinian.PaperBackdropPainter.drawFeathered(
+            com.sideroca.shinian.paper.PaperBackdropPainter.drawFeathered(
                 canvas, RectF(r.left, r.top, r.right, r.bottom),
                 r.color, alpha, r.pct, theme.density
             )

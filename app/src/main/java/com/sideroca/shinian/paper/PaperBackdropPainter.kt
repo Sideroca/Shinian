@@ -1,4 +1,4 @@
-package com.sideroca.shinian
+package com.sideroca.shinian.paper
 
 import android.graphics.Bitmap
 import android.graphics.Canvas

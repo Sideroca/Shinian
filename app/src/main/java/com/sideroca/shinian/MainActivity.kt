@@ -1,5 +1,7 @@
 package com.sideroca.shinian
 
+import com.sideroca.shinian.paper.PaperBackdropPainter
+
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri

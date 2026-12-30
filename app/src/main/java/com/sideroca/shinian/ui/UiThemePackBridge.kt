@@ -1,7 +1,7 @@
 package com.sideroca.shinian.ui
 
 import android.content.Context
-import com.sideroca.shinian.BurnSound
+import com.sideroca.shinian.fx.BurnSound
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.ui.UiPack

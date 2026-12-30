@@ -1,5 +1,8 @@
 package com.sideroca.shinian
 
+import com.sideroca.shinian.fx.BurnEffect
+import com.sideroca.shinian.fx.BurnSound
+
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri

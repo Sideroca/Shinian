@@ -1,5 +1,10 @@
-package com.sideroca.shinian.core.layout
+package com.sideroca.shinian.core.media
 
+import com.sideroca.shinian.core.layout.CaretGeometry
+import com.sideroca.shinian.core.layout.CaretPosition
+import com.sideroca.shinian.core.layout.GlyphBox
+import com.sideroca.shinian.core.layout.LineBox
+import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.StreamId
 import kotlin.math.abs

@@ -1,11 +1,10 @@
-package com.sideroca.shinian.editor
+package com.sideroca.shinian.fx
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.widget.TextView
-import com.sideroca.shinian.BurnFx
 
 /**
  * 删除燃烧覆盖层：复用旧 BurnFx（支持经典/冷焰/赤焰/自定义导入贴图 BurnEffect.loadBitmap）。

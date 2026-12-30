@@ -82,7 +82,7 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 长按折叠等行内对象：召唤样式/长度/形状卡片。 */
     var onInlineObjectLongPress: ((BlockId, InlineObject) -> Unit)? = null
     /** 删除文字时的“删字即焚”回调：snippet + 每个字符的视图内坐标/字号 */
-    var onTextDeleteFx: ((String, List<com.sideroca.shinian.BurnFx.GlyphPos>) -> Unit)? = null
+    var onTextDeleteFx: ((String, List<com.sideroca.shinian.fx.BurnFx.GlyphPos>) -> Unit)? = null
     /** 页面/媒体几何变化（含媒体拖动、字体/宽度变化）时通知外部媒体覆盖层重排。 */
     var onLayoutChanged: (() -> Unit)? = null
     /** true=下一页，false=上一页（边缘横滑） */
@@ -734,11 +734,11 @@ class ShinianEditorView @JvmOverloads constructor(
         val p = buildPageIfNeeded() ?: return null
         val s = editorSession ?: return null
         val caret = s.caret ?: return null
-        val context = com.sideroca.shinian.core.layout.MediaInsertionAnchorResolver.resolve(p, caret, cw)
+        val context = com.sideroca.shinian.core.media.MediaInsertionAnchorResolver.resolve(p, caret, cw)
             ?: return null
         val gap = 3f * density
         val minW = (10f * density).coerceAtMost(cw.coerceAtLeast(1f))
-        val solved = com.sideroca.shinian.core.layout.MediaPlacementSolver.solve(
+        val solved = com.sideroca.shinian.core.media.MediaPlacementSolver.solve(
             context = context,
             naturalWidth = mediaWidth.coerceAtLeast(1f),
             naturalHeight = mediaHeight.coerceAtLeast(1f),
@@ -1742,7 +1742,7 @@ class ShinianEditorView @JvmOverloads constructor(
         val page = buildPageIfNeeded() ?: return
         val padL = paddingLeft.toFloat()
         val padT = paddingTop.toFloat()
-        val items = ArrayList<com.sideroca.shinian.BurnFx.GlyphPos>()
+        val items = ArrayList<com.sideroca.shinian.fx.BurnFx.GlyphPos>()
         for (st in page.streams) for (line in st.lines) {
             if (line.blockId != bid) continue
             for (g in line.glyphs) {
@@ -1755,7 +1755,7 @@ class ShinianEditorView @JvmOverloads constructor(
                 val cx = padL + g.x + g.width * leftFrac
                 val cy = padT + line.baseline + (g.ascent + g.descent) * 0.5f
                 val size = (g.descent - g.ascent).coerceAtLeast(8f)
-                items.add(com.sideroca.shinian.BurnFx.GlyphPos(cx, cy, size))
+                items.add(com.sideroca.shinian.fx.BurnFx.GlyphPos(cx, cy, size))
             }
         }
         if (items.isNotEmpty()) cb(snippet, items)
