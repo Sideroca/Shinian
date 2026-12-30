@@ -31,7 +31,9 @@ data class StreamLayoutConfig(
     /** 按字符类别（大写/小写/汉字/数字/中文标点/英文标点/空白/其他）独立的默认间距。 */
     val glyphDefaults: GlyphDefaults = GlyphDefaults.EMPTY,
     /** 总开关：默认 LEGACY_RECT 保持旧矩形路径逐值不变；POLYGON 系列启用新几何。 */
-    val layoutMode: LayoutMode = LayoutMode.LEGACY_RECT
+    val layoutMode: LayoutMode = LayoutMode.LEGACY_RECT,
+    /** UI「按形状绕排」开关：开启后轮廓模式使用媒体的显示形状（多边形/圆/胶囊），未显式设 layoutContour 也生效。 */
+    val useDisplayShapeContour: Boolean = false
 ) {
     init {
         require(contentWidth > 0f) { "contentWidth must > 0" }

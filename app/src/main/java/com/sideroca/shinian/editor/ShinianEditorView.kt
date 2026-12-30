@@ -373,7 +373,8 @@ class ShinianEditorView @JvmOverloads constructor(
             punctuationHangEnabled = try { Settings.punctuationHangEnabled() } catch (_: Throwable) { true },
             defaultGlyphAdjust = try { Settings.defaultGlyphAdjust() } catch (_: Throwable) { null },
             glyphDefaults = try { Settings.glyphDefaults() } catch (_: Throwable) { com.sideroca.shinian.core.model.GlyphDefaults.EMPTY },
-            layoutMode = layoutModeOverride ?: LayoutMode.LEGACY_RECT
+            layoutMode = layoutModeOverride ?: if (try { Settings.contourLayoutEnabled() } catch (_: Throwable) { false }) LayoutMode.POLYGON_V2 else LayoutMode.LEGACY_RECT,
+            useDisplayShapeContour = try { Settings.contourLayoutEnabled() } catch (_: Throwable) { false }
         )
     }
 

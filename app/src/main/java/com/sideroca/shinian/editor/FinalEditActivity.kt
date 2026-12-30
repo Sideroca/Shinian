@@ -1593,6 +1593,23 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         }
 
+        box.addView(smallSection("排版（实验）"))
+        val contourOn = try { Settings.contourLayoutEnabled() } catch (_: Throwable) { false }
+        val contourCheck = CheckBox(this).apply {
+            text = "按形状绕排（多边形/圆形/胶囊）"
+            textSize = 13f
+            setTextColor(themeInk)
+            isChecked = contourOn
+            setPadding(0, dp(4f), 0, dp(2f))
+        }
+        contourCheck.setOnCheckedChangeListener { _, checked ->
+            try { Settings.setContourLayoutEnabled(checked) } catch (_: Throwable) {}
+            try { editor.refreshStyle() } catch (_: Throwable) {}
+            android.widget.Toast.makeText(this, if (checked) "已开启按形状绕排（轮廓排版）" else "已关闭按形状绕排（回到旧矩形排版）", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        box.addView(contourCheck)
+        box.addView(EditorUiKit.hint(this, "实验功能：开启后文字每行按视频/图片的实际形状宽度绕排（多边形/圆/胶囊）；关闭时走旧矩形排版。默认关闭。"))
+
         box.addView(smallSection("自动可读性纸底"))
         val autoPaperOn = try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false }
         val autoPaperCheck = CheckBox(this).apply {

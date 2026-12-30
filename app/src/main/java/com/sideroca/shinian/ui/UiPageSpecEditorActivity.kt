@@ -1,5 +1,6 @@
 package com.sideroca.shinian.ui
 
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -8,18 +9,22 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.sideroca.shinian.R
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
 import com.sideroca.shinian.core.ui.UiActionRegistry
+import com.sideroca.shinian.core.ui.UiImageFit
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPageSpec
 import com.sideroca.shinian.core.ui.UiPageSpecTree
 import com.sideroca.shinian.core.ui.UiPageValidator
+import com.sideroca.shinian.core.ui.UiShapeStyle
 import com.sideroca.shinian.core.ui.UiTabSpec
 import org.json.JSONObject
+import java.io.File
 
 /** 设置页 PageSpec 结构编辑器：重排顶层分组、折叠开关、顶层分组↔标签页、JSON 导入、校验与布局预览。 */
 class UiPageSpecEditorActivity : AppCompatActivity() {
@@ -32,6 +37,13 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
     private var previewVisible = false
     private var previewBuilt = false
     private val collapsedPaths = mutableSetOf<String>()
+
+    private val pickCardBgImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) applyCardBgMedia(uri, video = false)
+    }
+    private val pickCardBgVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) applyCardBgMedia(uri, video = true)
+    }
 
     private fun pageName(page: String): String = when (page) {
         "look" -> "设置页"
@@ -158,7 +170,17 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         val cardPages = listOf(
             "card.paper" to "纸底", "card.font_size" to "字号", "card.bold" to "加粗",
             "card.italic" to "斜体", "card.alpha" to "透明", "card.quote" to "引用",
-            "card.para_gap" to "段距", "card.strike" to "删除线", "card.shadow" to "阴影"
+            "card.para_gap" to "段距", "card.strike" to "删除线", "card.shadow" to "阴影",
+            "card.underline" to "下划线", "card.size_down" to "缩小", "card.size_up" to "放大",
+            "card.divider" to "分割线", "card.indent" to "缩进",
+            "card.note.font" to "字体", "card.char_spacing" to "字距", "card.glyph_defaults" to "字符默认",
+            "card.media.resize" to "媒体面积", "card.media" to "媒体两页",
+            "card.fold_style" to "折叠样式", "card.cleanup" to "清理",
+            "card.note.appearance" to "笔记外观", "card.note.cover_video" to "封面视频",
+            "card.note.ambient" to "氛围音乐", "card.region_hint" to "区域框",
+            "card.note.form" to "表单", "card.home.cover" to "首页封面",
+            "card.home.card_menu" to "首页卡片菜单", "card.custom_mode.ball" to "悬浮球",
+            "card.note.audio" to "音频"
         )
         for (chunk in cardPages.chunked(4)) {
             val cardPageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -205,12 +227,110 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         toolbar2.addView(btn("标签页→单列") { convertTabsToColumn() }, weight())
         root.addView(toolbar2)
 
+        val toolbar3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        toolbar3.addView(btn("卡片背景媒体…") { showCardBgDialog() }, weight())
+        toolbar3.addView(btn("清除卡片背景媒体") { clearCardBgMedia() }, weight())
+        root.addView(toolbar3)
+
         treeHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(treeHost)
         previewHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(previewHost)
         setContentView(scroll)
         rebuild()
+    }
+
+    private fun showCardBgDialog() {
+        if (!currentPage.startsWith("card.")) {
+            toast("请先选择一个卡片页面（card.*）")
+            return
+        }
+        if (currentPage == "card.media") {
+            toast("媒体两页卡暂不支持背景媒体（使用专用两页卡）")
+            return
+        }
+        PageSpecDialogs.choice(
+            this, "dialog.card.bg_media", "卡片背景媒体 · ${pageName(currentPage)}",
+            listOf("选择图片 / 动态图…", "选择视频…", "清除卡片背景媒体")
+        ) { which ->
+            when (which) {
+                0 -> pickCardBgImage.launch("image/*")
+                1 -> pickCardBgVideo.launch("video/*")
+                2 -> clearCardBgMedia()
+            }
+        }
+    }
+
+    private fun applyCardBgMedia(uri: Uri, video: Boolean) {
+        try {
+            val mime = contentResolver.getType(uri).orEmpty().lowercase()
+            val name = uri.lastPathSegment.orEmpty()
+            val ext = when {
+                video && mime.contains("webm") -> "webm"
+                video -> "mp4"
+                mime.contains("gif") -> "gif"
+                mime.contains("webp") -> "webp"
+                mime.contains("apng") -> "apng"
+                mime.contains("png") -> "png"
+                mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
+                else -> name.substringAfterLast('.', "").lowercase().takeIf {
+                    it in setOf("png", "jpg", "jpeg", "webp", "gif", "apng", "mp4", "webm")
+                } ?: if (video) "mp4" else "png"
+            }
+            val dir = File(filesDir, "card_bg").apply { mkdirs() }
+            val safe = currentPage.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val dest = File(dir, "${safe}_${System.currentTimeMillis()}.$ext")
+            contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { out -> input.copyTo(out) }
+            } ?: run {
+                toast("读取媒体失败")
+                return
+            }
+            val rel = "card_bg/${dest.name}"
+            val oldRoot = spec.root
+            val styled = oldRoot as? UiNode.Styled
+            val next = if (styled != null) {
+                styled.copy(
+                    videoPath = if (video) rel else "",
+                    shapeStyle = if (video) {
+                        styled.shapeStyle?.copy(imagePath = "")
+                    } else {
+                        (styled.shapeStyle ?: UiShapeStyle()).copy(imagePath = rel, imageFit = UiImageFit.FIT_CENTER)
+                    }
+                )
+            } else {
+                UiNode.Styled(
+                    id = "$currentPage.bg",
+                    controlId = "$currentPage.bg",
+                    videoPath = if (video) rel else "",
+                    shapeStyle = if (video) null else UiShapeStyle(imagePath = rel, imageFit = UiImageFit.FIT_CENTER),
+                    children = listOf(oldRoot)
+                )
+            }
+            spec = spec.copy(root = next)
+            previewBuilt = false
+            rebuild()
+            toast("已设置卡片背景" + (if (video) "视频" else "图片/动态图") + "，点「保存应用」生效")
+        } catch (t: Throwable) {
+            toast("设置卡片背景失败：${t.message}")
+        }
+    }
+
+    private fun clearCardBgMedia() {
+        val styled = spec.root as? UiNode.Styled
+        if (styled == null) {
+            toast("当前卡片没有背景媒体")
+            return
+        }
+        spec = spec.copy(
+            root = styled.copy(
+                videoPath = "",
+                shapeStyle = styled.shapeStyle?.copy(imagePath = "")
+            )
+        )
+        previewBuilt = false
+        rebuild()
+        toast("已清除卡片背景媒体，点「保存应用」生效")
     }
 
     private fun rootChildren(): List<UiNode> = when (val r = spec.root) {

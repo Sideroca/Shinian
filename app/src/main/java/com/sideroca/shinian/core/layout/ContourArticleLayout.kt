@@ -36,7 +36,7 @@ internal object ContourArticleLayout {
 
         val outlines = pageMedia.map { pm ->
             val pl = pm.placement
-            val custom = if (pl.layoutContour == LayoutContourMode.OCCUPANCY_SHAPE) {
+            val custom = if (pl.layoutContour == LayoutContourMode.OCCUPANCY_SHAPE || config.useDisplayShapeContour) {
                 MediaOutlines.fromPlacement(pl, config.contentWidth)?.copy(blockId = pm.blockId)
             } else null
             custom ?: run {

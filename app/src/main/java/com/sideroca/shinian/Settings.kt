@@ -1089,6 +1089,10 @@ object Settings {
     fun punctuationHangEnabled(): Boolean = sp.getBoolean("punctuation_hang_enabled", true)
     fun setPunctuationHangEnabled(v: Boolean) = sp.edit().putBoolean("punctuation_hang_enabled", v).apply()
 
+    /** 排版内核「按形状绕排」实验开关：默认关（旧矩形排版）；开=轮廓排版 + 使用媒体显示形状。 */
+    fun contourLayoutEnabled(): Boolean = sp.getBoolean("contour_layout_enabled", false)
+    fun setContourLayoutEnabled(v: Boolean) = sp.edit().putBoolean("contour_layout_enabled", v).apply()
+
     /** 全局默认字符微调（未单独设置 glyphAdjust 的字使用；null=无）。 */
     fun defaultGlyphAdjust(): GlyphAdjust? {
         val b = sp.getFloat("glyph_default_before_em", 0f)
