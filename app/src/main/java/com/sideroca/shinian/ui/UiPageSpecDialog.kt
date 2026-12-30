@@ -51,7 +51,8 @@ object UiPageSpecDialog {
         val content = renderer.render(spec)
         if (scrollable) {
             val scroll = ScrollView(activity).apply {
-                setBackgroundColor(Themes.color(activity, R.attr.cBg))
+                // 统一卡片外观：圆角卡片 + 描边，不再是一整块铺满屏宽/屏高的页面底色。
+                setBackgroundResource(R.drawable.bg_card)
                 addView(content, ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ))
@@ -62,7 +63,13 @@ object UiPageSpecDialog {
         }
         dlg.show()
         try {
-            val w = windowWidth?.takeIf { it > 0 } ?: WindowManager.LayoutParams.MATCH_PARENT
+            val dm = activity.resources.displayMetrics
+            val density = dm.density.coerceAtLeast(0.1f)
+            val cardW = minOf(
+                (dm.widthPixels - (24f * density).toInt()).coerceAtLeast((200f * density).toInt()),
+                (360f * density).toInt()
+            )
+            val w = windowWidth?.takeIf { it > 0 } ?: cardW
             val h = windowHeight?.takeIf { it > 0 } ?: WindowManager.LayoutParams.WRAP_CONTENT
             dlg.window?.setLayout(w, h)
             dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)

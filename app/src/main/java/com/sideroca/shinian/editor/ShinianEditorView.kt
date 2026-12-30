@@ -1708,7 +1708,26 @@ class ShinianEditorView @JvmOverloads constructor(
             }
         }
         if (start >= end) return
-        val snippet = block.text.substring(start, end).replace("\n", "")
+        // 行内对象在原文里是私用区占位字符（如 \uE004），直接拿去燃烧会画成豆腐块“[]”；
+        // 换成可读的短标签（音频 ♪ / 折叠 折 / 公式 式…）保持每个 glyph 一个字符。
+        val sb = StringBuilder()
+        for (i in start until end) {
+            val ch = block.text[i]
+            if (ch == '\n' || ch == '\r') continue
+            val obj = block.objects.firstOrNull { i >= it.start && i < it.end }
+            if (obj != null) {
+                sb.append(
+                    when (obj.kind) {
+                        "audio" -> "♪"
+                        "fold" -> "折"
+                        "math" -> "式"
+                        "link" -> "链"
+                        else -> "物"
+                    }
+                )
+            } else sb.append(ch)
+        }
+        val snippet = sb.toString()
         if (snippet.isEmpty()) return
         val page = buildPageIfNeeded() ?: return
         val padL = paddingLeft.toFloat()

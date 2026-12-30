@@ -284,9 +284,15 @@ class EditorPageRenderer {
         for (g in line.glyphs) {
             if (g.inlineObjectId != null) {
                 val r = RectF(g.x, line.baseline + g.ascent, g.x + g.width, line.baseline + g.descent)
-                objectPaint.color = withAlpha(theme.accentColor, 45)
-                canvas.drawRoundRect(r, 6f * d, 6f * d, objectPaint)
                 val obj = block.objects.firstOrNull { it.id == g.inlineObjectId }
+                // 音频/公式/分割线/折叠各自画自己的形状/底；通用 6dp 圆角底只在没有专用画法的对象上画，
+                // 否则会在音频胶囊四角露出楔形阴影（看起来像长方形）。
+                val genericBg = obj == null ||
+                    (obj.kind != "audio" && obj.kind != "math" && obj.kind != "divider" && obj.kind != "fold")
+                if (genericBg) {
+                    objectPaint.color = withAlpha(theme.accentColor, 45)
+                    canvas.drawRoundRect(r, 6f * d, 6f * d, objectPaint)
+                }
                 if (obj != null && obj.kind == "divider") {
                     quoteBarPaint.color = withAlpha(theme.accentColor, 110)
                     canvas.drawRoundRect(

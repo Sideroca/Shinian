@@ -235,7 +235,8 @@ object EditorUiKit {
                 View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             )
-            val maxH = (visH - margin * 2).coerceAtLeast(dp(100f)).coerceAtMost((sh * 0.72f).toInt())
+            // 卡片最多占屏高 62%（留出足够的“点外面关闭”区域；内容多时内部滚动）。
+            val maxH = (visH - margin * 2).coerceAtLeast(dp(100f)).coerceAtMost((sh * 0.62f).toInt())
             val measuredH = wrap.measuredHeight.coerceAtMost(maxH)
             cardLp.width = w
             cardLp.height = measuredH

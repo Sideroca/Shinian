@@ -273,7 +273,16 @@ class BurnFx(private val host: TextView) {
             canvas.save()
             canvas.clipPath(clipPath)
             bmpPaint.alpha = 255
-            canvas.drawBitmap(bmp, null, r, bmpPaint)
+            // 只取目标矩形这一块屏幕位图（1:1 原位），不要把整张截图缩放塞进媒体矩形。
+            val full = android.graphics.Rect(0, 0, bmp.width, bmp.height)
+            val want = android.graphics.Rect(
+                r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()
+            )
+            val src = android.graphics.Rect()
+            if (src.setIntersect(want, full)) {
+                val dst = RectF(src.left.toFloat(), src.top.toFloat(), src.right.toFloat(), src.bottom.toFloat())
+                canvas.drawBitmap(bmp, src, dst, bmpPaint)
+            }
             canvas.restore()
         }
 
