@@ -2,6 +2,7 @@ package com.sideroca.shinian.core.layout
 
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextStream
@@ -27,27 +28,17 @@ object ArticleLayout {
         val pageMedia = article.mediaPlacements
             .filterValues { it.pageIndex == pageIndex }
             .map { (bid, rawPl) ->
-                // 满宽媒体强制整行铺满 x=0，不能在左边留下可写缝隙（仅影响本次布局的有效几何）。
-                val pl = if (rawPl.width >= config.contentWidth - 0.5f) rawPl.copy(x = 0f) else rawPl
+                // 满宽按占位框判断并强制整行铺满 x=0，不能在左边留下可写缝隙（仅影响本次布局的有效几何）。
+                val pl = if (rawPl.occupancyWidth >= config.contentWidth - 0.5f) rawPl.copy(x = 0f) else rawPl
                 PageMedia(bid, pl)
             }
             .sortedBy { orderIndex[it.blockId] ?: Int.MAX_VALUE }
 
         val mediaRects = pageMedia.map {
             val pl = it.placement
-            if (pl.rotationDeg == 0f) {
-                MediaRect(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
-            } else {
-                // 媒体旋转后文字要按旋转后的实际外接矩形避让（90° 时宽高互换）
-                val rad = Math.toRadians(pl.rotationDeg.toDouble())
-                val c = kotlin.math.abs(kotlin.math.cos(rad)).toFloat()
-                val s = kotlin.math.abs(kotlin.math.sin(rad)).toFloat()
-                val cx = pl.x + pl.width / 2f
-                val cy = pl.y + pl.height / 2f
-                val halfW = (c * pl.width + s * pl.height) / 2f
-                val halfH = (s * pl.width + c * pl.height) / 2f
-                MediaRect(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
-            }
+            // 排版避让只用占位框（旋转时取旋转后的外接矩形，90° 宽高互换）。
+            val box = MediaGeometry.rotatedOccupancyBounds(pl)
+            MediaRect(box.left, box.top, box.right, box.bottom)
         }
         val regions = TextRegions.compute(
             media = mediaRects,
@@ -317,7 +308,7 @@ object ArticleLayout {
                 var maxBottom = 0f
                 for (s in orderedReal) for (l in s.lines) if (l.bottom > maxBottom) maxBottom = l.bottom
                 for (m in pageMedia) {
-                    val b = m.placement.y + m.placement.height
+                    val b = m.placement.y + m.placement.occupancyHeight
                     if (b > maxBottom) maxBottom = b
                 }
                 val yStart = maxBottom + config.mediaVerticalPad.coerceAtLeast(0f)

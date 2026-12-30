@@ -22,6 +22,7 @@ import com.sideroca.shinian.core.layout.LineBox
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaPlacement
@@ -82,11 +83,13 @@ class EditorPageRenderer {
             val pm = page.media.firstOrNull { it.blockId == id }
             if (pm != null) {
                 val pl = pm.placement
+                // 选择框始终画占位框（排版/命中/选择同一套几何）。
+                val occ = MediaGeometry.occupancyBox(pl)
                 canvas.save()
-                canvas.rotate(pl.rotationDeg, pl.x + pl.width / 2f, pl.y + pl.height / 2f)
+                canvas.rotate(pl.rotationDeg, occ.centerX, occ.centerY)
                 selectionEdgePaint.color = theme.caretColor
                 selectionEdgePaint.strokeWidth = 2f * d
-                canvas.drawRect(pl.x - 2f, pl.y - 2f, pl.x + pl.width + 2f, pl.y + pl.height + 2f, selectionEdgePaint)
+                canvas.drawRect(occ.left - 2f, occ.top - 2f, occ.right + 2f, occ.bottom + 2f, selectionEdgePaint)
                 canvas.restore()
             }
         }
@@ -626,22 +629,20 @@ class EditorPageRenderer {
         mediaPaint.color = theme.mediaPlaceholderColor
         mediaEdgePaint.strokeWidth = 1.2f * d
         mediaEdgePaint.color = withAlpha(theme.accentColor, 65)
+        val occ = MediaGeometry.occupancyBox(pl)
+        val disp = MediaGeometry.displayBox(pl)
+        val rect = RectF(disp.left, disp.top, disp.right, disp.bottom)
         canvas.save()
-        val cx = pl.x + pl.width / 2f
-        val cy = pl.y + pl.height / 2f
-        canvas.rotate(pl.rotationDeg, cx, cy)
-        val rect = RectF(pl.x, pl.y, pl.x + pl.width, pl.y + pl.height)
+        // 旋转绕占位框中心（显示框居中于占位框，默认与旧 center 完全相同）。
+        canvas.rotate(pl.rotationDeg, occ.centerX, occ.centerY)
         if (bitmap != null) {
-            when (pl.shape) {
-                MediaShape.RECT -> {
-                    canvas.save()
-                    canvas.clipRect(rect)
-                    drawBitmapCenterCrop(canvas, bitmap, rect)
-                    canvas.restore()
-                }
-                MediaShape.ROUND, MediaShape.CIRCLE -> {
-                    drawBitmapShapeShader(canvas, bitmap, rect, pl)
-                }
+            if (pl.shape == MediaShape.RECT) {
+                canvas.save()
+                MediaShapeRender.clip(canvas, pl, rect)
+                drawBitmapCenterCrop(canvas, bitmap, rect)
+                canvas.restore()
+            } else {
+                drawBitmapShapeShader(canvas, bitmap, rect, pl)
             }
             canvas.drawRect(rect, mediaEdgePaint)
             canvas.restore()
@@ -649,13 +650,29 @@ class EditorPageRenderer {
         }
         when (pl.shape) {
             MediaShape.CIRCLE -> {
-                val r = minOf(pl.width, pl.height) / 2f
-                canvas.drawCircle(cx, cy, r, mediaPaint)
-                canvas.drawCircle(cx, cy, r, mediaEdgePaint)
+                if (pl.shapeAspectRatio <= 0f) {
+                    // 旧笔记 CIRCLE（新字段缺省）保持旧占位画法：居中正圆。
+                    val r = minOf(rect.width(), rect.height()) / 2f
+                    canvas.drawCircle(rect.centerX(), rect.centerY(), r, mediaPaint)
+                    canvas.drawCircle(rect.centerX(), rect.centerY(), r, mediaEdgePaint)
+                } else {
+                    canvas.drawOval(rect, mediaPaint)
+                    canvas.drawOval(rect, mediaEdgePaint)
+                }
             }
-            MediaShape.ROUND -> {
-                canvas.drawRoundRect(rect, pl.cornerRadius, pl.cornerRadius, mediaPaint)
-                canvas.drawRoundRect(rect, pl.cornerRadius, pl.cornerRadius, mediaEdgePaint)
+            MediaShape.OVAL -> {
+                canvas.drawOval(rect, mediaPaint)
+                canvas.drawOval(rect, mediaEdgePaint)
+            }
+            MediaShape.ROUND, MediaShape.CAPSULE -> {
+                val rad = MediaGeometry.effectiveCornerRadius(pl, disp)
+                canvas.drawRoundRect(rect, rad, rad, mediaPaint)
+                canvas.drawRoundRect(rect, rad, rad, mediaEdgePaint)
+            }
+            MediaShape.CUSTOM -> {
+                val path = MediaShapeRender.pathFor(pl, rect)
+                canvas.drawPath(path, mediaPaint)
+                canvas.drawPath(path, mediaEdgePaint)
             }
             MediaShape.RECT -> {
                 canvas.drawRect(rect, mediaPaint)
@@ -677,12 +694,12 @@ class EditorPageRenderer {
         textPaint.color = theme.accentColor
         textPaint.textAlign = Paint.Align.CENTER
         val fm = textPaint.fontMetrics
-        canvas.drawText(kindLabel, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
+        canvas.drawText(kindLabel, rect.centerX(), rect.centerY() - (fm.ascent + fm.descent) / 2f, textPaint)
         textPaint.textAlign = Paint.Align.LEFT
         canvas.restore()
     }
 
-    /** 圆角/椭圆图片用 BitmapShader 直接画形状，避免每帧 clipPath 走慢路径；不降低图片分辨率/画质。 */
+    /** 显示形状裁切 + BitmapShader 居中裁剪（cover）绘制，不拉伸画面。 */
     private fun drawBitmapShapeShader(canvas: Canvas, bmp: Bitmap, dst: RectF, pl: MediaPlacement) {
         val bw = bmp.width.toFloat()
         val bh = bmp.height.toFloat()
@@ -698,13 +715,8 @@ class EditorPageRenderer {
         m.postTranslate(left, top)
         shader.setLocalMatrix(m)
         bitmapPaint.shader = shader
-        if (pl.shape == MediaShape.CIRCLE) {
-            canvas.drawOval(dst, bitmapPaint)
-        } else {
-            val rad = pl.cornerRadius.coerceAtLeast(0f)
-                .coerceAtMost(minOf(dst.width(), dst.height()) / 2f)
-            canvas.drawRoundRect(dst, rad, rad, bitmapPaint)
-        }
+        val path = MediaShapeRender.pathFor(pl, dst)
+        canvas.drawPath(path, bitmapPaint)
         bitmapPaint.shader = null
     }
 

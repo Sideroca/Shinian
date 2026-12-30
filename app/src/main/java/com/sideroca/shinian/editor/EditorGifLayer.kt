@@ -27,8 +27,7 @@ class EditorGifLayer(
         val view: ImageView,
         val drawable: Drawable?
     ) {
-        private var appliedShape: MediaShape? = null
-        private var appliedRadius = -1f
+        private var appliedShapeKey: String? = null
         fun apply(spec: MediaOverlaySpec) {
             val pl = spec.placement
             val oldLp = container.layoutParams as? FrameLayout.LayoutParams
@@ -39,29 +38,14 @@ class EditorGifLayer(
                 container.layoutParams = FrameLayout.LayoutParams(w, h).apply {
                     leftMargin = lm; topMargin = tm; gravity = Gravity.TOP or Gravity.START
                 }
+                container.invalidateOutline()
             }
             if (container.rotation != pl.rotationDeg) container.rotation = pl.rotationDeg
-            if (appliedShape != pl.shape || appliedRadius != pl.cornerRadius) {
-                appliedShape = pl.shape; appliedRadius = pl.cornerRadius
-                val gd = GradientDrawable()
-                when (pl.shape) {
-                    MediaShape.CIRCLE -> gd.shape = GradientDrawable.OVAL
-                    MediaShape.ROUND -> { gd.shape = GradientDrawable.RECTANGLE; gd.cornerRadius = pl.cornerRadius.coerceAtLeast(0f) }
-                    MediaShape.RECT -> gd.shape = GradientDrawable.RECTANGLE
-                }
+            val shapeKey = MediaShapeRender.shapeKey(pl)
+            if (appliedShapeKey != shapeKey) {
+                appliedShapeKey = shapeKey
                 container.background = null
-                val shape = pl.shape
-                val radius = pl.cornerRadius.coerceAtLeast(0f)
-                container.clipToOutline = shape != MediaShape.RECT
-                container.outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(view: View, outline: Outline) {
-                        when (shape) {
-                            MediaShape.CIRCLE -> outline.setOval(0, 0, view.width, view.height)
-                            MediaShape.ROUND -> outline.setRoundRect(0, 0, view.width, view.height, radius)
-                            MediaShape.RECT -> outline.setRect(0, 0, view.width, view.height)
-                        }
-                    }
-                }
+                MediaShapeRender.applyViewClip(container, pl)
             }
         }
         fun start() { (drawable as? AnimatedImageDrawable)?.let { try { if (!it.isRunning) it.start() } catch (_: Throwable) {} } }

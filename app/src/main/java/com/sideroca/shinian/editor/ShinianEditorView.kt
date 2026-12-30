@@ -32,6 +32,7 @@ import com.sideroca.shinian.core.layout.StreamLayoutConfig
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaPlacement
@@ -402,7 +403,7 @@ class ShinianEditorView @JvmOverloads constructor(
             s.pendingMinY?.let { if (it > bottom) bottom = it }
         }
         for (m in p.media) {
-            val b = m.placement.y + m.placement.height
+            val b = m.placement.y + m.placement.occupancyHeight
             if (b > bottom) bottom = b
         }
         return max(bottom, p.baseLineHeight)
@@ -684,11 +685,13 @@ class ShinianEditorView @JvmOverloads constructor(
         for (pm in p.media) {
             val block = s.article.blocks[pm.blockId] as? MediaBlock ?: continue
             val pl = pm.placement
+            // 覆盖层是视觉层：用显示框（按显示形状裁切，等比不拉伸），占位框只给排版/命中。
+            val disp = MediaGeometry.displayBox(pl)
             val r = RectF(
-                paddingLeft + pl.x,
-                paddingTop + pl.y,
-                paddingLeft + pl.x + pl.width,
-                paddingTop + pl.y + pl.height
+                paddingLeft + disp.left,
+                paddingTop + disp.top,
+                paddingLeft + disp.right,
+                paddingTop + disp.bottom
             )
             out.add(MediaOverlaySpec(pm.blockId, block, pl, r))
         }
@@ -795,7 +798,7 @@ class ShinianEditorView @JvmOverloads constructor(
         var bottom = 0f
         for (st in p.streams) for (l in st.lines) if (l.bottom > bottom) bottom = l.bottom
         for (m in p.media) {
-            val b = m.placement.y + m.placement.height
+            val b = m.placement.y + m.placement.occupancyHeight
             if (b > bottom) bottom = b
         }
         return bottom
@@ -893,9 +896,10 @@ class ShinianEditorView @JvmOverloads constructor(
                 val pl = s.article.mediaPlacements[media.id]
                 val np = buildPageIfNeeded()
                 if (pl != null && np != null) {
-                    val mediaRight = pl.x + pl.width
+                    val mediaRight = pl.x + pl.occupancyWidth
+                    val mediaBottom = pl.y + pl.occupancyHeight
                     val rightRegion = np.regions
-                        .filter { it.x0 >= mediaRight - 0.5f && it.y0 < pl.y + pl.height - 0.5f && it.y1 > pl.y + 0.5f }
+                        .filter { it.x0 >= mediaRight - 0.5f && it.y0 < mediaBottom - 0.5f && it.y1 > pl.y + 0.5f }
                         .minByOrNull { it.x0 }
                     if (rightRegion != null) {
                         val tx = maxOf(rightRegion.x0, mediaRight) + 0.5f
@@ -1270,7 +1274,7 @@ class ShinianEditorView @JvmOverloads constructor(
                     val pl = s?.article?.mediaPlacements?.get(dm)
                     if (s != null && pl != null) {
                         val cw = contentWidthPx()
-                        val maxX = (cw - pl.width).coerceAtLeast(0f)
+                        val maxX = (cw - pl.occupancyWidth).coerceAtLeast(0f)
                         val nx = (mediaDragStartX + (event.x - downX)).coerceIn(0f, maxX)
                         val ny = (mediaDragStartY + (event.y - downY)).coerceAtLeast(0f)
                         // 书页模式下，把媒体拖到屏幕左缘并继续拖 → 自动翻到上一页，媒体跟着落到上一页
@@ -1475,14 +1479,16 @@ class ShinianEditorView @JvmOverloads constructor(
                             var soundHandled = false
                             if (mediaBlock != null && mediaBlock.kind == MediaKind.VIDEO) {
                                 val pl = hit.placement
+                                val disp = MediaGeometry.displayBox(pl)
                                 val lxTap = localX(event.x)
                                 val lyTap = localY(event.y)
                                 val hitSide = 44f * density
+                                // 声音图标在显示形状右下/左下角，热区按显示框算。
                                 // 视频太小时声音热区不能吃掉整个视频（否则单击全屏永远触发不了）
-                                if (pl.width >= hitSide * 1.5f && pl.height >= hitSide * 1.5f) {
+                                if (disp.width >= hitSide * 1.5f && disp.height >= hitSide * 1.5f) {
                                     val corner = try { Settings.videoSoundCorner() } catch (_: Throwable) { "br" }
-                                    val left = if (corner == "bl" || corner == "tl") pl.x else pl.x + pl.width - hitSide
-                                    val top = if (corner == "tl" || corner == "tr") pl.y else pl.y + pl.height - hitSide
+                                    val left = if (corner == "bl" || corner == "tl") disp.left else disp.right - hitSide
+                                    val top = if (corner == "tl" || corner == "tr") disp.top else disp.bottom - hitSide
                                     if (lxTap >= left && lxTap <= left + hitSide && lyTap >= top && lyTap <= top + hitSide) {
                                         onVideoSoundTap?.invoke(hit.blockId)
                                         soundHandled = true

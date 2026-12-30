@@ -47,8 +47,7 @@ class EditorVideoLayer(
         var released = false
         var muteFlag = false
         var audibleFlag = true
-        private var appliedShape: MediaShape? = null
-        private var appliedRadius = -1f
+        private var appliedShapeKey: String? = null
         private var soundIconKey: String? = null
         private var soundIconVisible = false
         private var hideIconRunnable: Runnable? = null
@@ -85,40 +84,17 @@ class EditorVideoLayer(
                 }
                 container.layoutParams = lp
                 container.requestLayout()
+                container.invalidateOutline()
                 view.requestLayout()
             }
             if (container.rotation != pl.rotationDeg) container.rotation = pl.rotationDeg
             updateSoundIcon()
-            if (appliedShape != pl.shape || appliedRadius != pl.cornerRadius) {
-                appliedShape = pl.shape
-                appliedRadius = pl.cornerRadius
-                applyShape(pl)
-            }
-        }
-
-        private fun applyShape(pl: MediaPlacement) {
-            val gd = GradientDrawable()
-            when (pl.shape) {
-                MediaShape.CIRCLE -> gd.shape = GradientDrawable.OVAL
-                MediaShape.ROUND -> {
-                    gd.shape = GradientDrawable.RECTANGLE
-                    gd.cornerRadius = pl.cornerRadius.coerceAtLeast(0f)
-                }
-                MediaShape.RECT -> gd.shape = GradientDrawable.RECTANGLE
-            }
-            // 不铺黑色底：首帧到来前让下面的静态帧可见，避免进入笔记时闪黑块。
-            container.background = null
-            val shape = pl.shape
-            val radius = pl.cornerRadius.coerceAtLeast(0f)
-            container.clipToOutline = shape != MediaShape.RECT
-            container.outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: android.view.View, outline: Outline) {
-                    when (shape) {
-                        MediaShape.CIRCLE -> outline.setOval(0, 0, view.width, view.height)
-                        MediaShape.ROUND -> outline.setRoundRect(0, 0, view.width, view.height, radius)
-                        MediaShape.RECT -> outline.setRect(0, 0, view.width, view.height)
-                    }
-                }
+            val shapeKey = MediaShapeRender.shapeKey(pl)
+            if (appliedShapeKey != shapeKey) {
+                appliedShapeKey = shapeKey
+                // 不铺黑色底：首帧到来前让下面的静态帧可见，避免进入笔记时闪黑块。
+                container.background = null
+                MediaShapeRender.applyViewClip(container, pl)
             }
         }
 

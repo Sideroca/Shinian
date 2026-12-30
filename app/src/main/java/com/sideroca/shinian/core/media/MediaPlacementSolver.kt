@@ -173,7 +173,8 @@ object MediaInsertionAnchorResolver {
         var best: Float? = null
         for (pm in page.media) {
             val pl = pm.placement
-            if (pl.x + pl.width <= x0 + EPS || pl.x >= x1 - EPS) continue
+            // 避让用占位框（不按显示框/显示形状）。
+            if (pl.x + pl.occupancyWidth <= x0 + EPS || pl.x >= x1 - EPS) continue
             if (pl.y < fromY - EPS) continue
             if (best == null || pl.y < best) best = pl.y
         }

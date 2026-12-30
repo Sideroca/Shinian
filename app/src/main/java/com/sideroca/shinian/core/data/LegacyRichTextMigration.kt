@@ -213,11 +213,7 @@ object LegacyRichTextMigration {
             val x = if (ex >= 0f) ex else 0f
             val y = if (ey >= 0f) ey else 0f
             val mid = BlockId("m${medias.size}")
-            val shape = when (shapeStr.lowercase()) {
-                "round" -> MediaShape.ROUND
-                "circle" -> MediaShape.CIRCLE
-                else -> MediaShape.RECT
-            }
+            val shape = MediaShape.fromKey(shapeStr)
             val block = MediaBlock(
                 id = mid,
                 kind = kind,

@@ -781,16 +781,18 @@ class EditorSession(
         var bestScore = Float.MAX_VALUE
         for ((id, pl) in article.mediaPlacements) {
             if (pl.pageIndex != pageIndex) continue
-            // 1) 紧邻空白区域左侧的媒体（右侧文字区/右侧多行空白）
-            val leftGap = region.x0 - (pl.x + pl.width + gap)
-            val vOverlap = pl.y < region.y1 + 0.5f && pl.y + pl.height > region.y0 - 0.5f
+            // 1) 紧邻空白区域左侧的媒体（右侧文字区/右侧多行空白）；几何统一用占位框
+            val occW = pl.occupancyWidth
+            val occH = pl.occupancyHeight
+            val leftGap = region.x0 - (pl.x + occW + gap)
+            val vOverlap = pl.y < region.y1 + 0.5f && pl.y + occH > region.y0 - 0.5f
             if (vOverlap && leftGap >= -1f && leftGap <= 24f) {
                 val score = kotlin.math.abs(leftGap)
                 if (score < bestScore) { bestScore = score; best = id }
             }
             // 2) 紧邻空白区域上方的媒体（媒体下方整行空白）
-            val aboveGap = region.y0 - (pl.y + pl.height + vPad)
-            val hOverlap = pl.x < region.x1 - 0.5f && pl.x + pl.width > region.x0 + 0.5f
+            val aboveGap = region.y0 - (pl.y + occH + vPad)
+            val hOverlap = pl.x < region.x1 - 0.5f && pl.x + occW > region.x0 + 0.5f
             if (hOverlap && aboveGap >= -1f && aboveGap <= 24f) {
                 val score = kotlin.math.abs(aboveGap) + 0.5f
                 if (score < bestScore) { bestScore = score; best = id }
@@ -1012,6 +1014,7 @@ class EditorSession(
     ): Boolean {
         if (article.blocks.containsKey(media.id)) return false
         if (placement.width <= 0f || placement.height <= 0f) return false
+        if (placement.occupancyWidth <= 0f || placement.occupancyHeight <= 0f) return false
         pushUndo()
         val pos = caret
         val bid = pos?.blockId
@@ -1063,7 +1066,7 @@ class EditorSession(
             newBlocks[sid] = suffix.copy(id = sid)
             order.add(ai + 1, media.id)
             order.add(ai + 2, sid)
-            val rightStart = placement.x + placement.width + mediaGap
+            val rightStart = placement.x + placement.occupancyWidth + mediaGap
             val rightWidth = contentWidth - rightStart
             val anchor = if (rightWidth >= minTextWidth) {
                 com.sideroca.shinian.core.model.StreamAnchor(
@@ -1073,7 +1076,7 @@ class EditorSession(
             } else {
                 com.sideroca.shinian.core.model.StreamAnchor(
                     1f,
-                    placement.y + placement.height + mediaGap + 1f
+                    placement.y + placement.occupancyHeight + mediaGap + 1f
                 )
             }
             val newStreamId = nextStreamId()
@@ -1728,7 +1731,8 @@ class EditorSession(
         if (mediaGestureBlock != blockId) return false
         val old = article.mediaPlacements[blockId] ?: return false
         val next = transform(old)
-        if (next.width <= 0f || next.height <= 0f || next == old) return false
+        if (next.width <= 0f || next.height <= 0f ||
+            next.occupancyWidth <= 0f || next.occupancyHeight <= 0f || next == old) return false
         val map = LinkedHashMap(article.mediaPlacements)
         map[blockId] = next
         article = article.copy(mediaPlacements = squeezeRightNeighborsAfterGrow(blockId, old, next, map))
@@ -1770,7 +1774,8 @@ class EditorSession(
     ): Boolean {
         val old = article.mediaPlacements[blockId] ?: return false
         val next = transform(old)
-        if (next.width <= 0f || next.height <= 0f) return false
+        if (next.width <= 0f || next.height <= 0f ||
+            next.occupancyWidth <= 0f || next.occupancyHeight <= 0f) return false
         if (next == old) return false
         pushUndo()
         val newPlacements = LinkedHashMap(article.mediaPlacements)
@@ -1791,7 +1796,9 @@ class EditorSession(
         placements: LinkedHashMap<BlockId, MediaPlacement>
     ): Map<BlockId, MediaPlacement> {
         val cfg = lastLayoutConfig ?: return placements
-        val grew = next.width > old.width + 0.01f || next.height > old.height + 0.01f
+        // 是否“变大”只看占位框（改显示形状/显示框但占位不变不应挤右邻）。
+        val grew = next.occupancyWidth > old.occupancyWidth + 0.01f ||
+            next.occupancyHeight > old.occupancyHeight + 0.01f
         if (!grew) return placements
         val adjusted = MediaFit.squeezeRightNeighbors(
             changedId = blockId,

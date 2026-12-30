@@ -121,19 +121,92 @@ data class MediaBlock(
 /** 手动分页占位（后续与多页调度衔接；当前页由 stream/placement 的 pageIndex 指定）。 */
 data class PageBreakBlock(override val id: BlockId) : ContentBlock
 
-enum class MediaShape { RECT, ROUND, CIRCLE }
+/**
+ * 媒体显示形状预设。只决定绘制裁切，不改变占位/判定框（见 MediaPlacement 的占位框字段）。
+ * CUSTOM 预留自定义 Path/多边形（数据在 MediaPlacement.customShapePath / customPolygonPoints）。
+ */
+enum class MediaShape {
+    RECT, ROUND, CIRCLE, OVAL, CAPSULE, CUSTOM;
 
-/** 媒体在文章本地坐标中的固定空间数据（属于页，不随文字流动）。 */
+    companion object {
+        /** 兼容旧 JSON 的小写/别名形状名；未知值回落 RECT。 */
+        fun fromKey(raw: String?): MediaShape = when (raw?.trim()?.lowercase()) {
+            "round", "rounded", "round_rect", "roundrect" -> ROUND
+            "circle" -> CIRCLE
+            "oval", "ellipse" -> OVAL
+            "capsule", "pill" -> CAPSULE
+            "custom", "path", "polygon" -> CUSTOM
+            else -> RECT
+        }
+
+        fun toKey(shape: MediaShape): String = shape.name.lowercase()
+    }
+}
+
+/**
+ * 媒体在文章本地坐标中的空间数据（属于页，不随文字流动）。
+ *
+ * 显示形状与占位/判定框拆开：
+ * - 显示框：x/y 为占位框左上角；width/height 为显示框宽高，绘制时按 shape 裁切，画面等比不拉伸；
+ * - 占位框：[occupancyWidth]/[occupancyHeight]（默认等于 width/height；可用 placeholderWidth/Height/Scale 覆盖）；
+ *   排版、命中、选择、插入避让、面积滑条全部使用占位框；
+ * - 旋转绕占位框中心（默认与显示框中心重合）；旋转后的占位框外接矩形用于排版避让。
+ * 所有新增字段都有默认值，旧数据 decode 后默认行为与旧版完全一致。
+ */
 data class MediaPlacement(
     val pageIndex: Int,
     val x: Float,
     val y: Float,
+    /** 显示框宽（绘制用）；默认同时是占位框宽。 */
     val width: Float,
+    /** 显示框高（绘制用）；默认同时是占位框高。 */
     val height: Float,
     val shape: MediaShape = MediaShape.RECT,
     val cornerRadius: Float = 0f,
-    val rotationDeg: Float = 0f
-)
+    val rotationDeg: Float = 0f,
+    /** 占位框宽度覆盖；null = width * placeholderScale（旧数据默认等于原 width）。 */
+    val placeholderWidth: Float? = null,
+    /** 占位框高度覆盖；null = height * placeholderScale（旧数据默认等于原 height）。 */
+    val placeholderHeight: Float? = null,
+    /** 占位框整体缩放；默认 1（不改变旧数据占位框）。 */
+    val placeholderScale: Float = 1f,
+    /** 固定占位框：UI 改显示宽高时保留当前占位框不跟着变。 */
+    val placeholderFixed: Boolean = false,
+    /** 显示宽高比（w/h）；0 = 跟随显示框/占位框，>0 时显示框在占位框内按该比例居中（CIRCLE+1 得到正圆）。 */
+    val shapeAspectRatio: Float = 0f,
+    /** 预留：CUSTOM 形状的 Path 数据（rect 局部像素坐标，SVG path 语法）。 */
+    val customShapePath: String = "",
+    /** 预留：CUSTOM 形状的归一化多边形顶点（"x,y;x,y;..."，0..1 归一坐标或 rect 局部像素）。 */
+    val customPolygonPoints: String = ""
+) {
+    /** 占位框宽（排版/命中/选择/避让/面积滑条用）。 */
+    val occupancyWidth: Float get() = placeholderWidth ?: (width * placeholderScale)
+
+    /** 占位框高（排版/命中/选择/避让/面积滑条用）。 */
+    val occupancyHeight: Float get() = placeholderHeight ?: (height * placeholderScale)
+
+    val hasPlaceholderOverride: Boolean
+        get() = placeholderWidth != null || placeholderHeight != null || placeholderScale != 1f
+
+    /**
+     * 把占位框改成目标宽高：显示框按同一比例缩放；显式占位宽高覆盖更新为目标值，
+     * 只用 placeholderScale 的情况通过缩放 width/height 保持 scale 语义不变。
+     */
+    fun withOccupancy(targetWidth: Float, targetHeight: Float): MediaPlacement {
+        val ow = occupancyWidth.coerceAtLeast(0.01f)
+        val oh = occupancyHeight.coerceAtLeast(0.01f)
+        val tw = targetWidth.coerceAtLeast(0.01f)
+        val th = targetHeight.coerceAtLeast(0.01f)
+        val sx = tw / ow
+        val sy = th / oh
+        return copy(
+            width = (width * sx).coerceAtLeast(0.01f),
+            height = (height * sy).coerceAtLeast(0.01f),
+            placeholderWidth = placeholderWidth?.let { tw },
+            placeholderHeight = placeholderHeight?.let { th }
+        )
+    }
+}
 
 /** 锚点是页内坐标中的一个取样点，用来在媒体切出的区域里认出这条文字流。 */
 data class StreamAnchor(val x: Float, val y: Float)
@@ -228,6 +301,14 @@ data class Article(
                     if (pl == null) errors.add("媒体块缺少空间位置：${bid.value}")
                     else {
                         if (pl.width <= 0f || pl.height <= 0f) errors.add("媒体 ${bid.value} 宽高必须为正")
+                        if (pl.occupancyWidth <= 0f || pl.occupancyHeight <= 0f) {
+                            errors.add("媒体 ${bid.value} 占位宽高必须为正")
+                        }
+                        pl.placeholderWidth?.let { if (it <= 0f) errors.add("媒体 ${bid.value} 占位宽必须为正") }
+                        pl.placeholderHeight?.let { if (it <= 0f) errors.add("媒体 ${bid.value} 占位高必须为正") }
+                        if (pl.placeholderScale <= 0f) errors.add("媒体 ${bid.value} 占位缩放必须为正")
+                        if (pl.cornerRadius < 0f) errors.add("媒体 ${bid.value} 圆角半径不能为负")
+                        if (pl.shapeAspectRatio < 0f) errors.add("媒体 ${bid.value} 形状宽高比不能为负")
                     }
                 }
                 is PageBreakBlock -> Unit

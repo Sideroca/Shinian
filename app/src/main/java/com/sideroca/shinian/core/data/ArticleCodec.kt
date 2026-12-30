@@ -79,6 +79,14 @@ object ArticleCodec {
             o.put("shape", pl.shape.name)
             o.put("cornerRadius", pl.cornerRadius.toDouble())
             o.put("rotationDeg", pl.rotationDeg.toDouble())
+            // 新增字段只在非默认时写出：旧笔记 encode 结果保持旧格式，旧 JSON decode 结果保持默认值。
+            pl.placeholderWidth?.let { o.put("placeholderWidth", it.toDouble()) }
+            pl.placeholderHeight?.let { o.put("placeholderHeight", it.toDouble()) }
+            if (pl.placeholderScale != 1f) o.put("placeholderScale", pl.placeholderScale.toDouble())
+            if (pl.placeholderFixed) o.put("placeholderFixed", true)
+            if (pl.shapeAspectRatio != 0f) o.put("shapeAspectRatio", pl.shapeAspectRatio.toDouble())
+            if (pl.customShapePath.isNotEmpty()) o.put("customShapePath", pl.customShapePath)
+            if (pl.customPolygonPoints.isNotEmpty()) o.put("customPolygonPoints", pl.customPolygonPoints)
             media.put(o)
         }
         root.put("media", media)
@@ -144,9 +152,20 @@ object ArticleCodec {
                     y = o.optDouble("y", 0.0).toFloat(),
                     width = o.optDouble("width", 1.0).toFloat(),
                     height = o.optDouble("height", 1.0).toFloat(),
-                    shape = runCatching { MediaShape.valueOf(o.optString("shape", "RECT")) }.getOrDefault(MediaShape.RECT),
+                    shape = MediaShape.fromKey(o.optString("shape", "RECT")),
                     cornerRadius = o.optDouble("cornerRadius", 0.0).toFloat(),
-                    rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat()
+                    rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
+                    placeholderWidth = if (o.has("placeholderWidth") && !o.isNull("placeholderWidth")) {
+                        o.optDouble("placeholderWidth", 0.0).toFloat()
+                    } else null,
+                    placeholderHeight = if (o.has("placeholderHeight") && !o.isNull("placeholderHeight")) {
+                        o.optDouble("placeholderHeight", 0.0).toFloat()
+                    } else null,
+                    placeholderScale = o.optDouble("placeholderScale", 1.0).toFloat(),
+                    placeholderFixed = o.optBoolean("placeholderFixed", false),
+                    shapeAspectRatio = o.optDouble("shapeAspectRatio", 0.0).toFloat(),
+                    customShapePath = o.optString("customShapePath", ""),
+                    customPolygonPoints = o.optString("customPolygonPoints", "")
                 )
             }
             Article(id, title, blocks, order, streams, placements)

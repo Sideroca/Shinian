@@ -157,7 +157,10 @@ class SceneCanvasView @JvmOverloads constructor(
             val h = if (p != null) {
                 var bottom = 0f
                 for (s in p.page.streams) for (l in s.lines) if (l.bottom > bottom) bottom = l.bottom
-                for (m in p.page.media) if (m.placement.y + m.placement.height > bottom) bottom = m.placement.y + m.placement.height
+                for (m in p.page.media) {
+                    val b = m.placement.y + m.placement.occupancyHeight
+                    if (b > bottom) bottom = b
+                }
                 bottom.coerceAtLeast(p.page.baseLineHeight)
             } else b.height
             b.copy(height = h)

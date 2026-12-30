@@ -56,4 +56,75 @@ class ArticleCodecTest {
         assertNull(ArticleCodec.decode("{\"formatVersion\":1}"))
         assertNull(ArticleCodec.decode(""))
     }
+
+    @Test
+    fun oldV2JsonWithoutNewFieldsDecodesWithDefaultsAndEncodesOldKeys() {
+        val json = """{"formatVersion":2,"id":"n","title":"","order":["m1"],"blocks":[{"id":"m1","type":"media","kind":"IMAGE","source":"/a.png","rotationOffsetDeg":0,"baseRotationDeg":-1,"legacyMode":"","legacyLines":0.0}],"streams":[],"media":[{"id":"m1","page":0,"x":10.0,"y":20.0,"width":100.0,"height":80.0,"shape":"ROUND","cornerRadius":12.0,"rotationDeg":5.0}]}"""
+        val article = ArticleCodec.decode(json)
+        assertNotNull(article)
+        val pl = article!!.mediaPlacements[BlockId("m1")]!!
+        assertEquals(100f, pl.width, 0f)
+        assertEquals(80f, pl.height, 0f)
+        assertEquals(MediaShape.ROUND, pl.shape)
+        assertEquals(12f, pl.cornerRadius, 0f)
+        assertEquals(5f, pl.rotationDeg, 0f)
+        assertNull(pl.placeholderWidth)
+        assertNull(pl.placeholderHeight)
+        assertEquals(1f, pl.placeholderScale, 0f)
+        assertEquals(false, pl.placeholderFixed)
+        assertEquals(100f, pl.occupancyWidth, 0f)
+        assertEquals(80f, pl.occupancyHeight, 0f)
+        assertEquals(0f, pl.shapeAspectRatio, 0f)
+        assertEquals("", pl.customShapePath)
+        assertEquals("", pl.customPolygonPoints)
+
+        // 旧数据没写新字段：encoding 不新增可选 key，保持旧格式兼容
+        val mediaObj = org.json.JSONObject(ArticleCodec.encode(article)).getJSONArray("media").getJSONObject(0)
+        assertEquals(false, mediaObj.has("placeholderWidth"))
+        assertEquals(false, mediaObj.has("placeholderHeight"))
+        assertEquals(false, mediaObj.has("placeholderScale"))
+        assertEquals(false, mediaObj.has("placeholderFixed"))
+        assertEquals(false, mediaObj.has("shapeAspectRatio"))
+        assertEquals(false, mediaObj.has("customShapePath"))
+        assertEquals(false, mediaObj.has("customPolygonPoints"))
+    }
+
+    @Test
+    fun newPlaceholderAndShapeFieldsRoundTrip() {
+        val m1 = BlockId("m1")
+        val pl = MediaPlacement(
+            pageIndex = 0,
+            x = 5f, y = 6f,
+            width = 120f, height = 80f,
+            shape = MediaShape.CAPSULE,
+            cornerRadius = 9f,
+            rotationDeg = 30f,
+            placeholderWidth = 140f,
+            placeholderHeight = 90f,
+            placeholderScale = 1.25f,
+            placeholderFixed = true,
+            shapeAspectRatio = 1.5f,
+            customShapePath = "M0,0 L10,0 L10,10 Z",
+            customPolygonPoints = "0,0;1,0;1,1"
+        )
+        val article = Article(
+            id = "note-new",
+            title = "",
+            blocks = mapOf(m1 to MediaBlock(m1, MediaKind.IMAGE, "/tmp/x.png")),
+            logicalOrder = listOf(m1),
+            streams = emptyList(),
+            mediaPlacements = mapOf(m1 to pl)
+        )
+        val back = ArticleCodec.decode(ArticleCodec.encode(article))
+        assertNotNull(back)
+        assertEquals(article, back)
+        val decoded = back!!.mediaPlacements[m1]!!
+        assertEquals(MediaShape.CAPSULE, decoded.shape)
+        assertEquals(140f, decoded.occupancyWidth, 0f)
+        assertEquals(90f, decoded.occupancyHeight, 0f)
+        assertEquals(true, decoded.placeholderFixed)
+        assertEquals(1.5f, decoded.shapeAspectRatio, 0f)
+        assertEquals("M0,0 L10,0 L10,10 Z", decoded.customShapePath)
+        assertEquals("0,0;1,0;1,1", decoded.customPolygonPoints)
+    }
 }

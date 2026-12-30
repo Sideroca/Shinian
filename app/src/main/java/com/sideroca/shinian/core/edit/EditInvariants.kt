@@ -89,6 +89,10 @@ object EditInvariants {
             if (!pl.width.isFinite() || !pl.height.isFinite() || pl.width <= 0f || pl.height <= 0f) {
                 errors.add("媒体尺寸非法：${pm.blockId.value} ${pl.width}x${pl.height}")
             }
+            if (!pl.occupancyWidth.isFinite() || !pl.occupancyHeight.isFinite() ||
+                pl.occupancyWidth <= 0f || pl.occupancyHeight <= 0f) {
+                errors.add("媒体占位尺寸非法：${pm.blockId.value} ${pl.occupancyWidth}x${pl.occupancyHeight}")
+            }
             if (!pl.x.isFinite() || !pl.y.isFinite()) {
                 errors.add("媒体坐标非法：${pm.blockId.value} (${pl.x},${pl.y})")
             }

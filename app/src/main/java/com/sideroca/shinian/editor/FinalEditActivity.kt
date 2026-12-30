@@ -70,8 +70,10 @@ import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.GlyphCategory
 import com.sideroca.shinian.core.model.GlyphDefaults
 import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.editor.ai.AiChatDialog
 import com.sideroca.shinian.editor.audio.AmbientAudioController
@@ -421,7 +423,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val mb = s.article.blocks[blockId] as? MediaBlock
             val pl = s.article.mediaPlacements[blockId]
             val bmp = if (mb != null && pl != null) mediaCache?.bitmapFor(mb, pl) else null
-            if (shot != null && rect != null && bmp != null && !bmp.isRecycled) {
+            if (shot != null && rect != null && bmp != null && !bmp.isRecycled && pl != null) {
                 val cv = Canvas(shot)
                 val scale = maxOf(rect.width() / bmp.width.coerceAtLeast(1), rect.height() / bmp.height.coerceAtLeast(1))
                 val dw = bmp.width * scale
@@ -432,7 +434,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 )
                 val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
                 cv.save()
-                cv.clipRect(rect)
+                // 燃烧局部画面沿用同一视觉形状（圆角/圆形/椭圆/胶囊/自定义）与旋转，不把矩形视频帧漏到形状外。
+                cv.rotate(pl.rotationDeg, rect.centerX(), rect.centerY())
+                MediaShapeRender.clip(cv, pl, rect)
                 cv.drawBitmap(bmp, null, dst, paint)
                 cv.restore()
             }
@@ -578,12 +582,18 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val clR = elR.coerceAtMost(vw)
             val clB = elB.coerceAtMost(vh)
             if (clR <= clL + 0.5f || clB <= clT + 0.5f) continue
-            val mw = sp.placement.width.toInt().coerceAtLeast(1)
-            val mh = sp.placement.height.toInt().coerceAtLeast(1)
+            val disp = MediaGeometry.displayBox(sp.placement)
+            val mw = disp.width.toInt().coerceAtLeast(1)
+            val mh = disp.height.toInt().coerceAtLeast(1)
             val shape = when (sp.placement.shape) {
-                com.sideroca.shinian.core.model.MediaShape.ROUND -> 1
-                com.sideroca.shinian.core.model.MediaShape.CIRCLE -> 2
+                MediaShape.ROUND, MediaShape.CAPSULE -> 1
+                MediaShape.CIRCLE, MediaShape.OVAL -> 2
                 else -> 0
+            }
+            val cornerPx = when (sp.placement.shape) {
+                MediaShape.CAPSULE -> minOf(disp.width, disp.height) / 2f
+                MediaShape.ROUND -> MediaGeometry.effectiveCornerRadius(sp.placement, disp)
+                else -> sp.placement.cornerRadius
             }
             val rot = ((if (blk.baseRotationDeg >= 0) blk.baseRotationDeg else 0) + blk.rotationOffsetDeg).let { ((it % 360) + 360) % 360 }
             out.add(
@@ -597,7 +607,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     volume = 0f,
                     rotation = rot,
                     shape = shape,
-                    cornerPx = sp.placement.cornerRadius
+                    cornerPx = cornerPx
                 )
             )
         }
@@ -2862,9 +2872,252 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun showMediaCard(blockId: BlockId) {
         val s = editor.currentSession() ?: return
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
-        val pl = s.article.mediaPlacements[blockId] ?: return
+        val initialPl = s.article.mediaPlacements[blockId] ?: return
+        if (!s.beginMediaEdit(blockId)) return
+        editor.beginMediaGesturePreview(blockId)
+        var finalized = false
+        var popup: android.widget.PopupWindow? = null
+        var syncing = false
+        fun currentPl(): MediaPlacement = s.article.mediaPlacements[blockId] ?: initialPl
+        fun commitPreview() {
+            if (finalized) return
+            finalized = true
+            val changed = s.endMediaEdit()
+            editor.endMediaGesturePreview()
+            if (changed) editor.notifyDocumentMutated()
+        }
+        fun cancelPreview() {
+            if (finalized) return
+            finalized = true
+            s.cancelMediaEdit()
+            editor.endMediaGesturePreview()
+        }
+        fun preview(transform: (MediaPlacement) -> MediaPlacement) {
+            if (finalized) return
+            if (s.updateMediaPlacementDuringGesture(blockId) { transform(it) }) {
+                editor.updateMediaGesturePreview(blockId)
+            }
+        }
+        fun fmtNum(v: Float): String = String.format("%.1f", v)
+        fun numField(value: Float, hintText: String): EditText = EditorUiKit.field(this, fmtNum(value), hintText).apply {
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        fun textField(value: String, hintText: String): EditText = EditorUiKit.field(this, value, hintText).apply {
+            isSingleLine = true
+        }
+
+        val occWField = numField(initialPl.occupancyWidth, "占位宽")
+        val occHField = numField(initialPl.occupancyHeight, "占位高")
+        val scaleField = numField(initialPl.placeholderScale, "占位缩放")
+        val dispWField = numField(initialPl.width, "显示宽")
+        val dispHField = numField(initialPl.height, "显示高")
+        val cornerField = numField(initialPl.cornerRadius, "圆角半径")
+        val aspectField = numField(initialPl.shapeAspectRatio, "宽高比（0=跟随）")
+        val customPathField = textField(initialPl.customShapePath, "CUSTOM Path 数据（预留）")
+        val customPolyField = textField(initialPl.customPolygonPoints, "CUSTOM 多边形 x,y;x,y（预留）")
+
+        val shapeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val shapeScroll = HorizontalScrollView(this).apply { addView(shapeRow) }
+        val shapeSpecs = listOf(
+            MediaShape.RECT to "矩形",
+            MediaShape.ROUND to "圆角矩形",
+            MediaShape.CIRCLE to "圆形",
+            MediaShape.OVAL to "椭圆",
+            MediaShape.CAPSULE to "胶囊",
+            MediaShape.CUSTOM to "自定义"
+        )
+        val fixedCheck = CheckBox(this).apply {
+            text = "固定占位框（改显示宽高时占位框不变）"
+            textSize = 13f
+            setTextColor(EditorUiKit.ink(this@FinalEditActivity))
+            isChecked = initialPl.placeholderFixed
+            setPadding(0, dp(4f), 0, dp(2f))
+        }
+
+        fun syncFieldsFromCurrent() {
+            if (syncing) return
+            syncing = true
+            try {
+                val pl = currentPl()
+                occWField.setText(fmtNum(pl.occupancyWidth))
+                occHField.setText(fmtNum(pl.occupancyHeight))
+                scaleField.setText(fmtNum(pl.placeholderScale))
+                dispWField.setText(fmtNum(pl.width))
+                dispHField.setText(fmtNum(pl.height))
+                cornerField.setText(fmtNum(pl.cornerRadius))
+                aspectField.setText(fmtNum(pl.shapeAspectRatio))
+                customPathField.setText(pl.customShapePath)
+                customPolyField.setText(pl.customPolygonPoints)
+                fixedCheck.isChecked = pl.placeholderFixed
+            } finally {
+                syncing = false
+            }
+        }
+
+        fun rebuildShapes() {
+            shapeRow.removeAllViews()
+            val cur = currentPl()
+            shapeSpecs.forEach { (shape, label) ->
+                val chip = EditorUiKit.chip(this, label, selected = cur.shape == shape) {
+                    preview { pl ->
+                        if (shape == MediaShape.CIRCLE && pl.shapeAspectRatio <= 0f) {
+                            pl.copy(shape = shape, shapeAspectRatio = 1f)
+                        } else {
+                            pl.copy(shape = shape)
+                        }
+                    }
+                    syncFieldsFromCurrent()
+                    rebuildShapes()
+                }
+                shapeRow.addView(chip, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6f) })
+            }
+        }
+
+        fun bindNumeric(field: EditText, onChange: (Float) -> Unit) {
+            field.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(editable: Editable?) {
+                    if (syncing) return
+                    val v = editable?.toString()?.trim()?.toFloatOrNull() ?: return
+                    onChange(v)
+                }
+            })
+        }
+        fun bindOptional(field: EditText, onChange: (Float?) -> Unit) {
+            field.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(editable: Editable?) {
+                    if (syncing) return
+                    val t = editable?.toString()?.trim().orEmpty()
+                    if (t.isEmpty()) onChange(null) else t.toFloatOrNull()?.let(onChange) ?: return
+                }
+            })
+        }
+        fun bindText(field: EditText, onChange: (String) -> Unit) {
+            field.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(editable: Editable?) {
+                    if (syncing) return
+                    onChange(editable?.toString().orEmpty())
+                }
+            })
+        }
+
+        bindOptional(occWField) { v ->
+            if (v == null) preview { it.copy(placeholderWidth = null) }
+            else if (v > 0f) preview { it.copy(placeholderWidth = v) }
+        }
+        bindOptional(occHField) { v ->
+            if (v == null) preview { it.copy(placeholderHeight = null) }
+            else if (v > 0f) preview { it.copy(placeholderHeight = v) }
+        }
+        bindNumeric(scaleField) { v -> if (v > 0f) preview { it.copy(placeholderScale = v) } }
+        bindNumeric(dispWField) { v ->
+            if (v > 0f) preview { pl ->
+                if (pl.placeholderFixed) pl.copy(width = v, placeholderWidth = pl.placeholderWidth ?: pl.occupancyWidth, placeholderHeight = pl.placeholderHeight ?: pl.occupancyHeight)
+                else pl.copy(width = v)
+            }
+        }
+        bindNumeric(dispHField) { v ->
+            if (v > 0f) preview { pl ->
+                if (pl.placeholderFixed) pl.copy(height = v, placeholderWidth = pl.placeholderWidth ?: pl.occupancyWidth, placeholderHeight = pl.placeholderHeight ?: pl.occupancyHeight)
+                else pl.copy(height = v)
+            }
+        }
+        bindNumeric(cornerField) { v -> if (v >= 0f) preview { it.copy(cornerRadius = v) } }
+        bindNumeric(aspectField) { v -> if (v >= 0f) preview { it.copy(shapeAspectRatio = v) } }
+        bindText(customPathField) { v -> preview { it.copy(customShapePath = v) } }
+        bindText(customPolyField) { v -> preview { it.copy(customPolygonPoints = v) } }
+        fixedCheck.setOnCheckedChangeListener { _, checked ->
+            if (syncing) return@setOnCheckedChangeListener
+            preview { pl ->
+                if (checked) pl.copy(
+                    placeholderFixed = true,
+                    placeholderWidth = pl.placeholderWidth ?: pl.occupancyWidth,
+                    placeholderHeight = pl.placeholderHeight ?: pl.occupancyHeight
+                ) else pl.copy(placeholderFixed = false)
+            }
+            syncFieldsFromCurrent()
+        }
+
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, if (media.kind == MediaKind.VIDEO) "视频" else "图片"))
+        box.addView(EditorUiKit.hint(this, "占位框决定排版/命中/选择/避让/面积；显示形状只决定绘制裁切（画面等比不拉伸）。改动实时预览，应用后可整体撤销。"))
+
+        box.addView(EditorUiKit.sectionLabel(this, "显示形状"))
+        box.addView(shapeScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        box.addView(EditorUiKit.sectionLabel(this, "占位框（排版/命中/选择/避让/面积）"))
+        val occRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        occRow.addView(occWField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        occRow.addView(occHField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
+        box.addView(occRow)
+        box.addView(scaleField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        box.addView(fixedCheck)
+
+        box.addView(EditorUiKit.sectionLabel(this, "显示框（绘制）"))
+        val dispRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dispRow.addView(dispWField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        dispRow.addView(dispHField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
+        box.addView(dispRow)
+
+        box.addView(EditorUiKit.sectionLabel(this, "形状参数"))
+        val paramRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        paramRow.addView(cornerField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        paramRow.addView(aspectField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
+        box.addView(paramRow)
+        box.addView(customPathField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        box.addView(customPolyField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        box.addView(EditorUiKit.hint(this, "圆角半径/宽高比单位与编辑器坐标一致；宽高比 0=跟随占位框，圆形预设会填 1。自定义 Path/多边形仅 CUSTOM 生效（预留）。"))
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(8f), 0, 0)
+        }
+        actionRow.addView(EditorUiKit.chip(this, "取消") {
+            cancelPreview()
+            popup?.dismiss()
+        })
+        actionRow.addView(EditorUiKit.chip(this, "恢复默认") {
+            preview { pl ->
+                pl.copy(
+                    shape = MediaShape.RECT,
+                    cornerRadius = 0f,
+                    placeholderWidth = null,
+                    placeholderHeight = null,
+                    placeholderScale = 1f,
+                    placeholderFixed = false,
+                    shapeAspectRatio = 0f,
+                    customShapePath = "",
+                    customPolygonPoints = ""
+                )
+            }
+            syncFieldsFromCurrent()
+            rebuildShapes()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        actionRow.addView(EditorUiKit.chip(this, "应用", selected = true) {
+            commitPreview()
+            popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        box.addView(actionRow)
+
         val items = ArrayList<Pair<String, () -> Unit>>()
-        // 单击媒体已经直接全屏，长按卡片不再重复放“全屏查看”
         if (media.kind == MediaKind.VIDEO) {
             val muted = videoLayer?.isMuted(blockId) == true
             val autoMuted = videoLayer?.isAutoMuted(blockId) == true
@@ -2892,41 +3145,33 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 editor.notifyDocumentMutated()
             }
         })
-        items.add("切换形状（矩形/圆角/圆形）" to {
-            val next = when (pl.shape) {
-                com.sideroca.shinian.core.model.MediaShape.RECT -> com.sideroca.shinian.core.model.MediaShape.ROUND
-                com.sideroca.shinian.core.model.MediaShape.ROUND -> com.sideroca.shinian.core.model.MediaShape.CIRCLE
-                else -> com.sideroca.shinian.core.model.MediaShape.RECT
-            }
-            if (s.updateMediaPlacement(blockId) {
-                    it.copy(shape = next, cornerRadius = if (next == com.sideroca.shinian.core.model.MediaShape.ROUND) 14f * d else 0f)
-                }) {
-                editor.notifyDocumentMutated()
-            }
-        })
-        items.add("调整大小（面积）" to { showResizeMediaDialog(blockId) })
+        items.add("调整大小（占位面积）" to { showResizeMediaDialog(blockId) })
         items.add("删除（燃烧特效）" to { deleteMediaWithBurn(blockId) })
         items.add("黑洞吞噬删除" to { deleteMediaWithHole(blockId) })
-        val box = EditorUiKit.box(this)
-        box.addView(EditorUiKit.title(this, if (media.kind == MediaKind.VIDEO) "视频" else "图片"))
-        var popup: android.widget.PopupWindow? = null
         for ((label, action) in items) {
             box.addView(EditorUiKit.actionButton(this, label) {
+                commitPreview()
                 popup?.dismiss()
                 action()
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         }
-        popup = EditorUiKit.showCard(this, editor, box)
+
+        rebuildShapes()
+        popup = EditorUiKit.showCard(this, editor, box, focusable = true, onDismiss = { cancelPreview() })
+        if (popup == null) cancelPreview()
     }
 
     private fun showResizeMediaDialog(blockId: BlockId) {
         val s = editor.currentSession() ?: return
         val initialPl = s.article.mediaPlacements[blockId] ?: return
         val cw = editor.contentWidthForMedia().coerceAtLeast(1f)
+        // 面积滑条语义：调整的是占位框（排版/命中/避让），显示框按同一比例缩放。
+        val startOccW = initialPl.occupancyWidth.takeIf { it > 0f } ?: initialPl.width.coerceAtLeast(1f)
+        val startOccH = initialPl.occupancyHeight.takeIf { it > 0f } ?: initialPl.height.coerceAtLeast(1f)
         // 面积滑条范围放开：1% 内容宽（可小于一行高）到 400% 内容宽（可放到远超屏幕）
         val minPct = 1
         val maxPct = 400
-        val initialPct = ((initialPl.width / cw) * 100f).toInt().coerceIn(minPct, maxPct)
+        val initialPct = ((startOccW / cw) * 100f).toInt().coerceIn(minPct, maxPct)
         val startPct = initialPct
         if (!s.beginMediaEdit(blockId)) return
         editor.beginMediaGesturePreview(blockId)
@@ -2945,16 +3190,16 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             if (okEnd) editor.notifyDocumentMutated()
         }
         val box = EditorUiKit.box(this)
-        box.addView(EditorUiKit.title(this, "媒体面积（保持比例，位置不动）"))
-        box.addView(EditorUiKit.sliderRow(this, "面积调整", minPct, maxPct, startPct, { "$it%" }) { v ->
+        box.addView(EditorUiKit.title(this, "媒体占位面积（占位框保持比例，位置不动）"))
+        box.addView(EditorUiKit.sliderRow(this, "占位框宽度（内容宽%）", minPct, maxPct, startPct, { "$it%" }) { v ->
             if (finalized) return@sliderRow
-            val newW = cw * v / 100f
-            val newH = newW * initialPl.height / initialPl.width
-            if (s.updateMediaPlacementDuringGesture(blockId) { it.copy(width = newW, height = newH) }) {
+            val targetOccW = cw * v / 100f
+            val targetOccH = (targetOccW * startOccH / startOccW).coerceAtLeast(1f)
+            if (s.updateMediaPlacementDuringGesture(blockId) { it.withOccupancy(targetOccW, targetOccH) }) {
                 editor.updateMediaGesturePreview(blockId)
             }
         })
-        box.addView(EditorUiKit.hint(this, "范围 1%–400% 内容宽（可小于一行高，也可远超屏幕）；滑动时实时预览"))
+        box.addView(EditorUiKit.hint(this, "滑条改占位框面积（显示框等比跟随，画面不拉伸）；范围 1%–400% 内容宽；滑动实时预览，应用后一次撤销"))
         var popup: android.widget.PopupWindow? = null
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3677,14 +3922,18 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 }
                 "set_media_shape" -> {
                     val id = aiFindMedia(args) ?: return out.put("ok", false).put("error", "media_not_found")
-                    val sh = args.optString("shape", "rect").lowercase()
-                    val shape = when (sh) {
-                        "round" -> com.sideroca.shinian.core.model.MediaShape.ROUND
-                        "circle" -> com.sideroca.shinian.core.model.MediaShape.CIRCLE
-                        else -> com.sideroca.shinian.core.model.MediaShape.RECT
-                    }
+                    val sh = args.optString("shape", "rect")
+                    val shape = MediaShape.fromKey(sh)
                     val radius = args.optDouble("shapeRadius", args.optDouble("radius", 0.0)).toFloat()
-                    val ok = s?.updateMediaPlacement(id) { it.copy(shape = shape, cornerRadius = radius) } == true
+                    val ok = s?.updateMediaPlacement(id) {
+                        it.copy(
+                            shape = shape,
+                            cornerRadius = radius,
+                            shapeAspectRatio = if (args.has("aspect")) args.optDouble("aspect").toFloat().coerceAtLeast(0f) else it.shapeAspectRatio,
+                            placeholderWidth = if (args.has("placeholderWidth")) args.optDouble("placeholderWidth").toFloat().coerceAtLeast(1f) else it.placeholderWidth,
+                            placeholderHeight = if (args.has("placeholderHeight")) args.optDouble("placeholderHeight").toFloat().coerceAtLeast(1f) else it.placeholderHeight
+                        )
+                    } == true
                     if (ok) editor.notifyDocumentMutated()
                     return out.put("ok", ok)
                 }
