@@ -13,6 +13,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.HapticFeedbackConstants
+import com.sideroca.shinian.core.ui.AudioBarColorResolver
+import com.sideroca.shinian.core.ui.UiAudioBarSpec
 import com.sideroca.shinian.core.layout.ArticleLayout
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
@@ -184,7 +186,14 @@ class SceneCanvasView @JvmOverloads constructor(
         shadowDxDp = try { com.sideroca.shinian.Settings.shadowDxDp() } catch (_: Throwable) { 0f },
         shadowDyDp = try { com.sideroca.shinian.Settings.shadowDyDp() } catch (_: Throwable) { 2f },
         shadowColor = try { com.sideroca.shinian.Settings.shadowColor() } catch (_: Throwable) { 0xFF000000.toInt() },
-        shadowAlphaPct = try { com.sideroca.shinian.Settings.shadowAlpha() } catch (_: Throwable) { 40 }
+        shadowAlphaPct = try { com.sideroca.shinian.Settings.shadowAlpha() } catch (_: Throwable) { 40 },
+        audioBarColors = try {
+            AudioBarColorResolver.resolve(
+                com.sideroca.shinian.Settings.audioBarSpec(), accentColor, paperColor, textColor
+            )
+        } catch (_: Throwable) {
+            AudioBarColorResolver.resolve(UiAudioBarSpec.DEFAULT, accentColor, paperColor, textColor)
+        }
     )
 
     override fun onDraw(canvas: Canvas) {

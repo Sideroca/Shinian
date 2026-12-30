@@ -37,6 +37,8 @@ import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.ui.AudioBarColorResolver
+import com.sideroca.shinian.core.ui.UiAudioBarSpec
 import kotlin.math.max
 
 /**
@@ -451,7 +453,12 @@ class ShinianEditorView @JvmOverloads constructor(
         shadowDxDp = try { Settings.shadowDxDp() } catch (_: Throwable) { 0f },
         shadowDyDp = try { Settings.shadowDyDp() } catch (_: Throwable) { 2f },
         shadowColor = try { Settings.shadowColor() } catch (_: Throwable) { 0xFF000000.toInt() },
-        shadowAlphaPct = try { Settings.shadowAlpha() } catch (_: Throwable) { 40 }
+        shadowAlphaPct = try { Settings.shadowAlpha() } catch (_: Throwable) { 40 },
+        audioBarColors = try {
+            AudioBarColorResolver.resolve(Settings.audioBarSpec(), accentColor, paperColor, textColor)
+        } catch (_: Throwable) {
+            AudioBarColorResolver.resolve(UiAudioBarSpec.DEFAULT, accentColor, paperColor, textColor)
+        }
     )
 
     override fun onDraw(canvas: Canvas) {

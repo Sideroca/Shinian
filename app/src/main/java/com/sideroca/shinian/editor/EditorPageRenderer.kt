@@ -30,6 +30,7 @@ import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextStyle
+import com.sideroca.shinian.core.ui.AudioBarColors
 import kotlin.math.max
 
 /**
@@ -521,24 +522,25 @@ class EditorPageRenderer {
         val path = obj.payload["path"].orEmpty()
         val playing = path.isNotEmpty() && com.sideroca.shinian.AudioNotePlayer.isPlaying(path)
         val active = path.isNotEmpty() && com.sideroca.shinian.AudioNotePlayer.isActive(path)
-        val accent = theme.accentColor
+        val barColors = theme.audioBarColors
+            ?: AudioBarColors.defaultFor(theme.accentColor, theme.paperColor, theme.textColor)
         // 左侧留出安全边距：音频对象与前面的文字/音符不再相切，胶囊内部也留足气泡呼吸空间。
         val capsule = RectF(r.left + 4f * d, r.top, r.right, r.bottom)
         // 胶囊底
-        objectPaint.color = withAlpha(accent, if (playing) 34 else 20)
+        objectPaint.color = if (playing) barColors.bgPlaying else barColors.bgIdle
         canvas.drawRoundRect(capsule, capsule.height() / 2f, capsule.height() / 2f, objectPaint)
-        mediaEdgePaint.color = withAlpha(accent, if (playing) 150 else 75)
+        mediaEdgePaint.color = if (playing) barColors.borderPlaying else barColors.borderIdle
         mediaEdgePaint.strokeWidth = d
         canvas.drawRoundRect(capsule, capsule.height() / 2f, capsule.height() / 2f, mediaEdgePaint)
         // 左侧播放/暂停圆钮
         val cy = capsule.centerY()
         val btnR = minOf(capsule.height() * 0.30f, 12f * d).coerceAtLeast(7f * d)
         val bx = capsule.left + btnR + 12f * d
-        objectPaint.color = withAlpha(accent, 220)
+        objectPaint.color = barColors.playButton
         canvas.drawCircle(bx, cy, btnR, objectPaint)
         textPaint.clearShadowLayer()
         textPaint.style = Paint.Style.FILL
-        textPaint.color = 0xFFFFFFFF.toInt()
+        textPaint.color = barColors.playIcon
         if (playing) {
             val bw = btnR * 0.26f
             val bh = btnR * 0.62f
@@ -566,7 +568,7 @@ class EditorPageRenderer {
         textPaint.textSize = minOf(theme.baseFontPx * 0.82f, capsule.height() * 0.34f).coerceAtLeast(9f)
         textPaint.textSkewX = 0f
         textPaint.strokeWidth = 0f
-        textPaint.color = theme.textColor
+        textPaint.color = barColors.title
         val textLeft = bx + btnR + 10f * d
         val fm = textPaint.fontMetrics
         val titleBase = if (capsule.height() > 30f * d) capsule.top + capsule.height() * 0.42f else cy - (fm.ascent + fm.descent) / 2f
@@ -575,7 +577,7 @@ class EditorPageRenderer {
         canvas.drawText(title, textLeft, titleBase, textPaint)
         if (durText.isNotEmpty()) {
             textPaint.textSize = textPaint.textSize * 0.82f
-            textPaint.color = withAlpha(theme.textColor, 150)
+            textPaint.color = barColors.time
             canvas.drawText(durText, textLeft, capsule.bottom - 6f * d, textPaint)
         }
         canvas.restore()
@@ -584,12 +586,12 @@ class EditorPageRenderer {
         val trackR = capsule.right - 10f * d
         val trackY = capsule.bottom - 4.5f * d
         if (trackR > trackL + 8f * d) {
-            objectPaint.color = withAlpha(accent, 45)
+            objectPaint.color = barColors.progressTrack
             canvas.drawRoundRect(RectF(trackL, trackY - 1.2f * d, trackR, trackY + 1.2f * d), d, d, objectPaint)
             val total = if (durMs > 0) durMs.toFloat() else 1f
             val frac = (posMs / total).coerceIn(0f, 1f)
             if (frac > 0f) {
-                objectPaint.color = withAlpha(accent, 210)
+                objectPaint.color = barColors.progressFill
                 canvas.drawRoundRect(RectF(trackL, trackY - 1.2f * d, trackL + (trackR - trackL) * frac, trackY + 1.2f * d), d, d, objectPaint)
             }
         }

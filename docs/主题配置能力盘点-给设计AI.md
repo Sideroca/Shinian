@@ -94,8 +94,8 @@
 
 ## 5. 主题、壁纸、音频、批量
 ### UiThemeSpec（theme）
-`paletteId`、`colors`（11 槽覆盖）、`shapes`（cardRadius/btnRadius 等）、`effects`（elev/solidBtn 等）、`fontFamily`、`noteFontSizeSp`、`bodyStrokePct`。
-- 支持 64 套夕汀 palette + 色槽覆盖；导出 ThemePack 会自动携带当前主题/壁纸/音频。
+`paletteId`、`colors`（11 槽覆盖）、`shapes`（cardRadius/btnRadius 等）、`effects`（elev/solidBtn 等）、`fontFamily`、`noteFontSizeSp`、`bodyStrokePct`、`audioBar`（音频条配色：`{bg,border,play,text,progress}`，每项可写 `accent`/`paper`/`text` 或 `#RRGGBB`/`#AARRGGBB`；缺省与旧视觉一致）。
+- 支持 64 套夕汀 palette + 色槽覆盖；导出 ThemePack 会自动携带当前主题/壁纸/音频。音频条配色也随 theme.audioBar 导出/导入；在「外观→主题混搭→配色」的「音频条配色」可逐槽调（强调色/纸张/文字/显式色）。
 - 当前消费边界：新 PageSpec 渲染器消费部分 shape/effects；旧页面仍有硬编码；`derived` 未消费；旧 SkinStore 色槽/新 UiThemeSpec 通过 `UiThemeAdapter` 合流 token。
 
 ### UiWallpaperSpec（wallpapers）

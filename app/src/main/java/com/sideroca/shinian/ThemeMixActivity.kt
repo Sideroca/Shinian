@@ -19,6 +19,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.sideroca.shinian.core.ui.AudioBarColorResolver
+import com.sideroca.shinian.core.ui.AudioBarSlot
+import com.sideroca.shinian.core.ui.UiAudioBarSpec
 import com.sideroca.shinian.core.ui.UiControlOverride
 import com.sideroca.shinian.core.ui.UiImageFit
 import com.sideroca.shinian.editor.panel.EditorPanelSpecs
@@ -259,6 +262,197 @@ class ThemeMixActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(12f)
         })
+        buildAudioBarSection(target)
+    }
+
+    /** 音频条 5 部位独立配色（底色/边框/播放钮/文字/进度）：每项可跟随强调色/纸张/文字或显式颜色。 */
+    private fun buildAudioBarSection(target: LinearLayout) {
+        val spec = try { Settings.audioBarSpec() } catch (_: Throwable) { UiAudioBarSpec.DEFAULT }
+        val accent = Themes.color(this, R.attr.cAccent)
+        val paper = Themes.color(this, R.attr.cBg)
+        val ink = Themes.color(this, R.attr.cInk)
+        val colors = AudioBarColorResolver.resolve(spec, accent, paper, ink)
+        target.addView(TextView(this).apply {
+            text = "音频条配色（底色 / 边框 / 播放钮 / 文字 / 进度）"
+            textSize = 13.5f
+            setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cInk))
+            setPadding(0, dp(18f), 0, dp(2f))
+        })
+        target.addView(TextView(this).apply {
+            text = "每项可跟随主题强调色、页面/纸张主题、文字色，或填显式颜色；默认与旧版音频条视觉一致。"
+            textSize = 11.5f
+            setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cSub))
+            setPadding(0, 0, 0, dp(4f))
+        })
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var row: LinearLayout? = null
+        AudioBarSlot.values().forEachIndexed { index, slot ->
+            if (index % 2 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                grid.addView(row, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(6f) })
+            }
+            val source = AudioBarColorResolver.normalizeSource(spec.sourceOf(slot), slot.defaultSource)
+            val resolved = colors.representative(slot)
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(Color.argb(14, 0, 0, 0))
+                }
+                isClickable = true
+                setOnClickListener { editAudioBarSlot(slot, spec) }
+            }
+            val sw = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(6f).toFloat()
+                    setColor(resolved)
+                    setStroke(dp(1f), Themes.color(this@ThemeMixActivity, R.attr.cLine))
+                }
+            }
+            cell.addView(sw, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply { marginEnd = dp(8f) })
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(TextView(this).apply {
+                text = slot.displayName
+                textSize = 12.5f
+                setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cInk))
+            })
+            texts.addView(TextView(this).apply {
+                text = AudioBarColorResolver.sourceLabel(source)
+                textSize = 10f
+                setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cSub))
+            })
+            cell.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row?.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = if (index % 2 == 0) dp(6f) else 0
+            })
+        }
+        target.addView(grid)
+        target.addView(TextView(this).apply {
+            text = "恢复默认音频条配色"
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cInk))
+            setPadding(dp(10f), dp(11f), dp(10f), dp(11f))
+            background = ContextCompat.getDrawable(this@ThemeMixActivity, R.drawable.bg_btn_line)
+            setOnClickListener {
+                Settings.setAudioBarSpec(UiAudioBarSpec.DEFAULT)
+                recreate()
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(12f)
+        })
+    }
+
+    private fun editAudioBarSlot(slot: AudioBarSlot, spec: UiAudioBarSpec) {
+        val accent = Themes.color(this, R.attr.cAccent)
+        val paper = Themes.color(this, R.attr.cBg)
+        val ink = Themes.color(this, R.attr.cInk)
+        val currentSource = AudioBarColorResolver.normalizeSource(spec.sourceOf(slot), slot.defaultSource)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(12f), dp(16f), dp(6f))
+        }
+        val preview = View(this)
+        box.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42f)))
+        fun showPreview(source: String) {
+            val c = AudioBarColorResolver.resolve(spec.with(slot, source), accent, paper, ink).representative(slot)
+            preview.background = GradientDrawable().apply {
+                cornerRadius = dp(8f).toFloat()
+                setColor(c)
+                setStroke(dp(1f), Themes.color(this@ThemeMixActivity, R.attr.cLine))
+            }
+        }
+        showPreview(currentSource)
+        box.addView(TextView(this).apply {
+            text = "快速选择来源："
+            textSize = 11.5f
+            setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cSub))
+            setPadding(0, dp(8f), 0, dp(4f))
+        })
+        val chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(6f))
+        }
+        val input = EditText(this).apply {
+            setText(currentSource)
+            hint = "accent / paper / text 或 #RRGGBB / #AARRGGBB"
+            textSize = 13.5f
+            isSingleLine = true
+        }
+        fun chip(label: String, source: String) {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cInk))
+                background = ContextCompat.getDrawable(this@ThemeMixActivity, R.drawable.bg_btn_line)
+                isClickable = true
+                setOnClickListener {
+                    input.setText(source)
+                    input.setSelection(input.text.length)
+                    showPreview(source)
+                }
+            }
+            chipRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6f)
+            })
+        }
+        chip("跟随强调色", AudioBarColorResolver.SOURCE_ACCENT)
+        chip("跟随纸张/页面", AudioBarColorResolver.SOURCE_PAPER)
+        chip("跟随文字色", AudioBarColorResolver.SOURCE_TEXT)
+        box.addView(chipRow)
+        box.addView(TextView(this).apply {
+            text = "或输入显式颜色："
+            textSize = 11.5f
+            setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cSub))
+            setPadding(0, dp(6f), 0, dp(2f))
+        })
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val raw = s?.toString().orEmpty().trim()
+                if (AudioBarColorResolver.isValidSource(raw)) showPreview(raw)
+            }
+        })
+        box.addView(input)
+        box.addView(TextView(this).apply {
+            text = "accent=跟随主题强调色，paper=跟随页面/纸张主题，text=跟随文字色；显式颜色支持 #RRGGBB / #AARRGGBB（底色/边框/播放钮/进度仍按既定透明层次绘制）。"
+            textSize = 10.5f
+            setTextColor(Themes.color(this@ThemeMixActivity, R.attr.cSub))
+            setPadding(0, dp(6f), 0, 0)
+        })
+        com.sideroca.shinian.ui.PageSpecDialogs.shellDialog(
+            this, "dialog.theme_mix.audio_bar", "音频条配色 · ${slot.displayName}",
+            slots = listOf("body" to box),
+            actions = listOf(
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("恢复默认", "dialog.theme_mix.audio_bar.reset") {
+                    Settings.setAudioBarSpec(spec.with(slot, slot.defaultSource))
+                    recreate()
+                },
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("取消", "dialog.theme_mix.audio_bar.cancel"),
+                com.sideroca.shinian.ui.PageSpecDialogs.ShellAction("保存", "dialog.theme_mix.audio_bar.confirm", style = "primary") {
+                    val raw = input.text?.toString().orEmpty().trim()
+                    if (AudioBarColorResolver.isValidSource(raw)) {
+                        Settings.setAudioBarSpec(spec.with(slot, raw))
+                        recreate()
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "颜色来源无效：请填 accent / paper / text 或 #RRGGBB / #AARRGGBB",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            ),
+            paddingDp = 4f
+        )
     }
 
     private fun buildPageControls(page: String, target: LinearLayout) {

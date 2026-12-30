@@ -4,6 +4,7 @@ import android.content.Context
 import com.sideroca.shinian.fx.BurnSound
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.Themes
+import com.sideroca.shinian.core.ui.UiAudioBarSpec
 import com.sideroca.shinian.core.ui.UiPack
 import com.sideroca.shinian.core.ui.UiThemeSpec
 import com.sideroca.shinian.core.ui.UiWallpaperSpec
@@ -30,7 +31,8 @@ object UiThemePackBridge {
             effects = eff,
             fontFamily = try { Settings.editorFont() } catch (_: Throwable) { "" },
             noteFontSizeSp = try { Settings.noteFontSize() } catch (_: Throwable) { null },
-            bodyStrokePct = try { Settings.bodyStroke() } catch (_: Throwable) { null }
+            bodyStrokePct = try { Settings.bodyStroke() } catch (_: Throwable) { null },
+            audioBar = try { Settings.audioBarSpec() } catch (_: Throwable) { UiAudioBarSpec.DEFAULT }
         )
     }
 
@@ -100,6 +102,10 @@ object UiThemePackBridge {
             }
             theme.bodyStrokePct?.let {
                 Settings.setBodyStroke(it.coerceIn(0, 8))
+                applied = true
+            }
+            if (!theme.audioBar.isDefault) {
+                Settings.setAudioBarSpec(theme.audioBar)
                 applied = true
             }
         } catch (_: Throwable) {
