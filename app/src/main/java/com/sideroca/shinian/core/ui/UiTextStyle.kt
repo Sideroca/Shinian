@@ -23,14 +23,14 @@ data class UiTextStyle(
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         if (fontFamily.isNotBlank()) put("fontFamily", fontFamily)
-        fontSizeSp?.let { put("fontSizeSp", it.toDouble()) }
+        UiJsonNumbers.putOpt(this, "fontSizeSp", fontSizeSp)
         fontWeight?.let { put("fontWeight", it) }
         italic?.let { put("italic", it) }
-        skewXDeg?.let { put("skewXDeg", it.toDouble()) }
+        UiJsonNumbers.putOpt(this, "skewXDeg", skewXDeg)
         textColor?.let { put("textColor", String.format("#%08X", it)) }
-        letterSpacing?.let { put("letterSpacing", it.toDouble()) }
-        lineSpacingMult?.let { put("lineSpacingMult", it.toDouble()) }
-        lineSpacingAddDp?.let { put("lineSpacingAddDp", it.toDouble()) }
+        UiJsonNumbers.putOpt(this, "letterSpacing", letterSpacing)
+        UiJsonNumbers.putOpt(this, "lineSpacingMult", lineSpacingMult)
+        UiJsonNumbers.putOpt(this, "lineSpacingAddDp", lineSpacingAddDp)
         gravity?.let { put("gravity", it) }
         maxLines?.let { put("maxLines", it) }
         ellipsize?.let { put("ellipsize", it) }

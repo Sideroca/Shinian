@@ -36,16 +36,16 @@ data class UiShapeStyle(
         }
         gradientStartColor?.let { put("gradientStartColor", String.format("#%08X", it)) }
         gradientEndColor?.let { put("gradientEndColor", String.format("#%08X", it)) }
-        if (gradientStartColor != null || gradientEndColor != null) put("gradientAngleDeg", gradientAngleDeg.toDouble())
-        cornerRadiusDp?.let { put("cornerRadiusDp", it.toDouble()) }
-        cornerRadiiDp?.let { arr -> put("cornerRadiiDp", JSONArray().apply { for (v in arr) put(v.toDouble()) }) }
+        if (gradientStartColor != null || gradientEndColor != null) UiJsonNumbers.put(this, "gradientAngleDeg", gradientAngleDeg, 0f)
+        UiJsonNumbers.putOpt(this, "cornerRadiusDp", cornerRadiusDp)
+        cornerRadiiDp?.let { arr -> put("cornerRadiiDp", JSONArray().apply { for (v in arr) put(UiJsonNumbers.finite(v, 0f).toDouble()) }) }
         strokeColor?.let { put("strokeColor", String.format("#%08X", it)) }
-        strokeWidthDp?.let { put("strokeWidthDp", it.toDouble()) }
-        elevationDp?.let { put("elevationDp", it.toDouble()) }
-        paddingDp?.let { put("paddingDp", it.toDouble()) }
-        paddingHorizontalDp?.let { put("paddingHorizontalDp", it.toDouble()) }
-        paddingVerticalDp?.let { put("paddingVerticalDp", it.toDouble()) }
-        alpha?.let { put("alpha", it.toDouble()) }
+        UiJsonNumbers.putOpt(this, "strokeWidthDp", strokeWidthDp)
+        UiJsonNumbers.putOpt(this, "elevationDp", elevationDp)
+        UiJsonNumbers.putOpt(this, "paddingDp", paddingDp)
+        UiJsonNumbers.putOpt(this, "paddingHorizontalDp", paddingHorizontalDp)
+        UiJsonNumbers.putOpt(this, "paddingVerticalDp", paddingVerticalDp)
+        UiJsonNumbers.putOpt(this, "alpha", alpha)
         visible?.let { put("visible", it) }
     }
 

@@ -37,43 +37,33 @@ object UiControlApplier {
         val textShadowRadius: Float,
         val textShadowDx: Float,
         val textShadowDy: Float
-    )
+    ) {
+        /** 这个 View 上一次是否被自身 override 改过（需要先恢复基线，避免与父容器的 textStyle 互相踩）。 */
+        var selfOverride: Boolean = false
+    }
 
     fun apply(root: View, registry: UiControlRegistry, filesDir: File) {
+        // 先对整棵树抓基线：父容器 textStyle 会作用到子 TextView，若边应用边抓会把被改过的样式当基线
+        captureBase(root)
+        // 先恢复上一次自身改过的 View，再按 父→子 顺序应用；父容器样式不会被无 override 的子控件“恢复基线”擦掉
+        restoreOverridden(root)
         walk(root, registry, filesDir)
     }
 
-    private fun walk(v: View, registry: UiControlRegistry, filesDir: File) {
-        val id = UiControlTags.idOf(v)
-        if (id != null) applyOne(v, id, registry, filesDir)
+    private fun restoreOverridden(v: View) {
+        if (UiControlTags.idOf(v) != null) {
+            val base = v.getTag(R.id.ui_control_base) as? BaseState
+            if (base?.selfOverride == true) {
+                restoreBase(v, base)
+                base.selfOverride = false
+            }
+        }
         if (v is ViewGroup) {
-            for (i in 0 until v.childCount) walk(v.getChildAt(i), registry, filesDir)
+            for (i in 0 until v.childCount) restoreOverridden(v.getChildAt(i))
         }
     }
 
-    private fun applyOne(v: View, controlId: String, registry: UiControlRegistry, filesDir: File) {
-        val base = (v.getTag(R.id.ui_control_base) as? BaseState) ?: BaseState(
-            visibility = v.visibility,
-            background = v.background,
-            alpha = v.alpha,
-            scaleX = v.scaleX,
-            scaleY = v.scaleY,
-            rotation = v.rotation,
-            translationX = v.translationX,
-            translationY = v.translationY,
-            textColor = (v as? TextView)?.currentTextColor,
-            text = (v as? TextView)?.text?.toString(),
-            imageDrawable = (v as? ImageView)?.drawable,
-            textSnapshot = (v as? TextView)?.let { UiTextStyleApplier.snapshot(it) },
-            childTextSnapshots = if (v is ViewGroup) collectChildTextViews(v).map { it to UiTextStyleApplier.snapshot(it) } else emptyList(),
-            elevation = v.elevation,
-            textShadowColor = (v as? TextView)?.shadowColor ?: 0,
-            textShadowRadius = (v as? TextView)?.shadowRadius ?: 0f,
-            textShadowDx = (v as? TextView)?.shadowDx ?: 0f,
-            textShadowDy = (v as? TextView)?.shadowDy ?: 0f
-        ).also { v.setTag(R.id.ui_control_base, it) }
-
-        // 先恢复默认，避免多次 apply 叠加
+    private fun restoreBase(v: View, base: BaseState) {
         v.visibility = base.visibility
         UiMediaSkin.stop(v.background)
         v.background = base.background
@@ -96,8 +86,57 @@ object UiControlApplier {
         }
         for ((tv, snap) in base.childTextSnapshots) UiTextStyleApplier.restore(tv, snap)
         (v as? ImageView)?.setImageDrawable(base.imageDrawable)
+    }
 
+    private fun captureBase(v: View) {
+        if (UiControlTags.idOf(v) != null) baseStateFor(v)
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) captureBase(v.getChildAt(i))
+        }
+    }
+
+    private fun baseStateFor(v: View): BaseState {
+        val existing = v.getTag(R.id.ui_control_base) as? BaseState
+        if (existing != null) return existing
+        val base = BaseState(
+            visibility = v.visibility,
+            background = v.background,
+            alpha = v.alpha,
+            scaleX = v.scaleX,
+            scaleY = v.scaleY,
+            rotation = v.rotation,
+            translationX = v.translationX,
+            translationY = v.translationY,
+            textColor = (v as? TextView)?.currentTextColor,
+            text = (v as? TextView)?.text?.toString(),
+            imageDrawable = (v as? ImageView)?.drawable,
+            textSnapshot = (v as? TextView)?.let { UiTextStyleApplier.snapshot(it) },
+            childTextSnapshots = if (v is ViewGroup) collectChildTextViews(v).map { it to UiTextStyleApplier.snapshot(it) } else emptyList(),
+            elevation = v.elevation,
+            textShadowColor = (v as? TextView)?.shadowColor ?: 0,
+            textShadowRadius = (v as? TextView)?.shadowRadius ?: 0f,
+            textShadowDx = (v as? TextView)?.shadowDx ?: 0f,
+            textShadowDy = (v as? TextView)?.shadowDy ?: 0f
+        )
+        v.setTag(R.id.ui_control_base, base)
+        return base
+    }
+
+    private fun walk(v: View, registry: UiControlRegistry, filesDir: File) {
+        val id = UiControlTags.idOf(v)
+        if (id != null) applyOne(v, id, registry, filesDir)
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) walk(v.getChildAt(i), registry, filesDir)
+        }
+    }
+
+    private fun applyOne(v: View, controlId: String, registry: UiControlRegistry, filesDir: File) {
+        val base = baseStateFor(v)
         val ov = registry.overrides[controlId]
+        val visual: UiVisualSpec = ov?.visual ?: registry.descriptor(controlId)?.defaultVisual ?: return
+        // 无 override 且描述默认外观为空：不改这个 View，保留父容器 textStyle 等已应用的效果
+        if (ov == null && visual == UiVisualSpec()) return
+        if (ov != null) base.selfOverride = true
         if (ov?.removed == true) {
             v.visibility = View.GONE
             return
@@ -106,7 +145,6 @@ object UiControlApplier {
             v.visibility = View.INVISIBLE
             return
         }
-        val visual: UiVisualSpec = ov?.visual ?: registry.descriptor(controlId)?.defaultVisual ?: return
         if (!visual.visible) {
             v.visibility = View.GONE
             return

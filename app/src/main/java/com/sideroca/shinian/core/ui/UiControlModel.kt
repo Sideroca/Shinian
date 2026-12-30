@@ -74,14 +74,14 @@ data class UiHitRegion(
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("kind", kind.name)
-        put("x", x.toDouble())
-        put("y", y.toDouble())
-        put("width", width.toDouble())
-        put("height", height.toDouble())
-        put("rotationDeg", rotationDeg.toDouble())
+        UiJsonNumbers.put(this, "x", x, 0f)
+        UiJsonNumbers.put(this, "y", y, 0f)
+        UiJsonNumbers.put(this, "width", width, 0f)
+        UiJsonNumbers.put(this, "height", height, 0f)
+        UiJsonNumbers.put(this, "rotationDeg", rotationDeg, 0f)
         put("enabled", enabled)
         put("points", JSONArray().apply {
-            for (p in points) put(JSONArray().put(p.x.toDouble()).put(p.y.toDouble()))
+            for (p in points) put(JSONArray().put(UiJsonNumbers.finite(p.x, 0f).toDouble()).put(UiJsonNumbers.finite(p.y, 0f).toDouble()))
         })
     }
 
@@ -151,12 +151,12 @@ data class UiVisualSpec(
         put("selectedImage", selectedImage)
         put("disabledImage", disabledImage)
         put("fit", fit.name)
-        put("alpha", alpha.toDouble())
-        put("scaleX", scaleX.toDouble())
-        put("scaleY", scaleY.toDouble())
-        put("rotationDeg", rotationDeg.toDouble())
-        put("offsetX", offsetX.toDouble())
-        put("offsetY", offsetY.toDouble())
+        UiJsonNumbers.put(this, "alpha", alpha, 1f)
+        UiJsonNumbers.put(this, "scaleX", scaleX, 1f)
+        UiJsonNumbers.put(this, "scaleY", scaleY, 1f)
+        UiJsonNumbers.put(this, "rotationDeg", rotationDeg, 0f)
+        UiJsonNumbers.put(this, "offsetX", offsetX, 0f)
+        UiJsonNumbers.put(this, "offsetY", offsetY, 0f)
         tintColor?.let { put("tintColor", String.format("#%08X", it)) }
         fillColor?.let { put("fillColor", String.format("#%08X", it)) }
         put("visible", visible)

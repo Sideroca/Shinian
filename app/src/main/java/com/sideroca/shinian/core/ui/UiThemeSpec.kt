@@ -24,7 +24,7 @@ data class UiThemeSpec(
             for ((k, v) in colors) put(k, String.format("#%08X", v))
         })
         if (shapes.isNotEmpty()) put("shapes", JSONObject().apply {
-            for ((k, v) in shapes) put(k, v.toDouble())
+            for ((k, v) in shapes) if (v.isFinite()) put(k, v.toDouble())
         })
         if (effects.isNotEmpty()) put("effects", JSONObject().apply {
             for ((k, v) in effects) put(k, v)

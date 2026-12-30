@@ -132,6 +132,49 @@ class TextDefaultsTest {
     }
 
     @Test
+    fun nonFiniteDefaultsAreIgnoredAndExtremesClamp() {
+        val base = TextStyle(fontScale = 1.25f, bold = 0.4f, italicSkew = 0.1f, underlineOffsetEm = 0.1f, underlineWidthEm = 0.04f, quoteIndent = 8f, paragraphGapPx = 2f)
+        val nanDefaults = TextDefaults(
+            fontScale = Float.NaN,
+            bold = Float.POSITIVE_INFINITY,
+            italicSkew = Float.NEGATIVE_INFINITY,
+            underlineOffsetEm = Float.NaN,
+            underlineWidthEm = Float.POSITIVE_INFINITY,
+            quoteIndent = Float.NaN,
+            paragraphGapPx = Float.NEGATIVE_INFINITY
+        )
+        val kept = nanDefaults.applyTo(base)
+        assertEquals(1.25f, kept.fontScale, 0.001f)
+        assertEquals(0.4f, kept.bold, 0.001f)
+        assertEquals(0.1f, kept.italicSkew, 0.001f)
+        assertEquals(0.1f, kept.underlineOffsetEm!!, 0.001f)
+        assertEquals(0.04f, kept.underlineWidthEm!!, 0.001f)
+        assertEquals(8f, kept.quoteIndent, 0.001f)
+        assertEquals(2f, kept.paragraphGapPx, 0.001f)
+
+        val clamped = TextDefaults(
+            fontScale = 99f, alpha = -50, bold = 9f, italicSkew = 9f,
+            underlineOffsetEm = -1f, underlineWidthEm = 9f, quoteIndent = 999f, paragraphGapPx = 999f
+        ).applyTo(TextStyle())
+        assertEquals(3f, clamped.fontScale, 0.001f)
+        assertEquals(0, clamped.alpha)
+        assertEquals(1.8f, clamped.bold, 0.001f)
+        assertEquals(0.8f, clamped.italicSkew, 0.001f)
+        assertEquals(0f, clamped.underlineOffsetEm!!, 0.001f)
+        assertEquals(0.3f, clamped.underlineWidthEm!!, 0.001f)
+        assertEquals(200f, clamped.quoteIndent, 0.001f)
+        assertEquals(120f, clamped.paragraphGapPx, 0.001f)
+    }
+
+    @Test
+    fun isActiveOnlyWhenAnyDefaultFieldSet() {
+        assertEquals(false, TextDefaults().isActive)
+        assertEquals(true, TextDefaults(alpha = 255).isActive)
+        assertEquals(true, TextDefaults(underlineColor = -1).isActive)
+        assertEquals(true, TextDefaults(paragraphGapPx = 0f).isActive)
+    }
+
+    @Test
     fun defaultAppliesWhenTypingIntoEmptyBlock() {
         val b = BlockId("b")
         val article = Article(
