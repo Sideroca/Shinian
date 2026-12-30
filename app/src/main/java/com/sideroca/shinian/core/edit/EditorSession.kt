@@ -747,7 +747,7 @@ class EditorSession(
             val leadingText = "\n".repeat(leading)
             val blockText = leadingText + text
             var block = TextBlock(newId, blockText)
-            textDefaults?.takeIf { it.fontScale != null || it.alpha != null }?.let { d ->
+            textDefaults?.takeIf { it.isActive }?.let { d ->
                 block = TextStyleOps.applyStyleRange(block, leadingText.length, block.text.length) { d.applyTo(it) }
             }
             pendingStyle?.let { ps ->
@@ -782,7 +782,7 @@ class EditorSession(
             spans = shiftSpansInsert(block.spans, at, text.length),
             objects = shiftObjectsInsert(block.objects, at, text.length)
         )
-        textDefaults?.takeIf { it.fontScale != null || it.alpha != null }?.let { d ->
+        textDefaults?.takeIf { it.isActive }?.let { d ->
             // 默认状态机：只覆盖它明确设过的字段（字号/透明度），其余字段仍继承光标处（如粗体/字色）。
             // 新插入的文字若被原 span 覆盖会带着旧样式进来，这里在它基础上套默认值。
             newBlock = TextStyleOps.applyStyleRange(newBlock, at, at + text.length) { d.applyTo(it) }

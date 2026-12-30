@@ -13,6 +13,9 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.sideroca.shinian.core.ui.UiControlDescriptor
+import com.sideroca.shinian.ui.UiControlRuntime
+import com.sideroca.shinian.ui.UiControlTags
 import java.io.File
 
 /** 壁纸浮层：大缩略图条 + 遮罩浓度；壁纸目标由外部读写（页面/堆叠页/单条笔记均可） */
@@ -47,6 +50,17 @@ class LookBar(
     private val coverSummary: (() -> String)? = null,
     private val onCoverClick: (() -> Unit)? = null
 ) {
+
+    private fun tagStable(v: View, id: String, name: String) {
+        UiControlTags.tag(v, id)
+        try {
+            UiControlRuntime.discoverControl(
+                activity, UiControlRuntime.LOOK_PAGE,
+                UiControlDescriptor(controlId = id, displayName = name, page = UiControlRuntime.LOOK_PAGE)
+            )
+        } catch (_: Throwable) {
+        }
+    }
 
     private fun currentScrim(): Int = scrimGet?.invoke() ?: Settings.scrim(scrimTarget)
     private fun writeScrim(v: Int) {
@@ -205,6 +219,7 @@ class LookBar(
         }
         sb.max = 100
         sb.progress = currentScrim()
+        tagStable(sb, "look.lookbar.scrim", "遮罩浓度")
         val lpSb = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         lpSb.marginStart = dp(8f)
         sr.addView(sb, lpSb)
@@ -243,6 +258,7 @@ class LookBar(
             }
             ab.max = 100
             ab.progress = textAlphaGet().coerceIn(0, 100)
+            tagStable(ab, "look.lookbar.text_alpha", "文字透明")
             val alp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             alp.marginStart = dp(8f)
             ar.addView(ab, alp)
@@ -287,6 +303,8 @@ class LookBar(
             }
             bar.max = 100
             bar.progress = get().coerceIn(0, 100)
+            val slug = label.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fff]"), "")
+            if (slug.isNotBlank()) tagStable(bar, "look.lookbar.crop_$slug", label)
             val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             lp.marginStart = dp(8f)
             r.addView(bar, lp)
@@ -331,6 +349,7 @@ class LookBar(
             }
             cb.max = 100
             cb.progress = Settings.cardOpacity(cardOpTarget)
+            tagStable(cb, "look.lookbar.card_opacity", "卡片浓度")
             val lpCb = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             lpCb.marginStart = dp(8f)
             cr.addView(cb, lpCb)
@@ -369,6 +388,7 @@ class LookBar(
             val mb = SeekBar(activity)
             mb.max = 100
             mb.progress = Settings.cardScrim(cardScrimTarget)
+            tagStable(mb, "look.lookbar.card_scrim", "卡片蒙层")
             val mlp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             mlp.marginStart = dp(8f)
             mr.addView(mb, mlp)
@@ -390,7 +410,7 @@ class LookBar(
         }
 
         if (coverSummary != null && onCoverClick != null) {
-            c.addView(TextView(activity).apply {
+            val coverBtn = TextView(activity).apply {
                 text = "封面视频 · " + coverSummary()
                 textSize = 12.5f
                 gravity = Gravity.CENTER_VERTICAL
@@ -401,7 +421,9 @@ class LookBar(
                 )
                 isClickable = true
                 setOnClickListener { onCoverClick() }
-            }, LinearLayout.LayoutParams(
+            }
+            tagStable(coverBtn, "look.lookbar.cover_video", "封面视频")
+            c.addView(coverBtn, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12f) })
@@ -446,6 +468,7 @@ class LookBar(
         lp.marginEnd = dp(10f)
         cell.layoutParams = lp
         Touch.press(cell, 0.96f)
+        tagStable(cell, "look.lookbar.wall_preset_$i", "壁纸预设 $name")
         return cell
     }
 
@@ -515,6 +538,7 @@ class LookBar(
         lp.marginEnd = dp(10f)
         cell.layoutParams = lp
         Touch.press(cell, 0.96f)
+        tagStable(cell, "look.lookbar.wall_open_$i", name)
         return cell
     }
 
@@ -574,6 +598,7 @@ class LookBar(
         cell.addView(holder)
         cell.addView(lab)
         Touch.press(cell, 0.96f)
+        tagStable(cell, "look.lookbar.wall_custom", "相册")
         return cell
     }
 }

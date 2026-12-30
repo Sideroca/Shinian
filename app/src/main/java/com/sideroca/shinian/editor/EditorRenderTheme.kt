@@ -38,5 +38,13 @@ data class EditorRenderTheme(
     /** 音频条配色；null=按 accent/paper/text 的旧默认（旧调用方零变化）。 */
     val audioBarColors: AudioBarColors? = null,
     /** 自动可读性纸底缓存（null=关闭/无壁纸/未加载；壁纸或主题变化才更新，不每帧重采样）。 */
-    val autoPaper: PaperAutoRenderSpec? = null
+    val autoPaper: PaperAutoRenderSpec? = null,
+    /** 引用竖条样式（Settings.quote*；默认值与旧渲染一致 3dp/8dp/强调色/100%）。 */
+    val quoteBarWidthDp: Float = 3f,
+    val quoteGapDp: Float = 8f,
+    /** 0 = 跟随主题强调色；否则为 RGB/ARGB 色。 */
+    val quoteBarColor: Int = 0,
+    val quoteTextAlphaPct: Int = 100,
+    /** 折叠胶囊底色浓度（Settings.foldChipAlphaPct；100 = 旧外观）。 */
+    val foldChipAlphaPct: Int = 100
 )

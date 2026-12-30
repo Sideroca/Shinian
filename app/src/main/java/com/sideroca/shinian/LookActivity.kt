@@ -228,6 +228,7 @@ class LookActivity : AppCompatActivity() {
             textSize = 20f
             typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
             setTextColor(Themes.color(this@LookActivity, R.attr.cInk))
+            UiControlTags.tag(this, "look.chrome.title")
         }
         bar.addView(
             titleView,
@@ -241,6 +242,7 @@ class LookActivity : AppCompatActivity() {
                 setPadding(dp(16f), dp(8f), dp(8f), dp(8f))
                 isClickable = true
                 setOnClickListener { finish() }
+                UiControlTags.tag(this, "look.chrome.done")
             }
         )
         root.addView(bar)
@@ -257,6 +259,7 @@ class LookActivity : AppCompatActivity() {
             background = ContextCompat.getDrawable(this@LookActivity, R.drawable.bg_search_pill)
             setPadding(dp(16f), 0, dp(16f), 0)
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            UiControlTags.tag(this, "look.chrome.search")
         }
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -420,7 +423,7 @@ class LookActivity : AppCompatActivity() {
 
         val slotCache = HashMap<String, View>()
         fun slotView(id: String): View? = when (id) {
-            "look.lookbar" -> inner
+            "look.lookbar", "look.lookbar.view" -> inner
             "look.settings_bg" -> slotCache.getOrPut(id) { settingsBgSection() }
             "look.wall_pan" -> slotCache.getOrPut(id) { wallPanSpeedEntry() }
             "look.home_ambient" -> slotCache.getOrPut(id) { homeAmbientEntry() }
@@ -538,6 +541,18 @@ class LookActivity : AppCompatActivity() {
             }
         })
         setContentView(root)
+        try {
+            for ((id, label) in listOf(
+                "look.chrome.title" to "外观标题",
+                "look.chrome.done" to "完成",
+                "look.chrome.search" to "搜索设置项"
+            )) {
+                UiControlRuntime.discoverControl(
+                    this, "look",
+                    com.sideroca.shinian.core.ui.UiControlDescriptor(controlId = id, displayName = label, page = "look")
+                )
+            }
+        } catch (_: Throwable) {}
         applySettingsPageBackground()
         refreshSettingsBgAll()
         findViewById<View>(android.R.id.content)?.let { UiEdit.applyAll(it) }

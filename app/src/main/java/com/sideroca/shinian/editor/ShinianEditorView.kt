@@ -494,7 +494,12 @@ class ShinianEditorView @JvmOverloads constructor(
         } catch (_: Throwable) {
             AudioBarColorResolver.resolve(UiAudioBarSpec.DEFAULT, accentColor, paperColor, textColor)
         },
-        autoPaper = autoPaperRenderSpec()
+        autoPaper = autoPaperRenderSpec(),
+        quoteBarWidthDp = try { Settings.quoteBarWidthDp() } catch (_: Throwable) { 3f },
+        quoteGapDp = try { Settings.quoteGapDp() } catch (_: Throwable) { 8f },
+        quoteBarColor = try { Settings.quoteBarColor() } catch (_: Throwable) { 0 },
+        quoteTextAlphaPct = try { Settings.quoteTextAlphaPct() } catch (_: Throwable) { 100 },
+        foldChipAlphaPct = try { Settings.foldChipAlphaPct() } catch (_: Throwable) { 100 }
     )
 
     override fun onDraw(canvas: Canvas) {

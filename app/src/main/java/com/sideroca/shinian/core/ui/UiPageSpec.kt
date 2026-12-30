@@ -48,7 +48,9 @@ sealed class UiNode {
         val title: String = "",
         val collapsible: Boolean = true,
         val defaultOpen: Boolean = true,
-        val children: List<UiNode> = emptyList()
+        val children: List<UiNode> = emptyList(),
+        /** 可选稳定控件 id（分区容器可被 UiPack.overrides 改样式/可见性/命中区）。 */
+        val controlId: String = ""
     ) : UiNode()
 
     data class Tabs(
@@ -254,6 +256,7 @@ object UiPageCodec {
             is UiNode.Section -> {
                 put("type", "Section"); put("id", n.id); put("title", n.title); put("collapsible", n.collapsible)
                 put("defaultOpen", n.defaultOpen); put("children", childrenToJson(n.children))
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
             }
             is UiNode.Tabs -> {
                 put("type", "Tabs"); put("id", n.id); put("defaultTab", n.defaultTab)
@@ -372,7 +375,8 @@ object UiPageCodec {
             )
             "Section" -> UiNode.Section(
                 o.optString("id", ""), o.optString("title", ""), o.optBoolean("collapsible", true),
-                o.optBoolean("defaultOpen", true), childrenFromJson(o.optJSONArray("children"))
+                o.optBoolean("defaultOpen", true), childrenFromJson(o.optJSONArray("children")),
+                o.optString("controlId", "")
             )
             "Tabs" -> {
                 val tabs = ArrayList<UiTabSpec>()

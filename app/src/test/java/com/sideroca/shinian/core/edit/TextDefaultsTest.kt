@@ -66,6 +66,72 @@ class TextDefaultsTest {
     }
 
     @Test
+    fun extendedDefaultsApplyBoldItalicUnderlineStrikeShadowQuoteGapAndColor() {
+        val b = BlockId("b")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(b, "")),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(article, CaretPosition(0, StreamId("main"), b, 0))
+        s.textDefaults = TextDefaults(
+            fontScale = 1.2f,
+            alpha = 200,
+            bold = 1.0f,
+            italicSkew = 0.28f,
+            underline = true,
+            underlineColor = 0xFFAA0000.toInt(),
+            underlineOffsetEm = 0.2f,
+            underlineWidthEm = 0.08f,
+            strike = true,
+            shadow = true,
+            quoteIndent = 24f,
+            paragraphGapPx = 10f,
+            color = 0xFF112233.toInt()
+        )
+        assertTrue(s.insertText("字形"))
+        val st = TextStyleOps.styleAt(s.article.blocks[b] as TextBlock, 0)
+        assertEquals(1.2f, st.fontScale, 0.01f)
+        assertEquals(200, st.alpha)
+        assertEquals(1.0f, st.bold, 0.01f)
+        assertEquals(0.28f, st.italicSkew, 0.01f)
+        assertEquals(true, st.underline)
+        assertEquals(0xFFAA0000.toInt(), st.underlineColor)
+        assertEquals(0.2f, st.underlineOffsetEm!!, 0.01f)
+        assertEquals(0.08f, st.underlineWidthEm!!, 0.01f)
+        assertEquals(true, st.strike)
+        assertEquals(true, st.shadow)
+        assertEquals(24f, st.quoteIndent, 0.01f)
+        assertEquals(10f, st.paragraphGapPx, 0.01f)
+        assertEquals(0xFF112233.toInt(), st.color)
+    }
+
+    @Test
+    fun defaultsCanForceOffInheritedBoldStrikeAndFollowColor() {
+        val b = BlockId("b")
+        val inherited = TextStyle(bold = 1.0f, strike = true, underline = true, underlineColor = 0xFF00FF00.toInt())
+        val article = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(b, "ab", spans = listOf(TextSpan(0, 2, inherited)))),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(article, CaretPosition(0, StreamId("main"), b, 2))
+        s.textDefaults = TextDefaults(
+            bold = 0f, strike = false, underline = false, underlineColor = -1
+        )
+        assertTrue(s.insertText("X"))
+        val st = TextStyleOps.styleAt(s.article.blocks[b] as TextBlock, 2)
+        assertEquals(0f, st.bold, 0.01f)
+        assertEquals(false, st.strike)
+        assertEquals(false, st.underline)
+        assertEquals(null, st.underlineColor)
+    }
+
+    @Test
     fun defaultAppliesWhenTypingIntoEmptyBlock() {
         val b = BlockId("b")
         val article = Article(

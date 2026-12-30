@@ -22,11 +22,13 @@ object SettingsPageSpec {
         root = UiNode.Column(
             children = listOf(
                 UiNode.Section(
+                    id = "look.section.bg",
                     title = "背景与声音",
                     collapsible = true,
                     defaultOpen = true,
+                    controlId = "look.section.bg",
                     children = listOf(
-                        UiNode.NativeSlot(slotId = "look.lookbar"),
+                        lookBarNode(),
                         settingsBgNode(),
                         wallPanNode(),
                         homeAmbientNode(),
@@ -34,9 +36,11 @@ object SettingsPageSpec {
                     )
                 ),
                 UiNode.Section(
+                    id = "look.section.theme",
                     title = "主题与样式",
                     collapsible = true,
                     defaultOpen = true,
+                    controlId = "look.section.theme",
                     children = listOf(
                         UiNode.ActionRef(label = "配色主题 · 64 套", actionId = "look.theme", controlId = cid("配色主题 · 64 套")),
                         UiNode.ActionRef(label = "主题与 UI · 配色 / 各页面按钮 / 自定义", actionId = "look.theme_mix", controlId = cid("主题与 UI · 配色 / 各页面按钮 / 自定义")),
@@ -58,9 +62,11 @@ object SettingsPageSpec {
                     )
                 ),
                 UiNode.Section(
+                    id = "look.section.data",
                     title = "数据与工具",
                     collapsible = true,
                     defaultOpen = true,
+                    controlId = "look.section.data",
                     children = listOf(
                         UiNode.ActionRef(label = "备份与恢复", actionId = "look.backup", controlId = cid("备份与恢复")),
                         UiNode.ActionRef(label = "回收站", actionId = "look.trash", controlId = cid("回收站")),
@@ -68,9 +74,11 @@ object SettingsPageSpec {
                     )
                 ),
                 UiNode.Section(
+                    id = "look.section.custom",
                     title = "界面与自定义模式",
                     collapsible = true,
                     defaultOpen = true,
+                    controlId = "look.section.custom",
                     children = listOf(
                         UiNode.ActionRef(label = "自定义模式 · 自由 UI 编辑（狙击镜）", actionId = "look.custom_mode", controlId = cid("自定义模式 · 自由 UI 编辑（狙击镜）")),
                         UiNode.ActionRef(label = "自定义模式 · 悬浮球", actionId = "look.ui_edit_ball", controlId = cid("自定义模式 · 悬浮球")),
@@ -162,6 +170,15 @@ object SettingsPageSpec {
         )
     )
 
+    /** 设置页顶部 LookBar（原生壁纸/遮罩/卡片浓度控件）的 PageSpec 外壳：稳定 controlId + NativeSlot 内容。 */
+    fun lookBarNode(): UiNode = UiNode.Styled(
+        id = "look.lookbar.frame",
+        controlId = "look.lookbar",
+        children = listOf(
+            UiNode.NativeSlot(id = "look.lookbar.view", slotId = "look.lookbar.view", kind = "view")
+        )
+    )
+
     fun wallPanNode(): UiNode = UiNode.ActionRef(
         id = "look.wall_pan",
         label = "壁纸边缘平移（点此调整）",
@@ -193,6 +210,7 @@ object SettingsPageSpec {
      */
     fun migrateLegacy(spec: UiPageSpec): UiPageSpec {
         val replacements = mapOf(
+            "look.lookbar" to lookBarNode(),
             "look.settings_bg" to settingsBgNode(),
             "look.wall_pan" to wallPanNode(),
             "look.home_ambient" to homeAmbientNode(),

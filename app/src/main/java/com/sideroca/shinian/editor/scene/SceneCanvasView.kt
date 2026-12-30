@@ -193,7 +193,12 @@ class SceneCanvasView @JvmOverloads constructor(
             )
         } catch (_: Throwable) {
             AudioBarColorResolver.resolve(UiAudioBarSpec.DEFAULT, accentColor, paperColor, textColor)
-        }
+        },
+        quoteBarWidthDp = try { com.sideroca.shinian.Settings.quoteBarWidthDp() } catch (_: Throwable) { 3f },
+        quoteGapDp = try { com.sideroca.shinian.Settings.quoteGapDp() } catch (_: Throwable) { 8f },
+        quoteBarColor = try { com.sideroca.shinian.Settings.quoteBarColor() } catch (_: Throwable) { 0 },
+        quoteTextAlphaPct = try { com.sideroca.shinian.Settings.quoteTextAlphaPct() } catch (_: Throwable) { 100 },
+        foldChipAlphaPct = try { com.sideroca.shinian.Settings.foldChipAlphaPct() } catch (_: Throwable) { 100 }
     )
 
     override fun onDraw(canvas: Canvas) {

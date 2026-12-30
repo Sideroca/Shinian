@@ -649,8 +649,103 @@ object Settings {
         else sp.edit().putInt("default_text_alpha", v.coerceIn(0, 255)).apply()
     }
 
-    fun textDefaults(): com.sideroca.shinian.core.model.TextDefaults =
-        com.sideroca.shinian.core.model.TextDefaults(defaultTextFontScale(), defaultTextAlpha())
+    // ===== 新输入文字默认样式状态机（B/I/引用/段距/删除线/阴影/下划线等；null=不覆盖）=====
+    fun defaultTextBold(): Float? =
+        if (sp.contains("default_text_bold")) sp.getFloat("default_text_bold", 0f).coerceIn(0f, 1.8f) else null
+    fun setDefaultTextBold(v: Float?) {
+        if (v == null) sp.edit().remove("default_text_bold").apply()
+        else sp.edit().putFloat("default_text_bold", v.coerceIn(0f, 1.8f)).apply()
+    }
+
+    fun defaultTextItalic(): Float? =
+        if (sp.contains("default_text_italic")) sp.getFloat("default_text_italic", 0f).coerceIn(0f, 0.8f) else null
+    fun setDefaultTextItalic(v: Float?) {
+        if (v == null) sp.edit().remove("default_text_italic").apply()
+        else sp.edit().putFloat("default_text_italic", v.coerceIn(0f, 0.8f)).apply()
+    }
+
+    fun defaultTextUnderline(): Boolean? =
+        if (sp.contains("default_text_underline")) sp.getBoolean("default_text_underline", false) else null
+    fun setDefaultTextUnderline(v: Boolean?) {
+        if (v == null) sp.edit().remove("default_text_underline").apply()
+        else sp.edit().putBoolean("default_text_underline", v).apply()
+    }
+
+    /** null=不覆盖；0=跟随文字颜色；其它=颜色值。 */
+    fun defaultTextUnderlineColor(): Int? =
+        if (sp.contains("default_text_underline_color")) sp.getInt("default_text_underline_color", 0) else null
+    fun setDefaultTextUnderlineColor(v: Int?) {
+        if (v == null) sp.edit().remove("default_text_underline_color").apply()
+        else sp.edit().putInt("default_text_underline_color", v).apply()
+    }
+
+    fun defaultTextUnderlineOffsetEm(): Float? =
+        if (sp.contains("default_text_underline_offset_em")) sp.getFloat("default_text_underline_offset_em", 0.14f).coerceIn(0f, 0.8f) else null
+    fun setDefaultTextUnderlineOffsetEm(v: Float?) {
+        if (v == null) sp.edit().remove("default_text_underline_offset_em").apply()
+        else sp.edit().putFloat("default_text_underline_offset_em", v.coerceIn(0f, 0.8f)).apply()
+    }
+
+    fun defaultTextUnderlineWidthEm(): Float? =
+        if (sp.contains("default_text_underline_width_em")) sp.getFloat("default_text_underline_width_em", 0.05f).coerceIn(0.01f, 0.3f) else null
+    fun setDefaultTextUnderlineWidthEm(v: Float?) {
+        if (v == null) sp.edit().remove("default_text_underline_width_em").apply()
+        else sp.edit().putFloat("default_text_underline_width_em", v.coerceIn(0.01f, 0.3f)).apply()
+    }
+
+    fun defaultTextStrike(): Boolean? =
+        if (sp.contains("default_text_strike")) sp.getBoolean("default_text_strike", false) else null
+    fun setDefaultTextStrike(v: Boolean?) {
+        if (v == null) sp.edit().remove("default_text_strike").apply()
+        else sp.edit().putBoolean("default_text_strike", v).apply()
+    }
+
+    fun defaultTextShadow(): Boolean? =
+        if (sp.contains("default_text_shadow")) sp.getBoolean("default_text_shadow", false) else null
+    fun setDefaultTextShadow(v: Boolean?) {
+        if (v == null) sp.edit().remove("default_text_shadow").apply()
+        else sp.edit().putBoolean("default_text_shadow", v).apply()
+    }
+
+    fun defaultTextQuoteIndent(): Float? =
+        if (sp.contains("default_text_quote_indent")) sp.getFloat("default_text_quote_indent", 16f).coerceIn(0f, 200f) else null
+    fun setDefaultTextQuoteIndent(v: Float?) {
+        if (v == null) sp.edit().remove("default_text_quote_indent").apply()
+        else sp.edit().putFloat("default_text_quote_indent", v.coerceIn(0f, 200f)).apply()
+    }
+
+    fun defaultTextParaGapPx(): Float? =
+        if (sp.contains("default_text_para_gap_px")) sp.getFloat("default_text_para_gap_px", 0f).coerceIn(-60f, 120f) else null
+    fun setDefaultTextParaGapPx(v: Float?) {
+        if (v == null) sp.edit().remove("default_text_para_gap_px").apply()
+        else sp.edit().putFloat("default_text_para_gap_px", v.coerceIn(-60f, 120f)).apply()
+    }
+
+    fun defaultTextColor(): Int? =
+        if (sp.contains("default_text_color")) sp.getInt("default_text_color", 0) else null
+    fun setDefaultTextColor(v: Int?) {
+        if (v == null) sp.edit().remove("default_text_color").apply()
+        else sp.edit().putInt("default_text_color", v).apply()
+    }
+
+    fun textDefaults(): com.sideroca.shinian.core.model.TextDefaults {
+        val uc = defaultTextUnderlineColor()?.let { if (it == 0) -1 else it }
+        return com.sideroca.shinian.core.model.TextDefaults(
+            fontScale = defaultTextFontScale(),
+            alpha = defaultTextAlpha(),
+            bold = defaultTextBold(),
+            italicSkew = defaultTextItalic(),
+            underline = defaultTextUnderline(),
+            underlineColor = uc,
+            underlineOffsetEm = defaultTextUnderlineOffsetEm(),
+            underlineWidthEm = defaultTextUnderlineWidthEm(),
+            strike = defaultTextStrike(),
+            shadow = defaultTextShadow(),
+            quoteIndent = defaultTextQuoteIndent(),
+            paragraphGapPx = defaultTextParaGapPx(),
+            color = defaultTextColor()
+        )
+    }
 
     // ===== 自动备份的节流标记 =====
     fun autoBackupDay(): String = sp.getString("auto_backup_day", "") ?: ""
@@ -719,19 +814,7 @@ object Settings {
     fun italicSkew(): Float = sp.getFloat("italic_skew", 0.16f).coerceIn(0f, 0.8f)
     fun setItalicSkew(v: Float) { sp.edit().putFloat("italic_skew", v.coerceIn(0f, 0.8f)).apply() }
 
-    // U 下划线
-    fun underlineWidthDp(): Float = sp.getFloat("ul_width_dp", 1.05f).coerceIn(0.5f, 3.5f)
-    fun setUnderlineWidthDp(v: Float) { sp.edit().putFloat("ul_width_dp", v.coerceIn(0.5f, 3.5f)).apply() }
-    fun underlineGapDp(): Float = sp.getFloat("ul_gap_dp", 2.0f).coerceIn(0.5f, 9f)
-    fun setUnderlineGapDp(v: Float) { sp.edit().putFloat("ul_gap_dp", v.coerceIn(0.5f, 9f)).apply() }
-    /** 下划线样式：0 = 实线；1 = 虚线（知乎风） */
-    fun underlineStyle(): Int = sp.getInt("ul_style", 0).coerceIn(0, 1)
-    fun setUnderlineStyle(v: Int) { sp.edit().putInt("ul_style", v.coerceIn(0, 1)).apply() }
-    /** 0 = 跟随字色；否则为 RGB 色 */
-    fun underlineColor(): Int = sp.getInt("ul_color", 0)
-    fun setUnderlineColor(c: Int) {
-        if (c == 0) sp.edit().remove("ul_color").apply() else sp.edit().putInt("ul_color", c).apply()
-    }
+    // U 下划线：改为每段 TextStyle underlineColor/OffsetEm/WidthEm + card.underline（旧全局 ul_* 字段已废弃清理）
 
     // S 删除线
     fun strikeWidthDp(): Float = sp.getFloat("strike_width_dp", 1.1f).coerceIn(0.5f, 4f)
@@ -786,11 +869,11 @@ object Settings {
     fun resetAudioBarSpec() = setAudioBarSpec(UiAudioBarSpec.DEFAULT)
 
     // 引用
-    fun quoteBarWidthDp(): Float = sp.getFloat("quote_bar_width_dp", 4f).coerceIn(1f, 10f)
+    fun quoteBarWidthDp(): Float = sp.getFloat("quote_bar_width_dp", 3f).coerceIn(1f, 10f)
     fun setQuoteBarWidthDp(v: Float) { sp.edit().putFloat("quote_bar_width_dp", v.coerceIn(1f, 10f)).apply() }
-    fun quoteGapDp(): Float = sp.getFloat("quote_gap_dp", 16f).coerceIn(4f, 40f)
-    fun setQuoteGapDp(v: Float) { sp.edit().putFloat("quote_gap_dp", v.coerceIn(4f, 40f)).apply() }
-    /** 0 = 默认引用灰；否则为 RGB 色 */
+    fun quoteGapDp(): Float = sp.getFloat("quote_gap_dp", 8f).coerceIn(0f, 40f)
+    fun setQuoteGapDp(v: Float) { sp.edit().putFloat("quote_gap_dp", v.coerceIn(0f, 40f)).apply() }
+    /** 0 = 跟随主题强调色；否则为 RGB 色 */
     fun quoteBarColor(): Int = sp.getInt("quote_bar_color", 0)
     fun setQuoteBarColor(c: Int) {
         if (c == 0) sp.edit().remove("quote_bar_color").apply() else sp.edit().putInt("quote_bar_color", c).apply()
@@ -798,13 +881,12 @@ object Settings {
     fun quoteTextAlphaPct(): Int = sp.getInt("quote_text_alpha", 100).coerceIn(20, 100)
     fun setQuoteTextAlphaPct(v: Int) { sp.edit().putInt("quote_text_alpha", v.coerceIn(20, 100)).apply() }
 
-    // 分割线
+    // 分割线（insertDivider/渲染器读取；card.divider 调）
     /** 0 ─ 细线 / 1 ━ 粗线 / 2 ═ 双线 / 3 ┈ 虚线 / 4 ┄ 点线 */
     fun dividerStyle(): Int = sp.getInt("divider_style", 0).coerceIn(0, 4)
     fun setDividerStyle(v: Int) { sp.edit().putInt("divider_style", v.coerceIn(0, 4)).apply() }
-    fun dividerChar(): String = arrayOf("─", "━", "═", "┈", "┄")[dividerStyle()]
-    /** 每次点击新增约占整行的百分比（20..100，默认 33） */
-    fun dividerStepPct(): Int = sp.getInt("divider_step_pct", 33).coerceIn(20, 100)
+    /** 每次点击新增约占整行的百分比（20..100，默认 78 与旧固定宽度一致） */
+    fun dividerStepPct(): Int = sp.getInt("divider_step_pct", 78).coerceIn(20, 100)
     fun setDividerStepPct(v: Int) { sp.edit().putInt("divider_step_pct", v.coerceIn(20, 100)).apply() }
 
     // 缩进
@@ -821,22 +903,12 @@ object Settings {
     fun insertImageMaxDim(): Int = sp.getInt("insert_image_max_dim", 4096).coerceIn(1024, 12000)
     fun setInsertImageMaxDim(v: Int) { sp.edit().putInt("insert_image_max_dim", v.coerceIn(1024, 12000)).apply() }
 
-    // 清理
-    fun cleanupConfirm(): Boolean = sp.getBoolean("cleanup_confirm", true)
-    fun setCleanupConfirm(v: Boolean) { sp.edit().putBoolean("cleanup_confirm", v).apply() }
-    /** 清理面板默认快捷动作 0..4（AI 粘贴清理 / 去行首> / 特殊空格 / Markdown / 列表符号） */
-    fun cleanupDefaultAction(): Int = sp.getInt("cleanup_default_action", 0).coerceIn(0, 4)
-    fun setCleanupDefaultAction(v: Int) { sp.edit().putInt("cleanup_default_action", v.coerceIn(0, 4)).apply() }
+    // 清理：旧 cleanupConfirm/cleanupDefaultAction 从未被任何 UI 消费，已废弃清理（清理卡固定提供三种文本清理 + 清除格式）
 
-    // 折叠
-    /** 折叠胶囊文案：0 "▸ N 行" / 1 "… N 行" / 2 "折叠 N 行" */
-    fun foldLabelStyle(): Int = sp.getInt("fold_label_style", 0).coerceIn(0, 2)
-    fun setFoldLabelStyle(v: Int) { sp.edit().putInt("fold_label_style", v.coerceIn(0, 2)).apply() }
+    // 折叠：胶囊底色浓度（渲染器读取；折叠样式卡调）
     fun foldChipAlphaPct(): Int = sp.getInt("fold_chip_alpha", 100).coerceIn(30, 100)
     fun setFoldChipAlphaPct(v: Int) { sp.edit().putInt("fold_chip_alpha", v.coerceIn(30, 100)).apply() }
-    /** 折叠完成后是否立刻弹出标题输入框（默认关：折叠后气泡保持空白，长按气泡再取标题） */
-    fun foldAskTitle(): Boolean = sp.getBoolean("fold_ask_title", false)
-    fun setFoldAskTitle(v: Boolean) { sp.edit().putBoolean("fold_ask_title", v).apply() }
+    // 旧 foldLabelStyle/foldAskTitle 从未接入当前 Flow 编辑器，已废弃清理
 
     // ===== 自定义外观：光标 / 删除音效 =====
     // 软件默认给火把；「default」是用户主动选择的系统样式。

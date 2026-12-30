@@ -219,7 +219,11 @@ class EditorPanelController(
                     val defInit = (def * 100f).toInt().coerceIn(10, 160)
                     showSliderToolCard(
                         act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.BOLD, "加粗力度",
-                        10, 160, init, defInit, valueScale = 0.01f, valueDecimals = 2
+                        10, 160, init, defInit, valueScale = 0.01f, valueDecimals = 2,
+                        onDefaultChange = { v ->
+                            Settings.setDefaultTextBold(v / 100f)
+                            onDefaultsChanged()
+                        }
                     )
                     return
                 }
@@ -230,7 +234,11 @@ class EditorPanelController(
                     val defInit = (def * 100f).toInt().coerceIn(5, 80)
                     showSliderToolCard(
                         act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.ITALIC, "斜体倾斜",
-                        5, 80, init, defInit, valueScale = 0.01f, valueDecimals = 2
+                        5, 80, init, defInit, valueScale = 0.01f, valueDecimals = 2,
+                        onDefaultChange = { v ->
+                            Settings.setDefaultTextItalic(v / 100f)
+                            onDefaultsChanged()
+                        }
                     )
                     return
                 }
@@ -256,10 +264,7 @@ class EditorPanelController(
                     val def = (defaultArgFor(spec).toIntOrNull() ?: 16).coerceIn(4, 200)
                     val cur = s.styleAtSelectionStart().quoteIndent
                     val init = (if (cur > 0f) cur else def.toFloat()).toInt().coerceIn(4, 200)
-                    showSliderToolCard(
-                        act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.QUOTE, "引用缩进",
-                        4, 200, init, def, unit = " px"
-                    )
+                    showQuoteCard(act, spec, init, def)
                     return
                 }
                 EditorActionIds.PARA_GAP -> {
@@ -268,7 +273,11 @@ class EditorPanelController(
                     val init = if (cur != 0) cur else def
                     showSliderToolCard(
                         act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.PARA_GAP, "段距额外像素",
-                        -60, 120, init, def, unit = " px"
+                        -60, 120, init, def, unit = " px",
+                        onDefaultChange = { v ->
+                            Settings.setDefaultTextParaGapPx(v.toFloat())
+                            onDefaultsChanged()
+                        }
                     )
                     return
                 }
@@ -282,38 +291,32 @@ class EditorPanelController(
                 }
                 EditorActionIds.SIZE_DOWN -> {
                     val def = ((defaultArgFor(spec).toFloatOrNull() ?: 0.9f) * 100f).toInt().coerceIn(50, 99)
-                    showSliderCard(act, "缩小比例", 50, 99, def, { String.format("×%.2f", it / 100f) },
-                        { v -> execute(spec, (v / 100f).toString()) },
-                        def, { v -> saveDefaultArg(spec, (v / 100f).toString()) })
+                    showSliderToolCard(
+                        act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.SIZE_DOWN, "缩小比例",
+                        50, 99, def, def, valueScale = 0.01f, valueDecimals = 2
+                    )
                     return
                 }
                 EditorActionIds.SIZE_UP -> {
                     val def = ((defaultArgFor(spec).toFloatOrNull() ?: 1.12f) * 100f).toInt().coerceIn(101, 200)
-                    showSliderCard(act, "放大比例", 101, 200, def, { String.format("×%.2f", it / 100f) },
-                        { v -> execute(spec, (v / 100f).toString()) },
-                        def, { v -> saveDefaultArg(spec, (v / 100f).toString()) })
+                    showSliderToolCard(
+                        act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.SIZE_UP, "放大比例",
+                        101, 200, def, def, valueScale = 0.01f, valueDecimals = 2
+                    )
                     return
                 }
             }
         }
         if (act != null) {
-            val box = EditorUiKit.box(act)
-            box.addView(EditorUiKit.title(act, spec.label))
-            if (!spec.paramHint.isNullOrBlank()) box.addView(EditorUiKit.hint(act, spec.paramHint ?: ""))
-            val input = EditorUiKit.field(act, initial.ifBlank { defaultArgFor(spec) }, spec.paramHint ?: "参数")
-            box.addView(input, android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = EditorUiKit.dp(act, 6f) })
+            val cardId = "card.param.${spec.id}"
+            val initValue = initial.ifBlank { defaultArgFor(spec) }
+            val hint = spec.paramHint ?: "参数"
             var popup: android.widget.PopupWindow? = null
-            val row = android.widget.LinearLayout(act).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.END
-                setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
-            }
-            row.addView(EditorUiKit.chip(act, "取消") { popup?.dismiss() })
-            row.addView(EditorUiKit.chip(act, "确定", selected = true) {
-                val raw = input.text?.toString() ?: ""
+            val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+            actions.register("$cardId.cancel") { popup?.dismiss(); true }
+            actions.register("$cardId.confirm") {
+                val input = com.sideroca.shinian.ui.UiPageSpecViewQuery.find(popup?.contentView, "$cardId.input") as? EditText
+                val raw = input?.text?.toString() ?: ""
                 val normalized = normalizeArg(actionId, raw)
                 if (normalized == null) {
                     android.widget.Toast.makeText(ctx, "参数格式不对", android.widget.Toast.LENGTH_SHORT).show()
@@ -321,15 +324,12 @@ class EditorPanelController(
                     execute(spec, normalized)
                     popup?.dismiss()
                 }
-            }, android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = EditorUiKit.dp(act, 8f) })
-            box.addView(row, android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-            popup = EditorUiKit.showCard(act, panel, box, focusable = true)
+                true
+            }
+            val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.paramInput(cardId, spec.label, initValue, hint)
+            popup = com.sideroca.shinian.ui.UiCardHost.show(
+                act, panel, cardId, defaultSpec, actions, focusable = true
+            )
             return
         }
         // 非 Activity 上下文兜底
@@ -533,37 +533,69 @@ class EditorPanelController(
         var color: Int? = cur.underlineColor
         var offset = Math.round((cur.underlineOffsetEm ?: 0.14f) * 100f).toInt().coerceIn(0, 80)
         var width = Math.round((cur.underlineWidthEm ?: 0.05f) * 100f).toInt().coerceIn(1, 30)
-        val box = EditorUiKit.box(act)
-        box.addView(EditorUiKit.title(act, "下划线"))
-        val colorBtn = EditorUiKit.actionButton(act, "") {}
-        fun colorText(): String = color?.let { String.format("下划线颜色：#%08X", it) } ?: "下划线颜色：跟随字色"
-        colorBtn.text = colorText()
-        colorBtn.setOnClickListener {
-            EditorUiKit.showColorPalette(act, "下划线颜色", color ?: cur.color ?: 0xFF1F2329.toInt()) { c ->
-                color = c
-                colorBtn.text = colorText()
-            }
-        }
-        box.addView(colorBtn, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = EditorUiKit.dp(act, 6f)
-        })
-        box.addView(EditorUiKit.sliderRow(act, "下划线间距（离基线）", 0, 80, offset, { String.format("%.2f em", it / 100f) }) { offset = it })
-        box.addView(EditorUiKit.sliderRow(act, "下划线粗细", 1, 30, width, { String.format("%.2f em", it / 100f) }) { width = it })
+        var defaultOn = Settings.defaultTextUnderline() == true
         var popup: android.widget.PopupWindow? = null
-        val row = android.widget.LinearLayout(act).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.END
-            setPadding(0, EditorUiKit.dp(act, 10f), 0, 0)
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        fun colorLabel(): String = com.sideroca.shinian.core.ui.UiCardSpecs.underlineColorLabel(color)
+        actions.register("card.underline.color") {
+            EditorUiKit.showColorPalette(act, "下划线颜色", color ?: cur.color ?: 0xFF1F2329.toInt()) { c ->
+                color = if (c == 0) null else c
+                popup?.contentView?.let { root ->
+                    UiPageSpecViewQuery.setActionLabel(root, "card.underline.color", colorLabel())
+                }
+            }
+            true
         }
-        row.addView(EditorUiKit.chip(act, "取消") { popup?.dismiss() })
-        row.addView(EditorUiKit.chip(act, "跟随字色") {
+        actions.register(
+            "card.underline.offset",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = offset) }
+        ) { args ->
+            offset = (args?.optInt("value", offset) ?: offset).coerceIn(0, 80)
+            true
+        }
+        actions.register(
+            "card.underline.width",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = width) }
+        ) { args ->
+            width = (args?.optInt("value", width) ?: width).coerceIn(1, 30)
+            true
+        }
+        actions.register(
+            "card.underline.default_switch",
+            state = { com.sideroca.shinian.core.ui.UiActionState(checked = defaultOn) }
+        ) { args ->
+            defaultOn = args?.optBoolean("checked", !defaultOn) ?: !defaultOn
+            Settings.setDefaultTextUnderline(defaultOn)
+            if (defaultOn) {
+                Settings.setDefaultTextUnderlineColor(if (color == null) 0 else color)
+                Settings.setDefaultTextUnderlineOffsetEm(offset / 100f)
+                Settings.setDefaultTextUnderlineWidthEm(width / 100f)
+            }
+            onDefaultsChanged()
+            true
+        }
+        actions.register("card.underline.follow_color") {
             color = null
-            colorBtn.text = colorText()
-        }, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
-        row.addView(EditorUiKit.chip(act, "应用", selected = true) {
+            popup?.contentView?.let { root ->
+                UiPageSpecViewQuery.setActionLabel(root, "card.underline.color", colorLabel())
+            }
+            true
+        }
+        actions.register("card.underline.save_default") {
+            defaultOn = true
+            Settings.setDefaultTextUnderline(true)
+            Settings.setDefaultTextUnderlineColor(if (color == null) 0 else color)
+            Settings.setDefaultTextUnderlineOffsetEm(offset / 100f)
+            Settings.setDefaultTextUnderlineWidthEm(width / 100f)
+            popup?.contentView?.let { root ->
+                UiPageSpecViewQuery.setSwitchChecked(root, "card.underline.default_switch", true)
+            }
+            onDefaultsChanged()
+            android.widget.Toast.makeText(act, "下划线当前样式已设为新文字默认", android.widget.Toast.LENGTH_SHORT).show()
+            true
+        }
+        actions.register("card.underline.cancel") { popup?.dismiss(); true }
+        actions.register("card.underline.apply") {
             s.applyOrStoreStyle { st ->
                 st.copy(
                     underline = true,
@@ -574,20 +606,20 @@ class EditorPanelController(
             }
             onChanged()
             popup?.dismiss()
-        }, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginStart = EditorUiKit.dp(act, 6f) })
-        box.addView(row)
-        box.addView(EditorUiKit.actionButton(act, "关闭下划线") {
-            s.applyOrStoreStyle { st -> st.copy(underline = false, underlineColor = null, underlineOffsetEm = null, underlineWidthEm = null) }
+            true
+        }
+        actions.register("card.underline.off") {
+            s.applyOrStoreStyle { st ->
+                st.copy(underline = false, underlineColor = null, underlineOffsetEm = null, underlineWidthEm = null)
+            }
             onChanged()
             popup?.dismiss()
-        }, android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = EditorUiKit.dp(act, 6f) })
-        popup = EditorUiKit.showCard(act, panel, box)
+            true
+        }
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.underline(color, offset, width, defaultOn)
+        popup = com.sideroca.shinian.ui.UiCardHost.show(
+            act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.UNDERLINE, defaultSpec, actions
+        )
     }
 
     private fun showPaperCard(act: android.app.Activity, initialColor: Int, initialHeight: Int) {
@@ -648,10 +680,125 @@ class EditorPanelController(
     }
 
     /** S 删除线参数卡：粗细/上下位置/颜色（或跟随文字）/恢复默认；改动直接写 Settings 并触发重绘。 */
+    /** 引用卡：缩进当前/默认（写入选中/默认状态机）+ 引用竖条样式（全局立即生效）。 */
+    private fun showQuoteCard(act: android.app.Activity, spec: PanelToolSpec, initial: Int, defaultInitial: Int) {
+        var chosen = initial.coerceIn(4, 200)
+        var defVal = defaultInitial.coerceIn(4, 200)
+        var barWidthTenths = Math.round(Settings.quoteBarWidthDp() * 10f).coerceIn(10, 100)
+        var barGap = Settings.quoteGapDp().toInt().coerceIn(0, 40)
+        var barColor = Settings.quoteBarColor()
+        var textAlpha = Settings.quoteTextAlphaPct().coerceIn(20, 100)
+        var popup: android.widget.PopupWindow? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        fun barColorLabel(): String =
+            if (barColor == 0) "竖条颜色：跟随强调色"
+            else String.format(java.util.Locale.US, "竖条颜色：#%06X", barColor and 0xFFFFFF)
+        fun updateBarViews() {
+            popup?.contentView?.let { root ->
+                UiPageSpecViewQuery.setSliderProgress(root, "card.quote.bar_width", 10, 100, barWidthTenths)
+                UiPageSpecViewQuery.setSliderProgress(root, "card.quote.bar_gap", 0, 40, barGap)
+                UiPageSpecViewQuery.setSliderProgress(root, "card.quote.text_alpha", 20, 100, textAlpha)
+                UiPageSpecViewQuery.setActionLabel(root, "card.quote.bar_color", barColorLabel())
+            }
+        }
+        actions.register(
+            "card.quote.current",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = chosen) }
+        ) { args ->
+            chosen = (args?.optInt("value", chosen) ?: chosen).coerceIn(4, 200)
+            true
+        }
+        actions.register(
+            "card.quote.default",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = defVal) }
+        ) { args ->
+            val v = (args?.optInt("value", defVal) ?: defVal).coerceIn(4, 200)
+            defVal = v
+            saveDefaultArg(spec, v.toString())
+            Settings.setDefaultTextQuoteIndent(v.toFloat())
+            onDefaultsChanged()
+            true
+        }
+        actions.register(
+            "card.quote.bar_width",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = barWidthTenths) }
+        ) { args ->
+            barWidthTenths = (args?.optInt("value", barWidthTenths) ?: barWidthTenths).coerceIn(10, 100)
+            Settings.setQuoteBarWidthDp(barWidthTenths / 10f)
+            onDefaultsChanged()
+            true
+        }
+        actions.register(
+            "card.quote.bar_gap",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = barGap) }
+        ) { args ->
+            barGap = (args?.optInt("value", barGap) ?: barGap).coerceIn(0, 40)
+            Settings.setQuoteGapDp(barGap.toFloat())
+            onDefaultsChanged()
+            true
+        }
+        actions.register(
+            "card.quote.text_alpha",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = textAlpha) }
+        ) { args ->
+            textAlpha = (args?.optInt("value", textAlpha) ?: textAlpha).coerceIn(20, 100)
+            Settings.setQuoteTextAlphaPct(textAlpha)
+            onDefaultsChanged()
+            true
+        }
+        actions.register("card.quote.bar_color") {
+            EditorUiKit.showColorPalette(act, "引用竖条颜色", if (barColor != 0) barColor else 0xFF1F2329.toInt()) { c ->
+                barColor = if (c == 0) 0 else (c or 0xFF000000.toInt())
+                Settings.setQuoteBarColor(barColor)
+                popup?.contentView?.let { root ->
+                    UiPageSpecViewQuery.setActionLabel(root, "card.quote.bar_color", barColorLabel())
+                }
+                onDefaultsChanged()
+            }
+            true
+        }
+        actions.register("card.quote.bar_follow") {
+            barColor = 0
+            Settings.setQuoteBarColor(0)
+            popup?.contentView?.let { root ->
+                UiPageSpecViewQuery.setActionLabel(root, "card.quote.bar_color", barColorLabel())
+            }
+            onDefaultsChanged()
+            true
+        }
+        actions.register("card.quote.bar_reset") {
+            barWidthTenths = 30
+            barGap = 8
+            barColor = 0
+            textAlpha = 100
+            Settings.setQuoteBarWidthDp(3f)
+            Settings.setQuoteGapDp(8f)
+            Settings.setQuoteBarColor(0)
+            Settings.setQuoteTextAlphaPct(100)
+            updateBarViews()
+            onDefaultsChanged()
+            true
+        }
+        actions.register("card.quote.cancel") { popup?.dismiss(); true }
+        actions.register("card.quote.apply") {
+            execute(spec, chosen.toString())
+            popup?.dismiss()
+            true
+        }
+        actions.register("card.quote.close") { popup?.dismiss(); true }
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.quote(
+            chosen, defVal, barWidthTenths, barGap, barColor, textAlpha
+        )
+        popup = com.sideroca.shinian.ui.UiCardHost.show(
+            act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.QUOTE, defaultSpec, actions
+        )
+    }
+
     private fun showStrikeCard(act: android.app.Activity) {
         var widthTenths = Math.round(Settings.strikeWidthDp() * 10f).coerceIn(5, 40)
         var posPct = Settings.strikePosPct().coerceIn(-30, 30)
         var color = Settings.strikeColor()
+        var defaultOn = Settings.defaultTextStrike() == true
         var popup: android.widget.PopupWindow? = null
         val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
         fun colorLabel(): String = com.sideroca.shinian.core.ui.UiCardSpecs.strikeColorLabel(color)
@@ -710,8 +857,17 @@ class EditorPanelController(
             onDefaultsChanged()
             true
         }
+        actions.register(
+            "card.strike.default_switch",
+            state = { com.sideroca.shinian.core.ui.UiActionState(checked = defaultOn) }
+        ) { args ->
+            defaultOn = args?.optBoolean("checked", !defaultOn) ?: !defaultOn
+            Settings.setDefaultTextStrike(defaultOn)
+            onDefaultsChanged()
+            true
+        }
         actions.register("card.strike.close") { popup?.dismiss(); true }
-        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.strike(widthTenths, posPct, color)
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.strike(widthTenths, posPct, color, defaultOn)
         popup = com.sideroca.shinian.ui.UiCardHost.show(
             act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.STRIKE, defaultSpec, actions
         )
@@ -724,6 +880,7 @@ class EditorPanelController(
         var dyTenths = Math.round(Settings.shadowDyDp() * 10f).coerceIn(-100, 100)
         var alphaPct = Settings.shadowAlpha().coerceIn(0, 100)
         var color = Settings.shadowColor()
+        var defaultOn = Settings.defaultTextShadow() == true
         var popup: android.widget.PopupWindow? = null
         val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
         fun colorLabel(): String = com.sideroca.shinian.core.ui.UiCardSpecs.shadowColorLabel(color)
@@ -798,9 +955,18 @@ class EditorPanelController(
             onDefaultsChanged()
             true
         }
+        actions.register(
+            "card.shadow.default_switch",
+            state = { com.sideroca.shinian.core.ui.UiActionState(checked = defaultOn) }
+        ) { args ->
+            defaultOn = args?.optBoolean("checked", !defaultOn) ?: !defaultOn
+            Settings.setDefaultTextShadow(defaultOn)
+            onDefaultsChanged()
+            true
+        }
         actions.register("card.shadow.close") { popup?.dismiss(); true }
         val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.shadow(
-            radiusTenths, dxTenths, dyTenths, color, alphaPct
+            radiusTenths, dxTenths, dyTenths, color, alphaPct, defaultOn
         )
         popup = com.sideroca.shinian.ui.UiCardHost.show(
             act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.SHADOW, defaultSpec, actions

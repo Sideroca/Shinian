@@ -47,6 +47,27 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         "card.para_gap" -> "段距卡"
         "card.strike" -> "删除线卡"
         "card.shadow" -> "阴影卡"
+        "card.underline" -> "下划线卡"
+        "card.size_down" -> "缩小卡"
+        "card.size_up" -> "放大卡"
+        "card.divider" -> "分割线卡"
+        "card.indent" -> "缩进卡"
+        "card.note.font" -> "字体卡"
+        "card.char_spacing" -> "字距卡"
+        "card.glyph_defaults" -> "字符默认卡"
+        "card.media.resize" -> "媒体面积卡"
+        "card.media" -> "媒体操作卡"
+        "card.fold_style" -> "折叠样式卡"
+        "card.cleanup" -> "清理卡"
+        "card.note.appearance" -> "笔记外观卡"
+        "card.note.cover_video" -> "封面视频卡"
+        "card.note.ambient" -> "氛围音乐卡"
+        "card.region_hint" -> "区域框卡"
+        "card.note.form" -> "表单卡"
+        "card.home.cover" -> "首页封面卡"
+        "card.home.card_menu" -> "首页卡片菜单"
+        "card.custom_mode.ball" -> "悬浮球卡"
+        "card.note.audio" -> "音频卡"
         else -> page
     }
 
@@ -64,6 +85,27 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         "card.para_gap" -> com.sideroca.shinian.core.ui.UiCardSpecs.paraGap()
         "card.strike" -> com.sideroca.shinian.core.ui.UiCardSpecs.strike()
         "card.shadow" -> com.sideroca.shinian.core.ui.UiCardSpecs.shadow()
+        "card.underline" -> com.sideroca.shinian.core.ui.UiCardSpecs.underline()
+        "card.size_down" -> com.sideroca.shinian.core.ui.UiCardSpecs.sizeDown()
+        "card.size_up" -> com.sideroca.shinian.core.ui.UiCardSpecs.sizeUp()
+        "card.divider" -> com.sideroca.shinian.core.ui.UiCardSpecs.divider()
+        "card.indent" -> com.sideroca.shinian.core.ui.UiCardSpecs.indent()
+        "card.note.font" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.note.font")
+        "card.char_spacing" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.char_spacing")
+        "card.glyph_defaults" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.glyph_defaults")
+        "card.media.resize" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.media.resize")
+        "card.media" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.media")
+        "card.fold_style" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.fold_style")
+        "card.cleanup" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.cleanup")
+        "card.note.appearance" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.note.appearance")
+        "card.note.cover_video" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.note.cover_video")
+        "card.note.ambient" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.note.ambient")
+        "card.region_hint" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.region_hint")
+        "card.note.form" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.note.form")
+        "card.home.cover" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.home.cover")
+        "card.home.card_menu" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.home.card_menu")
+        "card.custom_mode.ball" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.custom_mode.ball")
+        "card.note.audio" -> com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell("card.note.audio")
         else -> UiPageSpec(pageId = page)
     }
 
