@@ -45,6 +45,8 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         "card.alpha" -> "透明卡"
         "card.quote" -> "引用卡"
         "card.para_gap" -> "段距卡"
+        "card.strike" -> "删除线卡"
+        "card.shadow" -> "阴影卡"
         else -> page
     }
 
@@ -60,6 +62,8 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         "card.alpha" -> com.sideroca.shinian.core.ui.UiCardSpecs.alpha()
         "card.quote" -> com.sideroca.shinian.core.ui.UiCardSpecs.quote()
         "card.para_gap" -> com.sideroca.shinian.core.ui.UiCardSpecs.paraGap()
+        "card.strike" -> com.sideroca.shinian.core.ui.UiCardSpecs.strike()
+        "card.shadow" -> com.sideroca.shinian.core.ui.UiCardSpecs.shadow()
         else -> UiPageSpec(pageId = page)
     }
 
@@ -112,7 +116,7 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
         val cardPages = listOf(
             "card.paper" to "纸底", "card.font_size" to "字号", "card.bold" to "加粗",
             "card.italic" to "斜体", "card.alpha" to "透明", "card.quote" to "引用",
-            "card.para_gap" to "段距"
+            "card.para_gap" to "段距", "card.strike" to "删除线", "card.shadow" to "阴影"
         )
         for (chunk in cardPages.chunked(4)) {
             val cardPageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

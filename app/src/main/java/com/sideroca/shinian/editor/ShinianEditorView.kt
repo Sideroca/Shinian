@@ -221,6 +221,11 @@ class ShinianEditorView @JvmOverloads constructor(
             editorSession?.textDefaults = Settings.textDefaults()
         } catch (_: Throwable) {
         }
+        // 样式参数卡（透明度/删除线/阴影等）改的是 Settings，刷新后需要重绘让新样式立刻可见
+        try {
+            postInvalidateOnAnimation()
+        } catch (_: Throwable) {
+        }
     }
 
     val session: EditorSession? get() = editorSession
@@ -434,7 +439,15 @@ class ShinianEditorView @JvmOverloads constructor(
         baseTypeface = baseTypeface,
         typefaceProvider = { key -> typefaceFor(key) },
         caretDrawable = cursorDrawableNow(),
-        caretHotspot = if (cursorStyleNow() == "torch") 0.5f else 0f
+        caretHotspot = if (cursorStyleNow() == "torch") 0.5f else 0f,
+        strikeWidthDp = try { Settings.strikeWidthDp() } catch (_: Throwable) { 1.1f },
+        strikePosPct = try { Settings.strikePosPct() } catch (_: Throwable) { 0 },
+        strikeColor = try { Settings.strikeColor() } catch (_: Throwable) { 0 },
+        shadowRadiusDp = try { Settings.shadowRadiusDp() } catch (_: Throwable) { 4f },
+        shadowDxDp = try { Settings.shadowDxDp() } catch (_: Throwable) { 0f },
+        shadowDyDp = try { Settings.shadowDyDp() } catch (_: Throwable) { 2f },
+        shadowColor = try { Settings.shadowColor() } catch (_: Throwable) { 0xFF000000.toInt() },
+        shadowAlphaPct = try { Settings.shadowAlpha() } catch (_: Throwable) { 40 }
     )
 
     override fun onDraw(canvas: Canvas) {

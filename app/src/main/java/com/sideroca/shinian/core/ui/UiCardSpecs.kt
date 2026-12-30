@@ -20,6 +20,8 @@ object UiCardSpecs {
     const val ALPHA = "card.alpha"
     const val QUOTE = "card.quote"
     const val PARA_GAP = "card.para_gap"
+    const val STRIKE = "card.strike"
+    const val SHADOW = "card.shadow"
 
     const val DEFAULT_SLIDER_HINT =
         "「当前值」只应用到这次选中的文字；「默认值」是持久状态机：之后新输入的文字都按它来（重启仍生效）。"
@@ -318,6 +320,199 @@ object UiCardSpecs {
     fun paraGap(current: Int = 6, default: Int = 6): UiPageSpec =
         sliderCard(PARA_GAP, "段距额外像素", -60, 120, current, default, unit = " px")
 
+    fun strikeColorLabel(color: Int): String =
+        if (color == 0) "颜色：跟随文字"
+        else String.format(java.util.Locale.US, "颜色：#%06X", color and 0xFFFFFF)
+
+    fun shadowColorLabel(color: Int): String =
+        String.format(java.util.Locale.US, "阴影颜色：#%06X", color and 0xFFFFFF)
+
+    /** S 中划线参数卡：粗细（0.5–4.0dp，存十分位整数）、上下位置（-30..30%）、颜色/跟随文字、恢复默认。 */
+    fun strike(widthTenths: Int = 11, posPct: Int = 0, color: Int = 0): UiPageSpec {
+        val pid = STRIKE
+        return UiPageSpec(
+            pageId = pid,
+            title = "删除线",
+            root = UiNode.Column(
+                id = "$pid.root",
+                spacingDp = 6f,
+                children = listOf(
+                    UiNode.Text(
+                        id = "$pid.title",
+                        controlId = "$pid.title",
+                        text = "删除线",
+                        style = "title",
+                        textStyle = UiTextStyle(fontSizeSp = 16f, fontWeight = 600)
+                    ),
+                    UiNode.Text(
+                        id = "$pid.hint",
+                        controlId = "$pid.hint",
+                        text = "修改立即应用到所有删除线文字；点按面板 S 可开关选中文字的删除线。",
+                        style = "hint"
+                    ),
+                    UiNode.Slider(
+                        id = "$pid.width",
+                        label = "粗细",
+                        actionId = "$pid.width",
+                        controlId = "$pid.width",
+                        min = 5, max = 40,
+                        value = widthTenths.coerceIn(5, 40),
+                        unit = "dp",
+                        valueScale = 0.1f,
+                        valueDecimals = 1
+                    ),
+                    UiNode.Slider(
+                        id = "$pid.pos",
+                        label = "上下位置",
+                        desc = "负值上移，正值下移（0 = 文字中线，按字号百分比）",
+                        actionId = "$pid.pos",
+                        controlId = "$pid.pos",
+                        min = -30, max = 30,
+                        value = posPct.coerceIn(-30, 30),
+                        unit = "%"
+                    ),
+                    UiNode.ActionRef(
+                        id = "$pid.color",
+                        label = strikeColorLabel(color),
+                        actionId = "$pid.color",
+                        controlId = "$pid.color",
+                        style = "pill"
+                    ),
+                    UiNode.ActionRef(
+                        id = "$pid.follow",
+                        label = "跟随文字颜色",
+                        actionId = "$pid.follow",
+                        controlId = "$pid.follow",
+                        style = "pill"
+                    ),
+                    UiNode.Row(
+                        id = "$pid.buttons",
+                        spacingDp = 8f,
+                        children = listOf(
+                            UiNode.ActionRef(
+                                id = "$pid.reset",
+                                label = "恢复默认",
+                                actionId = "$pid.reset",
+                                controlId = "$pid.reset",
+                                style = "pill"
+                            ),
+                            UiNode.ActionRef(
+                                id = "$pid.close",
+                                label = "完成",
+                                actionId = "$pid.close",
+                                controlId = "$pid.close",
+                                style = "primary"
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    /** 阴影参数卡：模糊半径/水平偏移/垂直偏移（十分位 dp）、颜色、浓度、恢复默认。 */
+    fun shadow(
+        radiusTenths: Int = 40,
+        dxTenths: Int = 0,
+        dyTenths: Int = 20,
+        color: Int = 0xFF000000.toInt(),
+        alphaPct: Int = 40
+    ): UiPageSpec {
+        val pid = SHADOW
+        return UiPageSpec(
+            pageId = pid,
+            title = "阴影",
+            root = UiNode.Column(
+                id = "$pid.root",
+                spacingDp = 6f,
+                children = listOf(
+                    UiNode.Text(
+                        id = "$pid.title",
+                        controlId = "$pid.title",
+                        text = "阴影",
+                        style = "title",
+                        textStyle = UiTextStyle(fontSizeSp = 16f, fontWeight = 600)
+                    ),
+                    UiNode.Text(
+                        id = "$pid.hint",
+                        controlId = "$pid.hint",
+                        text = "修改立即应用到所有阴影文字；点按面板「阴影」可开关选中文字的阴影。",
+                        style = "hint"
+                    ),
+                    UiNode.Slider(
+                        id = "$pid.radius",
+                        label = "模糊半径",
+                        actionId = "$pid.radius",
+                        controlId = "$pid.radius",
+                        min = 0, max = 160,
+                        value = radiusTenths.coerceIn(0, 160),
+                        unit = "dp",
+                        valueScale = 0.1f,
+                        valueDecimals = 1
+                    ),
+                    UiNode.Slider(
+                        id = "$pid.dx",
+                        label = "水平偏移 X",
+                        actionId = "$pid.dx",
+                        controlId = "$pid.dx",
+                        min = -100, max = 100,
+                        value = dxTenths.coerceIn(-100, 100),
+                        unit = "dp",
+                        valueScale = 0.1f,
+                        valueDecimals = 1
+                    ),
+                    UiNode.Slider(
+                        id = "$pid.dy",
+                        label = "垂直偏移 Y",
+                        actionId = "$pid.dy",
+                        controlId = "$pid.dy",
+                        min = -100, max = 100,
+                        value = dyTenths.coerceIn(-100, 100),
+                        unit = "dp",
+                        valueScale = 0.1f,
+                        valueDecimals = 1
+                    ),
+                    UiNode.Slider(
+                        id = "$pid.alpha",
+                        label = "浓度",
+                        actionId = "$pid.alpha",
+                        controlId = "$pid.alpha",
+                        min = 0, max = 100,
+                        value = alphaPct.coerceIn(0, 100),
+                        unit = "%"
+                    ),
+                    UiNode.ActionRef(
+                        id = "$pid.color",
+                        label = shadowColorLabel(color),
+                        actionId = "$pid.color",
+                        controlId = "$pid.color",
+                        style = "pill"
+                    ),
+                    UiNode.Row(
+                        id = "$pid.buttons",
+                        spacingDp = 8f,
+                        children = listOf(
+                            UiNode.ActionRef(
+                                id = "$pid.reset",
+                                label = "恢复默认",
+                                actionId = "$pid.reset",
+                                controlId = "$pid.reset",
+                                style = "pill"
+                            ),
+                            UiNode.ActionRef(
+                                id = "$pid.close",
+                                label = "完成",
+                                actionId = "$pid.close",
+                                controlId = "$pid.close",
+                                style = "primary"
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    }
+
     /** 无动态初值时的默认规格：用于控件目录（descriptor 只依赖 id/label/actionId，不依赖当前值）。 */
     fun defaultSpec(pageId: String): UiPageSpec? = when (pageId) {
         PAPER -> paper(currentHeight = 35, defaultHeight = 35)
@@ -327,13 +522,15 @@ object UiCardSpecs {
         ALPHA -> alpha()
         QUOTE -> quote()
         PARA_GAP -> paraGap()
+        STRIKE -> strike()
+        SHADOW -> shadow()
         else -> null
     }
 
     fun allDefaultSpecs(): List<UiPageSpec> = listOf(
         paper(currentHeight = 35, defaultHeight = 35),
         fontSize(currentPct = 100, defaultPct = 100, basePx = 0),
-        bold(), italic(), alpha(), quote(), paraGap()
+        bold(), italic(), alpha(), quote(), paraGap(), strike(), shadow()
     )
 
     /** 解析卡片 PageSpec：UiPack.pages 里有覆盖就用覆盖（AI 可整卡重排），否则用调用方给的默认规格。 */

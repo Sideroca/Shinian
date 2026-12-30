@@ -119,6 +119,7 @@ object BuiltInActions {
         object : EditorAction {
             override val id = EditorActionIds.STRIKE
             override val label = "S"
+            override val longPressDescription = "删除线粗细 / 上下位置 / 颜色"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().strike
             override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
@@ -129,6 +130,7 @@ object BuiltInActions {
         object : EditorAction {
             override val id = EditorActionIds.SHADOW
             override val label = "阴影"
+            override val longPressDescription = "阴影模糊半径 / 偏移 / 颜色 / 浓度"
             override fun isSelected(session: EditorSession) = session.styleAtSelectionStart().shadow
             override fun isEnabled(session: EditorSession) = true
             override fun execute(session: EditorSession, arg: String?): Boolean {
