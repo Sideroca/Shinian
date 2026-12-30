@@ -1754,7 +1754,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
     }
 
+    /** 选区拦截+明确提示：选中文字时禁止插入图片/视频/音频；选区保留，折叠不受限。 */
+    private fun blockMediaInsertIfTextSelected(): Boolean {
+        val s = editor.currentSession() ?: return false
+        if (com.sideroca.shinian.core.media.MediaInsertionRule.allowsMediaInsert(s.hasSelection())) return false
+        android.widget.Toast.makeText(
+            this,
+            com.sideroca.shinian.core.media.MediaInsertionRule.BLOCKED_BY_SELECTION_MESSAGE,
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        return true
+    }
+
     private fun insertPickedImage(uri: Uri) {
+        if (blockMediaInsertIfTextSelected()) return
         try {
             val dir = File(filesDir, "media").apply { mkdirs() }
             val mime = contentResolver.getType(uri)?.lowercase() ?: ""
@@ -1996,9 +2009,16 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private fun handleCustomTool(id: String) {
         when (id) {
-            "image" -> imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            "video" -> videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            "image" -> {
+                if (blockMediaInsertIfTextSelected()) return
+                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            "video" -> {
+                if (blockMediaInsertIfTextSelected()) return
+                videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            }
             "audio" -> {
+                if (blockMediaInsertIfTextSelected()) return
                 if (audioRecorder?.isRecording == true) finishRecordingAndInsert()
                 else audioPicker.launch("audio/*")
             }
@@ -2247,6 +2267,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
 
     private fun insertPickedVideo(uri: Uri) {
+        if (blockMediaInsertIfTextSelected()) return
         try {
             val dir = File(filesDir, "media").apply { mkdirs() }
             val file = File(dir, "vid_${System.nanoTime()}.mp4")
@@ -2437,6 +2458,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
 
     private fun finishRecordingAndInsert() {
+        if (blockMediaInsertIfTextSelected()) {
+            try { audioRecorder?.stop() } catch (_: Throwable) {}
+            audioRecorder = null
+            return
+        }
         val rec = audioRecorder ?: return
         audioRecorder = null
         val res = rec.stop()
@@ -2464,6 +2490,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     }
 
     private fun insertPickedAudio(uri: Uri) {
+        if (blockMediaInsertIfTextSelected()) return
         try {
             val dir = File(filesDir, "media").apply { mkdirs() }
             val file = File(dir, "aud_${System.nanoTime()}.audio")
@@ -3871,14 +3898,23 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     return out.put("ok", false).put("error", "use_all_true_or_gesture")
                 }
                 "insert_image" -> {
+                    if (s?.hasSelection() == true) return out.put("ok", false)
+                        .put("error", "selection_active")
+                        .put("message", com.sideroca.shinian.core.media.MediaInsertionRule.BLOCKED_BY_SELECTION_MESSAGE)
                     val ok = aiInsertMediaFromPath(args.optString("path", ""), MediaKind.IMAGE, args)
                     return out.put("ok", ok).also { if (!ok) it.put("error", "image_not_found") }
                 }
                 "insert_video" -> {
+                    if (s?.hasSelection() == true) return out.put("ok", false)
+                        .put("error", "selection_active")
+                        .put("message", com.sideroca.shinian.core.media.MediaInsertionRule.BLOCKED_BY_SELECTION_MESSAGE)
                     val ok = aiInsertMediaFromPath(args.optString("path", ""), MediaKind.VIDEO, args)
                     return out.put("ok", ok).also { if (!ok) it.put("error", "video_not_found") }
                 }
                 "insert_audio" -> {
+                    if (s?.hasSelection() == true) return out.put("ok", false)
+                        .put("error", "selection_active")
+                        .put("message", com.sideroca.shinian.core.media.MediaInsertionRule.BLOCKED_BY_SELECTION_MESSAGE)
                     val path = args.optString("path", "")
                     val f = File(path)
                     if (!f.exists()) return out.put("ok", false).put("error", "audio_not_found")

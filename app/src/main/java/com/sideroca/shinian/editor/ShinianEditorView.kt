@@ -29,6 +29,7 @@ import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
+import com.sideroca.shinian.core.media.MediaInsertionRule
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
@@ -861,6 +862,8 @@ class ShinianEditorView @JvmOverloads constructor(
         placeholder: Char
     ): Boolean {
         val s = editorSession ?: return false
+        // 有选区时拦截媒体（音频）；折叠等非媒体对象不受限。
+        if (!MediaInsertionRule.allowsInlineInsert(s.hasSelection(), kind)) return false
         val p = buildPageIfNeeded()
         val ok = s.insertInlineObject(kind, payload, width, ascent, descent, placeholder, p)
         if (ok) afterDocumentChanged()
@@ -878,6 +881,8 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 在光标处插入固定媒体（把当前文字块切成前后两段并分到独立文字流）。 */
     fun insertMediaAtCaret(media: MediaBlock, placement: MediaPlacement): Boolean {
         val s = editorSession ?: return false
+        // 选中文字时禁止插入媒体；选区保持不动。
+        if (!MediaInsertionRule.allowsMediaInsert(s.hasSelection())) return false
         val cw = contentWidthPx()
         // 插入位置/尺寸只由 core 的 MediaPlacementSolver（经 mediaInsertionPlacement）决定；
         // 这里不再调用旧 MediaFit.fit 二次改位置（它会在同高度带横向跳列）。

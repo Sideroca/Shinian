@@ -222,6 +222,70 @@ class MediaPlacementSolverTest {
         assertTrue(a2.isBetweenGlyphs)
     }
 
+    @Test
+    fun shortLineEndWithWideWritableRegionUsesRegionRightNotTextRight() {
+        // 短行文字右缘只到 x=80，可写区域右缘到 300；光标在文字末尾 x=80。
+        // 旧实现用 LineBox.x1 当右界 → availW≈0 被缩成字大小/掉下一行；新实现用 regionRight。
+        val page = shortLinePage(withTextBelow = false)
+        val b = BlockId("b")
+        val caret = CaretPosition(0, StreamId("s"), b, 4, rowHint = 0)
+        val ctx = MediaInsertionAnchorResolver.resolve(page, caret, 300f)!!
+        assertEquals(80f, ctx.anchor.lineRight, 0.01f)
+        assertEquals(300f, ctx.anchor.regionRight, 0.01f)
+
+        val r = MediaPlacementSolver.fitOnLine(
+            ctx.anchor, naturalWidth = 150f, naturalHeight = 60f,
+            contentWidth = 300f, gap = 5f, minWidth = 1f, minHeight = 1f
+        ) as MediaPlacementSolver.Result.Placed
+        assertEquals(150f, r.width, 0.01f)
+        assertEquals(60f, r.height, 0.01f)
+        assertEquals(85f, r.x, 0.01f)
+        assertEquals(0f, r.y, 0.01f)
+    }
+
+    @Test
+    fun shortLineEndStillLimitedByLineHeightWhenTextBelow() {
+        // 同样的短行+右侧大片空白，但行下方有文字 → 高度仍受本行行高约束，不会压走下方文字
+        val page = shortLinePage(withTextBelow = true)
+        val b = BlockId("b")
+        val caret = CaretPosition(0, StreamId("s"), b, 4, rowHint = 0)
+        val ctx = MediaInsertionAnchorResolver.resolve(page, caret, 300f)!!
+        assertTrue(ctx.anchor.hasTextBelow)
+        val r = MediaPlacementSolver.fitOnLine(
+            ctx.anchor, naturalWidth = 150f, naturalHeight = 60f,
+            contentWidth = 300f, gap = 5f, minWidth = 1f, minHeight = 1f
+        ) as MediaPlacementSolver.Result.Placed
+        // scale = min(215/150, 20/60) = 1/3
+        assertEquals(50f, r.width, 0.01f)
+        assertEquals(20f, r.height, 0.01f)
+        assertEquals(85f, r.x, 0.01f)
+        assertEquals(0f, r.y, 0.01f)
+    }
+
+    /** 短行文字宽到 80；region 可写右缘 300；可选在 y=40 放一行下方文字。 */
+    private fun shortLinePage(withTextBelow: Boolean): PageLayoutResult {
+        val b = BlockId("b")
+        val sid = StreamId("s")
+        val glyphs = listOf(0, 1, 2, 3).map { i ->
+            GlyphBox(b, i, i + 1, i * 20f, 20f, -10f, 3f)
+        }
+        val l = LineBox(0, sid, 0, 0f, 80f, 0f, 20f, 15f, glyphs, b, 0, 4, isGhost = false)
+        val region = TextRegion(0f, 300f, 0f, Float.MAX_VALUE)
+        val streams = ArrayList<StreamLayoutResult>()
+        streams.add(StreamLayoutResult(sid, region, listOf(l)))
+        if (withTextBelow) {
+            val b2 = BlockId("b2")
+            val sid2 = StreamId("s2")
+            val g2 = GlyphBox(b2, 0, 1, 0f, 10f, -10f, 3f)
+            val l2 = LineBox(0, sid2, 0, 0f, 80f, 40f, 20f, 35f, listOf(g2), b2, 0, 1, isGhost = false)
+            streams.add(StreamLayoutResult(sid2, TextRegion(0f, 80f, 40f, 60f), listOf(l2)))
+        }
+        return PageLayoutResult(
+            0, StreamLayoutConfig(300f, 10f), listOf(region), streams,
+            emptyList(), emptyList(), TextMetrics(0f, -10f, 3f)
+        )
+    }
+
     private fun line(
         sid: StreamId, row: Int, x0: Float, x1: Float, y: Float, h: Float,
         glyphs: List<GlyphBox>, blockId: BlockId, start: Int, end: Int
