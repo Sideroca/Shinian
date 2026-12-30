@@ -26,7 +26,8 @@ class MediaCaretDeletionRuleTest {
         regions: List<TextRegion>
     ): PageLayoutResult = PageLayoutResult(
         0, StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f),
-        regions, streams, emptyList(), emptyList(), TextMetrics(0f, -10f, 3f)
+        regions, streams, media.map { PageMedia(it.first, it.second) },
+        emptyList(), TextMetrics(0f, -10f, 3f)
     )
 
     @Test
