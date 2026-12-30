@@ -221,6 +221,12 @@ internal class UiPageSpecContainerAdapter(
         content.visibility = if (!node.collapsible || node.defaultOpen) View.VISIBLE else View.GONE
         content.tag = RevealTag("section", header)
         box.addView(content)
+        if (node.controlId.isNotBlank()) {
+            controlTag?.invoke(box, node.controlId)
+            if (currentPageId().isNotBlank()) {
+                controlDiscovered?.invoke(node.controlId, node.title.ifBlank { node.controlId })
+            }
+        }
         return box
     }
 

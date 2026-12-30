@@ -179,7 +179,7 @@ object UiEditHost {
             act,
             "按住悬浮球可拖动；切换页面也会跟随。返回键不会关闭悬浮球，删除请在卡片里操作。"
         ))
-        popup = com.sideroca.shinian.editor.ui.EditorUiKit.showCard(act, ball, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(act, ball, "card.custom_mode.ball", box)
     }
 
     /** 通过球卡片明确删除悬浮球：关闭自定义模式并清掉所有页面上的球/会话。 */

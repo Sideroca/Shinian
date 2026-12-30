@@ -1513,7 +1513,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             AmbientAudioController.isWanted()
         box.addView(navRow("♪", "氛围音乐", ambState, ambientOn, spinIcon = ambientPlaying) { showAmbientAudioMenu(anchor) })
 
-        popup = EditorUiKit.showCard(this, anchor, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, anchor, "card.note.appearance", box)
     }
 
     private fun setCoverVideo(uri: Uri) {
@@ -1692,7 +1692,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 android.widget.Toast.makeText(this, "已恢复跟随", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
-        popup = EditorUiKit.showCard(this, anchor, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, anchor, "card.note.cover_video", box)
     }
 
     private fun setDynamicWallpaperFromUri(uri: Uri, kind: String) {
@@ -1945,6 +1945,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 .apply { marginStart = dp(8f) }
         )
         box.addView(fillRow, fieldLp())
+        box.addView(EditorUiKit.sliderRow(
+            this, "折叠底色浓度", 30, 100, try { Settings.foldChipAlphaPct() } catch (_: Throwable) { 100 }, { "$it%" }
+        ) { v ->
+            Settings.setFoldChipAlphaPct(v)
+            editor.refreshTextDefaults()
+        })
 
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1968,7 +1974,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 .apply { marginStart = dp(8f) }
         )
         box.addView(actionRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        popup = EditorUiKit.showCard(this, panelView ?: editor, box, focusable = true)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.fold_style", box, focusable = true)
     }
 
     private fun showOldFormCard(title: String, fields: LinearLayout, confirmLabel: String, onConfirm: () -> Boolean) {
@@ -1986,7 +1992,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             if (onConfirm()) popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
         box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        popup = EditorUiKit.showCard(this, panelView ?: editor, box, focusable = true)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.note.form", box, focusable = true)
     }
 
     private fun fieldLp(): LinearLayout.LayoutParams =
@@ -2041,7 +2047,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             "link" -> showLinkDialog()
             "divider" -> insertDivider()
             "indent" -> {
-                val ok = editor.currentSession()?.indentParagraphs() == true
+                val half = try { Settings.indentHalfWidth() } catch (_: Throwable) { false }
+                val count = try { Settings.indentCount() } catch (_: Throwable) { 2 }.coerceIn(1, 6)
+                val indentText = (if (half) " " else "\u3000").repeat(count)
+                val ok = editor.currentSession()?.indentParagraphs(indentText) == true
                 if (ok) editor.notifyDocumentMutated()
                 else android.widget.Toast.makeText(this, "没有需要缩进的段落", android.widget.Toast.LENGTH_SHORT).show()
             }
@@ -2191,21 +2200,107 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 popup?.dismiss()
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         }
-        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.cleanup", box)
     }
 
     private fun insertDivider() {
         val cw = editor.contentWidthForMedia()
         val b = editor.baseFontPx
+        val style = try { Settings.dividerStyle() } catch (_: Throwable) { 0 }
+        val stepPct = try { Settings.dividerStepPct() } catch (_: Throwable) { 78 }.coerceIn(20, 100)
         val ok = editor.insertInlineObjectAtCaret(
             kind = "divider",
-            payload = emptyMap(),
-            width = cw * 0.78f,
+            payload = mapOf("style" to style.toString(), "stepPct" to stepPct.toString()),
+            width = cw * (stepPct / 100f),
             ascent = -b * 0.55f,
             descent = b * 0.55f,
             placeholder = '\uE003'
         )
         if (ok) android.widget.Toast.makeText(this, "已插入分割线", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** 分割线参数卡：线型 + 每次插入宽度比例；长按分割线不再重复插入。 */
+    private fun showDividerCard() {
+        var styleIndex = try { Settings.dividerStyle() } catch (_: Throwable) { 0 }.coerceIn(0, 4)
+        var stepPct = try { Settings.dividerStepPct() } catch (_: Throwable) { 78 }.coerceIn(20, 100)
+        val styleNames = listOf("细线 ─", "粗线 ━", "双线 ═", "虚线 ┈", "点线 ┄")
+        fun currentText(): String = "当前线型：${styleNames[styleIndex.coerceIn(0, 4)]}"
+        var popup: android.widget.PopupWindow? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        for (i in styleNames.indices) {
+            actions.register("card.divider.style_$i") {
+                styleIndex = i
+                Settings.setDividerStyle(i)
+                popup?.contentView?.let { root ->
+                    com.sideroca.shinian.ui.UiPageSpecViewQuery.setText(root, "card.divider.current", currentText())
+                }
+                true
+            }
+        }
+        actions.register(
+            "card.divider.step",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = stepPct) }
+        ) { args ->
+            stepPct = (args?.optInt("value", stepPct) ?: stepPct).coerceIn(20, 100)
+            Settings.setDividerStepPct(stepPct)
+            true
+        }
+        actions.register("card.divider.reset") {
+            styleIndex = 0
+            stepPct = 78
+            Settings.setDividerStyle(0)
+            Settings.setDividerStepPct(78)
+            popup?.contentView?.let { root ->
+                com.sideroca.shinian.ui.UiPageSpecViewQuery.setText(root, "card.divider.current", currentText())
+                com.sideroca.shinian.ui.UiPageSpecViewQuery.setSliderProgress(root, "card.divider.step", 20, 100, 78)
+            }
+            true
+        }
+        actions.register("card.divider.close") { popup?.dismiss(); true }
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.divider(styleIndex, stepPct)
+        popup = com.sideroca.shinian.ui.UiCardHost.show(
+            this, panelView ?: editor, com.sideroca.shinian.core.ui.UiCardSpecs.DIVIDER, defaultSpec, actions
+        )
+    }
+
+    /** 缩进参数卡：每段缩进字数 + 全角/半角。 */
+    private fun showIndentCard() {
+        var count = try { Settings.indentCount() } catch (_: Throwable) { 2 }.coerceIn(1, 6)
+        var half = try { Settings.indentHalfWidth() } catch (_: Throwable) { false }
+        var popup: android.widget.PopupWindow? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        actions.register(
+            "card.indent.count",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = count) }
+        ) { args ->
+            count = (args?.optInt("value", count) ?: count).coerceIn(1, 6)
+            Settings.setIndentCount(count)
+            true
+        }
+        actions.register(
+            "card.indent.half_width",
+            state = { com.sideroca.shinian.core.ui.UiActionState(checked = half) }
+        ) { args ->
+            half = args?.optBoolean("checked", !half) ?: !half
+            Settings.setIndentHalfWidth(half)
+            true
+        }
+        actions.register("card.indent.reset") {
+            count = 2
+            half = false
+            Settings.setIndentCount(2)
+            Settings.setIndentHalfWidth(false)
+            popup?.contentView?.let { root ->
+                com.sideroca.shinian.ui.UiPageSpecViewQuery.setSliderProgress(root, "card.indent.count", 1, 6, 2)
+                com.sideroca.shinian.ui.UiPageSpecViewQuery.setSwitchChecked(root, "card.indent.half_width", false)
+            }
+            true
+        }
+        actions.register("card.indent.close") { popup?.dismiss(); true }
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.indent(count, half)
+        popup = com.sideroca.shinian.ui.UiCardHost.show(
+            this, panelView ?: editor, com.sideroca.shinian.core.ui.UiCardSpecs.INDENT, defaultSpec, actions
+        )
     }
 
     private fun showFormulaDialog() {
@@ -2328,6 +2423,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private fun handleCustomLongTool(id: String) {
         when (id) {
+            "divider" -> {
+                showDividerCard()
+                return
+            }
+            "indent" -> {
+                showIndentCard()
+                return
+            }
             "audio" -> {
                 // 长按音频按钮只打开音频卡片（录音按钮、计时、停止都在卡片里）；不直接开始录音。
                 showAudioCard()
@@ -2452,7 +2555,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
         }
         box.addView(EditorUiKit.hint(this, "氛围音乐独立于笔记正文：不显示内容块，进入笔记时在后台循环播放；离开页面自动暂停。"))
-        popup = EditorUiKit.showCard(this, anchor, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, anchor, "card.note.ambient", box)
     }
 
     private fun beginRecording() {
@@ -2544,7 +2647,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             refresh()
             popup?.dismiss()
         }
-        popup = EditorUiKit.showCard(this, panelView ?: editor, box, onDismiss = {
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.note.audio", box, onDismiss = {
             audioCardRefresh = null
             tickRunnable?.let { tickHandler.removeCallbacks(it) }
             tickRunnable = null
@@ -2739,7 +2842,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         box.addView(row)
-        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.region_hint", box)
     }
 
     /** 选区字体卡片：先选文字，再从操作按钮里切换这一段/这几个字的字体。 */
@@ -2778,7 +2881,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 topMargin = EditorUiKit.dp(this@FinalEditActivity, 5f)
             })
         }
-        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.note.font", box)
     }
 
     /** 长按选字后召唤的“字符间距”卡片：滑条实时预览，应用时只记一步撤销。 */
@@ -2870,7 +2973,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             popup?.dismiss()
         })
         box.addView(row2)
-        popup = EditorUiKit.showCard(this, panelView ?: editor, box, onDismiss = {
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.char_spacing", box, onDismiss = {
             if (!committed) {
                 s.cancelGlyphAdjustPreview()
                 editor.previewGlyphSpacingChanged()
@@ -3002,7 +3105,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
         box.addView(row)
-        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.glyph_defaults", box)
     }
 
     private fun showMediaCard(blockId: BlockId) {
@@ -3426,7 +3529,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
         box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        popup = EditorUiKit.showCard(this, editor, box, onDismiss = {
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, editor, "card.media.resize", box, onDismiss = {
             EditorUiKit.setPopupAlpha(popup, 1f)
             cancelPreview()
         })

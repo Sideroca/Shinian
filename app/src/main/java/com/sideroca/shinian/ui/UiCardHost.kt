@@ -33,7 +33,9 @@ object UiCardHost {
         pageId: String,
         defaultSpec: UiPageSpec,
         actions: UiActionRegistry,
-        onDismiss: (() -> Unit)? = null
+        onDismiss: (() -> Unit)? = null,
+        focusable: Boolean = false,
+        slotProvider: ((String, String) -> View?)? = null
     ): PopupWindow? {
         val d = activity.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
@@ -53,6 +55,7 @@ object UiCardHost {
         }
         val renderer = UiPageSpecRenderer(
             activity, actions,
+            slotProvider = slotProvider,
             theme = activity.shinianUiThemeTokens(),
             controlTag = { v, id -> UiControlTags.tag(v, id) }
         )
@@ -84,9 +87,9 @@ object UiCardHost {
             root,
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
-            false
+            focusable
         ).apply {
-            isOutsideTouchable = true
+            isOutsideTouchable = focusable
             isClippingEnabled = false
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setOnDismissListener { onDismiss?.invoke() }
@@ -135,4 +138,24 @@ object UiCardHost {
         }
         return popup
     }
+
+    /**
+     * 旧原生卡片内容兜底：用 PageSpec 外壳（card.<id> + Styled/controlId + NativeSlot）包裹原 content View。
+     * 其它卡片可整卡被 UiPack.pages 覆盖、控件可写 overrides；兼容旧行为/焦点/IME。
+     */
+    fun showNativeCard(
+        activity: Activity,
+        anchor: View?,
+        pageId: String,
+        content: View,
+        focusable: Boolean = false,
+        onDismiss: (() -> Unit)? = null
+    ): PopupWindow? = show(
+        activity, anchor, pageId,
+        com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell(pageId),
+        UiActionRegistry(),
+        onDismiss = onDismiss,
+        focusable = focusable,
+        slotProvider = { _, _ -> content }
+    )
 }

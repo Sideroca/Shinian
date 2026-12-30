@@ -184,7 +184,12 @@ class SceneCanvasView @JvmOverloads constructor(
         shadowDxDp = try { com.sideroca.shinian.Settings.shadowDxDp() } catch (_: Throwable) { 0f },
         shadowDyDp = try { com.sideroca.shinian.Settings.shadowDyDp() } catch (_: Throwable) { 2f },
         shadowColor = try { com.sideroca.shinian.Settings.shadowColor() } catch (_: Throwable) { 0xFF000000.toInt() },
-        shadowAlphaPct = try { com.sideroca.shinian.Settings.shadowAlpha() } catch (_: Throwable) { 40 }
+        shadowAlphaPct = try { com.sideroca.shinian.Settings.shadowAlpha() } catch (_: Throwable) { 40 },
+        quoteBarWidthDp = try { com.sideroca.shinian.Settings.quoteBarWidthDp() } catch (_: Throwable) { 3f },
+        quoteGapDp = try { com.sideroca.shinian.Settings.quoteGapDp() } catch (_: Throwable) { 8f },
+        quoteBarColor = try { com.sideroca.shinian.Settings.quoteBarColor() } catch (_: Throwable) { 0 },
+        quoteTextAlphaPct = try { com.sideroca.shinian.Settings.quoteTextAlphaPct() } catch (_: Throwable) { 100 },
+        foldChipAlphaPct = try { com.sideroca.shinian.Settings.foldChipAlphaPct() } catch (_: Throwable) { 100 }
     )
 
     override fun onDraw(canvas: Canvas) {

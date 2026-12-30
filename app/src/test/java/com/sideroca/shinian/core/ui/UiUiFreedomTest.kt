@@ -69,6 +69,7 @@ class UiUiFreedomTest {
                 is UiNode.ControlRef -> n.controlId
                 is UiNode.Text -> n.controlId
                 is UiNode.Styled -> n.controlId
+                is UiNode.Section -> n.controlId
                 else -> null
             }?.takeIf { it.isNotBlank() }
         }.toSet()
@@ -79,12 +80,13 @@ class UiUiFreedomTest {
         val nodes = allNodes(spec.root)
         // 默认不再用 NativeSlot look.settings_bg；旧 UiPack 里仍写 NativeSlot 时由宿主 slotProvider 兜底渲染
         assertTrue(nodes.none { it is UiNode.NativeSlot && it.slotId == "look.settings_bg" })
-        // 其余可安全拆的入口也改为 ActionRef；只保留 look.lookbar 原生槽
+        // 其余可安全拆的入口也改为 ActionRef；look.lookbar 变成 Styled 外壳 + 内部 view 槽
         val remainingSlots = nodes.filterIsInstance<UiNode.NativeSlot>().map { it.slotId }
-        assertEquals(listOf("look.lookbar"), remainingSlots)
+        assertEquals(listOf("look.lookbar.view"), remainingSlots)
 
         val ids = controlIdsOf(spec)
         for (id in listOf(
+            "look.lookbar", "look.section.bg", "look.section.theme", "look.section.data", "look.section.custom",
             "look.settings_bg.title", "look.settings_bg.follow", "look.settings_bg.custom",
             "look.settings_bg.choose", "look.settings_bg.status", "look.settings_bg.clear",
             "look.settings_bg.panel_title", "look.settings_bg.panel_choose", "look.settings_bg.panel_clear",
@@ -228,18 +230,18 @@ class UiUiFreedomTest {
         assertTrue(nodes.none { it is UiNode.NativeSlot && it.slotId == "look.wall_pan" })
         assertTrue(nodes.none { it is UiNode.NativeSlot && it.slotId == "look.home_ambient" })
         assertTrue(nodes.none { it is UiNode.NativeSlot && it.slotId == "look.audio_link" })
-        // 只看原生槽：look.lookbar 保留
-        assertEquals(listOf("look.lookbar"), nodes.filterIsInstance<UiNode.NativeSlot>().map { it.slotId })
+        // 旧 look.lookbar 槽迁移为 Styled 外壳 + 内部 look.lookbar.view 槽
+        assertEquals(listOf("look.lookbar.view"), nodes.filterIsInstance<UiNode.NativeSlot>().map { it.slotId })
         // 新 settings_bg 节点与子控件稳定 id 出现（包括 Tabs 内那一个旧槽）
         val ids = controlIdsOf(migrated)
         assertTrue(ids.containsAll(listOf(
-            "look.settings_bg.follow", "look.settings_bg.custom", "look.settings_bg.choose",
+            "look.lookbar", "look.settings_bg.follow", "look.settings_bg.custom", "look.settings_bg.choose",
             "look.settings_bg.surface", "look.wall_pan", "look.home_ambient", "look.audio_link"
         )))
         assertEquals(2, nodes.count { it is UiNode.Styled && it.controlId == "look.settings_bg.surface" })
         // 用户自己加的节点原样保留，位置/顺序保持
         val sec = ((migrated.root as UiNode.Column).children[0]) as UiNode.Section
-        assertEquals("look.lookbar", (sec.children[0] as UiNode.NativeSlot).slotId)
+        assertEquals("look.lookbar", (sec.children[0] as UiNode.Styled).controlId)
         assertEquals("look.settings_bg.surface", (sec.children[1] as UiNode.Styled).controlId)
         assertEquals("look.entry.custom", (sec.children[2] as UiNode.ActionRef).controlId)
         assertEquals("look.wall_pan", (sec.children[3] as UiNode.ActionRef).controlId)
@@ -422,11 +424,13 @@ class UiUiFreedomTest {
         val strikeIds = controlIdsOf(strike)
         assertTrue(strikeIds.containsAll(listOf(
             "card.strike.title", "card.strike.hint", "card.strike.width", "card.strike.pos",
-            "card.strike.color", "card.strike.follow", "card.strike.reset", "card.strike.close"
+            "card.strike.color", "card.strike.follow", "card.strike.default_switch",
+            "card.strike.reset", "card.strike.close"
         )))
         assertEquals(
             setOf("card.strike.width", "card.strike.pos", "card.strike.color",
-                "card.strike.follow", "card.strike.reset", "card.strike.close"),
+                "card.strike.follow", "card.strike.default_switch",
+                "card.strike.reset", "card.strike.close"),
             UiCardSpecs.actionIds(strike).toSet()
         )
         val strikeSliders = allNodes(strike.root).filterIsInstance<UiNode.Slider>()
@@ -447,11 +451,13 @@ class UiUiFreedomTest {
         val shadowIds = controlIdsOf(shadow)
         assertTrue(shadowIds.containsAll(listOf(
             "card.shadow.title", "card.shadow.hint", "card.shadow.radius", "card.shadow.dx",
-            "card.shadow.dy", "card.shadow.alpha", "card.shadow.color", "card.shadow.reset", "card.shadow.close"
+            "card.shadow.dy", "card.shadow.alpha", "card.shadow.color", "card.shadow.default_switch",
+            "card.shadow.reset", "card.shadow.close"
         )))
         assertEquals(
             setOf("card.shadow.radius", "card.shadow.dx", "card.shadow.dy", "card.shadow.alpha",
-                "card.shadow.color", "card.shadow.reset", "card.shadow.close"),
+                "card.shadow.color", "card.shadow.default_switch",
+                "card.shadow.reset", "card.shadow.close"),
             UiCardSpecs.actionIds(shadow).toSet()
         )
         val shadowSliders = allNodes(shadow.root).filterIsInstance<UiNode.Slider>()
@@ -493,6 +499,68 @@ class UiUiFreedomTest {
         )
         assertEquals(13f, registry.visual("card.strike.color")?.shapeStyle?.cornerRadiusDp)
         assertEquals(160f, registry.hit("card.strike.color")?.width)
+    }
+
+    @Test
+    fun newStyleCardsAndShellCardsExposeStableControlsAndRoundTrip() {
+        val specs = listOf(
+            UiCardSpecs.underline(0xFF112233.toInt(), 20, 6, false),
+            UiCardSpecs.sizeDown(90, 90),
+            UiCardSpecs.sizeUp(112, 112),
+            UiCardSpecs.quote(16, 16, 30, 8, 0, 100),
+            UiCardSpecs.divider(2, 60),
+            UiCardSpecs.indent(3, true),
+            UiCardSpecs.paramInput("card.param.color", "字色", "0xFF112233", "ARGB"),
+            UiCardSpecs.nativeShell(UiCardSpecs.FOLD_STYLE)
+        )
+        for (spec in specs) {
+            assertEquals(0, UiPageValidator.validate(spec).count { it.severity == "error" })
+            val round = UiPageSpec.fromJson(JSONObject(spec.toJson().toString()))
+            assertEquals(spec.toJson().toString(), round.toJson().toString())
+            assertTrue(controlIdsOf(spec).isNotEmpty())
+        }
+        assertTrue(controlIdsOf(specs[0]).containsAll(listOf(
+            "card.underline.color", "card.underline.offset", "card.underline.width",
+            "card.underline.default_switch", "card.underline.follow_color",
+            "card.underline.save_default", "card.underline.cancel", "card.underline.apply", "card.underline.off"
+        )))
+        assertTrue(UiCardSpecs.actionIds(specs[0]).contains("card.underline.save_default"))
+        assertTrue(controlIdsOf(specs[3]).containsAll(listOf(
+            "card.quote.current", "card.quote.default", "card.quote.bar_width", "card.quote.bar_gap",
+            "card.quote.text_alpha", "card.quote.bar_color", "card.quote.bar_follow",
+            "card.quote.bar_reset", "card.quote.apply", "card.quote.cancel", "card.quote.close"
+        )))
+        assertTrue(controlIdsOf(specs[4]).containsAll(listOf(
+            "card.divider.current", "card.divider.style_0", "card.divider.style_4",
+            "card.divider.step", "card.divider.reset", "card.divider.close"
+        )))
+        val dividerSliders = allNodes(specs[4].root).filterIsInstance<UiNode.Slider>()
+        assertEquals(60, dividerSliders.first { it.controlId == "card.divider.step" }.value)
+        val divText = allNodes(specs[4].root).filterIsInstance<UiNode.Text>().first { it.controlId == "card.divider.current" }
+        assertTrue(divText.text.contains("双线"))
+        assertTrue(controlIdsOf(specs[5]).containsAll(listOf(
+            "card.indent.count", "card.indent.half_width", "card.indent.reset", "card.indent.close"
+        )))
+        assertTrue(controlIdsOf(specs[7]).contains("card.fold_style.content"))
+        // 外壳卡片默认规格也能从 defaultSpec 查到（供 UiControlRuntime.descriptors 使用）
+        for (id in UiCardSpecs.SHELL_PAGE_IDS) {
+            val d = UiCardSpecs.defaultSpec(id)
+            assertTrue("缺少外壳卡默认规格：$id", d != null)
+            assertTrue(controlIdsOf(d!!).contains("$id.content"))
+        }
+        assertTrue(UiCardSpecs.defaultSpec("card.param.some")!!.pageId == "card.param.some")
+        // Section controlId 往返
+        val section = UiPageSpec(
+            "look", root = UiNode.Column(children = listOf(
+                UiNode.Section(id = "s", title = "分区", controlId = "look.section.test", children = listOf(
+                    UiNode.Text(id = "t", text = "x", controlId = "look.t")
+                ))
+            ))
+        )
+        val secCopy = UiPageSpec.fromJson(JSONObject(section.toJson().toString()))
+        val sec = (secCopy.root as UiNode.Column).children[0] as UiNode.Section
+        assertEquals("look.section.test", sec.controlId)
+        assertEquals("look.section.test", (UiPageSpecCatalog.descriptors("look", section).first { it.controlId == "look.section.test" }).controlId)
     }
 
     @Test

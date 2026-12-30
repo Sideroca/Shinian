@@ -321,6 +321,17 @@ object EditorUiKit {
                 setOnClickListener { selectPage(i) }
                 Touch.press(this, 0.96f)
             }
+            try {
+                com.sideroca.shinian.ui.UiControlTags.tag(tv, "card.media.tab.$i")
+                com.sideroca.shinian.ui.UiControlRuntime.discoverControl(
+                    activity, "card.media",
+                    com.sideroca.shinian.core.ui.UiControlDescriptor(
+                        controlId = "card.media.tab.$i",
+                        displayName = "媒体卡页签 ${tabLabels[i]}",
+                        page = "card.media"
+                    )
+                )
+            } catch (_: Throwable) {}
             tabRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (i > 0) marginStart = dp(6f)
             })
@@ -336,6 +347,17 @@ object EditorUiKit {
         }
         val pageHost = FrameLayout(activity)
         for (i in pages.indices) {
+            try {
+                com.sideroca.shinian.ui.UiControlTags.tag(pages[i], "card.media.page.$i")
+                com.sideroca.shinian.ui.UiControlRuntime.discoverControl(
+                    activity, "card.media",
+                    com.sideroca.shinian.core.ui.UiControlDescriptor(
+                        controlId = "card.media.page.$i",
+                        displayName = "媒体卡第 ${i + 1} 页",
+                        page = "card.media"
+                    )
+                )
+            } catch (_: Throwable) {}
             pageHost.addView(pages[i], FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
             ))

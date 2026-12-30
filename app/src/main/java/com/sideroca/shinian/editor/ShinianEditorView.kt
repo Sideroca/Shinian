@@ -451,7 +451,12 @@ class ShinianEditorView @JvmOverloads constructor(
         shadowDxDp = try { Settings.shadowDxDp() } catch (_: Throwable) { 0f },
         shadowDyDp = try { Settings.shadowDyDp() } catch (_: Throwable) { 2f },
         shadowColor = try { Settings.shadowColor() } catch (_: Throwable) { 0xFF000000.toInt() },
-        shadowAlphaPct = try { Settings.shadowAlpha() } catch (_: Throwable) { 40 }
+        shadowAlphaPct = try { Settings.shadowAlpha() } catch (_: Throwable) { 40 },
+        quoteBarWidthDp = try { Settings.quoteBarWidthDp() } catch (_: Throwable) { 3f },
+        quoteGapDp = try { Settings.quoteGapDp() } catch (_: Throwable) { 8f },
+        quoteBarColor = try { Settings.quoteBarColor() } catch (_: Throwable) { 0 },
+        quoteTextAlphaPct = try { Settings.quoteTextAlphaPct() } catch (_: Throwable) { 100 },
+        foldChipAlphaPct = try { Settings.foldChipAlphaPct() } catch (_: Throwable) { 100 }
     )
 
     override fun onDraw(canvas: Canvas) {

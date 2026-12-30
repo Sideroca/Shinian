@@ -2761,7 +2761,7 @@ class MainActivity : AppCompatActivity() {
                 refreshHomeAfterCardEdit()
             }
         }
-        popup = com.sideroca.shinian.editor.ui.EditorUiKit.showCard(this, anchor, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, anchor, "card.home.cover", box)
     }
 
     private fun showHomeCardMenu(note: Note, anchor: View) {
@@ -2933,7 +2933,7 @@ class MainActivity : AppCompatActivity() {
                 launchHomeVideoCrop(note.id, "gifbg")
             })
         }
-        popup = com.sideroca.shinian.editor.ui.EditorUiKit.showCard(this, anchor, box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, anchor, "card.home.card_menu", box)
     }
 
     private fun attachNoteTouch(block: View, note: Note) {

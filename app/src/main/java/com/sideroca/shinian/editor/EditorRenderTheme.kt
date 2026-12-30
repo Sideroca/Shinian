@@ -32,5 +32,13 @@ data class EditorRenderTheme(
     val shadowDxDp: Float = 0f,
     val shadowDyDp: Float = 2f,
     val shadowColor: Int = 0xFF000000.toInt(),
-    val shadowAlphaPct: Int = 40
+    val shadowAlphaPct: Int = 40,
+    /** 引用竖条样式（Settings.quote*；默认值与旧渲染一致 3dp/8dp/强调色/100%）。 */
+    val quoteBarWidthDp: Float = 3f,
+    val quoteGapDp: Float = 8f,
+    /** 0 = 跟随主题强调色；否则为 RGB/ARGB 色。 */
+    val quoteBarColor: Int = 0,
+    val quoteTextAlphaPct: Int = 100,
+    /** 折叠胶囊底色浓度（Settings.foldChipAlphaPct；100 = 旧外观）。 */
+    val foldChipAlphaPct: Int = 100
 )

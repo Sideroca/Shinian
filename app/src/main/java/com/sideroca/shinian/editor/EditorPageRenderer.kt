@@ -294,6 +294,45 @@ class EditorPageRenderer {
         }
     }
 
+    private fun drawDividerObject(canvas: Canvas, r: RectF, obj: InlineObject, theme: EditorRenderTheme) {
+        val d = theme.density
+        val style = obj.payload["style"]?.toIntOrNull() ?: 0
+        val color = withAlpha(theme.accentColor, 110)
+        quoteBarPaint.color = color
+        val cy = r.centerY()
+        fun bar(halfHeight: Float) {
+            canvas.drawRoundRect(
+                RectF(r.left, cy - halfHeight, r.right, cy + halfHeight),
+                halfHeight.coerceAtMost(d), halfHeight.coerceAtMost(d), quoteBarPaint
+            )
+        }
+        when (style) {
+            1 -> bar(2.5f * d) // 粗线
+            2 -> { // 双线
+                canvas.drawRect(r.left, cy - 3.5f * d, r.right, cy - 2.0f * d, quoteBarPaint)
+                canvas.drawRect(r.left, cy + 2.0f * d, r.right, cy + 3.5f * d, quoteBarPaint)
+            }
+            3 -> { // 虚线
+                var x = r.left
+                val on = 8f * d
+                val off = 6f * d
+                while (x < r.right) {
+                    canvas.drawRect(x, cy - 0.8f * d, minOf(x + on, r.right), cy + 0.8f * d, quoteBarPaint)
+                    x += on + off
+                }
+            }
+            4 -> { // 点线
+                var x = r.left + 1.5f * d
+                val step = 6f * d
+                while (x <= r.right) {
+                    canvas.drawCircle(x, cy, 1.3f * d, quoteBarPaint)
+                    x += step
+                }
+            }
+            else -> bar(1f * d) // 细线
+        }
+    }
+
     private fun drawQuoteBars(canvas: Canvas, article: Article, stream: StreamLayoutResult, theme: EditorRenderTheme) {
         val d = theme.density
         for (line in stream.lines) {
@@ -301,9 +340,9 @@ class EditorPageRenderer {
             val block = article.blocks[line.blockId] as? TextBlock ?: continue
             val st = TextStyleOps.styleAt(block, first.from)
             if (st.quoteIndent <= 0f) continue
-            quoteBarPaint.color = withAlpha(theme.accentColor, 150)
-            val left = max(0f, line.x0 - 8f * d)
-            val w = 3f * d
+            quoteBarPaint.color = if (theme.quoteBarColor == 0) withAlpha(theme.accentColor, 150) else theme.quoteBarColor
+            val left = max(0f, line.x0 - theme.quoteGapDp * d)
+            val w = theme.quoteBarWidthDp * d
             val r = w / 2f
             canvas.drawRoundRect(
                 RectF(left, line.y + 2f * d, left + w, line.bottom - 2f * d),
@@ -335,11 +374,7 @@ class EditorPageRenderer {
                     canvas.drawRoundRect(r, 6f * d, 6f * d, objectPaint)
                 }
                 if (obj != null && obj.kind == "divider") {
-                    quoteBarPaint.color = withAlpha(theme.accentColor, 110)
-                    canvas.drawRoundRect(
-                        RectF(r.left, r.centerY() - 1f * d, r.right, r.centerY() + 1f * d),
-                        d, d, quoteBarPaint
-                    )
+                    drawDividerObject(canvas, r, obj, theme)
                     continue
                 }
                 if (obj != null && obj.kind == "math") {
@@ -357,7 +392,7 @@ class EditorPageRenderer {
                     val shape = obj.payload["shape"] ?: "pill"
                     val shapeParams = obj.payload["shapeParams"].orEmpty()
                     val path = foldShapePath(r, shape, shapeParams, d)
-                    objectPaint.color = withAlpha(theme.accentColor, 34)
+                    objectPaint.color = withAlpha(theme.accentColor, (34 * theme.foldChipAlphaPct / 100).coerceIn(0, 255))
                     canvas.drawPath(path, objectPaint)
                     val fill = inlineObjectFillProvider?.invoke(obj)
                     if (fill != null) {
@@ -410,6 +445,10 @@ class EditorPageRenderer {
             val st = TextStyleOps.styleAt(block, g.from)
             val glyphBase = line.baseline + g.baselineShiftY
             applyTextStyle(st, theme)
+            if (st.quoteIndent > 0f && theme.quoteTextAlphaPct < 100) {
+                val a = (Color.alpha(textPaint.color) * theme.quoteTextAlphaPct / 100).coerceIn(0, 255)
+                textPaint.color = withAlpha(textPaint.color, a)
+            }
             val pitch = g.pitchDeg
             val rotation = g.rotationDeg
             if (kotlin.math.abs(pitch) >= 0.01f || kotlin.math.abs(rotation) >= 0.01f) {
