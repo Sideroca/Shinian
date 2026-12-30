@@ -62,27 +62,34 @@ object ArticleLayout {
         val docIndex = streamsForPage.withIndex().associate { it.value.id to it.index }
 
         val regionByStream = HashMap<StreamId, TextRegion>()
-        // 弹性恢复：流首次排版所在的区域矩形（home）；媒体不再遮挡该矩形时优先回到这里，
-        // 只有 home 被媒体覆盖时才按锚点落到当前可用区域（临时挤压/换栏）。
-        val gapPad = config.textMediaGapPx.coerceAtLeast(0f)
-        val vPad = config.mediaVerticalPad.coerceAtLeast(0f)
-        fun homeBlocked(h: com.sideroca.shinian.core.model.StreamHome): Boolean {
-            val hx1 = h.x1.coerceAtMost(config.contentWidth)
-            val hx0 = h.x0.coerceIn(0f, config.contentWidth)
-            if (hx1 <= hx0 + 0.5f) return true
-            return mediaRects.any { m ->
-                (m.x1 + gapPad) > hx0 + 0.01f && (m.x0 - gapPad) < hx1 - 0.01f &&
-                    (m.y1 + vPad) > h.y0 + 0.01f && (m.y0 - vPad) < h.y1 - 0.01f
-            }
-        }
+        // 弹性恢复：“home”只再作为「列偏好 + 起始 y」：取当前计算区域中覆盖 home.y0 的区域，
+        // 与 home 列 [x0,x1] 求交；y 的下界用当前区域（可能是无限 y）而不是旧 home.y1。
+        // 旧数据里有限的 homeY1 不再截断文字（那会把流钉在媒体旁窄框里 → pending 不画）。
         val assignableRegions = regions.filter { !it.caretOnly }.ifEmpty { regions }
+        fun homeRegionOf(h: com.sideroca.shinian.core.model.StreamHome?): TextRegion? {
+            if (h == null) return null
+            val cw = config.contentWidth
+            val hx0 = h.x0.coerceIn(0f, cw)
+            val hx1 = h.x1.coerceIn(0f, cw)
+            if (hx1 <= hx0 + 0.5f) return null
+            val wantY = h.y0.coerceAtLeast(0f)
+            var best: TextRegion? = null
+            var bestOverlap = 0f
+            for (r in assignableRegions) {
+                if (r.y0 > wantY + 0.5f) continue
+                if (r.y1 <= wantY + 0.5f) continue
+                val ix0 = maxOf(hx0, r.x0)
+                val ix1 = minOf(hx1, r.x1)
+                val overlap = ix1 - ix0
+                if (overlap > bestOverlap + 0.01f) {
+                    bestOverlap = overlap
+                    best = TextRegion(ix0, ix1, maxOf(wantY, r.y0), r.y1)
+                }
+            }
+            return if (bestOverlap > 0.5f) best else null
+        }
         for (stream in streamsForPage) {
-            val h = stream.home
-            val homeRegion = if (h != null && !homeBlocked(h)) {
-                val x0 = h.x0.coerceIn(0f, config.contentWidth)
-                val x1 = h.x1.coerceIn(0f, config.contentWidth)
-                if (x1 > x0 + 0.5f) TextRegion(x0, x1, h.y0.coerceAtLeast(0f), h.y1) else null
-            } else null
+            val homeRegion = homeRegionOf(stream.home)
             val region = homeRegion ?: TextRegions.pickRegion(assignableRegions, stream.anchor)
             if (region == null) {
                 issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
@@ -260,9 +267,80 @@ object ArticleLayout {
         val orderedReal = streamsForPage.mapNotNull { results[it.id] }.map { s ->
             s.copy(lines = s.lines.map { it.copy(pageIndex = pageIndex) })
         }
+
+        // 安全兜底：任何文字都不允许“pending 了但没人画”。
+        // 如果前面的区域分配/回退链仍留下未覆盖的文字片段，把它们排到全页内容下方的整行无限区。
+        // （测试里同时断言“所有文字块被行覆盖”，防止这个兜底掩盖真正的回退 bug。）
+        val realWithOverflow = ArrayList<StreamLayoutResult>()
+        realWithOverflow.addAll(orderedReal)
+        var overflowRegion: TextRegion? = null
+        run {
+            val textBlockIds = LinkedHashSet<BlockId>()
+            for (st in streamsForPage) for (bid in st.blockIds) {
+                if (article.blocks[bid] is TextBlock) textBlockIds.add(bid)
+            }
+            val orderedIds = ArrayList<BlockId>()
+            orderedIds.addAll(article.logicalOrder.filter { it in textBlockIds })
+            orderedIds.addAll(textBlockIds.filter { it !in orderedIds })
+            val missing = ArrayList<TextFragment>()
+            for (bid in orderedIds) {
+                val block = article.blocks[bid] as? TextBlock ?: continue
+                val len = block.text.length
+                if (len <= 0) continue
+                val intervals = ArrayList<Pair<Int, Int>>()
+                for (st in results.values) for (l in st.lines) {
+                    if (l.blockId != bid || l.endOffset <= l.startOffset) continue
+                    val s = l.startOffset.coerceIn(0, len)
+                    val e = l.endOffset.coerceIn(0, len)
+                    if (e > s) intervals.add(s to e)
+                }
+                intervals.sortBy { it.first }
+                var cur = 0
+                for ((s, e) in intervals) {
+                    if (s > cur) missing.add(TextFragment(bid, cur, s))
+                    if (e > cur) cur = e
+                }
+                if (cur < len) missing.add(TextFragment(bid, cur, len))
+            }
+            if (missing.isNotEmpty()) {
+                var maxBottom = 0f
+                for (s in orderedReal) for (l in s.lines) if (l.bottom > maxBottom) maxBottom = l.bottom
+                for (m in pageMedia) {
+                    val b = m.placement.y + m.placement.height
+                    if (b > maxBottom) maxBottom = b
+                }
+                val yStart = maxBottom + config.mediaVerticalPad.coerceAtLeast(0f)
+                val cw = config.contentWidth
+                val region = TextRegion(0f, cw, yStart, Float.MAX_VALUE)
+                val res = StreamLayoutEngine.layout(
+                    article = article,
+                    streamId = StreamId("__overflow_${pageIndex}_${missing.first().blockId.value}"),
+                    region = region,
+                    fragments = missing,
+                    initialMinY = yStart,
+                    cfg = config,
+                    measurer = measurer
+                )
+                if (res.lines.isNotEmpty()) {
+                    realWithOverflow.add(
+                        res.copy(
+                            lines = res.lines.map { it.copy(pageIndex = pageIndex) },
+                            pending = res.pending,
+                            pendingMinY = res.pendingMinY
+                        )
+                    )
+                    overflowRegion = region
+                }
+                if (res.pending.isNotEmpty()) {
+                    issues.add("文字兜底区仍有 ${res.pending.size} 个片段放不下")
+                }
+            }
+        }
+
         // 没有任何文字流认领的空区域：给每个空区域一个合成空流，让点击空白能落虚拟光标；
         // 用户第一次输入时 EditorSession 才会按该区域锚点真正创建 TextStream。
-        val claimed = regionByStream.values.toSet()
+        val claimed = regionByStream.values.toMutableSet()
+        overflowRegion?.let { claimed.add(it) }
         fun overlapsClaimed(r: TextRegion): Boolean = claimed.any { c ->
             c.x1 > r.x0 + 0.5f && c.x0 < r.x1 - 0.5f && c.y1 > r.y0 + 0.5f && c.y0 < r.y1 - 0.5f
         }
@@ -273,7 +351,7 @@ object ArticleLayout {
             )
             StreamLayoutResult(sid, r, emptyList())
         }
-        val ordered = orderedReal + synthetic
+        val ordered = realWithOverflow + synthetic
         return PageLayoutResult(
             pageIndex = pageIndex,
             config = config,

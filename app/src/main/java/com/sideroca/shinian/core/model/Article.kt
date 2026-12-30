@@ -138,7 +138,10 @@ data class MediaPlacement(
 /** 锚点是页内坐标中的一个取样点，用来在媒体切出的区域里认出这条文字流。 */
 data class StreamAnchor(val x: Float, val y: Float)
 
-/** 文字流的弹性原位置（首次排版时它所在的区域矩形）；媒体不再遮挡该区域时回到这里。 */
+/**
+ * 文字流的弹性原位置：现在只作「列偏好 [x0,x1] + 起始 y0」使用（无限 y）。
+ * 旧数据里的 y1 仍读入/保存以兼容，但布局不再用 y1 截断文字（避免把流钉在媒体旁窄框里）。
+ */
 data class StreamHome(val x0: Float, val x1: Float, val y0: Float, val y1: Float)
 
 /**

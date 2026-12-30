@@ -197,7 +197,8 @@ class EditorSession(
     ): PageLayoutResult {
         lastLayoutConfig = config
         val page = ArticleLayout.layout(article, pageIndex, config, measurer, fallback)
-        // 首次排版时记下每条文字流的原区域 home（只补 null，不改已有 home，保证弹性恢复的目标不变）。
+        // 首次排版时记下每条文字流的原区域 home（只补 null，不改已有 home）。
+        // 新语义：home 只存列偏好 x0/x1 + 起始 y0；y1 仅兼容旧数据保存，布局不再用它截断。
         var homeChanged = false
         val newStreams = article.streams.map { st ->
             if (st.pageIndex == pageIndex && st.home == null && !st.id.value.startsWith("__empty")) {
@@ -653,29 +654,38 @@ class EditorSession(
     }
 
     /**
-     * 空白区域/虚拟光标上的退格：
-     * - 这个区域前面还有文字 -> 把光标移到该流最后一段文字的末尾再退格（删文字）；
-     * - 前面没有文字 -> 删掉紧邻这个空白区域的视频/图片（左侧媒体或上方媒体）。
-     * 解决“视频右边任意一行的空白处停光标，退格删不掉视频”的问题。
+     * 空白区域/虚拟光标上的退格（安全版）：
+     * 1) 同列上方有真实文字行 → 光标移到最近一行末尾（只移动，不删字；绝不跳到流最后一块去删）；
+     * 2) 前面没有文字 → 保留旧规则：删掉紧邻空白区的媒体（左侧/上方）；
+     * 3) 空页面/纯空白虚拟行 → 只向上移动一格虚拟行，不删任何文字。
      */
     private fun deleteAtVirtualCaret(pos: CaretPosition, count: Int): Boolean {
-        val stream = article.streams.firstOrNull { it.id == pos.streamId }
-        if (stream != null) {
-            val lastText = stream.blockIds.asReversed()
-                .mapNotNull { article.blocks[it] as? TextBlock }
-                .firstOrNull { it.text.isNotEmpty() }
-            if (lastText != null) {
-                // 流里前面有文字：先把光标落到最后文字末尾，再走正常退格删文字
+        val page = lastPage
+        val region = page?.stream(pos.streamId)?.region
+        val vy = pos.virtualY ?: region?.y0 ?: 0f
+        if (page != null && region != null) {
+            val above = page.streams.asSequence().flatMap { it.lines.asSequence() }
+                .filter {
+                    it.glyphs.isNotEmpty() &&
+                        it.y + it.height <= vy + 0.5f &&
+                        it.x1 > region.x0 + 0.5f && it.x0 < region.x1 - 0.5f
+                }
+                .maxByOrNull { it.y + it.height }
+            if (above != null) {
+                val blockLen = (article.blocks[above.blockId] as? TextBlock)?.text?.length ?: above.endOffset
                 caret = CaretPosition(
                     pageIndex = pageIndex,
-                    streamId = stream.id,
-                    blockId = lastText.id,
-                    offsetInBlock = lastText.text.length,
+                    streamId = above.streamId,
+                    blockId = above.blockId,
+                    offsetInBlock = above.endOffset.coerceIn(0, blockLen),
                     affinity = CaretAffinity.DOWNSTREAM,
-                    rowHint = -1
+                    rowHint = above.rowIndex
                 )
-                return deleteBackward(count)
+                return true
             }
+        }
+        val stream = article.streams.firstOrNull { it.id == pos.streamId }
+        if (stream != null) {
             val firstId = stream.blockIds.firstOrNull()
             if (firstId != null) {
                 val idx = article.logicalOrder.indexOf(firstId)
@@ -689,6 +699,20 @@ class EditorSession(
         }
         val mg = findAdjacentMediaForBlankCaret(pos)
         if (mg != null) return deleteMediaBlock(mg)
+        // 空页面/纯空白虚拟行：只向上移动虚拟行，绝不删远处的文字
+        if (region != null) {
+            val minY = region.y0.coerceAtLeast(0f)
+            val lineH = (page?.baseLineHeight ?: lastLayoutConfig?.baseFontPx ?: 1f).coerceAtLeast(1f)
+            if (vy > minY + 0.5f) {
+                caret = pos.copy(
+                    blockId = null,
+                    offsetInBlock = 0,
+                    virtualY = (vy - lineH).coerceAtLeast(minY),
+                    virtualRowIndex = (pos.virtualRowIndex - 1).coerceAtLeast(0)
+                )
+                return true
+            }
+        }
         return false
     }
 
@@ -1021,28 +1045,31 @@ class EditorSession(
         val anchor = selectionAnchor ?: return false
         val focus = caret ?: return false
         if (!SelectionMath.hasSelection(article, anchor, focus)) return false
-        val ordered = SelectionMath.ordered(article, anchor, focus) ?: return false
-        val (a, b) = ordered
-        val ab = a.blockId ?: return false
-        val bb = b.blockId ?: return false
-        val startBlock = article.blocks[ab] as? TextBlock ?: return false
-        val endBlock = article.blocks[bb] as? TextBlock ?: return false
-        val startOff = a.offsetInBlock.coerceIn(0, startBlock.text.length)
-        val endOff = b.offsetInBlock.coerceIn(0, endBlock.text.length)
+        // 选区范围只认 SelectionMath 的同一套结果：同一文字流按流内顺序，不按全局 logicalOrder 扫别的流。
+        val ranges = SelectionMath.textRanges(article, anchor, focus)
+        if (ranges.isEmpty()) return false
+        val mediaIds = SelectionMath.mediaIds(article, anchor, focus)
 
-        if (ab == bb) {
+        val firstRange = ranges.first()
+        val lastRange = ranges.last()
+        val firstBlock = article.blocks[firstRange.blockId] as? TextBlock ?: return false
+
+        if (firstRange.blockId == lastRange.blockId) {
+            val startOff = firstRange.start.coerceIn(0, firstBlock.text.length)
+            val endOff = firstRange.end.coerceIn(startOff, firstBlock.text.length)
             if (endOff <= startOff) return false
-            val newText = startBlock.text.removeRange(startOff, endOff)
-            val newBlock = startBlock.copy(
+            val newText = firstBlock.text.removeRange(startOff, endOff)
+            val newBlock = firstBlock.copy(
                 text = newText,
-                spans = shiftSpansDelete(startBlock.spans, startOff, endOff),
-                objects = shiftObjectsDelete(startBlock.objects, startOff, endOff)
+                spans = shiftSpansDelete(firstBlock.spans, startOff, endOff),
+                objects = shiftObjectsDelete(firstBlock.objects, startOff, endOff)
             )
             replaceBlock(newBlock)
+            val finalStream = article.streams.firstOrNull { firstBlock.id in it.blockIds }
             caret = CaretPosition(
                 pageIndex = pageIndex,
-                streamId = a.streamId,
-                blockId = ab,
+                streamId = finalStream?.id ?: firstRangeBlockStreamId(firstBlock.id, anchor),
+                blockId = firstBlock.id,
                 offsetInBlock = startOff,
                 affinity = CaretAffinity.DOWNSTREAM,
                 rowHint = -1
@@ -1052,24 +1079,26 @@ class EditorSession(
             return true
         }
 
-        val startStream = article.streams.firstOrNull { ab in it.blockIds } ?: return false
-        val order = article.logicalOrder
-        val ai = order.indexOf(ab)
-        val bi = order.indexOf(bb)
-        if (ai < 0 || bi < 0 || ai >= bi) return false
-        val removeIds = order.subList(ai + 1, bi + 1).toSet()
-
-        val prefix = TextStyleOps.clipPrefix(startBlock, startOff)
-        val suffix = TextStyleOps.clipSuffix(endBlock, endOff)
+        val lastBlock = article.blocks[lastRange.blockId] as? TextBlock ?: return false
+        val firstStart = firstRange.start.coerceIn(0, firstBlock.text.length)
+        val lastEnd = lastRange.end.coerceIn(0, lastBlock.text.length)
+        val prefix = TextStyleOps.clipPrefix(firstBlock, firstStart)
+        val suffix = TextStyleOps.clipSuffix(lastBlock, lastEnd)
         val merged = TextStyleOps.concatWithShift(prefix, suffix)
+
+        val removeIds = LinkedHashSet<BlockId>()
+        for (r in ranges) if (r.blockId != firstBlock.id) removeIds.add(r.blockId)
+        val removed = LinkedHashSet<BlockId>(removeIds)
+        removed.addAll(mediaIds)
+
         val newBlocks = LinkedHashMap(article.blocks)
-        newBlocks[ab] = merged
-        for (id in removeIds) newBlocks.remove(id)
+        newBlocks[firstBlock.id] = merged
+        for (id in removed) newBlocks.remove(id)
         val newPlacements = LinkedHashMap(article.mediaPlacements)
-        for (id in removeIds) newPlacements.remove(id)
-        val newOrder = order.filter { it !in removeIds }
+        for (id in removed) newPlacements.remove(id)
+        val newOrder = article.logicalOrder.filter { it !in removed }
         val newStreams = article.streams.map { st ->
-            st.copy(blockIds = st.blockIds.filter { id -> id !in removeIds })
+            st.copy(blockIds = st.blockIds.filter { id -> id !in removed })
         }
         article = article.copy(
             blocks = newBlocks,
@@ -1078,13 +1107,12 @@ class EditorSession(
             mediaPlacements = newPlacements
         )
         article = normalizeAfterMediaRemoved(article)
-        val finalStream = article.streams.firstOrNull { ab in it.blockIds }
+        val finalStream = article.streams.firstOrNull { firstBlock.id in it.blockIds }
             ?: article.streams.firstOrNull { it.pageIndex == pageIndex }
-            ?: startStream
         caret = CaretPosition(
             pageIndex = pageIndex,
-            streamId = finalStream.id,
-            blockId = ab,
+            streamId = finalStream?.id ?: firstRangeBlockStreamId(firstBlock.id, anchor),
+            blockId = firstBlock.id,
             offsetInBlock = prefix.text.length,
             affinity = CaretAffinity.DOWNSTREAM,
             rowHint = -1
@@ -1093,6 +1121,9 @@ class EditorSession(
         selectedMedia = null
         return true
     }
+
+    private fun firstRangeBlockStreamId(blockId: BlockId, fallback: CaretPosition): StreamId =
+        article.streams.firstOrNull { blockId in it.blockIds }?.id ?: fallback.streamId
 
     /**
      * 在光标/选区处插入行内原子对象（公式/折叠/跳转/音频等）：
