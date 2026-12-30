@@ -117,7 +117,33 @@ class EditorFuzzTest {
                 val page = s.layout(cfg, measurer)
                 val errs = EditInvariants.check(s.article, page, s.caret, s.selectionAnchor)
                 if (errs.isNotEmpty()) {
-                    fail("seed=$seed step=$step cmd=$desc\n" + errs.joinToString("\n"))
+                    val blocksDump = s.article.blocks.entries.joinToString("; ") { (id, b) ->
+                        when (b) {
+                            is TextBlock -> "${id.value}=Text(${b.text.take(12).replace("\n", "\\n")},len=${b.text.length})"
+                            is MediaBlock -> "${id.value}=Media"
+                            else -> "${id.value}=${b::class.simpleName}"
+                        }
+                    }
+                    val streamsDump = s.article.streams.joinToString(" | ") { st ->
+                        "${st.id.value}[${st.blockIds.joinToString(",") { it.value }}]"
+                    }
+                    val mediaDump = s.article.mediaPlacements.entries.joinToString("; ") { (id, p) ->
+                        "${id.value}=(${p.x},${p.y},${p.width}x${p.height})"
+                    }
+                    val pageDump = page.streams.joinToString(" | ") { st ->
+                        val reg = st.region
+                        "${st.streamId.value}@(${reg.x0}..${reg.x1},${reg.y0}..${reg.y1}) lines=" +
+                            st.lines.joinToString(",") { l -> "${l.blockId.value}:${l.startOffset}-${l.endOffset}@y${l.y}" }
+                    }
+                    fail(
+                        "seed=$seed step=$step cmd=$desc\n" + errs.joinToString("\n") +
+                            "\ncaret=${s.caret}" +
+                            "\nblocks=$blocksDump" +
+                            "\nstreams=$streamsDump" +
+                            "\nmedia=$mediaDump" +
+                            "\npage=$pageDump" +
+                            "\nissues=${page.issues}"
+                    )
                 }
                 assertTrue(true)
             }
