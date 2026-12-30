@@ -189,6 +189,7 @@ class TextTextureService(
             textSize = style.fontSizePx * scale
             color = style.textColor
             typeface = buildTypeface(style)
+            try { letterSpacing = style.letterSpacingEm } catch (_: Throwable) {}
         }
         val width = s.layoutWidthPx
         val padding = (style.paddingPx * scale).roundToInt().coerceAtLeast(0)
