@@ -36,7 +36,7 @@ jobs:
 
       - name: Run core unit tests
         run: |
-          gradle :app:testDebugUnitTest --tests "com.sideroca.shinian.core.*" --console=plain || {
+          gradle :app:testDebugUnitTest --console=plain || {
             echo "===== failing test reports ====="
             grep -R -n -A 12 "<failure" app/build/test-results/testDebugUnitTest 2>/dev/null | head -200 || true
             exit 1
