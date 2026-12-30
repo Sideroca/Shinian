@@ -44,6 +44,7 @@ object SelectionHighlight {
                 val glyphs = line.glyphs
                 if (glyphs.isEmpty()) continue
                 val intervals = ArrayList<FloatArray>() // [left, right]
+                var prevSelected = false
                 for (g in glyphs) {
                     var selStart = Int.MAX_VALUE
                     var selEnd = -1
@@ -55,16 +56,21 @@ object SelectionHighlight {
                             selEnd = max(selEnd, e)
                         }
                     }
-                    if (selEnd <= selStart) continue
+                    if (selEnd <= selStart) {
+                        prevSelected = false
+                        continue
+                    }
                     val denom = (g.to - g.from).coerceAtLeast(1).toFloat()
                     val l = g.x + g.width * (selStart - g.from) / denom
                     val r = g.x + g.width * (selEnd - g.from) / denom
                     val last = intervals.lastOrNull()
-                    if (last != null && l <= last[1] + 0.01f) {
+                    // 相邻 glyph 都被选中时即使中间有字距空隙也合并成一整条（行内连续）。
+                    if (prevSelected && last != null) {
                         last[1] = max(last[1], r)
                     } else {
                         intervals.add(floatArrayOf(l, r))
                     }
+                    prevSelected = true
                 }
                 if (intervals.isEmpty()) continue
                 if (extendFullLineToRightEdge && line.endOffset > line.startOffset) {
