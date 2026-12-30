@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import com.sideroca.shinian.core.layout.RegionGrowStyle
 import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.GlyphCategory
 import com.sideroca.shinian.core.model.GlyphDefaults
@@ -836,6 +837,70 @@ object Settings {
     /** 正文视频声音图标自动隐藏前停留时间（毫秒；默认 1200=1.2 秒；0=常驻不隐藏）。 */
     fun videoSoundIconShowMs(): Int = sp.getInt("video_sound_icon_show_ms", 1200).coerceIn(0, 30000)
     fun setVideoSoundIconShowMs(v: Int) = sp.edit().putInt("video_sound_icon_show_ms", v.coerceIn(0, 30000)).apply()
+
+    /** 新横向文字区域“生长框”装饰样式（纯视觉，存 JSON）。 */
+    fun regionGrowStyle(): RegionGrowStyle {
+        val raw = sp.getString("region_grow_style_json", "") ?: ""
+        if (raw.isBlank()) return RegionGrowStyle.DEFAULT
+        return try {
+            val o = org.json.JSONObject(raw)
+            RegionGrowStyle(
+                enabled = o.optBoolean("enabled", true),
+                durationMs = o.optInt("durationMs", 900).coerceIn(100, 5000),
+                fadeOutMs = o.optInt("fadeOutMs", 260).coerceIn(0, 3000),
+                lineWidthDp = o.optDouble("lineWidthDp", 1.5).toFloat().coerceIn(0.5f, 12f),
+                cornerRadiusDp = o.optDouble("cornerRadiusDp", 10.0).toFloat().coerceIn(0f, 48f),
+                maxHeightDp = o.optDouble("maxHeightDp", 160.0).toFloat().coerceIn(24f, 600f),
+                color = if (o.has("color") && !o.isNull("color") && o.optString("color").isNotBlank()) parseColorOrNull(o.optString("color")) else null,
+                alpha = o.optInt("alpha", 255).coerceIn(0, 255),
+                mode = o.optString("mode", "grow").takeIf { it in RegionGrowStyle.MODES } ?: "grow",
+                imagePath = o.optString("imagePath", ""),
+                imageAlpha = o.optDouble("imageAlpha", 1.0).toFloat().coerceIn(0f, 1f),
+                imageScale = o.optDouble("imageScale", 1.0).toFloat().coerceIn(0.1f, 6f)
+            )
+        } catch (_: Throwable) {
+            RegionGrowStyle.DEFAULT
+        }
+    }
+
+    fun setRegionGrowStyle(style: RegionGrowStyle) {
+        try {
+            val o = org.json.JSONObject()
+            o.put("enabled", style.enabled)
+            o.put("durationMs", style.durationMs)
+            o.put("fadeOutMs", style.fadeOutMs)
+            o.put("lineWidthDp", style.lineWidthDp.toDouble())
+            o.put("cornerRadiusDp", style.cornerRadiusDp.toDouble())
+            o.put("maxHeightDp", style.maxHeightDp.toDouble())
+            if (style.color != null) o.put("color", String.format("#%08X", style.color)) else o.put("color", org.json.JSONObject.NULL)
+            o.put("alpha", style.alpha)
+            o.put("mode", style.mode)
+            o.put("imagePath", style.imagePath)
+            o.put("imageAlpha", style.imageAlpha.toDouble())
+            o.put("imageScale", style.imageScale.toDouble())
+            sp.edit().putString("region_grow_style_json", o.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun parseColorOrNull(raw: String): Int? {
+        val t = raw.trim()
+        if (t.isEmpty()) return null
+        return try {
+            when {
+                t.startsWith("#") -> {
+                    val h = t.substring(1)
+                    when (h.length) {
+                        6 -> (0xFF000000L or h.toLong(16)).toInt()
+                        8 -> h.toLong(16).toInt()
+                        else -> null
+                    }
+                }
+                t.startsWith("0x", true) -> t.substring(2).toLong(16).toInt()
+                else -> t.toLong().toInt()
+            }
+        } catch (_: Throwable) { null }
+    }
 
     /** 书页模式状态机：开启后才有分页 / 魔法翻页 / 书页页码。默认关闭。 */
     fun bookPageMode(): Boolean = sp.getBoolean("book_page_mode", false)

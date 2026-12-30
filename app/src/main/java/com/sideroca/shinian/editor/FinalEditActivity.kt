@@ -150,6 +150,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) insertPickedImage(uri)
     }
+    private val regionHintImagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                val out = File(filesDir, "region_grow_image.img")
+                contentResolver.openInputStream(uri)?.use { ins -> out.outputStream().use { ins.copyTo(it) } }
+                    ?: throw java.io.IOException("read failed")
+                val cur = Settings.regionGrowStyle()
+                Settings.setRegionGrowStyle(cur.copy(imagePath = out.absolutePath))
+                android.widget.Toast.makeText(this, "已导入区域框图片（作为线纹理，不裁剪）", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (t: Throwable) {
+                android.widget.Toast.makeText(this, "图片导入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private val videoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) insertPickedVideo(uri)
     }
@@ -1983,6 +1998,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     android.widget.Toast.makeText(this, "请先长按/拖选要改字体的文字", android.widget.Toast.LENGTH_SHORT).show()
                 } else showFontCard()
             }
+            "region_hint" -> showRegionHintCard()
             "ambient" -> showAmbientAudioMenu(panelView ?: editor)
             "ai" -> {
                 val d = AiChatDialog(
@@ -2440,6 +2456,88 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
         videoLayer?.onPause()
         MediaFullscreenDialog.show(this, media) { videoLayer?.onResume() }
+    }
+
+    /** 新横向区域“生长框”参数卡片（装饰效果，不参与排版/命中）。 */
+    private fun showRegionHintCard() {
+        val cur = Settings.regionGrowStyle()
+        var enabled = cur.enabled
+        var duration = cur.durationMs.coerceIn(200, 3000)
+        var fadeOut = cur.fadeOutMs.coerceIn(0, 1000)
+        var lineWidth = Math.round(cur.lineWidthDp * 10f).coerceIn(5, 80)
+        var corner = Math.round(cur.cornerRadiusDp).coerceIn(0, 40)
+        var maxHeight = Math.round(cur.maxHeightDp).coerceIn(40, 400)
+        var color: Int? = cur.color
+        var imagePath = cur.imagePath
+        var imageAlpha = Math.round(cur.imageAlpha * 100f).coerceIn(0, 100)
+        var imageScale = Math.round(cur.imageScale * 100f).coerceIn(10, 300)
+        var mode = if (cur.mode == "fade") "fade" else "grow"
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "区域生长框"))
+        box.addView(EditorUiKit.hint(this, "插入媒体/换行切出新的横向空白区域时，两条线从左上看长到右下汇合（上→右→下；左→下→右）。只是提示，不挡文字/点击；超高空白区最多画 maxHeight。"))
+        var popup: android.widget.PopupWindow? = null
+        val toggle = EditorUiKit.chip(this, if (enabled) "效果：开" else "效果：关", selected = enabled) {
+            enabled = !enabled
+            popup?.dismiss()
+            showRegionHintCard()
+        }
+        box.addView(toggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        modeRow.addView(EditorUiKit.chip(this, "两线生长", selected = mode == "grow") { mode = "grow" })
+        modeRow.addView(EditorUiKit.chip(this, "整框淡入", selected = mode == "fade") { mode = "fade" }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        box.addView(modeRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        box.addView(EditorUiKit.sliderRow(this, "生长速度（总时长）", 200, 3000, duration, { "${it} ms" }) { duration = it })
+        box.addView(EditorUiKit.sliderRow(this, "结束后淡出", 0, 1000, fadeOut, { "${it} ms" }) { fadeOut = it })
+        box.addView(EditorUiKit.sliderRow(this, "线宽", 5, 80, lineWidth, { String.format("%.1f dp", it / 10f) }) { lineWidth = it })
+        box.addView(EditorUiKit.sliderRow(this, "圆角", 0, 40, corner, { "${it} dp" }) { corner = it })
+        box.addView(EditorUiKit.sliderRow(this, "最大高度（无限高区域）", 40, 400, maxHeight, { "${it} dp" }) { maxHeight = it })
+        val colorBtn = EditorUiKit.actionButton(this, "") {}
+        fun colorText(): String = color?.let { String.format("线颜色：#%08X", it) } ?: "线颜色：跟随主题"
+        colorBtn.text = colorText()
+        colorBtn.setOnClickListener {
+            EditorUiKit.showColorPalette(this, "区域框线颜色", color ?: themeAccent) { c ->
+                color = c
+                colorBtn.text = colorText()
+            }
+        }
+        box.addView(colorBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        val imgBtn = EditorUiKit.actionButton(this, if (imagePath.isBlank()) "导入图片（作为线纹理）" else "已导入图片（点此更换）") {
+            regionHintImagePicker.launch("image/*")
+        }
+        box.addView(imgBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        box.addView(EditorUiKit.sliderRow(this, "图片透明度", 0, 100, imageAlpha, { "${it}%" }) { imageAlpha = it })
+        box.addView(EditorUiKit.sliderRow(this, "图片缩放", 10, 300, imageScale, { "${it}%" }) { imageScale = it })
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, EditorUiKit.dp(this@FinalEditActivity, 10f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(this, "取消") { popup?.dismiss() })
+        row.addView(EditorUiKit.chip(this, "清除图片") {
+            imagePath = ""
+            android.widget.Toast.makeText(this, "已清除区域框图片（点应用生效）", android.widget.Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        row.addView(EditorUiKit.chip(this, "应用", selected = true) {
+            Settings.setRegionGrowStyle(
+                cur.copy(
+                    enabled = enabled,
+                    durationMs = duration,
+                    fadeOutMs = fadeOut,
+                    lineWidthDp = lineWidth / 10f,
+                    cornerRadiusDp = corner.toFloat(),
+                    maxHeightDp = maxHeight.toFloat(),
+                    color = color,
+                    mode = mode,
+                    imagePath = imagePath,
+                    imageAlpha = imageAlpha / 100f,
+                    imageScale = imageScale / 100f
+                )
+            )
+            android.widget.Toast.makeText(this, "已保存区域框设置", android.widget.Toast.LENGTH_SHORT).show()
+            popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        box.addView(row)
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box)
     }
 
     /** 选区字体卡片：先选文字，再从操作按钮里切换这一段/这几个字的字体。 */

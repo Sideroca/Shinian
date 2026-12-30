@@ -113,6 +113,16 @@ class ShinianEditorView @JvmOverloads constructor(
     }
     private val measurer = AndroidTextMeasurer(basePaint, baseFontPx) { key -> typefaceFor(key) }
     private val pageRenderer = EditorPageRenderer()
+    private val regionGrowRenderer = RegionGrowRenderer()
+    private data class ActiveRegionHint(
+        val rect: com.sideroca.shinian.core.layout.HintRect,
+        val style: com.sideroca.shinian.core.layout.RegionGrowStyle,
+        val startMs: Long
+    )
+    private val activeRegionHints = ArrayList<ActiveRegionHint>()
+    private var prevRegionsSnapshot: List<com.sideroca.shinian.core.layout.TextRegion> = emptyList()
+    private var regionHintImagePath: String = ""
+    private var regionHintImage: android.graphics.Bitmap? = null
 
     private var editorSession: EditorSession? = null
     private var page: PageLayoutResult? = null
@@ -332,6 +342,40 @@ class ShinianEditorView @JvmOverloads constructor(
             }
         }
         val p = s.layout(configFor(w), measurer)
+        try {
+            val oldWidth = layoutWidth
+            val oldPage = page?.pageIndex ?: -1
+            val articleChanged = layoutArticle != null && layoutArticle !== s.article
+            if (articleChanged && oldWidth == w.toInt() && oldPage == p.pageIndex) {
+                val style = com.sideroca.shinian.Settings.regionGrowStyle()
+                if (style.enabled) {
+                    val oldHoriz = prevRegionsSnapshot.filter {
+                        com.sideroca.shinian.core.layout.RegionGrowHint.isHorizontalRegion(it, p.config.contentWidth)
+                    }
+                    val newHoriz = p.regions.filter {
+                        com.sideroca.shinian.core.layout.RegionGrowHint.isHorizontalRegion(it, p.config.contentWidth)
+                    }
+                    val now = android.os.SystemClock.uptimeMillis()
+                    for (r in newHoriz) {
+                        val existed = oldHoriz.any { o ->
+                            kotlin.math.abs(o.x0 - r.x0) < 1f && kotlin.math.abs(o.x1 - r.x1) < 1f &&
+                                kotlin.math.abs(o.y0 - r.y0) < 1f &&
+                                (kotlin.math.abs(o.y1 - r.y1) < 1f || (o.y1 > 1e7f && r.y1 > 1e7f))
+                        }
+                        if (!existed) {
+                            val rect = com.sideroca.shinian.core.layout.RegionGrowHint.frameRect(
+                                r, p.config.contentWidth, density, style
+                            )
+                            if (rect.width > 1f && rect.height > 1f) {
+                                activeRegionHints.add(ActiveRegionHint(rect, style, now))
+                            }
+                        }
+                    }
+                    if (activeRegionHints.isNotEmpty()) postInvalidateOnAnimation()
+                }
+            }
+            prevRegionsSnapshot = p.regions
+        } catch (_: Throwable) {}
         page = p
         layoutWidth = w.toInt()
         layoutArticle = s.article
@@ -462,7 +506,47 @@ class ShinianEditorView @JvmOverloads constructor(
                 } else emptySet()
             }
         )
+        drawRegionHints(canvas)
         canvas.restore()
+    }
+
+    private fun drawRegionHints(canvas: Canvas) {
+        if (activeRegionHints.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        var needMore = false
+        val it = activeRegionHints.iterator()
+        while (it.hasNext()) {
+            val h = it.next()
+            val style = h.style
+            val dur = style.durationMs.coerceAtLeast(1)
+            val fade = style.fadeOutMs.coerceAtLeast(0)
+            val elapsed = now - h.startMs
+            if (elapsed >= dur + fade) {
+                it.remove()
+                continue
+            }
+            val raw = (elapsed.toFloat() / dur).coerceIn(0f, 1f)
+            val eased = if (style.mode == "fade") raw else 1f - (1f - raw) * (1f - raw)
+            val alpha = if (elapsed <= dur) 1f else {
+                val ft = if (fade <= 0) 1f else ((elapsed - dur).toFloat() / fade).coerceIn(0f, 1f)
+                1f - ft
+            }
+            val bmp = loadRegionHintImage(style.imagePath)
+            regionGrowRenderer.draw(canvas, h.rect, style, eased, alpha, density, accentColor, bmp)
+            needMore = true
+        }
+        if (needMore) postInvalidateOnAnimation()
+    }
+
+    private fun loadRegionHintImage(path: String): android.graphics.Bitmap? {
+        if (path.isBlank()) return null
+        if (path == regionHintImagePath) return regionHintImage
+        regionHintImagePath = path
+        regionHintImage = try {
+            val f = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(context.filesDir, path) }
+            if (f.exists() && f.length() > 0) android.graphics.BitmapFactory.decodeFile(f.absolutePath) else null
+        } catch (_: Throwable) { null }
+        return regionHintImage
     }
 
     /** 进入媒体移动模式：下一次按住该媒体拖动可自由改位置（一次拖动一次撤销）。 */
@@ -488,6 +572,7 @@ class ShinianEditorView @JvmOverloads constructor(
     fun goToPage(index: Int): Boolean {
         val s = editorSession ?: return false
         if (!s.goToPage(index)) return false
+        activeRegionHints.clear()
         clearComposition()
         invalidatePageCache()
         resetBlink()
@@ -503,6 +588,7 @@ class ShinianEditorView @JvmOverloads constructor(
     fun newPageAndSwitch(): Int? {
         val s = editorSession ?: return null
         val p = s.newPage() ?: return null
+        activeRegionHints.clear()
         clearComposition()
         invalidatePageCache()
         resetBlink()
