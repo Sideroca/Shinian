@@ -124,6 +124,12 @@ class EditorPanelController(
         return when (spec.actionId) {
             EditorActionIds.BOLD -> Settings.boldWeight().toString()
             EditorActionIds.ITALIC -> Settings.italicSkew().toString()
+            // 纸底默认跟随“笔记纸色/主题纸色 + 纸底高度设置”，不再写死黄色。
+            EditorActionIds.PAPER -> {
+                val color = try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFF4F6F9.toInt() }
+                val pct = try { Settings.paperVeilHeight() } catch (_: Throwable) { 35 }
+                "$color,$pct"
+            }
             else -> spec.defaultArg ?: ""
         }
     }
@@ -187,7 +193,9 @@ class EditorPanelController(
                     return
                 }
                 EditorActionIds.PAPER -> {
-                    showPaperCard(act, 0xFFFFE8A3.toInt(), 35)
+                    val defColor = try { Settings.paperColor("note") } catch (_: Throwable) { 0xFFF4F6F9.toInt() }
+                    val defHeight = try { Settings.paperVeilHeight() } catch (_: Throwable) { 35 }
+                    showPaperCard(act, defColor, defHeight)
                     return
                 }
                 EditorActionIds.UNDERLINE -> {

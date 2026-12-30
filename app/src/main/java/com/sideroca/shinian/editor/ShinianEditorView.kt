@@ -218,12 +218,14 @@ class ShinianEditorView @JvmOverloads constructor(
     fun currentArticle(): Article? = editorSession?.article
 
     fun undo(): Boolean {
+        clearComposition()
         val ok = editorSession?.undo() ?: false
         if (ok) afterDocumentChanged()
         return ok
     }
 
     fun redo(): Boolean {
+        clearComposition()
         val ok = editorSession?.redo() ?: false
         if (ok) afterDocumentChanged()
         return ok
@@ -231,6 +233,7 @@ class ShinianEditorView @JvmOverloads constructor(
 
     /** 供面板/动作/AI 执行后主动刷新。 */
     fun notifyDocumentMutated() {
+        clearComposition()
         afterDocumentChanged()
     }
 
@@ -508,6 +511,30 @@ class ShinianEditorView @JvmOverloads constructor(
         )
         drawRegionHints(canvas)
         canvas.restore()
+    }
+
+    /** 区域框“应用”时立刻在当前页所有文字区域上播放一次预览（含媒体旁侧区域），不再等下一次新区域诞生。 */
+    fun previewRegionHints() {
+        val p = buildPageIfNeeded() ?: return
+        val style = com.sideroca.shinian.Settings.regionGrowStyle()
+        if (!style.enabled) return
+        activeRegionHints.clear()
+        val now = android.os.SystemClock.uptimeMillis()
+        var added = 0
+        for (r in p.regions) {
+            if (r.caretOnly || r.width <= 1f || r.height <= 1f) continue
+            val rect = com.sideroca.shinian.core.layout.RegionGrowHint.frameRect(
+                r, p.config.contentWidth, density, style
+            )
+            if (rect.width > 1f && rect.height > 1f) {
+                activeRegionHints.add(ActiveRegionHint(rect, style, now))
+                added++
+                if (added >= 6) break
+            }
+        }
+        if (activeRegionHints.isNotEmpty()) {
+            postInvalidateOnAnimation()
+        }
     }
 
     private fun drawRegionHints(canvas: Canvas) {
@@ -1392,6 +1419,8 @@ class ShinianEditorView @JvmOverloads constructor(
                 val dy = event.y - downY
                 if (dx * dx + dy * dy <= touchSlop * touchSlop) {
                     if (onOutsidePanelTap?.invoke() == true) return true
+                    // 触摸改光标前先把正在组字的 composing 文本提交进正文，避免它留在旧光标处/被丢弃。
+                    if (composingText.isNotEmpty()) imeFinishComposing()
                     val p = buildPageIfNeeded() ?: return true
                     val s = editorSession ?: return true
                     if (movingMediaBlock != null) movingMediaBlock = null
@@ -1564,8 +1593,9 @@ class ShinianEditorView @JvmOverloads constructor(
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         outAttrs.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
-        outAttrs.initialSelStart = 0
-        outAttrs.initialSelEnd = 0
+        val sel = editorSession?.caret?.offsetInBlock ?: 0
+        outAttrs.initialSelStart = sel
+        outAttrs.initialSelEnd = sel
         val ic = EditorInputConnection(this)
         inputConnection = ic
         return ic
@@ -1598,12 +1628,15 @@ class ShinianEditorView @JvmOverloads constructor(
         }
     }
 
-    internal fun imeDelete(before: Int, after: Int, codePoints: Boolean = false) {
+    internal fun imeDelete(beforeIn: Int, after: Int, codePoints: Boolean = false) {
         val s = editorSession ?: return
+        var before = beforeIn
         if (composingText.isNotEmpty() && before > 0) {
-            composingText = if (before >= composingText.length) "" else composingText.dropLast(before)
-            invalidate()
-            return
+            before = dropComposingTail(before, codePoints)
+            if (before <= 0 && after <= 0) {
+                invalidate()
+                return
+            }
         }
         // 行首闭合标点：光标停在它左边按删除/退格时，不删字，改为把它手动挂回上一行末尾。
         if (before + after > 0 && !s.hasSelection()) {
@@ -1706,8 +1739,36 @@ class ShinianEditorView @JvmOverloads constructor(
         if (s.insertNewline(p)) afterDocumentChanged()
     }
 
-    internal fun imeTextBefore(max: Int): CharSequence = editorSession?.textBeforeCursor(max) ?: ""
-    internal fun imeTextAfter(max: Int): CharSequence = editorSession?.textAfterCursor(max) ?: ""
+    internal fun imeTextBefore(max: Int): CharSequence {
+        // IME 认为 composing 文本已经在缓冲区里：返回“光标前原文 + composing”，长度截到最后 max 个 UTF-16 单元。
+        val base = editorSession?.textBeforeCursor(if (max > 0) max else (1 shl 20))?.toString().orEmpty()
+        val total = base + composingText
+        return if (max > 0 && total.length > max) total.substring(total.length - max) else total
+    }
+
+    internal fun imeTextAfter(max: Int): CharSequence =
+        editorSession?.textAfterCursor(if (max > 0) max else (1 shl 20)) ?: ""
+
+    internal fun imeSelectedText(): CharSequence? =
+        editorSession?.selectedTextForCopy()?.takeIf { it.isNotEmpty() }
+
+    /** 从 composing 尾部删掉 count 个 UTF-16 单元/码点；返回还需要从正文删的剩余数。 */
+    private fun dropComposingTail(count: Int, codePoints: Boolean): Int {
+        if (composingText.isEmpty() || count <= 0) return count
+        if (codePoints) {
+            var used = 0
+            var i = composingText.length
+            while (i > 0 && used < count) {
+                i = composingText.offsetByCodePoints(i, -1)
+                used++
+            }
+            composingText = composingText.substring(0, i)
+            return count - used
+        }
+        val take = minOf(count, composingText.length)
+        composingText = composingText.dropLast(take)
+        return count - take
+    }
 
     private fun clearComposition() {
         if (composingText.isNotEmpty()) composingText = ""

@@ -580,9 +580,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private fun updateEditingChrome(imeOpen: Boolean = lastImeOpen) {
         try {
-            val editorActive = ::editor.isInitialized && editor.isFocused && editor.currentSession()?.caret != null
-            // 有选区时也要保留底部操作面板（A+/A-/字色/阴影等才能作用到选区）；选区操作条在它上方另占一条
-            val showPanel = imeOpen && editorActive
+            val session = if (::editor.isInitialized) editor.currentSession() else null
+            val editorActive = ::editor.isInitialized && editor.isFocused && session?.caret != null
+            // 有选区时也要保留底部操作面板（A+/A-/字色/阴影等才能作用到选区）；选区操作条在它上方另占一条。
+            // 长按选字后键盘常常不在：有选区也必须显示操作按钮。
+            val showPanel = editorActive && (imeOpen || session?.hasSelection() == true)
             panelView?.setInputActive(showPanel)
         } catch (_: Throwable) {}
     }
@@ -857,9 +859,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             onSelectionChanged = {
                 panelController?.refresh()
                 refreshSelectionBar()
-            }
-            onLongPressSelectionFinished = {
-                try { showCharSpacingCard() } catch (_: Throwable) {}
             }
             onMediaTap = { id, _ -> showMediaFullscreen(id) }
             onVideoSoundTap = { id ->
@@ -2554,6 +2553,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     imageScale = imageScale / 100f
                 )
             )
+            try { editor.previewRegionHints() } catch (_: Throwable) {}
             android.widget.Toast.makeText(this, "已保存区域框设置", android.widget.Toast.LENGTH_SHORT).show()
             popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })

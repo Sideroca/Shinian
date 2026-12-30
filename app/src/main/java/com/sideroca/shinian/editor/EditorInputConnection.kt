@@ -56,7 +56,7 @@ internal class EditorInputConnection(private val view: ShinianEditorView) :
     override fun getTextAfterCursor(length: Int, flags: Int): CharSequence =
         view.imeTextAfter(length)
 
-    override fun getSelectedText(flags: Int): CharSequence? = null
+    override fun getSelectedText(flags: Int): CharSequence? = view.imeSelectedText()
 
     override fun setSelection(start: Int, end: Int): Boolean = true
 

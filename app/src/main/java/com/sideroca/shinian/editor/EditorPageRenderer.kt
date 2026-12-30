@@ -49,7 +49,6 @@ class EditorPageRenderer {
     private val quoteBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glyphCamera = Camera()
     private val glyphMatrix = Matrix()
 
@@ -68,6 +67,8 @@ class EditorPageRenderer {
         skipMediaIds: Set<BlockId> = emptySet()
     ) {
         val d = theme.density
+        // 纸底先画：按自然段/连续行合并成整块 + 旧版三层羽化（不是逐字实色矩形）
+        drawPaperBackdrops(canvas, article, page, theme)
         // 选区背景先画（在文字下方）
         drawSelection(canvas, article, page, session, theme)
         // 媒体固定空间对象
@@ -161,6 +162,65 @@ class EditorPageRenderer {
         p.close()
         handlePaint.color = theme.caretColor
         canvas.drawPath(p, handlePaint)
+    }
+
+    /**
+     * 纸底：把同一流里连续、同色/同高度的纸底字符合并为一块，再用旧版 PaperBackdropPainter 的三层羽化圆角画出来。
+     * 这样纸底是“笼罩整行/整段”的柔雾块，而不是压在字下面的逐字实色小方块。
+     */
+    private fun drawPaperBackdrops(
+        canvas: Canvas,
+        article: Article,
+        page: PageLayoutResult,
+        theme: EditorRenderTheme
+    ) {
+        data class Run(
+            val color: Int, val pct: Int,
+            var left: Float, var top: Float, var right: Float, var bottom: Float
+        )
+        fun flush(r: Run) {
+            val alpha = Color.alpha(r.color).let { if (it == 0) 255 else it }
+            com.sideroca.shinian.PaperBackdropPainter.drawFeathered(
+                canvas, RectF(r.left, r.top, r.right, r.bottom),
+                r.color, alpha, r.pct, theme.density
+            )
+        }
+        for (stream in page.streams) {
+            val active = HashMap<Pair<Int, Int>, Run>()
+            for (line in stream.lines) {
+                val block = article.blocks[line.blockId] as? TextBlock ?: continue
+                val perKey = LinkedHashMap<Pair<Int, Int>, FloatArray>()
+                for (g in line.glyphs) {
+                    if (g.inlineObjectId != null) continue
+                    val st = TextStyleOps.styleAt(block, g.from)
+                    val pc = st.paperColor ?: continue
+                    val key = pc to st.paperHeightPct.coerceIn(0, 100)
+                    val b = perKey[key]
+                    val l = g.x
+                    val r = g.x + g.width
+                    if (b == null) perKey[key] = floatArrayOf(l, r)
+                    else { if (l < b[0]) b[0] = l; if (r > b[1]) b[1] = r }
+                }
+                // 本行没有出现的 key：上一段纸底结束，立即画掉
+                val it = active.entries.iterator()
+                while (it.hasNext()) {
+                    val e = it.next()
+                    if (e.key !in perKey) { flush(e.value); it.remove() }
+                }
+                for ((key, lr) in perKey) {
+                    val prev = active[key]
+                    if (prev != null && line.y <= prev.bottom + 1f) {
+                        prev.left = minOf(prev.left, lr[0])
+                        prev.right = maxOf(prev.right, lr[1])
+                        prev.bottom = maxOf(prev.bottom, line.bottom)
+                    } else {
+                        if (prev != null) flush(prev)
+                        active[key] = Run(key.first, key.second, lr[0], line.y, lr[1], line.bottom)
+                    }
+                }
+            }
+            for (r in active.values) flush(r)
+        }
     }
 
     private fun drawSelection(
@@ -302,13 +362,6 @@ class EditorPageRenderer {
             if (text.isEmpty()) continue
             val st = TextStyleOps.styleAt(block, g.from)
             val glyphBase = line.baseline + g.baselineShiftY
-            val paper = st.paperColor
-            if (paper != null) {
-                val pct = st.paperHeightPct.coerceIn(0, 100) / 100f
-                val top = line.bottom - line.height * pct + g.baselineShiftY
-                paperPaint.color = paper
-                canvas.drawRect(g.x, top, g.x + g.width, line.bottom + g.baselineShiftY, paperPaint)
-            }
             applyTextStyle(st, theme)
             val pitch = g.pitchDeg
             val rotation = g.rotationDeg
