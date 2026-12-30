@@ -687,93 +687,41 @@ class ShinianEditorView @JvmOverloads constructor(
     )
 
     /**
-     * 计算新插入媒体的位置与尺寸（遵循交互规则 §5）：
-     * - 光标在当前文字块末尾时，优先插到光标右侧、与当前行顶部对齐；
-     * - 右侧空间不足时，先按原宽高比缩小新媒体到恰好能放进右侧剩余空间
-     *   （“新来的先缩小以适应剩余空位，原有媒体不动”），而不是直接丢到下一行；
-     * - 只有右侧连最小宽度都放不下、或光标在文字中间时，才回退到当前行下方；
-     * - 空笔记默认居中。
+     * 计算新插入媒体的位置与尺寸。
+     * 唯一规则见 docs/媒体面积与插入位置计算规范.md，由纯 JVM core 的
+     * MediaInsertionAnchorResolver + MediaPlacementSolver 决定；这里只做取行/调用/写回。
+     * 没有光标/没有有效插入点 → null（调用方必须拒绝插入，不自动找位置）。
      */
-    fun mediaInsertionPlacement(mediaWidth: Float, mediaHeight: Float): MediaInsertPlacement {
+    fun mediaInsertionPlacement(mediaWidth: Float, mediaHeight: Float): MediaInsertPlacement? {
         val cw = contentWidthForMedia()
-        val safeW = mediaWidth.coerceAtLeast(1f)
-        val safeH = mediaHeight.coerceAtLeast(1f)
-        // 自然尺寸很大时最多收窄到内容宽，保持比例；能放下时保持原像素尺寸
-        val fitW = minOf(safeW, cw)
-        val fitH = safeH * (fitW / safeW)
-        val fitCenterX = ((cw - fitW) / 2f).coerceAtLeast(0f)
+        val p = buildPageIfNeeded() ?: return null
+        val s = editorSession ?: return null
+        val caret = s.caret ?: return null
+        val context = com.sideroca.shinian.core.layout.MediaInsertionAnchorResolver.resolve(p, caret, cw)
+            ?: return null
         val gap = 3f * density
         val minW = (10f * density).coerceAtMost(cw.coerceAtLeast(1f))
-        val p = buildPageIfNeeded()
-        val s = editorSession
-        val pos = s?.caret
-        if (p != null && pos != null) {
-            val geo = p.resolveCaret(pos)
-            if (geo != null) {
-                val block = geo.blockId?.let { s?.article?.blocks?.get(it) as? com.sideroca.shinian.core.model.TextBlock }
-                // 光标落在空行（有行但没有任何字形）上：按“该行最左边”的插入点处理，按该行区域宽度缩放
-                var blankLine: com.sideroca.shinian.core.layout.LineBox? = null
-                if (pos.blockId != null && !geo.isVirtual) {
-                    outer@ for (st in p.streams) for (line in st.lines) {
-                        if (line.blockId == pos.blockId &&
-                            pos.offsetInBlock >= line.startOffset && pos.offsetInBlock <= line.endOffset &&
-                            line.glyphs.isEmpty()
-                        ) { blankLine = line; break@outer }
-                    }
-                }
-                if (blankLine != null) {
-                    val line = blankLine
-                    val x = geo.x.coerceIn(0f, cw.coerceAtLeast(1f))
-                    val availW = (minOf(cw, line.x1) - x).coerceAtLeast(0f)
-                    if (availW > 0.5f) {
-                        // 空行内插入：同时受“该行剩余宽度”和“该行行高”限制，缩到能塞进这一行为止
-                        val scaleW = availW / safeW
-                        val scaleH = line.height.coerceAtLeast(1f) / safeH
-                        val scale = minOf(1f, scaleW, scaleH).coerceAtLeast(0.01f)
-                        return MediaInsertPlacement(
-                            x,
-                            geo.top.coerceAtLeast(0f),
-                            (safeW * scale).coerceAtLeast(1f),
-                            (safeH * scale).coerceAtLeast(1f)
-                        )
-                    }
-                    return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), fitW, fitH)
-                }
-                if (block != null && block.text.isNotEmpty() && !geo.isVirtual) {
-                    val atEnd = pos.offsetInBlock >= block.text.length
-                    val rightX = (geo.x + gap).coerceAtLeast(0f)
-                    val avail = cw - rightX
-                    if (atEnd && avail >= minW) {
-                        // 空间够就按自然尺寸；不够才等比缩小到恰好放进右侧
-                        val nw = minOf(safeW, avail)
-                        val nh = safeH * (nw / safeW)
-                        return MediaInsertPlacement(rightX, geo.top.coerceAtLeast(0f), nw, nh)
-                    }
-                    return MediaInsertPlacement(
-                        fitCenterX,
-                        (geo.bottom + lineSpacingExtraPx).coerceAtLeast(0f),
-                        fitW,
-                        fitH
-                    )
-                }
-                if (geo.isVirtual) {
-                    val x = geo.x.coerceIn(0f, (cw - minW).coerceAtLeast(0f))
-                    val regionRight = p.stream(pos.streamId)?.region?.x1 ?: cw
-                    val avail = (minOf(cw, regionRight) - x).coerceAtLeast(0f)
-                    if (avail >= minW) {
-                        val nw = minOf(safeW, avail)
-                        val nh = safeH * (nw / safeW)
-                        return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), nw, nh)
-                    }
-                    return MediaInsertPlacement(x, geo.top.coerceAtLeast(0f), fitW, fitH)
-                }
-            }
-        }
-        return MediaInsertPlacement(fitCenterX, insertionY(), fitW, fitH)
+        val solved = com.sideroca.shinian.core.layout.MediaPlacementSolver.solve(
+            context = context,
+            naturalWidth = mediaWidth.coerceAtLeast(1f),
+            naturalHeight = mediaHeight.coerceAtLeast(1f),
+            contentWidth = cw,
+            gap = gap,
+            minWidth = minW,
+            minHeight = 1f,
+            allowPush = true
+        ) ?: return null
+        if (solved.width <= 0.5f || solved.height <= 0.5f) return null
+        return MediaInsertPlacement(
+            solved.x,
+            solved.y.coerceAtLeast(0f),
+            solved.width,
+            solved.height
+        )
     }
 
-    fun mediaInsertionXY(mediaWidth: Float, mediaHeight: Float): Pair<Float, Float> {
-        val p = mediaInsertionPlacement(mediaWidth, mediaHeight)
+    fun mediaInsertionXY(mediaWidth: Float, mediaHeight: Float): Pair<Float, Float>? {
+        val p = mediaInsertionPlacement(mediaWidth, mediaHeight) ?: return null
         return p.x to p.y
     }
 
@@ -891,16 +839,11 @@ class ShinianEditorView @JvmOverloads constructor(
     fun insertMediaAtCaret(media: MediaBlock, placement: MediaPlacement): Boolean {
         val s = editorSession ?: return false
         val cw = contentWidthPx()
-        val fitted = com.sideroca.shinian.core.layout.MediaFit.fit(
-            placement = placement,
-            existing = s.article.mediaPlacements.values.filter { it.pageIndex == placement.pageIndex },
-            contentWidth = cw,
-            gap = 3f * density,
-            minWidth = 10f * density
-        )
+        // 插入位置/尺寸只由 core 的 MediaPlacementSolver（经 mediaInsertionPlacement）决定；
+        // 这里不再调用旧 MediaFit.fit 二次改位置（它会在同高度带横向跳列）。
         val ok = s.insertMedia(
             media = media,
-            placement = fitted,
+            placement = placement,
             contentWidth = cw,
             minTextWidth = baseFontPx * 0.7f,
             mediaGap = 3f * density

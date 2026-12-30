@@ -1,0 +1,305 @@
+package com.sideroca.shinian.core.layout
+
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.StreamId
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * 媒体插入求解（纯 JVM，唯一规则源）。
+ *
+ * 规范：docs/媒体面积与插入位置计算规范.md
+ * - 先有“有效插入点/视觉行锚点”，没有就拒绝（resolve 返回 null）；
+ * - 宽度优先、等比缩放、只向下、贴光标视觉行顶；
+ * - 行下方还有文字时高度受行高约束；否则不限高（但仍避开本列下方已有媒体）；
+ * - 只有“光标在同一行两个真实字形之间且间距≈0”的推挤特例可以按原尺寸插入；
+ * - 不在同高度带横向跳列（旧 MediaFit.fit 的选最宽 gap 逻辑不再参与插入）。
+ */
+data class MediaInsertionAnchor(
+    val lineLeft: Float,
+    val lineRight: Float,
+    val lineTop: Float,
+    val lineHeight: Float,
+    /** 光标语义 x（已解析成 CaretGeometry.x；虚拟/空行通常等于 lineLeft）。 */
+    val caretX: Float,
+    val isGhostLine: Boolean,
+    /** 同一列范围向下是否还有文字行（不含当前行；含回退流/媒体下方整行区）。 */
+    val hasTextBelow: Boolean,
+    /** 光标是否在同一行两个真实字形之间（且程序判定字距≈0）。 */
+    val isBetweenGlyphs: Boolean,
+    /** 本列下方最近已有媒体的顶边 y；null = 无遮挡。 */
+    val belowObstacleTop: Float? = null,
+    val streamId: StreamId? = null,
+    val rowIndex: Int = -1,
+    val blockId: BlockId? = null,
+    val offsetInBlock: Int = 0
+)
+
+/** 有效插入点的上下文：锚点行 + 向下可重试的候选行（按 y 升序）。 */
+data class MediaInsertionContext(
+    val anchor: MediaInsertionAnchor,
+    val below: List<MediaInsertionAnchor> = emptyList()
+)
+
+object MediaInsertionAnchorResolver {
+    private const val EPS = 0.5f
+
+    /**
+     * 把 CaretPosition 解析成“有效插入点”。无光标、无几何、无区域 → null（调用方必须拒绝插入）。
+     */
+    fun resolve(
+        page: PageLayoutResult,
+        caret: CaretPosition?,
+        contentWidth: Float
+    ): MediaInsertionContext? {
+        if (caret == null || caret.pageIndex != page.pageIndex) return null
+        val cw = contentWidth.coerceAtLeast(1f)
+        val geo = page.resolveCaret(caret) ?: return null
+        val line = findLine(page, geo)
+        val anchor: MediaInsertionAnchor
+        if (line != null) {
+            anchor = anchorFromLine(page, line, geo.x, cw, caret)
+        } else {
+            if (!geo.isVirtual) return null
+            val region = page.stream(geo.streamId)?.region ?: return null
+            val x0 = region.x0.coerceIn(0f, cw)
+            val x1 = region.x1.coerceIn(x0, cw)
+            if (x1 <= x0 + EPS) return null
+            val top = max(geo.top, region.y0.coerceAtLeast(0f))
+            val h = (geo.bottom - geo.top).coerceAtLeast(page.baseLineHeight).coerceAtLeast(1f)
+            anchor = MediaInsertionAnchor(
+                lineLeft = x0, lineRight = x1, lineTop = top, lineHeight = h,
+                caretX = x0, isGhostLine = true,
+                hasTextBelow = hasTextBelow(page, x0, x1, top, h),
+                isBetweenGlyphs = false,
+                belowObstacleTop = nearestObstacleTop(page, x0, x1, top + h),
+                streamId = geo.streamId, rowIndex = geo.rowIndex,
+                blockId = null, offsetInBlock = 0
+            )
+        }
+
+        // 向下可重试的候选行：同一/相交列、y 在锚点行下方。按 y 升序；不合成重叠在文字上的假行。
+        val below = ArrayList<MediaInsertionAnchor>()
+        val seen = HashSet<String>()
+        for (st in page.streams) {
+            for (l in st.lines) {
+                if (l.y < anchor.lineTop + anchor.lineHeight - EPS) continue
+                if (l.x1 <= anchor.lineLeft + EPS || l.x0 >= anchor.lineRight - EPS) continue
+                val key = "${l.streamId.value}:${l.rowIndex}"
+                if (!seen.add(key)) continue
+                val a = anchorFromLine(page, l, l.x0, cw, null)
+                below.add(a)
+            }
+        }
+        below.sortWith(compareBy<MediaInsertionAnchor>({ it.lineTop }, { it.lineLeft }))
+        return MediaInsertionContext(anchor, below)
+    }
+
+    /** 供 View 层/测试直接构造锚点：由一条已有 LineBox 生成。 */
+    internal fun anchorFromLine(
+        page: PageLayoutResult,
+        line: LineBox,
+        caretX: Float,
+        contentWidth: Float,
+        caret: CaretPosition?
+    ): MediaInsertionAnchor {
+        val cw = contentWidth.coerceAtLeast(1f)
+        val x0 = line.x0.coerceIn(0f, cw)
+        val x1 = line.x1.coerceIn(x0, cw)
+        val ghost = line.glyphs.isEmpty()
+        val cx = if (ghost) x0 else caretX.coerceIn(x0, x1)
+        val h = line.height.coerceAtLeast(1f)
+        var between = false
+        var off = 0
+        if (caret != null && !ghost && caret.blockId == line.blockId &&
+            caret.offsetInBlock in line.startOffset..line.endOffset
+        ) {
+            off = caret.offsetInBlock
+            between = isBetweenGlyphs(line, off)
+        }
+        return MediaInsertionAnchor(
+            lineLeft = x0, lineRight = x1, lineTop = line.y, lineHeight = h,
+            caretX = cx, isGhostLine = ghost,
+            hasTextBelow = hasTextBelow(page, x0, x1, line.y, h),
+            isBetweenGlyphs = between,
+            belowObstacleTop = nearestObstacleTop(page, x0, x1, line.y + h),
+            streamId = line.streamId, rowIndex = line.rowIndex,
+            blockId = line.blockId, offsetInBlock = off
+        )
+    }
+
+    private fun findLine(page: PageLayoutResult, geo: CaretGeometry): LineBox? {
+        val candidates = page.streams.asSequence().flatMap { it.lines.asSequence() }
+            .filter { it.streamId == geo.streamId && it.rowIndex == geo.rowIndex }
+            .toList()
+        if (candidates.size <= 1) return candidates.firstOrNull()
+        return candidates.firstOrNull { l ->
+            (geo.blockId == null || l.blockId == geo.blockId) &&
+                geo.offsetInBlock >= l.startOffset && geo.offsetInBlock <= l.endOffset
+        } ?: candidates.firstOrNull()
+    }
+
+    /** 同一列范围向下是否还有“会被这块媒体影响”的文字行（有字形）。 */
+    private fun hasTextBelow(
+        page: PageLayoutResult,
+        x0: Float,
+        x1: Float,
+        top: Float,
+        height: Float
+    ): Boolean {
+        val bottom = top + height
+        for (st in page.streams) for (l in st.lines) {
+            if (l.glyphs.isEmpty()) continue
+            if (l.y < bottom - EPS) continue
+            if (l.x1 <= x0 + EPS || l.x0 >= x1 - EPS) continue
+            return true
+        }
+        return false
+    }
+
+    /** 本列下方、与候选媒体带相交的最近已有媒体顶边；没有则 null。 */
+    private fun nearestObstacleTop(
+        page: PageLayoutResult,
+        x0: Float,
+        x1: Float,
+        fromY: Float
+    ): Float? {
+        var best: Float? = null
+        for (pm in page.media) {
+            val pl = pm.placement
+            if (pl.x + pl.width <= x0 + EPS || pl.x >= x1 - EPS) continue
+            if (pl.y < fromY - EPS) continue
+            if (best == null || pl.y < best) best = pl.y
+        }
+        return best
+    }
+
+    /**
+     * 光标是否在同一行两个“真实字形”之间，且程序字距≈0（≈1px 容差）。
+     * 行首/行尾/空行/字形内部/跨行边界都返回 false。
+     */
+    internal fun isBetweenGlyphs(line: LineBox, offset: Int): Boolean {
+        if (line.glyphs.isEmpty()) return false
+        var prev: GlyphBox? = null
+        var next: GlyphBox? = null
+        for (g in line.glyphs) {
+            if (g.from < offset && offset < g.to) return false
+            if (g.to == offset && g.from < g.to) {
+                if (prev == null || g.x > prev.x) prev = g
+            }
+            if (g.from == offset && g.to > g.from) {
+                if (next == null || g.x < next.x) next = g
+            }
+        }
+        val p = prev ?: return false
+        val n = next ?: return false
+        return abs(n.x - (p.x + p.width)) <= 1f
+    }
+}
+
+object MediaPlacementSolver {
+    private const val EPS = 0.01f
+    private const val INF = Float.MAX_VALUE / 4f
+
+    sealed interface Result {
+        data class Placed(
+            val x: Float,
+            val y: Float,
+            val width: Float,
+            val height: Float,
+            val scale: Float,
+            val usedPush: Boolean
+        ) : Result
+
+        /** 本行缩到最小尺寸仍放不下：调用方应取下一行重算（只向下）；无下一行时可用 attempted 保底。 */
+        data class NeedsNextLineBelow(val attempted: Placed) : Result
+    }
+
+    /**
+     * 对单个锚点行求解。纯函数、无 Android 依赖。
+     * 输入 anchor 必须来自 resolver（没有有效插入点时 resolver 返回 null）。
+     */
+    fun fitOnLine(
+        anchor: MediaInsertionAnchor,
+        naturalWidth: Float,
+        naturalHeight: Float,
+        contentWidth: Float,
+        gap: Float,
+        minWidth: Float,
+        minHeight: Float,
+        allowPush: Boolean = true
+    ): Result {
+        val cw = contentWidth.coerceAtLeast(1f)
+        val nw = naturalWidth.coerceAtLeast(0.01f)
+        val nh = naturalHeight.coerceAtLeast(0.01f)
+        val lineLeft = anchor.lineLeft.coerceIn(0f, cw)
+        val lineRight = anchor.lineRight.coerceIn(lineLeft, cw)
+        val top = anchor.lineTop.coerceAtLeast(0f)
+        val lineH = anchor.lineHeight.coerceAtLeast(1f)
+        val gapSafe = gap.coerceAtLeast(0f)
+
+        // 唯一例外：光标在同行两个字形之间且字距≈0 → 允许原尺寸（内容宽封顶）并推挤后面的文字
+        if (allowPush && anchor.isBetweenGlyphs) {
+            val caretX = anchor.caretX.coerceIn(lineLeft, lineRight)
+            val maxW = max(0f, cw - caretX)
+            val scale = if (nw <= 0f) 1f else min(1f, maxW / nw)
+            val w = nw * scale
+            val h = nh * scale
+            return Result.Placed(caretX, top, w, h, scale, usedPush = true)
+        }
+
+        val atLineStart = anchor.isGhostLine || anchor.caretX <= lineLeft + 0.5f
+        val anchorX = if (atLineStart) lineLeft else anchor.caretX.coerceIn(lineLeft, lineRight)
+        // anchorX 是“文字结束点 / 行左边界”；非行首时媒体本身还要再让出 gap（文字↔媒体间距）
+        val availW = max(0f, lineRight - anchorX - gapSafe)
+        val mediaX = if (atLineStart) lineLeft else (anchorX + gapSafe).coerceAtMost(lineRight)
+
+        // 行下方有文字：高度 <= 本行行高；否则不设硬上限（但仍不能压到本列下方已有媒体）
+        var availH = if (anchor.hasTextBelow) lineH else INF
+        anchor.belowObstacleTop?.let { obst ->
+            availH = min(availH, max(0f, obst - top))
+        }
+
+        val scaleW = if (nw <= 0f) 1f else (availW / nw).coerceIn(0f, 1f)
+        val scaleH = if (availH >= INF / 2f) 1f else (availH / nh).coerceIn(0f, 1f)
+        val scale = min(scaleW, scaleH)
+        val w = nw * scale
+        val h = nh * scale
+        val attempt = Result.Placed(mediaX, top, w, h, scale, usedPush = false)
+        if (w <= 0.5f || h <= 0.5f || w < minWidth - EPS || h < minHeight - EPS) {
+            return Result.NeedsNextLineBelow(attempt)
+        }
+        return attempt
+    }
+
+    /**
+     * 从 anchor 行开始，放不下就只向下找候选行重算；都没有最小尺寸时用第一次尝试保底。
+     * 没有有效插入点（context == null）返回 null —— 调用方必须拒绝插入。
+     */
+    fun solve(
+        context: MediaInsertionContext?,
+        naturalWidth: Float,
+        naturalHeight: Float,
+        contentWidth: Float,
+        gap: Float,
+        minWidth: Float,
+        minHeight: Float,
+        allowPush: Boolean = true
+    ): Result.Placed? {
+        if (context == null) return null
+        var fallback: Result.Placed? = null
+        val lines = listOf(context.anchor) + context.below
+        for (a in lines) {
+            when (val r = fitOnLine(
+                anchor = a, naturalWidth = naturalWidth, naturalHeight = naturalHeight,
+                contentWidth = contentWidth, gap = gap, minWidth = minWidth, minHeight = minHeight,
+                allowPush = allowPush
+            )) {
+                is Result.Placed -> return r
+                is Result.NeedsNextLineBelow -> if (fallback == null) fallback = r.attempted
+            }
+        }
+        return fallback
+    }
+}

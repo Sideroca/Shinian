@@ -1737,6 +1737,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val width = nat?.width ?: minOf(cw * 0.55f, 260f * d).coerceAtLeast(60f * d)
             val height = nat?.height ?: (width * bh.toFloat() / bw.toFloat())
             val slot = editor.mediaInsertionPlacement(width, height)
+            if (slot == null) {
+                android.widget.Toast.makeText(this, "请先把光标放到要插入的位置", android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, if (isGif) MediaKind.GIF else MediaKind.IMAGE, file.absolutePath)
             val pl = MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
@@ -2228,6 +2232,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val dh = if (swap) mw else mh
             // 原先尺寸 = 视频像素宽高（已按朝向交换）；空间不够时由插入位置等比缩小
             val slot = editor.mediaInsertionPlacement(dw.toFloat(), dh.toFloat())
+            if (slot == null) {
+                android.widget.Toast.makeText(this, "请先把光标放到要插入的位置", android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
             val id = BlockId("m_${System.nanoTime()}")
             val media = MediaBlock(id, MediaKind.VIDEO, srcPath, rotationOffsetDeg = 0, baseRotationDeg = rot)
             val pl = MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
@@ -3276,7 +3284,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 mw, mh
             )
         } else {
-            val slot = editor.mediaInsertionPlacement(mw, mh)
+            val slot = editor.mediaInsertionPlacement(mw, mh) ?: return false
             MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
         }
         val id = BlockId("m_${System.nanoTime()}")
