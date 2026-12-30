@@ -24,8 +24,13 @@ class App : Application() {
         appContext = applicationContext
         Settings.init(this)
         AiApiServer.start(this)
-        // 全局点击音播放器：建池并预加载内置默认短音（无自定义音时也保证有点击声）
-        try { com.sideroca.shinian.ui.UiClickSound.warmUp(this) } catch (_: Throwable) {}
+        // 全局点击音播放器：建池并预加载内置默认短音（无自定义音时也保证有点击声）。
+        // Robolectric 全量测试里 Application 反复重建，提前在 onCreate 建 SoundPool 会触发
+        // ShadowPlayerBase 代理类初始化失败并污染后续点击音测试；测试由用例自己显式 warmUp。
+        val isUnitTest = try { Class.forName("org.robolectric.RobolectricTestRunner"); true } catch (_: Throwable) { false }
+        if (!isUnitTest) {
+            try { com.sideroca.shinian.ui.UiClickSound.warmUp(this) } catch (_: Throwable) {}
+        }
         // 自定义模式（狙击镜）的跨页面入口球 + 自动还原 + 返回键拦截
         UiEditHost.install(this)
         // 氛围音乐全局前后台：App 切到别的软件暂停并保留进度，回来继续播放
