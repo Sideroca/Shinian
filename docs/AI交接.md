@@ -6,7 +6,7 @@
 > **文档收尾（每次改完代码）**：`python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；与代码冲突的旧句直接改/删，新增现行文档必须先归档被取代的旧文；历史文件进 `docs/archive/` 并加 `> 状态：历史归档` 横幅。
 
 > 仓库 `/workspace/Shinian`；**B166 / 2.7.29，versionCode 331**；HEAD `d6404b0`（main，已 push）。
-> 最新已构建 APK：`/workspace/拾念-B166.apk`（28,256,158 bytes，MD5 `bf12778341f058df4940aef72dcd530a`）；固定链接 `/workspace/update/拾念.apk` 同文件。
+> 最新已构建 APK：`/workspace/拾念-B167.apk`（28,278,614 bytes，MD5 `ddd17bb00d21f0503c701fe41ac332b0`）；固定链接 `/workspace/update/拾念.apk` 同文件。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 > 构建：优先 Codespace `shinian-build-pvrvr99gpw5hrrqw`：
 > `export GH_TOKEN=$(cat /workspace/.keys/github_token); GH=/workspace/.tools/ghcli/bin/gh;`
