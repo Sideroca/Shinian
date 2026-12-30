@@ -74,7 +74,7 @@ object InfinityScene {
         spec: InfinityMotionSpec = InfinityMotionSpec(),
         camera: Camera3D = filmCamera(Viewport3D(1920f, 1080f)),
         viewport: Viewport3D = camera.viewport,
-        contentKeyProvider: ((SceneObject3D) -> String)? = { "infinityBox" },
+        contentKeyProvider: ((SceneObject3D) -> String)? = { it.id },
         id: String = "infinity"
     ): SceneFrame3D {
         val scene = buildScene(slots, timeSec, spec, camera, id)

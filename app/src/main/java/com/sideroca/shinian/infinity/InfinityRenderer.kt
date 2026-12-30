@@ -138,7 +138,7 @@ class InfinityRenderer(
             viewport = viewport,
             timeSec = t,
             cull = true,
-            contentKeyProvider = null
+            contentKeyProvider = { it.id }
         )
 
         sceneRenderer.lod = lod

@@ -53,7 +53,7 @@ class InfinitySceneTest {
         assertEquals(800f, frame.viewport.width, 0.01f)
         assertTrue(frame.items.isNotEmpty())
         assertTrue(frame.items.all { it.projected != null })
-        assertTrue(frame.items.all { it.contentKey == "infinityBox" })
+        assertTrue(frame.items.all { it.contentKey == it.objectId })
         // 远→近：viewDepth 递增
         val depths = frame.items.mapNotNull { it.projected?.viewDepth }
         assertEquals(depths.sortedDescending(), depths)
