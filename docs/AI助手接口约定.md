@@ -6,7 +6,7 @@
 > 服务：`http://127.0.0.1:8791`（只监听本机；App 运行时可连）。所有动作走同一套撤销/自动保存。
 
 ## 1. 先看能力与状态
-- `GET /v1/capabilities`：版本、工具 ID（底部 26 键）、动作清单、当前主题色槽位、导出格式。
+- `GET /v1/capabilities`：版本、工具 ID（以返回清单为准）、动作清单、当前主题色槽位、导出格式。
 - `GET /v1/notes`：可打开的笔记（`id/title/folder/updatedAt`）。
 - `POST /v1/action {"action":"open_note","id":...或"title":"..."}`：打开笔记。
 - `GET /v1/state`：当前 `noteId/title/text/selection/visiblePage/pageCount`、`media[]`、当前行表/可用文字区（`textAreas`）、主题色。

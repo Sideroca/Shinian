@@ -1,104 +1,89 @@
-# 拾念 · AI 交接（当前状态 / 2026-12-31 B175）
+# 拾念 · AI 交接（当前状态 / 2026-12-31 B177）
 
-> 状态：现行交接｜事实以 `docs/00-当前事实.md` 为准；本文写版本、构建、协作纪律、最近完成、待办与已知风险。
+> 状态：现行交接｜事实以 `docs/00-当前事实.md` 为准；本文只写版本/构建、协作纪律、最近完成、待办状态、经验与文档索引。
 
-> **读序**：`docs/00-当前事实.md`（事实入口）→ `docs/术语表.md`（叫法）→ `docs/代码地图-按系统.md`（系统→文件夹）→ `docs/交互规则/拾念-交互规则总表.md`（行为规则）→ `docs/待办需求清单-2026-12-28.md`（现行需求）→ 本文。
-> **文档收尾（每次改完代码）**：`python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；与代码冲突的旧句直接改/删；历史内容进 `docs/archive/` 并加 `> 状态：历史归档` 横幅。
+> **读序**：`docs/00-当前事实.md` → `docs/术语表.md` → `docs/代码地图-按系统.md` → `docs/交互规则/拾念-交互规则总表.md` → `docs/待办需求清单-2026-12-28.md` → 本文。
+> **文档收尾**：每次改完代码运行 `python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；旧稿进 `docs/archive/` 并加历史归档横幅，不留平行现行文档。
 
-> 仓库 `/workspace/Shinian`；**B177 / 2.7.40，versionCode 342（构建中/待真机）**；上一版 B176 / 2.7.39，versionCode 341（其中单页 C 改动已在 B177 撤回并重做）。
-> 最新 APK：构建完成后更新（B176 为 `/workspace/拾念-B176.apk`，MD5 `574d8253a06ec083a85a6c4e29f49b62`；B175 在 `/workspace/拾念-B175.apk`）。
+> 仓库 `/workspace/Shinian`；**B177 / 2.7.40，versionCode 342**；代码提交 `cb8b732`（main，已 push）。
+> 最新 APK：`/workspace/update/拾念.apk`（固定链接）＝ `/workspace/拾念-B177.apk`（28,479,570 bytes，MD5 `9540dac956a51b3721f6d79c8ce37c71`）。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 
-## 构建 / 测试（2026-12-31 起）
+## 构建 / 测试
 
-- Codespace 因 billing 402 不可用，构建改 **GitHub Actions**（push main 自动触发）。
-- `Android APK` workflow：**JDK 21**（JDK 17 下 Robolectric 的 SoundPool 动态代理会初始化失败）；预下载 Robolectric `android-all`（双源 + 超时重试）；运行**完整 `gradle :app:testDebugUnitTest`**（543 项，含 Robolectric）+ `assembleDebug`。
-- `Build APK` workflow：构建并更新 release latest 的 `Shinian.apk`。
+- Codespace 因 billing 402 不可用，构建改 **GitHub Actions**（push main 自动触发）：
+  - `Android APK`：JDK 21（JDK 17 下 Robolectric SoundPool 动态代理会失败）、预下载 Robolectric `android-all`、完整 `gradle :app:testDebugUnitTest` + `assembleDebug`；
+  - `Build APK`：构建并更新 release latest 的 `Shinian.apk`。
 - 取包：`curl -L --retry 2 -o /workspace/拾念-Bxxx.apk "https://gh-proxy.com/https://github.com/Sideroca/Shinian/releases/download/latest/Shinian.apk"`，再 `cp` 到 `/workspace/update/拾念.apk`。
 - 推送 main：`GIT_SSH_COMMAND="ssh -i /workspace/.keys/shinian_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/tmp/known_hosts_shinian" git push origin main`
-- 测试注意：`App.onCreate` **不再**预热 SoundPool（避免 Robolectric Application 反复创建污染代理）；SoundPool 首次点击懒加载；没有 `isUnitTest` 生产判断（已撤）。
-- 本地 aarch64 上 4 个 Robolectric SQLite 用例（`SmokeTest` 3 个 + `LookPageSpecViewTest.lookActivitySmokeExposesStableControlIdsAndClickInteractions`）因 SQLite 原生库不支持 aarch64 会失败，是环境限制；CI x86 全过。本地完整套件 546 项中其余全部通过（B177 本地实测 542 过 / 4 环境失败）。
+- 测试注意：`App.onCreate` 不预热 SoundPool（SoundPool 首次点击懒加载，无生产测试环境判断）。
+- 本地 aarch64 有 4 个 Robolectric SQLite 用例因原生库不支持 aarch64 失败（`SmokeTest` 3 个 + `LookPageSpecViewTest.lookActivitySmokeExposesStableControlIdsAndClickInteractions`），是环境限制；本地完整套件 B177 实测 546 项中 542 过 / 4 环境失败，完整以 CI x86 为准。
+- CI 偶发 `Failed to fetch maven artifact org.robolectric:android-all-instrumented:...` 会导致大批 Robolectric 用例同错，先看日志确认是预下载网络问题再重跑，别当代码 bug。
 
 ## 子代理纪律 / 当前状态
 
-- **同时最多 4 个子代理在跑**（用户定）；优先复用旧子代理，不随便开新会话；唤醒前发“停手后变化摘要”让其先检查；只可 stop、禁止删除会话；独立 worktree/branch、不碰 main。
-- 用户要求：`子·文字排版修正·1231`（089fe232）、`子·UI自由度·1230`（504e2de5）、`子·媒体形状判定·1230`（2494626b）**这三个完成当前测试任务后不再派新任务**（均已 stop）。
-- 现有可用旧会话（均 stop）：`子·排版内核·1231`（cb9bc36a，阶段0-4+测试已完成）、`子·媒体流修正·1231`（276e85e2，媒体流/音频条已完成）。
-- 当前**无运行中子代理**。
+- 同时最多 4 个子代理；一代理一系统；优先复用旧窗（先 `rikka_bus.py ls`），唤醒先发“停手后变化摘要”；独立 worktree/branch、不碰 main；只可 stop、禁止删除会话。
+- 三个旧代理（`子·文字排版修正·1231`、`子·UI自由度·1230`、`子·媒体形状判定·1230`）完成当前任务后不再派新任务；可复用旧会话 `子·排版内核·1231`、`子·媒体流修正·1231`（均已 stop）。当前无运行中子代理。
 
 ## 用户偏好 / 协作方式
 
 - 中文交流，称 AI「小鲸鱼」；禁用「铁律」；用户不是程序员，少术语，讲“用户会看到什么/怎么操作”。
 - 纯本地离线、无账号/云同步、不因体积削弱功能、三键导航；不降分辨率/效果；老笔记文本绝不能丢。
-- **表格近期不做；无限画布先别动**；实验室 6 个入口保留不删、不纳入 UI 主线（以后可收纳 `labs/`）。
-- 外部 AI 主题包：**文件导入导出是主路径**（聊天复制粘贴易被富文本/半角空格弄坏）；B 是整套包本体；**C 是全页面 AI 数据包**（用户 2026-12-31 纠正：C 当前是逐页导出，希望点一下按钮导出所有页面数据，不用挨个导出）：一键导出 `ui_all_pages_ai_pack.zip`（全页面 `catalog_all.json` + `guide.md` + `palettes.json` + 当前整套 `manifest.json` + 全部引用素材）；逐页 catalog 保留备用。之前 B176 把 C 做成“单页导出/按页合并”是理解反了，已在 B177 撤回。
+- 表格近期不做；无限画布先别动；实验室 6 个入口保留不删、不纳入 UI 主线。
+- **外部 AI 主题包**：文件导入导出是主路径（聊天复制粘贴易被富文本/全角空格弄坏）。B 是整套包；**C 是全页面 AI 数据包**：C 入口一键导出 `ui_all_pages_ai_pack.zip`（全页面 `catalog_all.json` + `guide.md` + `palettes.json` + 当前整套 `manifest.json` + 全部引用素材），无需逐页导出；逐页 `catalog_<page>.json` 仅备用。导回走整包 ZIP/JSON 预览（B/C 当前都是整包替换，仍缺 merge/剪贴板小补丁）。
 - 不要用生产代码里的测试环境判断（曾用 `Class.forName("org.robolectric...")`，已撤）。
-- 3D/∞/Interior Mapping（看穿卡片/传送门）是用户期待的未来方向；**莱茵生命 ∞ 盒子复刻由另一个子代理负责**，本主线只做接口/数据配合，不接手该项目。
+- 3D/∞/Interior Mapping 是未来方向；莱茵生命 ∞ 盒子复刻由另一子代理负责，本主线只做接口/数据配合。
+- 文档必须“先删旧/重复再写新”，不要把新结论堆到文末或另开平行文档；本次已完成第一轮文档去重（见文末索引）。
 
-## 最近完成（B168→B175，2026-12-31）
+## 最近完成（摘要，B168→B177）
 
-- **B168/B169**：动态图格式统一（WebP/APNG 按文件头识别进动画层，选择器 `image/*`，AI 加 apng）；音频卡片（长按音频按钮开卡片：录音/计时/停止/取消/选文件）、音频胶囊左边距、录音后光标右置、首页视频壁纸音频按钮、撤掉回前台空白淡入；动态图壁纸取景框。
-- **B170/B171**：文字排版自检（软换行选区手柄 rowHint、跨空行选区高亮、imeSetSelection 有效返回）。
-- **B172/B173**：排版内核阶段0-4（`RegionGeometry/XSpan`、`MediaOutline` 多边形、轮廓逐行绕排、小数行/双带字号、光标槽/选区/媒体插入/删除接入、fuzz；默认 `LEGACY_RECT`）；UI 自由度收尾（卡片18项：14 完整 PageSpec + nativeShell 外壳、`look.lookbar` 外壳/内部 controlId、旧 look 迁移、TextDefaults 默认状态机扩到 B/I/下划线/S/阴影/引用/段距/字色、引用/分割线/缩进/折叠/下划线样式）；自动可读性纸底（`PaperReadability` + `AutoPaperSampler` + Flow 编辑器）；音频条 5 槽 `UiAudioBarSpec`；全局点击音效（`ClickSoundRuntime` + `UiClickSoundSpec` + 每控件 clickSound + UI 设置）；测试补强（UI/布局/点击/纸底，共 543 项全绿 CI）。
-- **B174**：笔记外观→排版（实验）→「按形状绕排」UI 开关（`Settings.contourLayoutEnabled` → `POLYGON_V2` + `StreamLayoutConfig.useDisplayShapeContour`，默认关）；页面结构编辑器新增「卡片背景媒体…/清除卡片背景媒体」（图片/动态图/视频 → 根 Styled `imagePath`/`videoPath`，`card.media` 两页卡暂不支持）。
-- **B175（未复测）**：点击音效默认关；动态图壁纸矩阵修复（CENTER_CROP + 重试）；首页视频壁纸自动开声（每页 `videoWallSoundEnabled`，导入置 true、手动关记住）；首页视频/动态图壁纸横向平移滑条；`insertMedia` 吃掉 suffix 前导换行（消多余空行）；`fitOnLine` 只在空行/行首按行高限高，文字行右侧按可用宽度/自然尺寸（不再缩成字大小）；全屏视频先 show 再 setVideoPath + 全屏/黑状态栏/隐藏 system bars/关闭恢复。
-- **B176（CI 绿 / 未真机）**：修 B174 #8：下一行最左/跨流块首退格先导航到上一视觉行末尾或右侧媒体光标槽，再按一次才删媒体；修 B174 #5：虚拟光标贴媒体槽删媒体后回到原文字插入点，不再跑到行最左；补 `MediaDeleteFlowTest` 回归。**注意**：B176 里误做的“C 单页导出/按页合并导入”已在 B177 撤回。
-- **B177（待真机）**：路线 C 按用户真实需求重做为**全页面 AI 数据包**：C 入口一键导出 `ui_all_pages_ai_pack.zip`（`catalog_all.json` 全页面目录 + `guide.md` + `palettes.json` 64 配色 + 当前整套 `manifest.json` + 全部引用素材；`ui/UiAllPagesPack.kt` + `UiPackZip.exportPack`）；C 导入自动识别 ZIP/JSON 走整包预览；保留单页目录备用。B176 的两条媒体/退格修复保留。
-- 文档：`00-当前事实`、`术语表`、`代码地图`、`待办需求清单`（旧 42 条已归档）；`ai-neutral-kit` 尚未实现。
+- **B168–B173**：动态图格式统一（WebP/APNG 文件头识别、API28+ 动画）；音频卡片/录音；文字排版自检；排版内核阶段 0–4（`RegionGeometry/XSpan`、`MediaOutline`、轮廓逐行绕排、小数行、光标/选区/媒体接入、fuzz，默认 `LEGACY_RECT`）；UI 自由度收尾（卡片 PageSpec/nativeShell、look 迁移、TextDefaults 状态机、引用/分割线/缩进/折叠/下划线）；自动可读性纸底；音频条 5 槽 `UiAudioBarSpec`；全局点击音（`ClickSoundRuntime` + `UiClickSoundSpec`）。
+- **B174**：笔记外观→排版（实验）→「按形状绕排」UI 开关（`Settings.contourLayoutEnabled` → `POLYGON_V2` + `useDisplayShapeContour`，默认关）；页面结构编辑器新增卡片背景媒体（图片/动态图/视频 → 根 Styled `imagePath`/`videoPath`，`card.media` 暂不支持）。
+- **B175**：点击音效默认关；动态图壁纸矩阵修复；首页视频壁纸自动开声 + 横向平移滑条；`insertMedia` 吃掉 suffix 前导换行（消多余空行）；`fitOnLine` 文字行右侧不按行高硬缩；全屏视频先 show 再 setVideoPath + 黑状态栏/隐藏系统栏。
+- **B176**：修 B174 反馈 #5（虚拟光标贴媒体槽删媒体后回到原文字插入点，不再跑行最左）与 #8（下一行最左/跨流块首退格先导航到上一视觉行末尾或右侧媒体光标槽，再按一次才删媒体）；补 `MediaDeleteFlowTest` 回归。注意：B176 里误做的“C 单页导出/按页合并导入”已在 B177 撤回。
+- **B177**：路线 C 重做为**全页面 AI 数据包**：C 入口一键导出 `ui_all_pages_ai_pack.zip`（`catalog_all.json` + `guide.md` + `palettes.json` + 当前整套 `manifest.json` + 全部引用素材；`ui/UiAllPagesPack.kt` + `UiPackZip.exportPack`）；C 导入自动识别 ZIP/JSON 走整包预览；保留单页目录备用；保留 B176 两条修复。
 
-## 39 条 bug / B174 测试反馈
+## B174 用户测试 10 条 / 旧 39 条
 
-- **旧 39 条代码层面 39/39**：32 条代码+测试完成；7 条待真机确认：13、18、19、29、31、34、38。
-- **B174 用户测试 10 条**：1/2/3/4/9 已改（B175）；5/6/7 部分（前导空行、右侧高度）；8（下一行最左退格不能移到上一行右侧媒体）**B176 已实现核心导航，待真机**；10 是对自定义形状的肯定。
-- 尚未修/需继续：删媒体后光标跑到行最左（#5）**B176 已修核心，待真机**；#8 跨行/跨流光标导航 **B176 已修核心，待真机**；#5/#6/#7 的 B175 修复待真机复测。
+- B174 10 条：1/2/3/4/9 已在 B175 改；5/6/7 部分（前导空行、右侧高度）；8 下一行最左退格已在 B176 改核心；10 是对自定义形状的肯定。**B175/B176 的修复都只到代码+测试层，尚未真机复测**。
+- 旧 39 条：代码层面 39/39；7 条仍待真机确认：13 返回层级、18 空文档退格、19 视频燃烧帧、29 壁纸顺序、31 燃烧删文字、34 音频燃烧占位、38 回车空行。
 
 ## 第一阶段（2D UI 系统）剩余
 
-1. 页面覆盖：笔记主体（chrome/选择条/工具面板）、首页动态卡片画布仍原生；设置页 `look.lookbar` 是外壳+原生内嵌；15 张 nativeShell 卡内部仍原生。
-2. 控件登记/动作表：全 App 稳定 controlId/actionId 仍需清零；`dialog.color_palette` 仍 NativeSlot。
+1. 页面覆盖：笔记主体、首页动态卡片画布仍原生；设置页 `look.lookbar` 是外壳+原生内嵌；15 张 nativeShell 卡内部仍原生。
+2. 控件登记/动作表：全 App 稳定 controlId/actionId 仍需清零；`dialog.color_palette` 仍 PageSpec 外壳 + NativeSlot。
 3. 自由布局/判定/表面：zIndex 只命中不绘制；锚点/响应式偏旧 UiEdit；壁纸/纸张/卡片/面板 Surface 未统一。
-4. 批量 A/B/C：A 模板图、B 整包已有；**C 全页面 AI 数据包（B177）** 一键导出所有页面（catalog_all + guide + palettes + 当前整套 pack + 素材），导入走整包 ZIP/JSON 预览；仍缺剪贴板小补丁导入与 merge/补丁式导入。
-5. 247 条 `docs/第一阶段真机回归清单.md` 尚未系统跑。
+4. A/B/C：C 全页面包/B 整包已有；仍缺剪贴板小补丁、merge/补丁导入。
+5. 旧 B94 真机回归清单已归档（`docs/archive/2026-12-31-第一阶段真机回归清单-B94.md`），需要时按当前 B177 功能重列再跑。
 
 ## 已知边界 / 风险
 
-- 排版内核轮廓开关默认关；开启后命中/选择仍是占位矩形（不是多边形）；`customShapePath` 不参与绕排；洞不持久化；一行单 span。
-- 卡片背景媒体：`card.media` 两页卡不支持；nativeShell 内部不透明底可能盖住外壳媒体；视频背景生命周期/性能未真机。
-- `UiPack.pages.look` 旧 NativeSlot 自动迁移；旧 dialog `NativeSlot("body")` 走原生兜底；旧 `MediaShape.CIRCLE`+宽高比0仍是椭圆。
-- 撤销栈只在内存；保存前有文字骤减留底；实验室保留不删。
+完整清单见 `docs/00-当前事实.md` 手写区；重点：笔记主体未 PageSpec 化；轮廓开关默认关且命中/选择仍矩形、`customShapePath` 不绕排、洞不持久化、一行单 span；卡片背景媒体 `card.media` 不支持、nativeShell 内部可能盖住背景；撤销栈只在内存；老笔记文本不能丢。
 
 ## 实用经验 / 技巧 / 过去走的歪路
 
 ### 实用技巧
-- **读代码先看地图**：`python3 tools/code_map.py --file <大文件>` 看结构，再 grep 定位；不要整段读 5000 行 `MainActivity/FinalEditActivity`。
-- **测试分层**：改核心逻辑先跑目标测试类（`ANDROID_HOME=/workspace/.tools/android /workspace/.tools/gradle-8.9/bin/gradle :app:testDebugUnitTest --tests "com.sideroca.shinian.core.media.MediaPlacementSolverTest" --offline --console=plain`）；批量收口再跑完整套件/推 main；不要在云端反复磨“只在全量 Robolectric 出现的环境问题”。
-- **CI 关键点**：JDK 21（JDK17 下 Robolectric SoundPool 动态代理会失败）；Android workflow 预下载 Robolectric `android-all`（双源/超时重试）；`unitTests.maxHeapSize=2g`、`forkEvery=16`；主 CI 已改为完整 `:app:testDebugUnitTest`。本地 aarch64 的 4 个 `SmokeTest` SQLite 失败是机器环境，不是代码 bug。
-- **APK 下载慢**：用 `https://gh-proxy.com/https://github.com/Sideroca/Shinian/releases/download/latest/Shinian.apk`；下载后 `cp` 到 `/workspace/update/拾念.apk` 并更新 `AI交接` 的 MD5。
-- **文档命令**：改完代码 `python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；自动事实区不要手改；旧文档要归档到 `docs/archive/` 并加 `> 状态：历史归档` 头，不要留两份平行现行文。
-- **子代理**：一代理一系统；最多 4 个；优先复用旧窗（先 `rikka_bus.py ls`），唤醒先发“停手后变化摘要”；不碰 main，独立 worktree；只 stop 不删除会话；任务要给写清文件清单、边界和测试标准。
-- **拆分文本块**：`insertMedia/splitOverflow` 生成 suffix 必须 `suffix.copy(id = 新 id)`，否则 prefix/suffix 同 BlockId 会撞行/撞光标（fuzz 抓到的严重 bug）；媒体插入若 suffix 以 `\n` 开头要吃掉一个前导换行，否则下方多空行。
-- **媒体形状/排版**：显示形状（绘制裁切）与占位框（排版/命中/选择/面积）已分离；旧笔记默认 `LEGACY_RECT`，新轮廓开关 `Settings.contourLayoutEnabled()` 默认关；命中/选择仍按占位矩形，`customShapePath` 不参与绕排。
-- **动态图**：GIF/动态 WebP/APNG 动画需 API28+（Android 8 只首帧）；按文件头嗅探，不靠扩展名；动态壁纸 `applyGifWallMatrix` 必须等 drawable intrinsic 尺寸可用后再设 MATRIX，否则缩到左上角。
-- **媒体插入尺寸**：`hasTextBelow` 只在空行/行首按行高限高；文字行右侧按可写宽度/自然尺寸等比，别缩成字高。
-- **UI/主题**：旧 `UiPack.pages.look` 里 NativeSlot 要 migration；旧整页 `pages.look` 会盖住新默认控件；nativeShell 卡内部原生控件会盖住外壳背景媒体；`card.media` 两页卡不走 UiCardHost；`importPackJson` 是**整包替换**。
-- **测试隔离**：写 Robolectric 测试必须清 `Settings` prefs、`UiControlRuntime.savePack(app, UiPack())`、`Repo.resetForRecovery()`、`ClickSoundRuntime.resetForTest()`、`UiClickSound.reset()`，否则测试互相污染；静态单例（SoundPool/DB/SharedPreferences/UiPack 文件）是主要坑。
-- **文件 vs 剪贴板**：AI 主题包一定走文件（`pack.json`/`pack.zip`），聊天复制粘贴容易被富文本/全角空格弄坏；剪贴板只做小补丁辅助。
+- **读代码先看地图**：`python3 tools/code_map.py --file <大文件>` 再 grep/sed 定位；不要整段读 5000 行 Activity。
+- **测试分层**：先跑目标测试类，再批量收口/完整套件；改完代码 `gen_facts.py` → `check_docs.py`。
+- **拆分文本块**：`insertMedia/splitOverflow` 生成 suffix 必须 `suffix.copy(id = 新 id)`；媒体插入若 suffix 以 `\n` 开头要吃掉一个前导换行。
+- **媒体形状/排版**：显示形状（绘制裁切）与占位框（排版/命中/选择/面积）分离；轮廓开关 `Settings.contourLayoutEnabled()` 默认关。
+- **动态图**：GIF/动态 WebP/APNG 需 API28+；按文件头嗅探；动态壁纸矩阵等 intrinsic 尺寸可用后再设。
+- **测试隔离**：Robolectric 测试必须清 `Settings` prefs、UiPack、Repo、`ClickSoundRuntime/UiClickSound` 等静态状态。
+- **文件 vs 剪贴板**：AI 主题包走文件（pack.json/pack.zip），剪贴板只做小补丁。
 
 ### 过去走的歪路（别重复）
-- **不要在生产代码里写“检测 Robolectric/测试环境”**：曾为绕 SoundPool 代理问题在 `App.onCreate` 加 `Class.forName("org.robolectric...")`，已撤；正确做法是 SoundPool 首次点击懒加载 + 测试显式 warmUp。
-- **不要为小功能专门开新子代理**（音频条配色就开了一个新窗）：小改动主线程自己改，或并进同系统旧代理；一度开了 3 个新代理又停掉改派旧代理，浪费上下文。
-- **不要把所有系统合完再跑全量测试**：UI/排版/点击/纸底的跨测试问题最后才爆发，跑了多轮云 CI；以后每系统合入前先带目标测试，再全量。
-- **不要追着云端 Robolectric 环境失败反复 push 重跑**：先本地单测/单类复现，确认是环境问题就记下来/加隔离，不要为此花上百步。
-- **不要用“行高限高”偷懒**：媒体一缩成文字大小用户直接说“设计太懒惰”；按可用区域等比缩小/放大。
-- **不要坚持旧“home 是有限矩形”/旧 `MediaFit.fit` 横向跳列**：已改成列偏好 + 无限 y/宽度优先只向下；旧测试若冲突先看需求是否已被用户更新。
-- **不要把“代码完成”说成“真机完成”**：39/39 是代码层，7 条待真机；B175 用户 10 条反馈里 8 还没修；必须真机复测。
+- 不要在生产代码里写“检测 Robolectric/测试环境”（已撤，改 SoundPool 懒加载）。
+- 不要把小功能专门开新子代理；不要把系统合完才第一次跑全量测试；不要追着云端 Robolectric 网络失败反复 push，先看日志确认环境问题。
+- 不要用“行高限高”把右侧图片缩成文字大小；不要坚持旧有限矩形 `home`/旧 `MediaFit.fit` 横向跳列。
+- 不要把“代码完成”说成“真机完成”；39/39 是代码层，B175/B176 修复仍待真机。
+- 不要只往文档里加字：改文档先删旧/重复，再写新；被取代旧稿直接归档。
 
 ## 关键文档索引
 
-- `docs/00-当前事实.md`：唯一事实入口 + 手写边界（优先读）
-- `docs/代码地图-按系统.md`：系统→文件夹→入口
-- `docs/术语表.md`：唯一叫法
-- `docs/待办需求清单-2026-12-28.md`：现行需求（旧版在 `docs/archive/2026-12-31-待办需求清单-旧.md`）
-- `docs/媒体面积与插入位置计算规范.md`、`docs/交互规则/拾念-交互规则总表.md`
-- `docs/UI自由化-控件级皮肤与命中区设计.md`（阶段1定义 §13）、`docs/不规则轮廓排版设计.md`
-- `docs/卡片PageSpec迁移清单.md`、`docs/弹窗PageSpec迁移清单.md`、`docs/主题配置能力盘点-给设计AI.md`
+- `docs/00-当前事实.md`：唯一事实入口 + 稳定边界（优先读）
+- `docs/术语表.md`、`docs/代码地图-按系统.md`
+- `docs/交互规则/拾念-交互规则总表.md`：行为规则
+- `docs/待办需求清单-2026-12-28.md`：现行需求
+- 现行规范/清单：`媒体面积与插入位置计算规范.md`、`不规则轮廓排版设计.md`、`标点与字符间距设计-安卓兼容.md`、`卡片PageSpec迁移清单.md`、`弹窗PageSpec迁移清单.md`、`主题配置能力盘点-给设计AI.md`、`AI助手接口约定.md`
+- 方向/设计：`3D架构决策-JVM核心与原生渲染.md`、`UI自由化-控件级皮肤与命中区设计.md`、`终局数据与排版模型.md`、`终局与镜头系统.md`
+- 历史归档：`docs/archive/`（含旧待办、旧 B94 回归清单、旧架构纪要、旧主题混搭设计、弹窗旧盘点、3D 研究报告）
