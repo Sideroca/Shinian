@@ -41,12 +41,14 @@ class ClickSoundRuntimeTest {
         Settings.init(app as android.app.Application)
         Settings.setClickSoundEnabled(true)
         ClickSoundRuntime.testSink = { captured.add(it) }
+        ClickSoundRuntime.resetForTest()
         captured.clear()
     }
 
     @After
     fun tearDown() {
         ClickSoundRuntime.testSink = null
+        ClickSoundRuntime.resetForTest()
     }
 
     private fun touch(root: View, action: Int, x: Float, y: Float, downTime: Long, eventTime: Long) {

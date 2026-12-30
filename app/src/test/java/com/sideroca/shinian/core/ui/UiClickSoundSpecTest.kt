@@ -145,4 +145,91 @@ class UiClickSoundSpecTest {
         assertFalse("长按不算点击", ClickGestureRules.isClick(0f, 0f, 0f, 0f, 400L, 8f, 1))
         assertFalse("双指不算点击", ClickGestureRules.isClick(0f, 0f, 0f, 0f, 80L, 8f, 2))
     }
+
+    @Test
+    fun clickGestureBoundariesAndInvalidNumbers() {
+        // 300ms 整仍算点击；301ms 不算。
+        assertTrue(ClickGestureRules.isClick(10f, 10f, 10f, 10f, 300L, 8f, 1))
+        assertFalse(ClickGestureRules.isClick(10f, 10f, 10f, 10f, 301L, 8f, 1))
+        // 位移正好等于 slop 算点击，略超不算。
+        assertTrue(ClickGestureRules.isClick(0f, 0f, 8f, 0f, 50L, 8f, 1))
+        assertFalse(ClickGestureRules.isClick(0f, 0f, 8.01f, 0f, 50L, 8f, 1))
+        // 负数/NaN/Inf 不崩且不误判为点击（NaN 比较为 false）。
+        assertFalse(ClickGestureRules.isClick(0f, 0f, 0f, 0f, -1L, 8f, 1))
+        assertFalse(ClickGestureRules.isClick(Float.NaN, 0f, 0f, 0f, 50L, 8f, 1))
+        assertFalse(ClickGestureRules.isClick(0f, 0f, Float.POSITIVE_INFINITY, 0f, 50L, 8f, 1))
+        // 负 slop 按 0 处理：同点仍可点，偏移一点不算。
+        assertTrue(ClickGestureRules.isClick(0f, 0f, 0f, 0f, 50L, -5f, 1))
+        assertFalse(ClickGestureRules.isClick(0f, 0f, 0.5f, 0f, 50L, -5f, 1))
+    }
+
+    @Test
+    fun resolveTrimsWhitespaceSkipsBlankCandidatesAndSupportsLegacyAliases() {
+        val req = UiClickSoundRequest(
+            page = "home",
+            controlId = "home.search",
+            actionId = "home.search",
+            role = UiClickSoundRole.CONTROL,
+            overrideClickSound = "   ",
+            audio = mapOf(
+                "click.control.home.search" to "   ",
+                "click.action.home.search" to "  /a/action_theme.ogg  ",
+                "click_sound" to "/a/legacy_global.ogg"
+            )
+        )
+        val res = UiClickSoundSpec.resolve(req)
+        assertEquals("/a/action_theme.ogg", res.path)
+        assertEquals("audio.click.action.home.search", res.source)
+
+        // 旧 key click_sound 也作为全局默认兜底
+        val legacy = UiClickSoundRequest(
+            page = "home",
+            role = UiClickSoundRole.CONTROL,
+            audio = mapOf("click_sound" to "/a/legacy_global.ogg")
+        )
+        val r2 = UiClickSoundSpec.resolve(legacy)
+        assertEquals("/a/legacy_global.ogg", r2.path)
+        assertEquals("audio.click", r2.source)
+    }
+
+    @Test
+    fun resolveLongUnicodePathsAndPageExactBeatsPrefix() {
+        val longPath = "/storage/emulated/0/笔记/音效/" + "很长的中文文件名".repeat(20) + ".ogg"
+        val req = UiClickSoundRequest(
+            page = "dialog.look.home_ambient",
+            role = UiClickSoundRole.BLANK,
+            audio = mapOf(
+                "click.page.dialog.look.home_ambient" to longPath,
+                "click.page.dialog" to "/a/short.ogg"
+            )
+        )
+        val res = UiClickSoundSpec.resolve(req)
+        assertEquals(longPath, res.path)
+        assertEquals("audio.click.page.dialog.look.home_ambient", res.source)
+        assertEquals("/a/short.ogg", UiClickSoundSpec.resolve(req.copy(audio = mapOf("click.page.dialog" to "/a/short.ogg"))).path)
+    }
+
+    @Test
+    fun deterministicRandomGestureFuzzMatchesReferenceRule() {
+        val seed = 20261231L
+        val rnd = java.util.Random(seed)
+        repeat(500) { step ->
+            val sx = rnd.nextFloat() * 200f - 100f
+            val sy = rnd.nextFloat() * 200f - 100f
+            val dx = rnd.nextFloat() * 40f - 20f
+            val dy = rnd.nextFloat() * 40f - 20f
+            val dur = if (rnd.nextInt(20) == 0) -rnd.nextInt(10).toLong() else rnd.nextInt(500).toLong()
+            val slop = if (rnd.nextInt(30) == 0) -rnd.nextFloat() * 5f else rnd.nextFloat() * 20f
+            val pointers = if (rnd.nextInt(15) == 0) 2 + rnd.nextInt(3) else 1
+            val actual = ClickGestureRules.isClick(sx, sy, sx + dx, sy + dy, dur, slop, pointers)
+            val s = slop.coerceAtLeast(0f)
+            val expected = pointers <= 1 && dur in 0..ClickGestureRules.MAX_CLICK_DURATION_MS &&
+                (dx * dx + dy * dy) <= s * s
+            if (actual != expected) {
+                throw AssertionError(
+                    "seed=$seed step=$step mismatch: sx=$sx sy=$sy dx=$dx dy=$dy dur=$dur slop=$slop pointers=$pointers actual=$actual expected=$expected"
+                )
+            }
+        }
+    }
 }

@@ -54,6 +54,14 @@ object ClickSoundRuntime {
     private var cachedPack: UiPack = UiPack()
     private val cachedRegistries = HashMap<String, Pair<String, com.sideroca.shinian.core.ui.UiControlRegistry>>()
 
+    /** 测试隔离用：清空根 View 手势状态与 pack/registry 缓存（不改变正式运行行为）。 */
+    internal fun resetForTest() {
+        trackers.clear()
+        cachedPackStamp = ""
+        cachedPack = UiPack()
+        cachedRegistries.clear()
+    }
+
     fun installActivity(activity: Activity) {
         try {
             val w = activity.window ?: return

@@ -562,11 +562,7 @@ class UiEditorActivity : AppCompatActivity() {
             clickSoundPicker.launch("audio/*")
         }, weight())
         if (!ov?.clickSound.isNullOrBlank()) {
-            row3.addView(action("清除点击音") {
-                val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
-                updateOverride(old.copy(clickSound = ""))
-                toast("已恢复跟随全局/页面点击音")
-            }, weight())
+            row3.addView(action("清除点击音") { clearClickSoundOverride(d) }, weight())
         }
         card.addView(row3)
         b.addView(card, LinearLayout.LayoutParams(
@@ -728,6 +724,21 @@ class UiEditorActivity : AppCompatActivity() {
                 }
             } else t.toLong().toInt()
         } catch (_: Throwable) { null }
+    }
+
+    private fun clearClickSoundOverride(d: UiControlDescriptor) {
+        val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
+        val next = old.copy(clickSound = "")
+        if (next == UiControlOverride(d.controlId)) {
+            // 只设置过点击音的覆盖清空后整条移除，避免留下默认空覆盖把控件原有默认外观盖掉。
+            UiControlRuntime.backupPack(this)
+            pack = pack.copy(overrides = pack.overrides - d.controlId)
+            UiControlRuntime.savePack(this, pack)
+            rebuild()
+        } else {
+            updateOverride(next)
+        }
+        toast("已恢复跟随全局/页面点击音")
     }
 
     private fun updateOverride(ov: UiControlOverride) {
