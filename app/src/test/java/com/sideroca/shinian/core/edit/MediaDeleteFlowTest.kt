@@ -72,6 +72,28 @@ class MediaDeleteFlowTest {
     }
 
     @Test
+    fun backspaceDeletesAdjacentMediaByGeometryRegardlessOfLogicalOrder() {
+        val m = BlockId("m"); val b = BlockId("b")
+        val right = StreamId("right")
+        // 逻辑顺序反而是文字在前、媒体在后，但排版上文字紧贴媒体右侧：仍按几何规则删媒体
+        val article = Article(
+            id = "a",
+            blocks = mapOf(
+                b to TextBlock(b, "abc"),
+                m to MediaBlock(m, MediaKind.VIDEO)
+            ),
+            logicalOrder = listOf(b, m),
+            streams = listOf(TextStream(right, 0, StreamAnchor(299f, 1f), listOf(b))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 0f, 100f, 120f))
+        )
+        val s = EditorSession(article, CaretPosition(0, right, b, 0))
+        s.layout(cfg, M())
+        assertTrue(s.deleteBackward())
+        assertFalse(s.article.blocks.containsKey(m))
+        assertEquals("abc", (s.article.blocks[b] as TextBlock).text)
+    }
+
+    @Test
     fun backspaceDeletesMediaFromBlankRightRegionVirtualCaret() {
         val t = BlockId("t"); val m = BlockId("m"); val main = StreamId("main")
         val article = Article(

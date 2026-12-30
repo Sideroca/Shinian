@@ -2459,6 +2459,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private fun finishRecordingAndInsert() {
         if (blockMediaInsertIfTextSelected()) {
+            try { audioRecorder?.stop() } catch (_: Throwable) {}
             audioRecorder = null
             return
         }
