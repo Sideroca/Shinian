@@ -505,6 +505,9 @@ class EditorToolPanel @JvmOverloads constructor(
             else -> TextView(context)
         }
         com.sideroca.shinian.ui.UiControlTags.tag(b, "editor.tool.${spec.id}")
+        spec.actionId?.takeIf { it.isNotBlank() }?.let {
+            com.sideroca.shinian.ui.UiControlTags.actionTag(b, it)
+        }
         b.apply {
             text = spec.label
             textSize = if (single) 17f else 13f

@@ -7,8 +7,19 @@ import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import com.sideroca.shinian.editor.audio.AmbientConfig
 import java.io.File
 
-/** 应用主题包里的音频：delete=删除燃烧音效，ambient=当前首页氛围音乐。 */
+/** 应用主题包里的音频：delete=删除燃烧音效，ambient=当前首页氛围音乐，click/click.tap/click.cursor=点击音效。 */
 object UiThemeAudio {
+    private fun copyClickSlot(ctx: Context, slot: String, src: File): File {
+        val dir = File(ctx.filesDir, "clicks").apply { mkdirs() }
+        val ext = src.extension.ifBlank { "ogg" }
+        dir.listFiles()?.forEach { f ->
+            if (f.name.startsWith("$slot.")) try { f.delete() } catch (_: Throwable) {}
+        }
+        val out = File(dir, "$slot.$ext")
+        src.copyTo(out, overwrite = true)
+        return out
+    }
+
     fun apply(ctx: Context, pack: UiPack): List<String> {
         val applied = ArrayList<String>()
         for ((rawKey, rawPath) in pack.audio) {
@@ -28,13 +39,22 @@ object UiThemeAudio {
                         applied.add("delete")
                     }
                     "click", "click_sound" -> {
-                        val ext = src.extension.ifBlank { "ogg" }
-                        ctx.filesDir.listFiles()?.forEach { f ->
-                            if (f.name.startsWith("ui_click_sound.")) f.delete()
-                        }
-                        src.copyTo(File(ctx.filesDir, "ui_click_sound.$ext"), overwrite = true)
+                        val out = copyClickSlot(ctx, "global", src)
+                        Settings.setClickSoundPath(out.absolutePath)
                         UiClickSound.reset()
                         applied.add("click")
+                    }
+                    "click.tap", "tap", "click_blank" -> {
+                        val out = copyClickSlot(ctx, "tap", src)
+                        Settings.setBlankClickSoundPath(out.absolutePath)
+                        UiClickSound.reset()
+                        applied.add("tap")
+                    }
+                    "click.cursor", "cursor", "click_cursor" -> {
+                        val out = copyClickSlot(ctx, "cursor", src)
+                        Settings.setCursorClickSoundPath(out.absolutePath)
+                        UiClickSound.reset()
+                        applied.add("cursor")
                     }
                     "ambient", "home_audio" -> {
                         val dir = File(ctx.filesDir, "ambient").apply { mkdirs() }

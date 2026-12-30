@@ -24,6 +24,7 @@ import com.sideroca.shinian.core.ui.UiControlOverride
 import com.sideroca.shinian.core.ui.UiHitKind
 import com.sideroca.shinian.core.ui.UiHitRegion
 import com.sideroca.shinian.core.ui.UiPack
+import com.sideroca.shinian.ui.UiClickSound
 import java.io.File
 
 /**
@@ -38,6 +39,7 @@ class UiEditorActivity : AppCompatActivity() {
     private var body: LinearLayout? = null
     private var root: LinearLayout? = null
     private var pendingControlId: String? = null
+    private var pendingClickSoundControlId: String? = null
     private var pendingExportFile: File? = null
     private var currentPage: String = UiControlRuntime.HOME_PAGE
     private var selectedId: String? = null
@@ -62,6 +64,21 @@ class UiEditorActivity : AppCompatActivity() {
         val id = pendingControlId
         pendingControlId = null
         if (uri != null && id != null) applyImage(id, uri)
+    }
+
+    private val clickSoundPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val id = pendingClickSoundControlId
+        pendingClickSoundControlId = null
+        if (uri == null || id == null) return@registerForActivityResult
+        val safe = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val out = UiClickSound.importFile(this, "control_$safe", uri)
+        if (out != null) {
+            val old = pack.overrides[id] ?: UiControlOverride(id)
+            updateOverride(old.copy(clickSound = out.absolutePath))
+            toast("已设置该按钮的点击音效")
+        } else {
+            toast("音频读取失败（支持 mp3 / ogg / wav / m4a）")
+        }
     }
 
     private val templatePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -490,9 +507,10 @@ class UiEditorActivity : AppCompatActivity() {
             ov?.visual?.fillColor != null -> "已改底色"
             else -> "默认"
         }
+        val clickSoundLabel = ov?.clickSound?.takeIf { it.isNotBlank() }?.let { "点击音:" + File(it).name } ?: "点击音:跟随全局"
         card.addView(TextView(this).apply {
             text = state + " · 命中 " + (ov?.hit?.kind?.name ?: "默认") +
-                " (" + (ov?.hit?.width?.toInt() ?: 0) + "×" + (ov?.hit?.height?.toInt() ?: 0) + ")"
+                " (" + (ov?.hit?.width?.toInt() ?: 0) + "×" + (ov?.hit?.height?.toInt() ?: 0) + ") · " + clickSoundLabel
             textSize = 11.5f
             setTextColor(Themes.color(this@UiEditorActivity, R.attr.cSub))
         })
@@ -537,6 +555,20 @@ class UiEditorActivity : AppCompatActivity() {
         row2.addView(action("位置/缩放/颜色") { editVisual(d) }, weight())
         row2.addView(action("命中区数值") { editHit(d) }, weight())
         card.addView(row2)
+
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row3.addView(action(if (ov?.clickSound.isNullOrBlank()) "按钮点击音" else "更换点击音") {
+            pendingClickSoundControlId = d.controlId
+            clickSoundPicker.launch("audio/*")
+        }, weight())
+        if (!ov?.clickSound.isNullOrBlank()) {
+            row3.addView(action("清除点击音") {
+                val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
+                updateOverride(old.copy(clickSound = ""))
+                toast("已恢复跟随全局/页面点击音")
+            }, weight())
+        }
+        card.addView(row3)
         b.addView(card, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10f) })

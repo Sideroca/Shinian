@@ -172,7 +172,6 @@ internal class UiPageSpecNodeAdapter(
                 setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
                 isClickable = true
                 setOnClickListener {
-                    UiClickSound.play(ctx)
                     actions.execute(node.actionId, JSONObject().put("index", i).put("item", item))
                 }
             }
@@ -230,7 +229,6 @@ internal class UiPageSpecNodeAdapter(
             alpha = UiPageNodeMath.actionAlpha(enabled)
             setOnClickListener {
                 if (enabled) {
-                    UiClickSound.play(ctx)
                     actions.execute(node.actionId)
                     isSelected = actions.state(node.actionId)?.selected == true
                 }

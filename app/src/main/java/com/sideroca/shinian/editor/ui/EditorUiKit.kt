@@ -183,7 +183,7 @@ object EditorUiKit {
     ): PopupWindow? {
         val d = activity.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
-        val root = FrameLayout(activity)
+        val root = com.sideroca.shinian.ui.ClickSoundFrameLayout(activity)
         val wrap = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = ContextCompat.getDrawable(activity, R.drawable.bg_card)
@@ -291,7 +291,7 @@ object EditorUiKit {
         if (tabLabels.isEmpty() || tabLabels.size != pages.size) return null
         val d = activity.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
-        val root = FrameLayout(activity)
+        val root = com.sideroca.shinian.ui.ClickSoundFrameLayout(activity)
         val wrap = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = ContextCompat.getDrawable(activity, R.drawable.bg_card)

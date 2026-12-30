@@ -425,4 +425,18 @@ class UiControlModelTest {
         assertEquals(UiImageFit.FIT_CENTER, copy.overrides["home.search"]?.visual?.fit)
         assertTrue(copy.overrides["home.search"]!!.hit.contains(50f, 50f))
     }
+
+    @Test
+    fun controlOverrideClickSoundIsOptionalAndJsonCompatible() {
+        val old = UiControlOverride.fromJson(org.json.JSONObject().put("controlId", "home.search"))
+        assertEquals("", old.clickSound)
+        val withSound = UiControlOverride(
+            controlId = "home.search",
+            clickSound = "/files/clicks/control_home_search.ogg"
+        )
+        val round = UiControlOverride.fromJson(withSound.toJson())
+        assertEquals("/files/clicks/control_home_search.ogg", round.clickSound)
+        // 空值不写入 JSON（旧数据/导出保持干净）
+        assertFalse(UiControlOverride("home.search").toJson().has("clickSound"))
+    }
 }

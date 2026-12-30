@@ -267,7 +267,9 @@ data class UiControlOverride(
     val actionId: String? = null,
     val zIndex: Int = 0,
     val visual: UiVisualSpec = UiVisualSpec(),
-    val hit: UiHitRegion = UiHitRegion()
+    val hit: UiHitRegion = UiHitRegion(),
+    /** 该控件专属点击音效路径；空=跟随 actionId/页面/全局默认。 */
+    val clickSound: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("controlId", controlId)
@@ -277,6 +279,7 @@ data class UiControlOverride(
         put("zIndex", zIndex)
         put("visual", visual.toJson())
         put("hit", hit.toJson())
+        if (clickSound.isNotBlank()) put("clickSound", clickSound)
     }
 
     companion object {
@@ -287,7 +290,8 @@ data class UiControlOverride(
             actionId = o.optString("actionId", "").takeIf { it.isNotBlank() },
             zIndex = o.optInt("zIndex", 0),
             visual = UiVisualSpec.fromJson(o.optJSONObject("visual")),
-            hit = UiHitRegion.fromJson(o.optJSONObject("hit"))
+            hit = UiHitRegion.fromJson(o.optJSONObject("hit")),
+            clickSound = o.optString("clickSound", "")
         )
     }
 }
@@ -306,7 +310,7 @@ data class UiPack(
     val batch: List<UiBatchRule> = emptyList(),
     /** 统一主题包配色/形状/质感层（palette id + 11 槽/形状/质感覆盖） */
     val theme: UiThemeSpec? = null,
-    /** 主题包音频：delete=删除燃烧音效，ambient=当前首页氛围音乐 */
+    /** 主题包音频：click=全局点击音，click.tap=空白点击，click.cursor=光标点击，delete=删除燃烧音效，ambient=当前首页氛围音乐，click.page.<page>/click.action.<id>/click.control.<id>=分层覆盖 */
     val audio: Map<String, String> = emptyMap()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {

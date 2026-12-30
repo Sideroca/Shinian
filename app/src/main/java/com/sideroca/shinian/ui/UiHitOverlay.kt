@@ -48,7 +48,6 @@ class UiHitOverlay(
                 val dx = event.rawX - downRawX
                 val dy = event.rawY - downRawY
                 if (dx * dx + dy * dy <= (slop * 2f) * (slop * 2f)) {
-                    UiClickSound.play(context)
                     val reg = UiControlRuntime.registry(context, page)
                     val actionId = reg.actionId(id) ?: ""
                     if (actionId.isNotBlank() && actions.has(actionId)) {
@@ -68,6 +67,13 @@ class UiHitOverlay(
             }
         }
         return false
+    }
+
+    /** 全局点击音分发用：当前屏幕坐标命中的覆盖控件与页面（未命中返回 null）。 */
+    fun hitAt(rawX: Float, rawY: Float): Pair<String, String>? {
+        if (!isShown) return null
+        val id = try { findHit(rawX, rawY) } catch (_: Throwable) { null } ?: return null
+        return id to page
     }
 
     private fun findHit(rawX: Float, rawY: Float): String? {

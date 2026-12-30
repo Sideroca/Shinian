@@ -156,13 +156,14 @@ object UiControlRuntime {
         } catch (_: Throwable) {}
         root.put("packSchema", JSONObject().apply {
             put("formatVersion", 1)
-            put("overrides", "map controlId -> {removed,hidden,actionId,zIndex,visual,hit}")
+            put("overrides", "map controlId -> {removed,hidden,actionId,zIndex,visual,hit,clickSound}")
             put("visual", "normalImage/pressedImage/selectedImage/disabledImage/fit/alpha/scaleX/scaleY/rotationDeg/offsetX/offsetY/tintColor/fillColor/visible/effectJson/textStyle/shapeStyle/backgroundOnly/spriteSheet/lottie")
             put("hit", "kind RECT|OVAL|POLYGON|NONE, x,y,width,height,rotationDeg,points[,enabled]")
+            put("clickSound", "单控件专属点击音效路径；空=跟随 actionId/页面/全局默认")
             put("pages", "map pageId -> UiPageSpec {pageId,title,version,root,meta,enterMotion,transition}; 支持 look/lab/custom_home/theme_mix/card.paper/card.font_size")
             put("theme", "UiThemeSpec {paletteId,colors,shapes,effects,fontFamily,noteFontSizeSp,bodyStrokePct}")
             put("wallpapers", "map home|settings|panel -> {path,fit,crop,focalX,focalY}")
-            put("audio", "map click|delete|ambient -> 音频路径")
+            put("audio", "map click|click.tap|click.cursor|click.page.<page>|click.action.<id>|click.control.<id>|delete|ambient -> 音频路径")
             put("batch", "数组 {id,targets,exclude,image,fit,tintColor,fillColor,alpha,backgroundOnly}")
         })
         return root.toString(2)
