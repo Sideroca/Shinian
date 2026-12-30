@@ -1,6 +1,6 @@
 package com.sideroca.shinian.core.scene3d
 
-import com.sideroca.shinian.core.scene.ArticleBlockTransform
+import com.sideroca.shinian.core.space.ArticleBlockTransform
 import com.sideroca.shinian.core.scene.SceneArticleBlock
 import com.sideroca.shinian.core.ui.UiPageSpec
 import org.junit.Assert.assertEquals
