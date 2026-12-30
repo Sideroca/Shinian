@@ -147,8 +147,8 @@ class ImeAutoPairViewTest {
         assertTrue(ic.setSelection(1, 3))
         assertTrue(s.hasSelection())
         assertEquals("bc", s.selectedTextForCopy())
-        // 越界偏移不能把光标带跑
-        assertTrue(!ic.setSelection(0, 99))
+        // 越界偏移忽略（连接仍有效，返回 true），不能把光标带跑
+        assertTrue(ic.setSelection(0, 99))
         assertEquals("bc", s.selectedTextForCopy())
     }
 

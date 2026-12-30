@@ -119,4 +119,21 @@ class SelectionHighlightTest {
         assertEquals(lines[1].bottom, r.bottom, 0.01f)
         assertTrue(r.height > lines[0].height)
     }
+
+    @Test
+    fun emptyLineInsideSelectionIsHighlightedWithoutGap() {
+        val a = article("ab\n\ncd")
+        val page = ArticleLayout.layout(a, 0, cfg(300f), M())
+        val lines = page.stream(StreamId("main"))!!.lines
+        assertEquals(3, lines.size)
+        assertTrue("中间应有一条空行", lines[1].glyphs.isEmpty())
+        val rects = SelectionHighlight.rects(a, page, listOf(TextSelectionRange(BlockId("b"), 0, 6)))
+        assertTrue("空行不能被跳过", rects.isNotEmpty())
+        // 全选：3 行左右范围一致，应合并成一整块，中间没有空行缺口。
+        assertEquals(1, rects.size)
+        val r = rects[0]
+        assertEquals(lines[0].y, r.top, 0.01f)
+        assertEquals(lines[2].bottom, r.bottom, 0.01f)
+        assertEquals(lines[0].height + lines[1].height + lines[2].height, r.height, 0.01f)
+    }
 }

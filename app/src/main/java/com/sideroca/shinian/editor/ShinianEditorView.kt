@@ -1024,11 +1024,15 @@ class ShinianEditorView @JvmOverloads constructor(
         return after ?: before
     }
 
-    /** 当前光标/长按位置所在视觉行的块内 offset 范围 [start,end)。 */
-    private fun visualLineOffsets(p: PageLayoutResult, pos: CaretPosition, textLength: Int): Pair<Int, Int>? {
+    private data class VisualLineInfo(val start: Int, val end: Int, val rowIndex: Int)
+
+    /** 当前光标/长按位置所在视觉行的块内 offset 范围与行号（同一流优先）。 */
+    private fun visualLineAt(p: PageLayoutResult, pos: CaretPosition, textLength: Int): VisualLineInfo? {
         val bid = pos.blockId ?: return null
-        val lines = p.streams.asSequence().flatMap { it.lines.asSequence() }.filter { it.blockId == bid }.toList()
-        if (lines.isEmpty()) return null
+        val all = p.streams.asSequence().flatMap { it.lines.asSequence() }.filter { it.blockId == bid }.toList()
+        if (all.isEmpty()) return null
+        val sameStream = all.filter { it.streamId == pos.streamId }
+        val lines = if (sameStream.isNotEmpty()) sameStream else all
         val line = lines.firstOrNull {
             it.rowIndex == pos.rowHint && pos.offsetInBlock >= it.startOffset && pos.offsetInBlock <= it.endOffset
         } ?: lines.firstOrNull { pos.offsetInBlock >= it.startOffset && pos.offsetInBlock <= it.endOffset }
@@ -1036,7 +1040,7 @@ class ShinianEditorView @JvmOverloads constructor(
             ?: return null
         val s = line.startOffset.coerceIn(0, textLength)
         val e = line.endOffset.coerceIn(s, textLength)
-        return s to e
+        return VisualLineInfo(s, e, line.rowIndex)
     }
 
     /** 仅当点击位置真的落在行内对象（音频条/折叠胶囊/公式等）的字形盒内才返回它，避免点右侧空白也触发。 */
@@ -1097,14 +1101,17 @@ class ShinianEditorView @JvmOverloads constructor(
         // 智能选区：URL/邮箱/手机号 > ICU 词 > 旧单字回退（CJK 不再每次都只选一个字）。
         // 若结果跨多视觉行或超长（如无空格长 URL），退化到只选当前视觉行内、手指附近的一段。
         val raw = SmartSelection.rangeAt(block.text, pos.offsetInBlock, wordSegmenter) ?: return
-        val sel = visualLineOffsets(p, pos, block.text.length)?.let { (ls, le) ->
-            SmartSelection.clampToLine(block.text, raw, pos.offsetInBlock, ls, le, wordSegmenter)
-        } ?: raw
+        val lineInfo = visualLineAt(p, pos, block.text.length)
+        val sel = if (lineInfo != null) {
+            SmartSelection.clampToLine(block.text, raw, pos.offsetInBlock, lineInfo.start, lineInfo.end, wordSegmenter)
+        } else raw
         val a = sel.start
         val b = sel.end
         if (b <= a) return
-        val start = pos.copy(offsetInBlock = a, affinity = com.sideroca.shinian.core.layout.CaretAffinity.UPSTREAM, rowHint = -1)
-        val end = pos.copy(offsetInBlock = b, affinity = com.sideroca.shinian.core.layout.CaretAffinity.DOWNSTREAM, rowHint = -1)
+        // 长按退化后两端都在当前视觉行内：必须带行提示，否则软换行边界的 offset 会解析到上一行末尾/下一行行首。
+        val rowHint = lineInfo?.rowIndex ?: pos.rowHint
+        val start = pos.copy(offsetInBlock = a, affinity = com.sideroca.shinian.core.layout.CaretAffinity.UPSTREAM, rowHint = rowHint)
+        val end = pos.copy(offsetInBlock = b, affinity = com.sideroca.shinian.core.layout.CaretAffinity.DOWNSTREAM, rowHint = rowHint)
         s.setSelection(start, end)
         longPressSelecting = true
         longPressAnchor = start
@@ -1672,11 +1679,13 @@ class ShinianEditorView @JvmOverloads constructor(
 
     internal fun imeSetSelection(start: Int, end: Int): Boolean {
         val s = editorSession ?: return false
-        if (!s.applyImeSelection(start, end)) return false
-        resetBlink()
-        invalidate()
-        onCaretChanged?.invoke(s.caret)
-        onSelectionChanged?.invoke()
+        if (s.applyImeSelection(start, end)) {
+            resetBlink()
+            invalidate()
+            onCaretChanged?.invoke(s.caret)
+            onSelectionChanged?.invoke()
+        }
+        // 输入连接本身仍有效：越界/跨块偏移忽略即可，不返回 false 让 IME 误以为连接失效。
         notifyImeSelection()
         return true
     }
