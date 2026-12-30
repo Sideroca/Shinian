@@ -120,6 +120,14 @@ class SceneCanvasView @JvmOverloads constructor(
     fun selectedBlock(): SceneArticleBlock? =
         scene.selectedArticleId?.let { id -> scene.blocks.firstOrNull { it.articleId == id } }
 
+    fun clearSelection() {
+        if (scene.selectedArticleId != null) {
+            scene = scene.copy(selectedArticleId = null)
+            invalidate()
+            onSelectedArticleChanged?.invoke(null)
+        }
+    }
+
     fun canEditSelected(): Boolean {
         val b = selectedBlock() ?: return false
         return SceneMath.canEditText(b, scene.camera, zoomPolicy)
@@ -248,7 +256,15 @@ class SceneCanvasView @JvmOverloads constructor(
                     val rr = Runnable {
                         if (!moved && draggingBlockId == null && pressBlockId == id) {
                             draggingBlockId = id
-                            scene = scene.copy(selectedArticleId = id)
+                            // 抬起来拖动：把被拖文章提到最高层（整块同 z，不会部分被盖/部分压过）
+                            val maxZ = scene.blocks.maxOfOrNull { it.zIndex } ?: 0
+                            val newZ = maxZ + 1
+                            scene = scene.copy(
+                                blocks = scene.blocks.map {
+                                    if (it.articleId == id) it.copy(zIndex = newZ) else it
+                                },
+                                selectedArticleId = id
+                            )
                             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             onSelectedArticleChanged?.invoke(id)
                             invalidate()

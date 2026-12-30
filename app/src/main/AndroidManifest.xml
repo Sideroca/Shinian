@@ -33,12 +33,14 @@
         <activity
             android:name=".editor.FinalEditActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- 终局无限画布（多文章/相机/缩放编辑阈值） -->
         <activity
             android:name=".editor.scene.FinalSceneActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:launchMode="singleTop" />
 
         <!-- 主题混搭（64 配色 11 色槽 + 控件级图片覆盖） -->
         <activity

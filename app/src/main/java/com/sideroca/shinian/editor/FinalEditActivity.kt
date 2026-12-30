@@ -657,7 +657,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
             setOnClickListener {
                 flushSave()
-                startActivity(Intent(this@FinalEditActivity, FinalSceneActivity::class.java).putExtra("focusId", noteId))
+                startActivity(
+                    Intent(this@FinalEditActivity, FinalSceneActivity::class.java)
+                        .putExtra("focusId", noteId)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                )
             }
         }
         topRow.addView(canvasBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1067,7 +1071,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             uiPageActions.register("note.appearance") { showWallpaperMenu(findViewById(android.R.id.content)); true }
             uiPageActions.register("note.canvas") {
                 flushSave()
-                startActivity(Intent(this@FinalEditActivity, com.sideroca.shinian.editor.scene.FinalSceneActivity::class.java).putExtra("focusId", noteId))
+                startActivity(
+                    Intent(this@FinalEditActivity, com.sideroca.shinian.editor.scene.FinalSceneActivity::class.java)
+                        .putExtra("focusId", noteId)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                )
                 true
             }
             uiPageActions.register("note.undo") {
