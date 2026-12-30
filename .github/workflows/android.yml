@@ -44,8 +44,8 @@ jobs:
               f="$dir/android-all-instrumented-$ver.$ext"
               if [ ! -s "$f" ]; then
                 path="org/robolectric/android-all-instrumented/$ver/android-all-instrumented-$ver.$ext"
-                curl -fL --retry 8 --retry-delay 3 --retry-all-errors --connect-timeout 20 -o "$f" "https://repo1.maven.org/maven2/$path" || \
-                curl -fL --retry 8 --retry-delay 3 --retry-all-errors --connect-timeout 20 -o "$f" "https://repo.maven.apache.org/maven2/$path"
+                timeout 120 curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 90 -o "$f" "https://repo.maven.apache.org/maven2/$path" || \
+                timeout 120 curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 90 -o "$f" "https://repo1.maven.org/maven2/$path" || true
               fi
             done
           done
