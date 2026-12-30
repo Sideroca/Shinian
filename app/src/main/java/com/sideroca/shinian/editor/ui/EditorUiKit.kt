@@ -127,6 +127,19 @@ object EditorUiKit {
         initial: Int,
         fmt: (Int) -> String,
         onChange: (Int) -> Unit
+    ): LinearLayout = sliderRowWithTracking(ctx, title, min, max, initial, fmt, null, null, onChange)
+
+    /** 带拖动开始/结束回调的滑条行（面积弹窗拖动时调卡片 alpha 用）。 */
+    fun sliderRowWithTracking(
+        ctx: Context,
+        title: String,
+        min: Int,
+        max: Int,
+        initial: Int,
+        fmt: (Int) -> String,
+        onStartTracking: (() -> Unit)?,
+        onStopTracking: (() -> Unit)?,
+        onChange: (Int) -> Unit
     ): LinearLayout {
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -149,8 +162,8 @@ object EditorUiKit {
                 label.text = "$title：${fmt(v)}"
                 onChange(v)
             }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
+            override fun onStartTrackingTouch(sb: SeekBar?) { onStartTracking?.invoke() }
+            override fun onStopTrackingTouch(sb: SeekBar?) { onStopTracking?.invoke() }
         })
         row.addView(label)
         row.addView(bar)
@@ -249,6 +262,180 @@ object EditorUiKit {
             wrap.layoutParams = cardLp
             try { popup.showAtLocation(a, Gravity.NO_GRAVITY, 0, 0) } catch (_: Throwable) {}
             try { com.sideroca.shinian.ui.UiDialogControls.attachPopup(activity, popup) } catch (_: Throwable) {}
+        }
+        return popup
+    }
+
+    /** 设置弹窗整体内容 alpha（媒体面积滑条拖动时 0.8，松手 1.0）。 */
+    fun setPopupAlpha(popup: PopupWindow?, alpha: Float) {
+        try {
+            popup?.contentView?.alpha = alpha.coerceIn(0f, 1f)
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * 两页参数卡（不依赖 UiCardSpecs/UiPageSpec，复用同一套 PopupWindow 样式与定位）：
+     * 顶部两个等宽 tab 切换页面，内容区内部滚动、最多占屏高 62%，切页自动重测高度。
+     * 页面 View 由调用方构建（建议用 box(ctx)），适合“操作页 / 参数页”这类避免长瀑布流的卡片。
+     */
+    fun showTwoPageCard(
+        activity: Activity,
+        anchor: View?,
+        tabLabels: List<String>,
+        pages: List<View>,
+        initialPage: Int = 0,
+        focusable: Boolean = false,
+        onDismiss: (() -> Unit)? = null,
+        onPageChanged: ((Int) -> Unit)? = null
+    ): PopupWindow? {
+        if (tabLabels.isEmpty() || tabLabels.size != pages.size) return null
+        val d = activity.resources.displayMetrics.density
+        fun dp(v: Float) = (v * d).toInt()
+        val root = FrameLayout(activity)
+        val wrap = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(activity, R.drawable.bg_card)
+            elevation = dp(12f).toFloat()
+            setPadding(dp(8f), dp(6f), dp(8f), dp(8f))
+            isClickable = true
+            setOnClickListener { }
+        }
+        val tabRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10f), dp(6f), dp(10f), dp(4f))
+        }
+        val tabViews = ArrayList<TextView>()
+        var currentPage = initialPage.coerceIn(0, pages.lastIndex)
+        var selectPage: (Int) -> Unit = {}
+        for (i in tabLabels.indices) {
+            val tv = TextView(activity).apply {
+                text = tabLabels[i]
+                textSize = 13.5f
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(4f), dp(10f), dp(4f), dp(10f))
+                isClickable = true
+                setOnClickListener { selectPage(i) }
+                Touch.press(this, 0.96f)
+            }
+            tabRow.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i > 0) marginStart = dp(6f)
+            })
+            tabViews.add(tv)
+        }
+        wrap.addView(tabRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        val cardScroll = ScrollView(activity).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val pageHost = FrameLayout(activity)
+        for (i in pages.indices) {
+            pageHost.addView(pages[i], FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            pages[i].visibility = if (i == currentPage) View.VISIBLE else View.GONE
+        }
+        cardScroll.addView(pageHost, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+        ))
+        wrap.addView(cardScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        fun refreshTabs() {
+            tabViews.forEachIndexed { idx, tv ->
+                val sel = idx == currentPage
+                tv.setTextColor(if (sel) accent(activity) else ink(activity))
+                tv.background = ContextCompat.getDrawable(activity, if (sel) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+            }
+        }
+        refreshTabs()
+        val cardLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+        root.addView(wrap, cardLp)
+        root.isClickable = true
+        var popup: PopupWindow? = null
+        root.setOnClickListener { popup?.dismiss() }
+        popup = PopupWindow(
+            root,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            focusable
+        ).apply {
+            isOutsideTouchable = focusable
+            isClippingEnabled = false
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setOnDismissListener { onDismiss?.invoke() }
+        }
+        val a = anchor ?: activity.window?.decorView
+        if (a == null) {
+            popup?.dismiss()
+            return null
+        }
+        fun layoutCard(show: Boolean) {
+            val sw = activity.resources.displayMetrics.widthPixels
+            val sh = activity.resources.displayMetrics.heightPixels
+            val margin = dp(8f)
+            var topIn = 0; var bottomIn = 0; var leftIn = 0; var rightIn = 0
+            try {
+                val wi = ViewCompat.getRootWindowInsets(a)
+                if (wi != null) {
+                    val sys = wi.getInsets(WindowInsetsCompat.Type.systemBars())
+                    topIn = sys.top; leftIn = sys.left; rightIn = sys.right
+                    bottomIn = sys.bottom
+                }
+            } catch (_: Throwable) {}
+            val visTop = topIn
+            val visBottom = (sh - bottomIn).coerceAtLeast(visTop + dp(80f))
+            val visLeft = leftIn
+            val visRight = (sw - rightIn).coerceAtLeast(visLeft + dp(80f))
+            val visW = visRight - visLeft
+            val visH = visBottom - visTop
+            val w = dp(304f).coerceAtMost((visW - margin * 2).coerceAtLeast(dp(120f)))
+            wrap.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val maxH = (visH - margin * 2).coerceAtLeast(dp(100f)).coerceAtMost((sh * 0.62f).toInt())
+            val measuredH = wrap.measuredHeight.coerceAtMost(maxH)
+            cardLp.width = w
+            cardLp.height = measuredH
+            val cx = (visLeft + visRight) / 2
+            val cy = (visTop + visBottom) / 2
+            val x = (cx - w / 2).coerceIn(visLeft + margin, (visRight - w - margin).coerceAtLeast(visLeft + margin))
+            val y = (cy - measuredH / 2).coerceIn(visTop + margin, (visBottom - measuredH - margin).coerceAtLeast(visTop + margin))
+            cardLp.leftMargin = x
+            cardLp.topMargin = y
+            wrap.layoutParams = cardLp
+            if (show) {
+                try { popup?.showAtLocation(a, Gravity.NO_GRAVITY, 0, 0) } catch (_: Throwable) {}
+                try { popup?.let { com.sideroca.shinian.ui.UiDialogControls.attachPopup(activity, it) } } catch (_: Throwable) {}
+            } else {
+                wrap.requestLayout()
+                root.requestLayout()
+            }
+        }
+        selectPage = { index ->
+            val i = index.coerceIn(0, pages.lastIndex)
+            if (i != currentPage) {
+                pages[currentPage].visibility = View.GONE
+                pages[i].visibility = View.VISIBLE
+                currentPage = i
+                cardScroll.scrollTo(0, 0)
+                refreshTabs()
+                onPageChanged?.invoke(i)
+                pageHost.requestLayout()
+                root.post { layoutCard(false) }
+            }
+        }
+        a.post {
+            layoutCard(true)
         }
         return popup
     }

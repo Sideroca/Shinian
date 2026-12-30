@@ -73,6 +73,7 @@ import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.MediaPolygonGeometry
 import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.editor.ai.AiChatDialog
@@ -2906,7 +2907,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         var popup: android.widget.PopupWindow? = null
         var syncing = false
         var overflowHint: TextView? = null
+        var polygonEditor: MediaPolygonEditorView? = null
         fun currentPl(): MediaPlacement = s.article.mediaPlacements[blockId] ?: initialPl
+        fun displayAspect(pl: MediaPlacement): Float {
+            val disp = MediaGeometry.displayBox(pl)
+            val a = disp.width / disp.height.coerceAtLeast(1f)
+            return if (a.isFinite() && a > 0f) a else 1f
+        }
         fun refreshOverflowHint() {
             val h = overflowHint ?: return
             val pl = currentPl()
@@ -2935,15 +2942,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 editor.updateMediaGesturePreview(blockId)
             }
             refreshOverflowHint()
+            polygonEditor?.aspectRatio = displayAspect(currentPl())
         }
         fun fmtNum(v: Float): String = String.format("%.1f", v)
         fun numField(value: Float, hintText: String): EditText = EditorUiKit.field(this, fmtNum(value), hintText).apply {
             isSingleLine = true
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-        }
-        fun textField(value: String, hintText: String): EditText = EditorUiKit.field(this, value, hintText).apply {
-            isSingleLine = true
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
         }
 
         val occWField = numField(initialPl.occupancyWidth, "占位宽")
@@ -2953,8 +2957,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val dispHField = numField(initialPl.height, "显示高")
         val cornerField = numField(initialPl.cornerRadius, "圆角半径")
         val aspectField = numField(initialPl.shapeAspectRatio, "宽高比（0=跟随）")
-        val customPathField = textField(initialPl.customShapePath, "Path 例: M0,0 L80,0 L80,60 L40,60 L0,30 Z")
-        val customPolyField = textField(initialPl.customPolygonPoints, "多边形例: 0,0;1,0;1,1;0,1 或 10,0;90,0;50,60")
 
         val shapeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val shapeScroll = HorizontalScrollView(this).apply { addView(shapeRow) }
@@ -2973,6 +2975,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             isChecked = initialPl.placeholderFixed
             setPadding(0, dp(4f), 0, dp(2f))
         }
+        val polyEditor = MediaPolygonEditorView(this).apply {
+            previewBitmap = mediaCache?.bitmapFor(media, initialPl)
+            aspectRatio = displayAspect(initialPl)
+        }
+        polygonEditor = polyEditor
+        val addEdgeChip = EditorUiKit.chip(this, "＋边中点") { polyEditor.insertPointOnLongestEdge() }
+        val deletePointChip = EditorUiKit.chip(this, "删除选中点") { polyEditor.deleteSelectedPoint() }
+        val restorePolyChip = EditorUiKit.chip(this, "恢复四点矩形") { polyEditor.restoreRect() }
+
+        fun updatePolygonButtons() {
+            val canDelete = polyEditor.canDeleteSelected()
+            deletePointChip.isEnabled = canDelete
+            deletePointChip.alpha = if (canDelete) 1f else 0.4f
+        }
 
         fun syncFieldsFromCurrent() {
             if (syncing) return
@@ -2986,13 +3002,19 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 dispHField.setText(fmtNum(pl.height))
                 cornerField.setText(fmtNum(pl.cornerRadius))
                 aspectField.setText(fmtNum(pl.shapeAspectRatio))
-                customPathField.setText(pl.customShapePath)
-                customPolyField.setText(pl.customPolygonPoints)
                 fixedCheck.isChecked = pl.placeholderFixed
             } finally {
                 syncing = false
             }
             refreshOverflowHint()
+        }
+
+        fun syncPolygonEditorFromPlacement() {
+            val pl = currentPl()
+            val pts = MediaPolygonGeometry.parseOrDefault(pl.customPolygonPoints, pl.width, pl.height)
+            polyEditor.setPoints(pts)
+            polyEditor.aspectRatio = displayAspect(pl)
+            updatePolygonButtons()
         }
 
         fun rebuildShapes() {
@@ -3001,13 +3023,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             shapeSpecs.forEach { (shape, label) ->
                 val chip = EditorUiKit.chip(this, label, selected = cur.shape == shape) {
                     preview { pl ->
-                        if (shape == MediaShape.CIRCLE && pl.shapeAspectRatio <= 0f) {
-                            pl.copy(shape = shape, shapeAspectRatio = 1f)
-                        } else {
-                            pl.copy(shape = shape)
+                        when (shape) {
+                            MediaShape.CUSTOM -> {
+                                val pts = MediaPolygonGeometry.parse(pl.customPolygonPoints, pl.width, pl.height)
+                                if (pts.size >= 3 || pl.customShapePath.isNotBlank()) pl.copy(shape = shape)
+                                else pl.copy(
+                                    shape = shape,
+                                    customPolygonPoints = MediaPolygonGeometry.serialize(MediaPolygonGeometry.defaultRect())
+                                )
+                            }
+                            MediaShape.CIRCLE -> if (pl.shapeAspectRatio <= 0f) pl.copy(shape = shape, shapeAspectRatio = 1f) else pl.copy(shape = shape)
+                            else -> pl.copy(shape = shape)
                         }
                     }
                     syncFieldsFromCurrent()
+                    syncPolygonEditorFromPlacement()
                     rebuildShapes()
                 }
                 shapeRow.addView(chip, LinearLayout.LayoutParams(
@@ -3038,16 +3068,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 }
             })
         }
-        fun bindText(field: EditText, onChange: (String) -> Unit) {
-            field.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(editable: Editable?) {
-                    if (syncing) return
-                    onChange(editable?.toString().orEmpty())
-                }
-            })
-        }
 
         bindOptional(occWField) { v ->
             if (v == null) preview { it.copy(placeholderWidth = null) }
@@ -3066,8 +3086,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         bindNumeric(cornerField) { v -> if (v >= 0f) preview { it.copy(cornerRadius = v) } }
         bindNumeric(aspectField) { v -> if (v >= 0f) preview { it.copy(shapeAspectRatio = v) } }
-        bindText(customPathField) { v -> preview { it.copy(customShapePath = v) } }
-        bindText(customPolyField) { v -> preview { it.copy(customPolygonPoints = v) } }
         fixedCheck.setOnCheckedChangeListener { _, checked ->
             if (syncing) return@setOnCheckedChangeListener
             preview { pl ->
@@ -3080,99 +3098,22 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             syncFieldsFromCurrent()
         }
 
-        val box = EditorUiKit.box(this)
-        box.addView(EditorUiKit.title(this, if (media.kind == MediaKind.VIDEO) "视频" else "图片"))
-        box.addView(EditorUiKit.hint(this, "占位框决定排版/命中/选择/避让/面积；显示形状只决定绘制裁切（画面等比不拉伸）。改动实时预览，应用后可整体撤销。"))
-
-        box.addView(EditorUiKit.sectionLabel(this, "显示形状"))
-        box.addView(shapeScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        box.addView(EditorUiKit.hint(this, "圆形预设会写宽高比 1 得到正圆；椭圆填满显示框。旧笔记 CIRCLE 且宽高比 0 仍按旧椭圆渲染，点“圆形”或把宽高比设为 1 可改成正圆。"))
-
-        box.addView(EditorUiKit.sectionLabel(this, "占位框（排版/命中/选择/避让/面积）"))
-        val occRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        occRow.addView(occWField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        occRow.addView(occHField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
-        box.addView(occRow)
-        box.addView(scaleField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
-        box.addView(fixedCheck)
-        box.addView(EditorUiKit.hint(this, "开启固定后改显示宽高不改变占位框；取消只解除锁定，显式占位宽高仍保留。清空占位宽/高或点下方按钮可让占位框跟随显示框。"))
-        box.addView(EditorUiKit.chip(this, "占位框对齐显示框") {
-            preview { it.copy(placeholderWidth = null, placeholderHeight = null, placeholderScale = 1f, placeholderFixed = false) }
-            syncFieldsFromCurrent()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2f) })
-
-        box.addView(EditorUiKit.sectionLabel(this, "显示框（绘制）"))
-        val dispRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        dispRow.addView(dispWField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        dispRow.addView(dispHField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
-        box.addView(dispRow)
-        val overflowHintView = EditorUiKit.hint(this, "")
-        overflowHint = overflowHintView
-        box.addView(overflowHintView)
-
-        box.addView(EditorUiKit.sectionLabel(this, "形状参数"))
-        val paramRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        paramRow.addView(cornerField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        paramRow.addView(aspectField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
-        box.addView(paramRow)
-        box.addView(EditorUiKit.hint(this, "圆角半径/宽高比单位与编辑器坐标一致；宽高比 0=跟随占位框。"))
-
-        box.addView(EditorUiKit.sectionLabel(this, "自定义形状（CUSTOM，最小可用编辑器）"))
-        box.addView(customPathField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
-        box.addView(customPolyField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
-        box.addView(EditorUiKit.hint(this, "Path：显示框局部像素坐标（左上 0,0，右下=显示宽高），例：M0,0 L80,0 L80,60 L40,60 L0,30 Z。\n多边形：\"x,y;x,y;...\"，0~1 为归一化坐标，例：0,0;1,0;1,1;0,0.5；也可写显示框局部像素如 10,0;90,0;50,60。两栏都填时 Path 优先；解析失败回退矩形。"))
-        val customBtnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.START
-        }
-        customBtnRow.addView(EditorUiKit.chip(this, "填入多边形示例") {
-            preview { it.copy(shape = MediaShape.CUSTOM, customPolygonPoints = "0.5,0;1,0.5;0.5,1;0,0.5", customShapePath = "") }
-            syncFieldsFromCurrent()
-            rebuildShapes()
-        })
-        customBtnRow.addView(EditorUiKit.chip(this, "填入 Path 示例") {
-            preview { it.copy(shape = MediaShape.CUSTOM, customShapePath = "M0,0 L80,0 L80,60 L40,60 L0,30 Z", customPolygonPoints = "") }
-            syncFieldsFromCurrent()
-            rebuildShapes()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
-        customBtnRow.addView(EditorUiKit.chip(this, "清空自定义") {
-            preview { it.copy(customShapePath = "", customPolygonPoints = "") }
-            syncFieldsFromCurrent()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
-        box.addView(customBtnRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
-
-        val actionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(0, dp(8f), 0, 0)
-        }
-        actionRow.addView(EditorUiKit.chip(this, "取消") {
-            cancelPreview()
-            popup?.dismiss()
-        })
-        actionRow.addView(EditorUiKit.chip(this, "恢复默认") {
-            preview { pl ->
-                // 恢复打开卡片时的显示宽高 + 形状/占位/自定义默认；位置与旋转保持不变。
-                pl.resetShapeDefaults(initialPl.width, initialPl.height)
+        polyEditor.onPolygonChanged = { pts ->
+            val wasCustom = currentPl().shape == MediaShape.CUSTOM
+            preview {
+                it.copy(
+                    shape = MediaShape.CUSTOM,
+                    customPolygonPoints = MediaPolygonGeometry.serialize(pts),
+                    customShapePath = ""
+                )
             }
-            syncFieldsFromCurrent()
-            rebuildShapes()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
-        actionRow.addView(EditorUiKit.chip(this, "应用", selected = true) {
-            commitPreview()
-            popup?.dismiss()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
-        box.addView(actionRow)
+            if (!wasCustom) rebuildShapes()
+        }
+        polyEditor.onSelectionChanged = { updatePolygonButtons() }
 
+        // 第 1 页：只放操作，不放参数/形状。
+        val pageOps = EditorUiKit.box(this)
+        pageOps.addView(EditorUiKit.title(this, if (media.kind == MediaKind.VIDEO) "视频操作" else "媒体操作"))
         val items = ArrayList<Pair<String, () -> Unit>>()
         if (media.kind == MediaKind.VIDEO) {
             val muted = videoLayer?.isMuted(blockId) == true
@@ -3205,16 +3146,112 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         items.add("删除（燃烧特效）" to { deleteMediaWithBurn(blockId) })
         items.add("黑洞吞噬删除" to { deleteMediaWithHole(blockId) })
         for ((label, action) in items) {
-            box.addView(EditorUiKit.actionButton(this, label) {
+            pageOps.addView(EditorUiKit.actionButton(this, label) {
                 commitPreview()
                 popup?.dismiss()
                 action()
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
         }
 
+        // 第 2 页：形状/占位/显示参数 + 多边形点编辑器。
+        val pageShape = EditorUiKit.box(this)
+        pageShape.addView(EditorUiKit.title(this, "形状与占位"))
+        pageShape.addView(EditorUiKit.hint(this, "占位框决定排版/命中/选择/避让/面积；显示形状只决定绘制裁切（画面等比不拉伸）。改动实时预览，应用后整体撤销。"))
+
+        pageShape.addView(EditorUiKit.sectionLabel(this, "显示形状"))
+        pageShape.addView(shapeScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        pageShape.addView(EditorUiKit.hint(this, "圆形预设会写宽高比 1 得正圆；旧笔记 CIRCLE 且宽高比 0 仍按旧椭圆渲染，点“圆形”可改成正圆。"))
+
+        pageShape.addView(EditorUiKit.sectionLabel(this, "占位框（排版/命中/选择/避让/面积）"))
+        val occRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        occRow.addView(occWField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        occRow.addView(occHField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
+        pageShape.addView(occRow)
+        pageShape.addView(scaleField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        pageShape.addView(fixedCheck)
+        pageShape.addView(EditorUiKit.hint(this, "开启固定后改显示宽高不改变占位框；取消只解除锁定，显式占位宽高仍保留。清空占位宽/高或点下方按钮可让占位框跟随显示框。"))
+        pageShape.addView(EditorUiKit.chip(this, "占位框对齐显示框") {
+            preview { it.copy(placeholderWidth = null, placeholderHeight = null, placeholderScale = 1f, placeholderFixed = false) }
+            syncFieldsFromCurrent()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2f) })
+
+        pageShape.addView(EditorUiKit.sectionLabel(this, "显示框（绘制）"))
+        val dispRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dispRow.addView(dispWField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        dispRow.addView(dispHField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
+        pageShape.addView(dispRow)
+        val overflowHintView = EditorUiKit.hint(this, "")
+        overflowHint = overflowHintView
+        pageShape.addView(overflowHintView)
+
+        pageShape.addView(EditorUiKit.sectionLabel(this, "形状参数"))
+        val paramRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        paramRow.addView(cornerField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        paramRow.addView(aspectField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
+        pageShape.addView(paramRow)
+        pageShape.addView(EditorUiKit.hint(this, "圆角半径/宽高比单位与编辑器坐标一致；宽高比 0=跟随占位框。"))
+
+        pageShape.addView(EditorUiKit.sectionLabel(this, "自定义多边形（CUSTOM 点编辑器）"))
+        pageShape.addView(polyEditor, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
+        pageShape.addView(EditorUiKit.hint(this, "拖顶点改形（支持凹多边形）；点边可加点；把一点拖到另一顶点附近会吸附合并（如 4→3 三角形）；至少 3 点。排版/命中/选择仍按矩形占位框，不按不规则轮廓。"))
+        val polyBtnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+        }
+        polyBtnRow.addView(addEdgeChip)
+        polyBtnRow.addView(deletePointChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        polyBtnRow.addView(restorePolyChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        pageShape.addView(polyBtnRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
+        pageShape.addView(EditorUiKit.hint(this, "数据写归一化 customPolygonPoints；旧 customShapePath 仍兼容，但在本编辑器改动多边形会清空旧 Path 并以多边形为准。"))
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(8f), 0, 0)
+        }
+        actionRow.addView(EditorUiKit.chip(this, "取消") {
+            cancelPreview()
+            popup?.dismiss()
+        })
+        actionRow.addView(EditorUiKit.chip(this, "恢复默认") {
+            preview { pl ->
+                // 恢复打开卡片时的显示宽高 + 形状/占位/自定义默认；位置与旋转保持不变。
+                pl.resetShapeDefaults(initialPl.width, initialPl.height)
+            }
+            syncFieldsFromCurrent()
+            syncPolygonEditorFromPlacement()
+            rebuildShapes()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        actionRow.addView(EditorUiKit.chip(this, "应用", selected = true) {
+            commitPreview()
+            popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        pageShape.addView(actionRow)
+
+        syncFieldsFromCurrent()
+        syncPolygonEditorFromPlacement()
         rebuildShapes()
         refreshOverflowHint()
-        popup = EditorUiKit.showCard(this, editor, box, focusable = true, onDismiss = { cancelPreview() })
+        updatePolygonButtons()
+
+        popup = EditorUiKit.showTwoPageCard(
+            activity = this,
+            anchor = editor,
+            tabLabels = listOf("操作", "形状与占位"),
+            pages = listOf(pageOps, pageShape),
+            initialPage = 0,
+            focusable = true,
+            onDismiss = { cancelPreview() }
+        )
         if (popup == null) cancelPreview()
     }
 
@@ -3233,31 +3270,40 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         if (!s.beginMediaEdit(blockId)) return
         editor.beginMediaGesturePreview(blockId)
         var finalized = false
+        var popup: android.widget.PopupWindow? = null
         fun cancelPreview() {
             if (finalized) return
             finalized = true
             s.cancelMediaEdit()
             editor.endMediaGesturePreview()
+            EditorUiKit.setPopupAlpha(popup, 1f)
         }
         fun applyPreview() {
             if (finalized) return
             finalized = true
             val okEnd = s.endMediaEdit()
             editor.endMediaGesturePreview()
+            EditorUiKit.setPopupAlpha(popup, 1f)
             if (okEnd) editor.notifyDocumentMutated()
         }
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "媒体占位面积（占位框保持比例，位置不动）"))
-        box.addView(EditorUiKit.sliderRow(this, "占位框宽度（内容宽%）", minPct, maxPct, startPct, { "$it%" }) { v ->
-            if (finalized) return@sliderRow
+        box.addView(EditorUiKit.sliderRowWithTracking(
+            this,
+            "占位框宽度（内容宽%）",
+            minPct, maxPct, startPct,
+            { "$it%" },
+            onStartTracking = { EditorUiKit.setPopupAlpha(popup, 0.8f) },
+            onStopTracking = { EditorUiKit.setPopupAlpha(popup, 1f) }
+        ) { v ->
+            if (finalized) return@sliderRowWithTracking
             val targetOccW = cw * v / 100f
             val targetOccH = (targetOccW * startOccH / startOccW).coerceAtLeast(1f)
             if (s.updateMediaPlacementDuringGesture(blockId) { it.withOccupancy(targetOccW, targetOccH) }) {
                 editor.updateMediaGesturePreview(blockId)
             }
         })
-        box.addView(EditorUiKit.hint(this, "滑条改占位框面积（显示框等比跟随，画面不拉伸）；范围 1%–400% 内容宽；滑动实时预览，应用后一次撤销"))
-        var popup: android.widget.PopupWindow? = null
+        box.addView(EditorUiKit.hint(this, "滑条改占位框面积（显示框等比跟随，画面不拉伸）；范围 1%–400% 内容宽；拖动时卡片半透明看预览，松手恢复；应用后一次撤销"))
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -3272,7 +3318,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
         box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        popup = EditorUiKit.showCard(this, editor, box, onDismiss = { cancelPreview() })
+        popup = EditorUiKit.showCard(this, editor, box, onDismiss = {
+            EditorUiKit.setPopupAlpha(popup, 1f)
+            cancelPreview()
+        })
     }
 
     private fun updatePageIndicator() {
