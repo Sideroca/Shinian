@@ -49,6 +49,8 @@ android {
             it.systemProperty("robolectric.graphicsMode", "LEGACY")
             // 完整套件（500+ 测试含大量 Robolectric Activity/Canvas）默认 512m 堆容易在代理/资源类初始化时 OOM
             it.maxHeapSize = "2g"
+            // Robolectric 每个测试沙箱类加载器/动态代理较多；定期换测试 JVM，避免 jdk.proxy 初始化耗尽
+            it.forkEvery = 16
         }
     }
     buildFeatures {
