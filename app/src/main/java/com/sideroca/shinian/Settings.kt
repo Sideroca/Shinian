@@ -503,11 +503,20 @@ object Settings {
         sp.edit().putBoolean("paper_respect_custom_color", v).apply()
     }
 
+    /** 单篇笔记自动可读性纸底开关（默认关；旧笔记行为不变） */
     fun notePaperBackdrop(noteId: Long): Boolean =
         sp.getBoolean("note_paper_backdrop_$noteId", false)
 
     fun setNotePaperBackdrop(noteId: Long, on: Boolean) {
         sp.edit().putBoolean("note_paper_backdrop_$noteId", on).apply()
+    }
+
+    /** 单篇笔记自动纸底强度（0..100；没改过跟随全局 paperVeilStrength） */
+    fun notePaperAutoStrength(noteId: Long): Int =
+        sp.getInt("note_paper_auto_strength_$noteId", paperVeilStrength()).coerceIn(0, 100)
+
+    fun setNotePaperAutoStrength(noteId: Long, v: Int) {
+        sp.edit().putInt("note_paper_auto_strength_$noteId", v.coerceIn(0, 100)).apply()
     }
 
     // ===== 多布局方案（独立于 64 配色；未来绘画 AI 主题可各自绑定一个布局方案） =====

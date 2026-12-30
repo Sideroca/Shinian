@@ -9,6 +9,7 @@ import android.text.Layout
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.widget.TextView
+import com.sideroca.shinian.core.paper.PaperReadability
 import kotlin.math.max
 
 /**
@@ -22,21 +23,9 @@ internal object PaperBackdropPainter {
     fun withAlpha(c: Int, a: Int): Int =
         (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
-    fun lumOf(c: Int): Float {
-        val r = ((c shr 16) and 0xFF) / 255f
-        val g = ((c shr 8) and 0xFF) / 255f
-        val b = (c and 0xFF) / 255f
-        fun lin(x: Float): Float =
-            if (x <= 0.04045f) x / 12.92f
-            else Math.pow(((x + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
-        return 0.2126f * lin(r) + 0.7152f * lin(g) + 0.0722f * lin(b)
-    }
+    fun lumOf(c: Int): Float = PaperReadability.relativeLuminance(c)
 
-    fun contrastLum(l1: Float, l2: Float): Float {
-        val hi = max(l1, l2)
-        val lo = minOf(l1, l2)
-        return (hi + 0.05f) / (lo + 0.05f)
-    }
+    fun contrastLum(l1: Float, l2: Float): Float = PaperReadability.contrastRatio(l1, l2)
 
     fun drawFeathered(
         canvas: Canvas, r: RectF, color: Int, alpha: Int, heightPct: Int, d: Float
