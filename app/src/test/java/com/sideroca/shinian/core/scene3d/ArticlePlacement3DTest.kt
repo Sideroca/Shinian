@@ -109,7 +109,7 @@ class ArticlePlacement3DTest {
         assertTrue("mode" in errors)
 
         val verticalFlat = ArticlePlacements.flatOnFloor("x").copy(
-            rotationDeg = Vec3(0f, 0f, 0f), mode = ArticlePlacementMode.VERTICAL
+            mode = ArticlePlacementMode.VERTICAL
         )
         assertTrue(ArticlePlacements.validate(verticalFlat).any { it.isError && it.path == "mode" })
 
