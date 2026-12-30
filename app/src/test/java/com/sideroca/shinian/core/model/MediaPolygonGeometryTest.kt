@@ -103,8 +103,10 @@ class MediaPolygonGeometryTest {
         assertEquals(0.35f, moved.points[1].y, 0.001f)
         assertEquals(0.825f, Math.abs(MediaPolygonGeometry.signedArea(moved.points)), 0.002f)
 
-        // 拖出显示框外会被夹回 0..1
-        val clamped = MediaPolygonGeometry.movePoint(moved.points, 1, MediaPolygonPoint(-2f, 3f), 0.01f)
+        // 拖出显示框外会被夹回 0..1（snapRadius=0 避免和已有顶点合并）
+        val clamped = MediaPolygonGeometry.movePoint(moved.points, 1, MediaPolygonPoint(-2f, 3f), 0f)
+        assertFalse(clamped.merged)
+        assertEquals(5, clamped.points.size)
         assertEquals(0f, clamped.points[1].x, 0f)
         assertEquals(1f, clamped.points[1].y, 0f)
     }
