@@ -7,8 +7,8 @@ import kotlin.math.min
 
 /**
  * 单条文字流的一行排版（纯 JVM）：
- * - 输入：文字块、片段、起始 offset、行左边界、文字区域、排版配置、测量器；
- * - 输出：本行 glyphs、消费到的 offset、行内 ascent/descent；
+ * - 旧入口按 TextRegion 右边界；新入口按显式 [right]（一行选中的 XSpan 右缘）与内容右缘标记；
+ * - 输出本行 glyphs、消费到的 offset、行内 ascent/descent；
  * - 负责字符间距（视觉 x）、上下偏移、行首禁则/闭合标点回挂、行内对象占位；
  * - 不处理媒体区域归属、回退流、分页等上层逻辑（仍由 StreamLayoutEngine 负责）。
  *
@@ -32,6 +32,18 @@ internal class StreamLineShaper(
         lineStart: Int,
         left: Float,
         region: TextRegion
+    ): Result = shapeLine(
+        block, frag, lineStart, left, region.x1,
+        contentRightEdge = region.x1 >= cfg.contentWidth - 0.5f
+    )
+
+    fun shapeLine(
+        block: TextBlock,
+        frag: TextFragment,
+        lineStart: Int,
+        left: Float,
+        right: Float,
+        contentRightEdge: Boolean
     ): Result {
         var off = lineStart
         var wrapX = left
@@ -45,9 +57,8 @@ internal class StreamLineShaper(
 
         fun canHang(cp: Int, st: TextStyle): Boolean {
             // 只可在内容区右缘回挂；紧挨行内对象时禁止（避免盖在对象上）。
-            val edgeOk = region.x1 >= cfg.contentWidth - 0.5f
             val prevIsObject = glyphs.lastOrNull()?.inlineObjectId != null
-            return edgeOk && !prevIsObject && PunctuationRules.isHangable(cp) &&
+            return contentRightEdge && !prevIsObject && PunctuationRules.isHangable(cp) &&
                 (st.glyphAdjust?.hangToPrevLine == true || cfg.punctuationHangEnabled)
         }
 
@@ -57,7 +68,7 @@ internal class StreamLineShaper(
                 val objEnd = min(obj.end, frag.end).coerceAtLeast(off + 1).coerceAtMost(frag.end)
                 if (objEnd <= off) break
                 val w = obj.width.coerceAtLeast(0f)
-                if (overfull || (glyphs.isNotEmpty() && wrapX + w > region.x1 + 0.01f)) break
+                if (overfull || (glyphs.isNotEmpty() && wrapX + w > right + 0.01f)) break
                 glyphs.add(
                     GlyphBox(
                         blockId = block.id,
@@ -92,7 +103,7 @@ internal class StreamLineShaper(
             val pitch = ga?.pitchDeg ?: 0f
             val rotation = ga?.rotationDeg ?: 0f
             // 换行判定不能用字符间距：字符间距和字号是两回事，只挪视觉位置。
-            val overflow = overfull || (glyphs.isNotEmpty() && wrapX + m.width > region.x1 + 0.01f)
+            val overflow = overfull || (glyphs.isNotEmpty() && wrapX + m.width > right + 0.01f)
             var hang = false
             if (overflow) {
                 if (glyphs.isEmpty() || !canHang(cp, st)) break

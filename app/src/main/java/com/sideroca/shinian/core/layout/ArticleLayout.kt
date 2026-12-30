@@ -23,6 +23,9 @@ object ArticleLayout {
         fallback: Map<StreamId, StreamId> = emptyMap(),
         autoFallback: Boolean = true
     ): PageLayoutResult {
+        if (config.layoutMode != LayoutMode.LEGACY_RECT) {
+            return ContourArticleLayout.layout(article, pageIndex, config, measurer, fallback, autoFallback)
+        }
         val issues = ArrayList<String>()
         val orderIndex = article.logicalOrder.withIndex().associate { it.value to it.index }
         val pageMedia = article.mediaPlacements

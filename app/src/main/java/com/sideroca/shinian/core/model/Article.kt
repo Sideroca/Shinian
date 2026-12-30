@@ -143,6 +143,9 @@ enum class MediaShape {
     }
 }
 
+/** 排版轮廓来源：默认占位矩形（旧笔记零变化）；显式开启后按显示形状轮廓绕排。 */
+enum class LayoutContourMode { OCCUPANCY_RECT, OCCUPANCY_SHAPE }
+
 /**
  * 媒体在文章本地坐标中的空间数据（属于页，不随文字流动）。
  *
@@ -177,7 +180,9 @@ data class MediaPlacement(
     /** 预留：CUSTOM 形状的 Path 数据（rect 局部像素坐标，SVG path 语法）。 */
     val customShapePath: String = "",
     /** 预留：CUSTOM 形状的归一化多边形顶点（"x,y;x,y;..."，0..1 归一坐标或 rect 局部像素）。 */
-    val customPolygonPoints: String = ""
+    val customPolygonPoints: String = "",
+    /** 布局轮廓模式；默认 OCCUPANCY_RECT 保持旧矩形避让，显式 OCCUPANCY_SHAPE 才按形状轮廓绕排。 */
+    val layoutContour: LayoutContourMode = LayoutContourMode.OCCUPANCY_RECT
 ) {
     /** 占位框宽（排版/命中/选择/避让/面积滑条用）。 */
     val occupancyWidth: Float get() = placeholderWidth ?: (width * placeholderScale)
@@ -237,7 +242,8 @@ data class MediaPlacement(
         placeholderFixed = false,
         shapeAspectRatio = 0f,
         customShapePath = "",
-        customPolygonPoints = ""
+        customPolygonPoints = "",
+        layoutContour = LayoutContourMode.OCCUPANCY_RECT
     )
 
     /**

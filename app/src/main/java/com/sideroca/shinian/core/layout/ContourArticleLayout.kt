@@ -1,0 +1,386 @@
+package com.sideroca.shinian.core.layout
+
+import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.LayoutContourMode
+import com.sideroca.shinian.core.model.MediaGeometry
+import com.sideroca.shinian.core.model.StreamId
+import com.sideroca.shinian.core.model.TextBlock
+import com.sideroca.shinian.core.model.TextStream
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * 新几何（POLYGON_V1/V2）文章排版入口：轮廓障碍 + 走廊区域 + 几何 fallback。
+ * LEGACY_RECT 仍走 ArticleLayout 原实现，保证旧笔记逐行逐坐标不变。
+ */
+internal object ContourArticleLayout {
+
+    fun layout(
+        article: Article,
+        pageIndex: Int,
+        config: StreamLayoutConfig,
+        measurer: TextMeasurer,
+        fallback: Map<StreamId, StreamId> = emptyMap(),
+        autoFallback: Boolean = true
+    ): PageLayoutResult {
+        val issues = ArrayList<String>()
+        val orderIndex = article.logicalOrder.withIndex().associate { it.value to it.index }
+        val pageMedia = article.mediaPlacements
+            .filterValues { it.pageIndex == pageIndex }
+            .map { (bid, rawPl) ->
+                val pl = if (rawPl.occupancyWidth >= config.contentWidth - 0.5f) rawPl.copy(x = 0f) else rawPl
+                PageMedia(bid, pl)
+            }
+            .sortedBy { orderIndex[it.blockId] ?: Int.MAX_VALUE }
+
+        val outlines = pageMedia.map { pm ->
+            val pl = pm.placement
+            val custom = if (pl.layoutContour == LayoutContourMode.OCCUPANCY_SHAPE) {
+                MediaOutlines.fromPlacement(pl, config.contentWidth)?.copy(blockId = pm.blockId)
+            } else null
+            custom ?: run {
+                val box = MediaGeometry.rotatedOccupancyBounds(pl)
+                MediaOutlines.fromRect(pm.blockId, MediaRect(box.left, box.top, box.right, box.bottom))
+            }
+        }
+        val regions = ContourRegions.compute(
+            outlines = outlines,
+            contentWidth = config.contentWidth,
+            minTextWidth = config.minTextWidth,
+            pad = config.textMediaGapPx,
+            verticalPad = config.mediaVerticalPad
+        )
+
+        val streamsForPage = article.streams.filter { it.pageIndex == pageIndex }
+        val streamById = streamsForPage.associateBy { it.id }
+        val docIndex = streamsForPage.withIndex().associate { it.value.id to it.index }
+
+        val regionByStream = HashMap<StreamId, TextRegion>()
+        val assignableRegions = regions.filter { !it.caretOnly }.ifEmpty { regions }
+
+        fun homeRegionOf(h: com.sideroca.shinian.core.model.StreamHome?): TextRegion? {
+            if (h == null) return null
+            val cw = config.contentWidth
+            val hx0 = h.x0.coerceIn(0f, cw)
+            val hx1 = h.x1.coerceIn(0f, cw)
+            if (hx1 <= hx0 + 0.5f) return null
+            val wantY = h.y0.coerceAtLeast(0f)
+            var best: TextRegion? = null
+            var bestOverlap = 0f
+            for (r in assignableRegions) {
+                if (r.y0 > wantY + 0.5f) continue
+                if (r.y1 <= wantY + 0.5f) continue
+                val spans = r.geometry.spansAt(wantY).ifEmpty {
+                    r.geometry.spansAt((wantY + 0.5f).coerceAtMost(r.y1 - 0.01f))
+                }
+                for (s in spans) {
+                    val ix0 = maxOf(hx0, s.x0)
+                    val ix1 = minOf(hx1, s.x1)
+                    val overlap = ix1 - ix0
+                    if (overlap > bestOverlap + 0.01f) {
+                        bestOverlap = overlap
+                        best = r
+                    }
+                }
+            }
+            if (best != null) return best
+            return null
+        }
+        for (stream in streamsForPage) {
+            val homeRegion = homeRegionOf(stream.home)
+            val region = homeRegion ?: TextRegions.pickRegion(assignableRegions, stream.anchor)
+            if (region == null) {
+                issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
+            } else {
+                regionByStream[stream.id] = region
+            }
+        }
+
+        fun horizOverlap(a: TextRegion, b: TextRegion): Float =
+            max(0f, min(a.x1, b.x1) - max(a.x0, b.x0))
+
+        val effectiveFallback = HashMap<StreamId, StreamId>()
+        effectiveFallback.putAll(fallback)
+        if (autoFallback && fallback.isEmpty()) {
+            for (src in streamsForPage) {
+                val sr = regionByStream[src.id] ?: continue
+                if (sr.y1 >= Float.MAX_VALUE / 4f) continue
+                val dst = streamsForPage.asSequence()
+                    .filter { it.id != src.id }
+                    .mapNotNull { other ->
+                        val r = regionByStream[other.id] ?: return@mapNotNull null
+                        if (r.y0 >= sr.y1 - 0.5f && r.y0 > sr.y0 + 0.5f &&
+                            r.x0 <= sr.x0 + 0.5f && r.x1 >= sr.x1 - 0.5f
+                        ) other.id to r.y0 else null
+                    }
+                    .minByOrNull { it.second }
+                    ?.first
+                if (dst != null) effectiveFallback[src.id] = dst
+            }
+        }
+
+        val fallbackInPage = HashMap<StreamId, StreamId>()
+        for ((src, dst) in effectiveFallback) {
+            if (src in streamById && dst in streamById && src != dst) fallbackInPage[src] = dst
+        }
+        val indegree = HashMap<StreamId, Int>()
+        for (s in streamsForPage) indegree[s.id] = 0
+        for ((_, dst) in fallbackInPage) indegree[dst] = (indegree[dst] ?: 0) + 1
+        val queue = streamsForPage.map { it.id }.filter { (indegree[it] ?: 0) == 0 }
+            .sortedBy { docIndex[it] ?: 0 }.toMutableList()
+        val topo = ArrayList<StreamId>()
+        while (queue.isNotEmpty()) {
+            val id = queue.removeAt(0)
+            topo.add(id)
+            val dst = fallbackInPage[id]
+            if (dst != null) {
+                val d = (indegree[dst] ?: 0) - 1
+                indegree[dst] = d
+                if (d == 0) {
+                    queue.add(dst)
+                    queue.sortBy { docIndex[it] ?: 0 }
+                }
+            }
+        }
+        if (topo.size < streamsForPage.size) {
+            issues.add("文字流回退关系存在环，剩余流按文档顺序处理")
+            for (s in streamsForPage) if (s.id !in topo) topo.add(s.id)
+        }
+
+        val incoming = HashMap<StreamId, MutableList<TextFragment>>()
+        val incomingMinY = HashMap<StreamId, Float>()
+        val results = LinkedHashMap<StreamId, StreamLayoutResult>()
+        val regionStackBottom = HashMap<TextRegion, Float>()
+
+        val continuationByStream = HashMap<StreamId, List<TextRegion>>()
+        for (s in streamsForPage) {
+            if (s.id in fallbackInPage) continue
+            val primary = regionByStream[s.id] ?: continue
+            val chain = continuationRegions(primary, assignableRegions)
+            if (chain.isNotEmpty()) continuationByStream[s.id] = chain
+        }
+
+        for (id in topo) {
+            val stream = streamById[id] ?: continue
+            val region = regionByStream[id]
+            if (region == null) continue
+            val own = ArrayList<TextFragment>()
+            for (bid in stream.blockIds) {
+                val block = article.blocks[bid]
+                if (block !is TextBlock) {
+                    issues.add("文字流 ${id.value} 里的块不是文字块：${bid.value}")
+                    continue
+                }
+                own.addAll(ArticleLayout.paragraphFragments(block))
+            }
+            val all = incoming[id].orEmpty() + own
+            val stackStart = regionStackBottom[region]
+            val inMin = incomingMinY[id]
+            val initialMin = when {
+                stackStart == null -> inMin
+                inMin == null -> stackStart
+                else -> max(stackStart, inMin)
+            }
+            val dst = fallbackInPage[id]
+            if (dst == null && continuationByStream.containsKey(id)) {
+                val chain = listOf(region) + continuationByStream[id].orEmpty()
+                val accLines = ArrayList<LineBox>()
+                var frags = all
+                var minY = initialMin
+                var pending: List<TextFragment> = emptyList()
+                var pendingMinY: Float? = null
+                for (r in chain) {
+                    val bottomAtRegion = regionStackBottom[r]
+                    val startY = when {
+                        minY == null -> bottomAtRegion
+                        bottomAtRegion == null -> minY
+                        else -> max(minY, bottomAtRegion)
+                    }
+                    val res = StreamLayoutEngine.layout(
+                        article = article,
+                        streamId = id,
+                        region = r,
+                        fragments = frags,
+                        initialMinY = startY,
+                        cfg = config,
+                        measurer = measurer
+                    )
+                    if (res.lines.isNotEmpty()) {
+                        val baseRow = accLines.size
+                        for (line in res.lines) accLines.add(line.copy(rowIndex = line.rowIndex + baseRow))
+                        val bottom = res.contentBottom
+                        val old = regionStackBottom[r]
+                        regionStackBottom[r] = if (old == null) bottom else max(old, bottom)
+                    }
+                    pending = res.pending
+                    pendingMinY = res.pendingMinY
+                    if (pending.isEmpty()) break
+                    frags = pending
+                    minY = pendingMinY
+                }
+                results[id] = StreamLayoutResult(
+                    streamId = id,
+                    region = region,
+                    lines = accLines,
+                    pending = pending,
+                    pendingMinY = pendingMinY
+                )
+                if (pending.isNotEmpty()) {
+                    issues.add("文字流 ${id.value} 有 ${pending.size} 个片段放不下且没有回退流")
+                }
+                continue
+            }
+            val res = StreamLayoutEngine.layout(
+                article = article,
+                streamId = id,
+                region = region,
+                fragments = all,
+                initialMinY = initialMin,
+                cfg = config,
+                measurer = measurer
+            )
+            results[id] = res
+            if (res.lines.isNotEmpty()) {
+                val bottom = res.contentBottom
+                val old = regionStackBottom[region]
+                regionStackBottom[region] = if (old == null) bottom else max(old, bottom)
+            }
+            if (res.pending.isNotEmpty()) {
+                if (dst != null) {
+                    incoming.getOrPut(dst) { ArrayList() }.addAll(res.pending)
+                    val py = res.pendingMinY
+                    if (py != null) {
+                        val old = incomingMinY[dst]
+                        incomingMinY[dst] = if (old == null) py else max(old, py)
+                    }
+                } else {
+                    issues.add("文字流 ${id.value} 有 ${res.pending.size} 个片段放不下且没有回退流")
+                }
+            }
+        }
+
+        val orderedReal = streamsForPage.mapNotNull { results[it.id] }.map { s ->
+            s.copy(lines = s.lines.map { it.copy(pageIndex = pageIndex) })
+        }
+
+        // 安全兜底：任何文字都不允许 pending 后没人画。
+        val realWithOverflow = ArrayList<StreamLayoutResult>()
+        realWithOverflow.addAll(orderedReal)
+        run {
+            val textBlockIds = LinkedHashSet<BlockId>()
+            for (st in streamsForPage) for (bid in st.blockIds) {
+                if (article.blocks[bid] is TextBlock) textBlockIds.add(bid)
+            }
+            val orderedIds = ArrayList<BlockId>()
+            orderedIds.addAll(article.logicalOrder.filter { it in textBlockIds })
+            orderedIds.addAll(textBlockIds.filter { it !in orderedIds })
+            val missing = ArrayList<TextFragment>()
+            for (bid in orderedIds) {
+                val block = article.blocks[bid] as? TextBlock ?: continue
+                val len = block.text.length
+                if (len <= 0) continue
+                val intervals = ArrayList<Pair<Int, Int>>()
+                for (st in results.values) for (l in st.lines) {
+                    if (l.blockId != bid || l.endOffset <= l.startOffset) continue
+                    val s = l.startOffset.coerceIn(0, len)
+                    val e = l.endOffset.coerceIn(0, len)
+                    if (e > s) intervals.add(s to e)
+                }
+                intervals.sortBy { it.first }
+                fun addGap(from: Int, to: Int) {
+                    if (to <= from) return
+                    var segStart = from
+                    for (i in from until to) {
+                        if (block.text[i] == '\n' || block.text[i] == '\r') {
+                            if (i > segStart) missing.add(TextFragment(bid, segStart, i))
+                            segStart = i + 1
+                        }
+                    }
+                    if (to > segStart) missing.add(TextFragment(bid, segStart, to))
+                }
+                var cur = 0
+                for ((s, e) in intervals) {
+                    if (s > cur) addGap(cur, s)
+                    if (e > cur) cur = e
+                }
+                if (cur < len) addGap(cur, len)
+            }
+            if (missing.isNotEmpty()) {
+                var maxBottom = 0f
+                for (s in orderedReal) for (l in s.lines) if (l.bottom > maxBottom) maxBottom = l.bottom
+                for (m in pageMedia) {
+                    val b = m.placement.y + m.placement.occupancyHeight
+                    if (b > maxBottom) maxBottom = b
+                }
+                val yStart = maxBottom + config.mediaVerticalPad.coerceAtLeast(0f)
+                val cw = config.contentWidth
+                val region = TextRegion(0f, cw, yStart, Float.MAX_VALUE)
+                val res = StreamLayoutEngine.layout(
+                    article = article,
+                    streamId = StreamId("__overflow_${pageIndex}_${missing.first().blockId.value}"),
+                    region = region,
+                    fragments = missing,
+                    initialMinY = yStart,
+                    cfg = config,
+                    measurer = measurer
+                )
+                if (res.lines.isNotEmpty()) {
+                    realWithOverflow.add(
+                        res.copy(
+                            lines = res.lines.map { it.copy(pageIndex = pageIndex) },
+                            pending = res.pending,
+                            pendingMinY = res.pendingMinY
+                        )
+                    )
+                }
+                if (res.pending.isNotEmpty()) {
+                    issues.add("文字兜底区仍有 ${res.pending.size} 个片段放不下")
+                }
+            }
+        }
+
+        val claimed = regionByStream.values.toMutableSet()
+        fun overlapsClaimed(r: TextRegion): Boolean = claimed.any { c ->
+            c.x1 > r.x0 + 0.5f && c.x0 < r.x1 - 0.5f && c.y1 > r.y0 + 0.5f && c.y0 < r.y1 - 0.5f
+        }
+        val synthetic = regions.filter { !overlapsClaimed(it) }.mapIndexed { idx, r ->
+            val sid = StreamId("__empty_${pageIndex}_c${idx}")
+            StreamLayoutResult(sid, r, emptyList())
+        }
+        val ordered = realWithOverflow + synthetic
+        return PageLayoutResult(
+            pageIndex = pageIndex,
+            config = config,
+            regions = regions,
+            streams = ordered,
+            media = pageMedia,
+            issues = issues,
+            baseMetrics = measurer.base(config.baseFontPx)
+        )
+    }
+
+    private fun continuationRegions(primary: TextRegion, regions: List<TextRegion>): List<TextRegion> {
+        if (primary.y1 >= Float.MAX_VALUE / 4f) return emptyList()
+        val out = ArrayList<TextRegion>()
+        val used = HashSet<TextRegion>()
+        used.add(primary)
+        var cur = primary
+        while (cur.y1 < Float.MAX_VALUE / 4f) {
+            val candidates = regions.filter { r ->
+                !r.caretOnly && r.width > 0.5f && r !in used &&
+                    r.y0 >= cur.y1 - 0.5f && r.y0 > cur.y0 + 0.5f
+            }
+            if (candidates.isEmpty()) break
+            val primaryCandidates = candidates.filter { it.x0 <= cur.x0 + 0.5f }
+            val pool = if (primaryCandidates.isNotEmpty()) primaryCandidates else candidates.filter { r ->
+                max(0f, min(r.x1, cur.x1) - max(r.x0, cur.x0)) > 0.5f
+            }
+            val next = pool.sortedWith(compareBy<TextRegion>({ it.y0 }, { -it.x1 })).firstOrNull() ?: break
+            out.add(next)
+            used.add(next)
+            cur = next
+        }
+        return out
+    }
+}

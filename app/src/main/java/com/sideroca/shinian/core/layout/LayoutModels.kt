@@ -11,6 +11,9 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 
+/** 排版内核模式：默认 LEGACY_RECT 走旧矩形路径；新模式下启用轮廓/连续几何。 */
+enum class LayoutMode { LEGACY_RECT, POLYGON_V1, POLYGON_V2 }
+
 /** 排版配置（页内本地单位）。Android 层把 dp/px 换算后传入，核心不依赖屏幕。 */
 data class StreamLayoutConfig(
     val contentWidth: Float,
@@ -26,7 +29,9 @@ data class StreamLayoutConfig(
     /** 全局默认字符微调（旧接口；一般由 glyphDefaults 按类别决定）。 */
     val defaultGlyphAdjust: GlyphAdjust? = null,
     /** 按字符类别（大写/小写/汉字/数字/中文标点/英文标点/空白/其他）独立的默认间距。 */
-    val glyphDefaults: GlyphDefaults = GlyphDefaults.EMPTY
+    val glyphDefaults: GlyphDefaults = GlyphDefaults.EMPTY,
+    /** 总开关：默认 LEGACY_RECT 保持旧矩形路径逐值不变；POLYGON 系列启用新几何。 */
+    val layoutMode: LayoutMode = LayoutMode.LEGACY_RECT
 ) {
     init {
         require(contentWidth > 0f) { "contentWidth must > 0" }
@@ -81,7 +86,11 @@ data class LineBox(
     val endOffset: Int,
     val softOverflow: Boolean = false,
     val quoteIndent: Float = 0f,
-    val isGhost: Boolean = false
+    val isGhost: Boolean = false,
+    /** 同一行可用区间列表里的第几段（当前始终 0；为以后多段预留）。 */
+    val spanIndex: Int = 0,
+    /** 该行所属区域键；null = 旧矩形路径（hitTest 继续按旧 x0/x1 规则）。 */
+    val regionKey: String? = null
 ) {
     val bottom: Float get() = y + height
 }
@@ -247,15 +256,33 @@ class PageLayoutResult(
         if (position.pageIndex != pageIndex) return null
         val s = stream(position.streamId)
         if (position.blockId == null) {
-            if (s == null) return null
+            // 虚拟光标：旧路径保持 region.x0 / baseLineHeight 完全不变；
+            // 新几何按该 y 的真实可用 span 左缘与最近行高解析，保证轮廓/小数行可落点。
+            val activeStream = s
+                ?: if (config.layoutMode != LayoutMode.LEGACY_RECT) {
+                    streams.firstOrNull { it.region.coversY(position.virtualY ?: 0f) }
+                        ?: streams.firstOrNull()
+                } else null
+            if (activeStream == null) return null
             val vy = position.virtualY ?: return null
-            val top = max(vy, s.region.y0)
+            val region = activeStream.region
+            val top = max(vy, region.y0)
+            val x = if (config.layoutMode == LayoutMode.LEGACY_RECT) {
+                region.x0
+            } else {
+                region.geometry.spansAt(top).firstOrNull()?.x0 ?: region.x0
+            }
+            val lineHeight = if (config.layoutMode == LayoutMode.LEGACY_RECT) {
+                baseLineHeight
+            } else {
+                virtualLineHeight(activeStream, top)
+            }
             return CaretGeometry(
                 pageIndex = pageIndex,
-                streamId = position.streamId,
-                x = s.region.x0,
+                streamId = activeStream.streamId,
+                x = x,
                 top = top,
-                bottom = top + baseLineHeight,
+                bottom = top + lineHeight,
                 rowIndex = position.virtualRowIndex,
                 blockId = null,
                 offsetInBlock = 0,
@@ -309,14 +336,20 @@ class PageLayoutResult(
         // 这样不会因为 computed region 比 home 更大而抢先命中、反而匹配不到 home 里的行。
         val allRegions = streams.map { it.region }.distinct()
         val inBand = allRegions.filter { it.coversY(y) }
-        val targetRegion = inBand.minByOrNull { horizontalDistance(x, it) }
+        val targetRegion = inBand.minByOrNull { regionDistance(x, y, it) }
             ?: allRegions.minByOrNull { rectDistanceSq(x, y, it) }
             ?: return PageHit.None
 
-        fun lineInRegion(line: LineBox): Boolean =
-            line.x1 >= targetRegion.x1 - 0.5f && line.x0 >= targetRegion.x0 - 0.5f &&
-                line.y >= targetRegion.y0 - 0.5f &&
+        fun lineInRegion(line: LineBox): Boolean {
+            val verticalOk = line.y >= targetRegion.y0 - 0.5f &&
                 (targetRegion.y1 >= Float.MAX_VALUE / 4f || line.y < targetRegion.y1 - 0.5f)
+            if (!verticalOk) return false
+            if (targetRegion.key != null) {
+                // 新几何：行记录自己所属的稳定区域键；短行（line.x1 < region.x1）也能正确命中。
+                if (line.regionKey != null) return line.regionKey == targetRegion.key
+            }
+            return line.x1 >= targetRegion.x1 - 0.5f && line.x0 >= targetRegion.x0 - 0.5f
+        }
 
         val streamLines = streams.mapNotNull { st ->
             val ls = st.lines.filter { lineInRegion(it) }
@@ -357,7 +390,7 @@ class PageLayoutResult(
         // 区域里完全没有文字时 → 区域第 1 行最左。
         val allRegionLines = streamLines.flatMap { (st, ls) -> ls.map { st to it } }
         if (allRegionLines.isEmpty()) {
-            val virtualStream = streams.firstOrNull { it.region == targetRegion }
+            val virtualStream = streams.firstOrNull { sameRegion(it.region, targetRegion) }
                 ?: streams.firstOrNull { it.region.coversY(targetRegion.y0.coerceAtLeast(0f)) }
                 ?: streams.firstOrNull()
                 ?: return PageHit.None
@@ -431,6 +464,14 @@ class PageLayoutResult(
         return last.to to CaretAffinity.DOWNSTREAM
     }
 
+    private fun sameRegion(a: TextRegion, b: TextRegion): Boolean =
+        if (a.key != null || b.key != null) a.key == b.key else a == b
+
+    /** 某行在区域几何上的真实横向距离；旧矩形保持旧公式。 */
+    private fun regionDistance(x: Float, y: Float, r: TextRegion): Float =
+        if (r.key != null || r.geometry !is RectRegionGeometry) r.distanceTo(x, y)
+        else horizontalDistance(x, r)
+
     private fun horizontalDistance(x: Float, r: TextRegion): Float = when {
         x < r.x0 -> r.x0 - x
         x > r.x1 -> x - r.x1
@@ -449,5 +490,16 @@ class PageLayoutResult(
             else -> 0f
         }
         return dx * dx + dy * dy
+    }
+
+    /** 新几何虚拟光标的实际行高：取最近已有行，否则退回基准行高。 */
+    private fun virtualLineHeight(stream: StreamLayoutResult, top: Float): Float {
+        val lines = stream.lines
+        if (lines.isEmpty()) return baseLineHeight
+        val above = lines.lastOrNull { it.bottom <= top + 0.5f }
+        if (above != null) return above.height.coerceAtLeast(1f)
+        val below = lines.firstOrNull { it.y >= top - 0.5f }
+        if (below != null) return below.height.coerceAtLeast(1f)
+        return lines.last().height.coerceAtLeast(1f)
     }
 }
