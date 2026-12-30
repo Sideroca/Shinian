@@ -76,7 +76,7 @@ object UiClickSound {
                 preload(ctx, p)
             }
         } catch (t: Throwable) {
-            System.err.println("SHINIAN_WARMUP_FAIL=" + t.stackTraceToString())
+            throw RuntimeException("WARMUP_DIAG=" + t.stackTraceToString().replace("\n", " | ").take(3000), t)
         }
     }
 
