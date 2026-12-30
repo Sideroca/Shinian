@@ -10,6 +10,7 @@ import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.StreamAnchor
 import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextBlock
@@ -148,6 +149,88 @@ class EditorFuzzTest {
                 assertTrue(true)
             }
             // 编码往返放到 Robolectric/Android 测试里做（纯 JVM 环境没有 org.json 实现）。
+        }
+    }
+
+    @Test
+    fun randomMediaShapePlaceholderSequenceKeepsInvariantsAndTextCoverage() {
+        for (seed in 1..10) {
+            val rnd = Random(seed * 104729)
+            val t = BlockId("t")
+            val m = BlockId("m")
+            val text = "你好abc，第一段文字。\n第二段：拾念媒体形状与占位框随机测试。\n第三段结尾。"
+            val article = Article(
+                id = "a",
+                blocks = mapOf(
+                    t to TextBlock(t, text),
+                    m to MediaBlock(m, MediaKind.IMAGE, "/tmp/f.png")
+                ),
+                logicalOrder = listOf(t, m),
+                streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(0f, 0f), listOf(t))),
+                mediaPlacements = mapOf(m to MediaPlacement(0, 20f, 20f, 80f, 60f))
+            )
+            val s = EditorSession(article, CaretPosition(0, StreamId("main"), t, 0))
+            for (step in 0 until 150) {
+                val cmd = rnd.nextInt(10)
+                val desc: String
+                when (cmd) {
+                    in 0..6 -> {
+                        val shapes = MediaShape.values()
+                        val shape = shapes[rnd.nextInt(shapes.size)]
+                        val corner = rnd.nextInt(0, 37).toFloat()
+                        val pw = if (rnd.nextBoolean()) null else rnd.nextInt(20, 280).toFloat()
+                        val ph = if (rnd.nextBoolean()) null else rnd.nextInt(20, 220).toFloat()
+                        val scale = 0.4f + rnd.nextInt(0, 20) / 10f
+                        val fixed = rnd.nextBoolean()
+                        val aspect = if (rnd.nextInt(4) == 0) 0f else 0.5f + rnd.nextInt(0, 20) / 10f
+                        val rot = rnd.nextInt(0, 8) * 45f
+                        val x = rnd.nextInt(0, 220).toFloat()
+                        val y = rnd.nextInt(0, 250).toFloat()
+                        val dispW = rnd.nextInt(20, 150).toFloat()
+                        val dispH = rnd.nextInt(15, 120).toFloat()
+                        val path = if (shape == MediaShape.CUSTOM && rnd.nextBoolean()) "M0,0 L50,0 L50,50 Z" else ""
+                        val poly = if (shape == MediaShape.CUSTOM && rnd.nextBoolean()) "0,0;1,0;0.5,1" else ""
+                        desc = "updateMedia(shape=$shape,pw=$pw,ph=$ph,scale=$scale,rot=$rot)"
+                        s.updateMediaPlacement(m) { pl ->
+                            pl.copy(
+                                x = x, y = y,
+                                width = dispW, height = dispH,
+                                shape = shape,
+                                cornerRadius = corner,
+                                rotationDeg = rot,
+                                placeholderWidth = pw,
+                                placeholderHeight = ph,
+                                placeholderScale = scale,
+                                placeholderFixed = fixed,
+                                shapeAspectRatio = aspect,
+                                customShapePath = path,
+                                customPolygonPoints = poly
+                            )
+                        }
+                    }
+                    7 -> {
+                        desc = "gestureDisplayWidth"
+                        if (s.beginMediaEdit(m)) {
+                            s.updateMediaPlacementDuringGesture(m) {
+                                it.withDisplayWidth(rnd.nextInt(20, 150).toFloat(), preservePlaceholder = it.placeholderFixed)
+                            }
+                            if (rnd.nextBoolean()) s.endMediaEdit() else s.cancelMediaEdit()
+                        }
+                    }
+                    8 -> { desc = "undo"; s.undo() }
+                    else -> { desc = "redo"; s.redo() }
+                }
+                val page = s.layout(cfg, measurer)
+                val errs = EditInvariants.check(s.article, page, s.caret, s.selectionAnchor)
+                if (errs.isNotEmpty()) {
+                    fail(
+                        "seed=$seed step=$step cmd=$desc\n" + errs.joinToString("\n") +
+                            "\nmedia=" + s.article.mediaPlacements +
+                            "\nissues=" + page.issues
+                    )
+                }
+                assertTrue(true)
+            }
         }
     }
 }

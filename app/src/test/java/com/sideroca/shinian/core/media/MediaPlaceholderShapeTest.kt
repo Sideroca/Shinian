@@ -25,6 +25,7 @@ import com.sideroca.shinian.core.model.TextStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -222,5 +223,118 @@ class MediaPlaceholderShapeTest {
         assertTrue(errors.any { it.contains("占位缩放") })
         assertTrue(errors.any { it.contains("圆角") })
         assertTrue(errors.any { it.contains("宽高比") })
+    }
+
+    @Test
+    fun legacyDefaultsProduceSameLayoutAndHitAsExplicitLegacyGeometry() {
+        val base = MediaPlacement(0, 40f, 10f, 100f, 60f, MediaShape.ROUND, 8f, 90f)
+        // 显式写出与旧默认等价的占位覆盖（width/height/scale 相同、无宽高比）→ 几何/排版/命中完全一致
+        val explicit = base.copy(
+            placeholderWidth = base.width,
+            placeholderHeight = base.height,
+            placeholderScale = 1f,
+            placeholderFixed = false,
+            shapeAspectRatio = 0f,
+            customShapePath = "",
+            customPolygonPoints = ""
+        )
+        val p1 = ArticleLayout.layout(articleWithMedia(base), 0, config(), M())
+        val p2 = ArticleLayout.layout(articleWithMedia(explicit), 0, config(), M())
+        assertEquals(p1.regions, p2.regions)
+        assertEquals(p1.streams.map { it.streamId to it.lines }, p2.streams.map { it.streamId to it.lines })
+        assertEquals(
+            MediaGeometry.occupancyBox(p1.media.single().placement),
+            MediaGeometry.occupancyBox(p2.media.single().placement)
+        )
+        for (x in listOf(10f, 50f, 100f, 150f, 210f)) {
+            for (y in listOf(5f, 40f, 90f, 130f)) {
+                val h1 = p1.hitTest(x, y)
+                val h2 = p2.hitTest(x, y)
+                assertEquals(h1::class, h2::class)
+                if (h1 is PageHit.Media && h2 is PageHit.Media) {
+                    assertEquals(h1.blockId, h2.blockId)
+                    assertEquals(h1.before, h2.before)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun fixedPlaceholderDisplayEditKeepsOccupancyAndUndoRestores() {
+        val m = BlockId("m")
+        val t = BlockId("t")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(
+                m to MediaBlock(m, MediaKind.IMAGE),
+                t to TextBlock(t, "hello")
+            ),
+            logicalOrder = listOf(m, t),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(0f, 0f), listOf(t))),
+            mediaPlacements = mapOf(
+                m to MediaPlacement(0, 10f, 10f, 100f, 80f, placeholderFixed = true)
+            )
+        )
+        val s = EditorSession(article)
+        assertTrue(s.beginMediaEdit(m))
+        assertTrue(s.updateMediaPlacementDuringGesture(m) {
+            it.withDisplayWidth(160f, preservePlaceholder = it.placeholderFixed)
+        })
+        val afterW = s.article.mediaPlacements[m]!!
+        assertEquals(160f, afterW.width, 0.01f)
+        assertEquals(100f, afterW.occupancyWidth, 0.01f)
+        assertEquals(80f, afterW.occupancyHeight, 0.01f)
+        assertTrue(afterW.placeholderFixed)
+        assertTrue(s.updateMediaPlacementDuringGesture(m) {
+            it.withDisplayHeight(120f, preservePlaceholder = it.placeholderFixed)
+        })
+        val afterH = s.article.mediaPlacements[m]!!
+        assertEquals(120f, afterH.height, 0.01f)
+        assertEquals(100f, afterH.occupancyWidth, 0.01f)
+        assertEquals(80f, afterH.occupancyHeight, 0.01f)
+        assertTrue(afterH.displayExceedsPlaceholder)
+        assertTrue(s.endMediaEdit())
+        assertTrue(s.undo())
+        val undone = s.article.mediaPlacements[m]!!
+        assertEquals(100f, undone.width, 0.01f)
+        assertEquals(80f, undone.height, 0.01f)
+        assertNull(undone.placeholderWidth)
+        assertNull(undone.placeholderHeight)
+        assertTrue(undone.placeholderFixed)
+        assertEquals(100f, undone.occupancyWidth, 0.01f)
+        assertEquals(80f, undone.occupancyHeight, 0.01f)
+    }
+
+    @Test
+    fun resetShapeDefaultsRestoresDisplayAndClearsShapePlaceholderOverrides() {
+        val pl = MediaPlacement(
+            0, 10f, 20f, 150f, 90f,
+            shape = MediaShape.CUSTOM,
+            cornerRadius = 14f,
+            rotationDeg = 45f,
+            placeholderWidth = 200f,
+            placeholderHeight = 120f,
+            placeholderScale = 1.5f,
+            placeholderFixed = true,
+            shapeAspectRatio = 2f,
+            customShapePath = "M0,0 L10,10",
+            customPolygonPoints = "0,0;1,0;1,1"
+        )
+        val reset = pl.resetShapeDefaults(displayWidth = 150f, displayHeight = 90f)
+        assertEquals(150f, reset.width, 0.01f)
+        assertEquals(90f, reset.height, 0.01f)
+        assertEquals(MediaShape.RECT, reset.shape)
+        assertEquals(0f, reset.cornerRadius, 0f)
+        assertEquals(0f, reset.shapeAspectRatio, 0f)
+        assertNull(reset.placeholderWidth)
+        assertNull(reset.placeholderHeight)
+        assertEquals(1f, reset.placeholderScale, 0f)
+        assertFalse(reset.placeholderFixed)
+        assertEquals("", reset.customShapePath)
+        assertEquals("", reset.customPolygonPoints)
+        assertEquals(10f, reset.x, 0f)
+        assertEquals(20f, reset.y, 0f)
+        assertEquals(45f, reset.rotationDeg, 0f)
+        assertEquals(150f, reset.occupancyWidth, 0.01f)
     }
 }

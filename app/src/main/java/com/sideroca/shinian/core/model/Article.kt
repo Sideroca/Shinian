@@ -188,6 +188,58 @@ data class MediaPlacement(
     val hasPlaceholderOverride: Boolean
         get() = placeholderWidth != null || placeholderHeight != null || placeholderScale != 1f
 
+    /** 显示框是否大于占位框（允许溢出绘制；排版/命中/选择仍按占位框）。 */
+    val displayExceedsPlaceholder: Boolean
+        get() = width > occupancyWidth + 0.5f || height > occupancyHeight + 0.5f
+
+    /** 旧笔记 CIRCLE（未写 shapeAspectRatio）保持旧的椭圆渲染；新卡片选“圆形”会写 aspect=1。 */
+    val isLegacyCircleEllipse: Boolean
+        get() = shape == MediaShape.CIRCLE && shapeAspectRatio <= 0f
+
+    /**
+     * 改显示宽高并保持固定占位框：placeholderFixed 为 true 时先把当前占位框固化为显式覆盖，
+     * 这样改显示框不会带着占位框一起变。可被撤销（数据不可变，交给 EditorSession 快照）。
+     */
+    fun withDisplayWidth(value: Float, preservePlaceholder: Boolean): MediaPlacement {
+        if (value <= 0f) return this
+        return if (preservePlaceholder) {
+            copy(
+                width = value,
+                placeholderWidth = placeholderWidth ?: occupancyWidth,
+                placeholderHeight = placeholderHeight ?: occupancyHeight
+            )
+        } else copy(width = value)
+    }
+
+    fun withDisplayHeight(value: Float, preservePlaceholder: Boolean): MediaPlacement {
+        if (value <= 0f) return this
+        return if (preservePlaceholder) {
+            copy(
+                height = value,
+                placeholderWidth = placeholderWidth ?: occupancyWidth,
+                placeholderHeight = placeholderHeight ?: occupancyHeight
+            )
+        } else copy(height = value)
+    }
+
+    /** 恢复形状/占位/显示默认（显示宽高回到 [displayWidth]×[displayHeight]；保留位置与旋转）。 */
+    fun resetShapeDefaults(
+        displayWidth: Float = width,
+        displayHeight: Float = height
+    ): MediaPlacement = copy(
+        width = displayWidth.coerceAtLeast(0.01f),
+        height = displayHeight.coerceAtLeast(0.01f),
+        shape = MediaShape.RECT,
+        cornerRadius = 0f,
+        placeholderWidth = null,
+        placeholderHeight = null,
+        placeholderScale = 1f,
+        placeholderFixed = false,
+        shapeAspectRatio = 0f,
+        customShapePath = "",
+        customPolygonPoints = ""
+    )
+
     /**
      * 把占位框改成目标宽高：显示框按同一比例缩放；显式占位宽高覆盖更新为目标值，
      * 只用 placeholderScale 的情况通过缩放 width/height 保持 scale 语义不变。
