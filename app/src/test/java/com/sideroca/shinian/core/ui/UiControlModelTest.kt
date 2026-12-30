@@ -447,4 +447,30 @@ class UiControlModelTest {
         // 空值不写入 JSON（旧数据/导出保持干净）
         assertFalse(UiControlOverride("home.search").toJson().has("clickSound"))
     }
+
+    @Test
+    fun legacyPackJsonWithoutClickFieldsRoundTripsWithoutAddingThem() {
+        val legacy = org.json.JSONObject(
+            """{"formatVersion":1,"name":"旧包","overrides":{"home.search":{"controlId":"home.search","removed":false,"hidden":false,"zIndex":0}},"audio":{"delete":"audio/delete.mp3"}}"""
+        )
+        val pack = UiPack.fromJson(legacy)
+        assertEquals("", pack.overrides["home.search"]?.clickSound)
+        assertEquals("audio/delete.mp3", pack.audio["delete"])
+        val out = pack.toJson()
+        assertFalse(out.getJSONObject("overrides").getJSONObject("home.search").has("clickSound"))
+        assertEquals("audio/delete.mp3", out.getJSONObject("audio").optString("delete"))
+        // 新包带 clickSound 时才写出 clickSound；audio 的 click.* key 原样保留
+        val withSound = UiPack(
+            overrides = mapOf("home.search" to UiControlOverride("home.search", clickSound = "/a/c.ogg")),
+            audio = mapOf("click" to "/a/click.ogg", "click.tap" to "/a/tap.ogg")
+        )
+        val out2 = withSound.toJson()
+        assertEquals("/a/c.ogg", out2.getJSONObject("overrides").getJSONObject("home.search").optString("clickSound"))
+        assertEquals("/a/click.ogg", out2.getJSONObject("audio").optString("click"))
+        assertEquals("/a/tap.ogg", out2.getJSONObject("audio").optString("click.tap"))
+        val back = UiPack.fromJson(out2)
+        assertEquals("/a/c.ogg", back.overrides["home.search"]?.clickSound)
+        assertEquals("/a/click.ogg", back.audio["click"])
+        assertEquals("/a/tap.ogg", back.audio["click.tap"])
+    }
 }

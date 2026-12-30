@@ -121,6 +121,9 @@ object UiClickSound {
         }
     }
 
+    /** 测试用：读取当前 SoundPool（用于 Robolectric ShadowSoundPool 模拟加载完成/校验播放记录）。 */
+    internal fun soundPoolForTest(): SoundPool? = synchronized(lock) { pool }
+
     private fun playDefault(ctx: Context, volume: Float, now: Long) {
         val builtin = try { ensureBuiltinFile(ctx) } catch (_: Throwable) { null }
         if (builtin != null) {
