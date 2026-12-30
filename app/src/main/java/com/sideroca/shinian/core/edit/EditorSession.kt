@@ -1216,7 +1216,16 @@ class EditorSession(
             }
         val at = pos.offsetInBlock.coerceIn(0, block.text.length)
         val prefix = TextStyleOps.clipPrefix(block, at)
-        val suffix = TextStyleOps.clipSuffix(block, at)
+        var suffix = TextStyleOps.clipSuffix(block, at)
+        // 在行尾/空行插入块媒体时，suffix 若以换行开头，新文字流会先排出一个空行，
+        // 看起来就是媒体下方“多了一个空行”。媒体本身占据这个断点，吃掉这个前导换行。
+        if (suffix.text.startsWith("\n")) {
+            suffix = suffix.copy(
+                text = suffix.text.substring(1),
+                spans = shiftSpansDelete(suffix.spans, 0, 1),
+                objects = shiftObjectsDelete(suffix.objects, 0, 1)
+            )
+        }
         val newBlocks = LinkedHashMap(article.blocks)
         newBlocks[block.id] = prefix
         newBlocks[media.id] = media

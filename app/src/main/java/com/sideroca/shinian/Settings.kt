@@ -387,6 +387,14 @@ object Settings {
     fun dynPageCropZ(target: String = "page"): Float = cropZ(dynCropKey(target))
     fun setDynPageCrop(x: Float, y: Float, z: Float, target: String = "page") =
         putCrop(dynCropKey(target), x, y, z)
+
+    /** 首页每页视频壁纸声音开关：导入视频时默认设为 true（让用户手动关一次），手动关闭后记住。 */
+    private fun videoWallSoundKey(target: String): String =
+        if (target == "page") "dyn_page_sound" else "dyn_" + target.replace(':', '_').replace('/', '_') + "_sound"
+    fun videoWallSoundEnabled(target: String = "page"): Boolean = sp.getBoolean(videoWallSoundKey(target), false)
+    fun setVideoWallSoundEnabled(target: String, v: Boolean) {
+        sp.edit().putBoolean(videoWallSoundKey(target), v).apply()
+    }
     fun noteDynCropX(id: Long): Float = cropX("note_dyn_$id")
     fun noteDynCropY(id: Long): Float = cropY("note_dyn_$id")
     fun noteDynCropZ(id: Long): Float = cropZ("note_dyn_$id")
@@ -942,7 +950,7 @@ object Settings {
     }
 
     // ===== 点击音效（全局/空白/编辑器光标；空路径=内置短音/系统点击音）=====
-    fun clickSoundEnabled(): Boolean = sp.getBoolean("click_sound_enabled", true)
+    fun clickSoundEnabled(): Boolean = sp.getBoolean("click_sound_enabled", false)
 
     fun setClickSoundEnabled(v: Boolean) {
         sp.edit().putBoolean("click_sound_enabled", v).apply()

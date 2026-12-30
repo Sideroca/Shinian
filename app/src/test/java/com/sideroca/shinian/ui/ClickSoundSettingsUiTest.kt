@@ -90,19 +90,19 @@ class ClickSoundSettingsUiTest {
 
         val sw = findSwitch(decor, "点击屏幕/按钮时播放音效")
         assertNotNull("应有点击音总开关", sw)
-        assertTrue("默认总开关应开启", sw!!.isChecked)
-        assertTrue(Settings.clickSoundEnabled())
+        assertFalse("默认总开关应关闭", sw!!.isChecked)
+        assertFalse(Settings.clickSoundEnabled())
         sw.performClick()
-        assertFalse("点关闭后应真实写入设置", Settings.clickSoundEnabled())
-        assertFalse(sw.isChecked)
-        sw.performClick()
-        assertTrue(Settings.clickSoundEnabled())
+        assertTrue("点开启后应真实写入设置", Settings.clickSoundEnabled())
         assertTrue(sw.isChecked)
+        sw.performClick()
+        assertFalse(Settings.clickSoundEnabled())
+        assertFalse(sw.isChecked)
     }
 
     @Test
     fun settingsDefaultsAreBackwardCompatible() {
-        assertTrue(Settings.clickSoundEnabled())
+        assertFalse(Settings.clickSoundEnabled())
         assertEquals("", Settings.clickSoundPath())
         assertEquals("", Settings.blankClickSoundPath())
         assertEquals("", Settings.cursorClickSoundPath())

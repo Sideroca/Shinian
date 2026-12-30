@@ -391,7 +391,7 @@ class MainActivity : AppCompatActivity() {
         // 点击卡片以外的空白区域：把所有卡片视频静音（继续播放，不暂停、不改进度）
         canvasView.onTapEmpty = { showWallControlsOnTap() }
         findViewById<ImageView>(R.id.bgImage)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (DynamicWall.kind(Settings.wall(Settings.pageTarget(curPage))) == "gif") applyGifWallMatrix()
+            if (DynamicWall.kind(Settings.wall(Settings.pageTarget(curPage))) == "gif") applyGifWallMatrixRetry(8)
             else applyWallpaperPanMatrix()
         }
         setupDynamicWallVideo()
@@ -879,18 +879,46 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 动态图壁纸（GIF/动态 WebP/APNG）也使用每页取景 focus/zoom（与视频/笔记背景动态图同一套矩阵）。 */
-    private fun applyGifWallMatrix() {
-        val iv = findViewById<ImageView>(R.id.bgImage) ?: return
-        val dr = iv.drawable ?: return
+    private fun applyGifWallMatrix(): Boolean {
+        val iv = findViewById<ImageView>(R.id.bgImage) ?: return false
+        val dr = iv.drawable ?: return false
         val w = dr.intrinsicWidth
         val h = dr.intrinsicHeight
-        if (iv.visibility != View.VISIBLE || iv.width <= 0 || iv.height <= 0 || w <= 0 || h <= 0) return
+        if (iv.visibility != View.VISIBLE || iv.width <= 0 || iv.height <= 0 || w <= 0 || h <= 0) return false
         val target = Settings.pageTarget(curPage)
+        val zoom = Settings.dynPageCropZ(target)
+        val fy = Settings.dynPageCropY(target)
+        val fit = VideoMatrixMath.fit(iv.width.toFloat(), iv.height.toFloat(), w.toFloat(), h.toFloat(), zoom, wallPanX, fy)
+        wallExtraX = maxOf(0f, iv.width.toFloat() * (fit.sx - 1f))
         iv.scaleType = ImageView.ScaleType.MATRIX
-        iv.imageMatrix = DynamicWall.videoMatrix(
-            iv.width, iv.height, w, h,
-            Settings.dynPageCropZ(target), Settings.dynPageCropX(target), Settings.dynPageCropY(target)
-        )
+        iv.imageMatrix = DynamicWall.videoMatrix(iv.width, iv.height, w, h, zoom, wallPanX, fy)
+        syncWallPanSlider()
+        return true
+    }
+
+    private fun applyGifWallMatrixRetry(retries: Int = 8) {
+        if (applyGifWallMatrix()) return
+        if (retries <= 0) return
+        val iv = findViewById<ImageView>(R.id.bgImage) ?: return
+        iv.postDelayed({ applyGifWallMatrixRetry(retries - 1) }, 50L)
+    }
+
+    private fun applyCurrentWallMatrix() {
+        val target = Settings.pageTarget(curPage)
+        when (DynamicWall.kind(Settings.wall(target))) {
+            "gif" -> { if (!applyGifWallMatrix()) applyGifWallMatrixRetry(8) }
+            "video" -> applyWallVideoMatrix()
+            else -> applyWallpaperPanMatrix()
+        }
+    }
+
+    private fun saveWallPanPosition(explicit: Boolean = true) {
+        val target = Settings.pageTarget(curPage)
+        if (DynamicWall.kind(Settings.wall(target)).isEmpty()) {
+            Settings.setWallPanPos(wallPanX, target, explicit = explicit)
+        } else {
+            Settings.setDynPageCrop(wallPanX, Settings.dynPageCropY(target), Settings.dynPageCropZ(target), target)
+        }
     }
 
     private fun applyWallpaperPanMatrix() {
@@ -1042,13 +1070,13 @@ class MainActivity : AppCompatActivity() {
         anim.interpolator = android.view.animation.LinearInterpolator()
         anim.addUpdateListener {
             wallPanX = (it.animatedValue as Float).coerceIn(0f, 1f)
-            applyWallpaperPanMatrix()
+            applyCurrentWallMatrix()
             syncWallPanSlider()
         }
         anim.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 if (wallPanAnimator === animation) wallPanAnimator = null
-                Settings.setWallPanPos(wallPanX, Settings.pageTarget(curPage))
+                saveWallPanPosition(explicit = true)
             }
         })
         wallPanAnimator = anim
@@ -1061,10 +1089,14 @@ class MainActivity : AppCompatActivity() {
         wallPanAnimator = null
         // 普通 onPause 调用时（没在拖/没动画）不要落盘：否则会把继承来的位置写成这一页的固定位置
         if (!wasAnimating && !wallHoldTriggered) return
-        Settings.setWallPanPos(
-            wallPanX, Settings.pageTarget(curPage),
-            explicit = markExplicit && (wasAnimating || wallHoldTriggered)
-        )
+        if (DynamicWall.kind(Settings.wall(Settings.pageTarget(curPage))).isEmpty()) {
+            Settings.setWallPanPos(
+                wallPanX, Settings.pageTarget(curPage),
+                explicit = markExplicit && (wasAnimating || wallHoldTriggered)
+            )
+        } else {
+            saveWallPanPosition(explicit = markExplicit && (wasAnimating || wallHoldTriggered))
+        }
     }
 
     private fun hasHomeAmbient(): Boolean {
@@ -1166,6 +1198,7 @@ class MainActivity : AppCompatActivity() {
         // 视频壁纸带音轨：没有卡片视频在响时，音频按钮负责切换壁纸视频声音（默认静音循环）。
         if (wallVideoHasAudio && !anyCardAudioPlaying()) {
             wallVideoSoundOn = !wallVideoSoundOn
+            try { Settings.setVideoWallSoundEnabled(wallVideoTarget, wallVideoSoundOn) } catch (_: Throwable) {}
             applyWallVideoVolume(wallPlayer)
             updateWallAudioButton()
             cancelWallSliderHide()
@@ -1360,12 +1393,12 @@ class MainActivity : AppCompatActivity() {
                     if (updatingWallSlider) return
                     if (!fromUser && !wallSliderDragging) return
                     wallPanX = (progress.coerceIn(0, 100) / 100f)
-                    applyWallpaperPanMatrix()
+                    applyCurrentWallMatrix()
                 }
 
                 override fun onStopTrackingTouch(s: android.widget.SeekBar?) {
                     wallSliderDragging = false
-                    Settings.setWallPanPos(wallPanX, Settings.pageTarget(curPage))
+                    saveWallPanPosition(explicit = true)
                     scheduleWallSliderHide()
                 }
             })
@@ -4914,6 +4947,7 @@ class MainActivity : AppCompatActivity() {
             bgScrim.setBackgroundColor(Settings.paperColor(target))
             bgScrim.alpha = Settings.scrim(target) / 100f
             wallExtraX = 0f
+            wallPanX = try { Settings.dynPageCropX(target) } catch (_: Throwable) { 0.5f }
             if (dyn == "gif") {
                 stopWallVideo(video, hide = true)
                 val d = DynamicWall.decodeDrawable(dynFile)
@@ -4922,10 +4956,10 @@ class MainActivity : AppCompatActivity() {
                     it.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
                     it.start()
                 }
-                bg.scaleType = ImageView.ScaleType.MATRIX
+                bg.scaleType = ImageView.ScaleType.CENTER_CROP
                 bg.visibility = View.VISIBLE
                 bg.setImageDrawable(d)
-                bg.post { applyGifWallMatrix() }
+                bg.post { applyGifWallMatrixRetry(8) }
             } else {
                 DynamicWall.stopAnimated(animatedWall)
                 animatedWall = null
@@ -5164,6 +5198,7 @@ class MainActivity : AppCompatActivity() {
         val st = video.surfaceTexture ?: return
         val path = wallVideoPath ?: return
         releaseWallPlayer()
+        wallVideoSoundOn = try { Settings.videoWallSoundEnabled(wallVideoTarget) } catch (_: Throwable) { false }
         try {
             val mp = android.media.MediaPlayer()
             mp.setDataSource(path)
@@ -5209,12 +5244,12 @@ class MainActivity : AppCompatActivity() {
         val vh = video.height
         if (vw <= 0 || vh <= 0 || wallVideoW <= 0 || wallVideoH <= 0) return
         val target = wallVideoTarget
-        video.setTransform(
-            DynamicWall.videoMatrix(
-                vw, vh, wallVideoW, wallVideoH,
-                Settings.dynPageCropZ(target), Settings.dynPageCropX(target), Settings.dynPageCropY(target)
-            )
-        )
+        val zoom = Settings.dynPageCropZ(target)
+        val fy = Settings.dynPageCropY(target)
+        val fit = VideoMatrixMath.fit(vw.toFloat(), vh.toFloat(), wallVideoW.toFloat(), wallVideoH.toFloat(), zoom, wallPanX, fy)
+        wallExtraX = maxOf(0f, vw.toFloat() * (fit.sx - 1f))
+        video.setTransform(DynamicWall.videoMatrix(vw, vh, wallVideoW, wallVideoH, zoom, wallPanX, fy))
+        syncWallPanSlider()
     }
 
     private fun applyWallVideoVolume(p: android.media.MediaPlayer?) {

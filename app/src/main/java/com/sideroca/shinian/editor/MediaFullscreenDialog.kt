@@ -73,7 +73,6 @@ object MediaFullscreenDialog {
                 dialog.dismiss()
                 true
             }
-            try { vv.setVideoPath(media.source) } catch (_: Throwable) { dialog.dismiss(); return }
         } else {
             val iv = ImageView(activity).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
@@ -160,22 +159,41 @@ object MediaFullscreenDialog {
             setBackgroundDrawable(ColorDrawable(Color.BLACK))
             decorView.setBackgroundColor(Color.BLACK)
             decorView.setPadding(0, 0, 0, 0)
+            addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
             addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
             addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            statusBarColor = Color.BLACK
+            navigationBarColor = Color.BLACK
             WindowCompat.setDecorFitsSystemWindows(this, false)
         }
+        val activityWindow = activity.window
+        val prevStatusColor = try { activityWindow?.statusBarColor } catch (_: Throwable) { null }
+        val prevNavColor = try { activityWindow?.navigationBarColor } catch (_: Throwable) { null }
         dialog.setOnShowListener {
             try {
                 val w = dialog.window
                 if (w != null) {
                     w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    w.setGravity(Gravity.FILL)
                     w.decorView.setPadding(0, 0, 0, 0)
                     WindowCompat.setDecorFitsSystemWindows(w, false)
+                    try { activityWindow?.statusBarColor = Color.BLACK } catch (_: Throwable) {}
+                    try { activityWindow?.navigationBarColor = Color.BLACK } catch (_: Throwable) {}
                     fun hideBars() {
                         try {
                             val ctrl = WindowInsetsControllerCompat(w, w.decorView)
                             ctrl.hide(WindowInsetsCompat.Type.systemBars())
                             ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        } catch (_: Throwable) {}
+                        try {
+                            val ac = activityWindow
+                            if (ac != null) {
+                                val ctrl2 = WindowInsetsControllerCompat(ac, ac.decorView)
+                                ctrl2.hide(WindowInsetsCompat.Type.systemBars())
+                                ctrl2.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            }
                         } catch (_: Throwable) {}
                         try {
                             @Suppress("DEPRECATION")
@@ -197,9 +215,28 @@ object MediaFullscreenDialog {
         dialog.setOnDismissListener {
             try { video?.stopPlayback() } catch (_: Throwable) {}
             try { (gifDrawable as? AnimatedImageDrawable)?.stop() } catch (_: Throwable) {}
+            try {
+                val ac = activityWindow
+                if (ac != null) {
+                    val ctrl2 = WindowInsetsControllerCompat(ac, ac.decorView)
+                    ctrl2.show(WindowInsetsCompat.Type.systemBars())
+                    prevStatusColor?.let { ac.statusBarColor = it }
+                    prevNavColor?.let { ac.navigationBarColor = it }
+                }
+            } catch (_: Throwable) {}
             onDismiss()
         }
         dialog.show()
+        if (media.kind == MediaKind.VIDEO) {
+            val vv = video
+            vv?.post {
+                try {
+                    vv.setVideoPath(media.source)
+                } catch (_: Throwable) {
+                    dialog.dismiss()
+                }
+            }
+        }
     }
 
     private fun ViewGroup.children(): List<android.view.View> = (0 until childCount).map { getChildAt(it) }

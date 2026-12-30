@@ -160,6 +160,7 @@ class LookActivity : AppCompatActivity() {
             return
         }
         Settings.setWall(pageTarget, w)
+        if (kind == "video") Settings.setVideoWallSoundEnabled(pageTarget, true)
         applySettingsPageBackground()
         lookBar.rebuild()
         toast(if (kind == "video") "已设置视频壁纸（静音循环）" else "已设置动态图壁纸")

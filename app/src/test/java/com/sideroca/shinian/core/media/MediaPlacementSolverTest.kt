@@ -45,8 +45,8 @@ class MediaPlacementSolverTest {
                 caretX = 250f, hasTextBelow = true),
             nw = 200f, nh = 100f
         ) as MediaPlacementSolver.Result.Placed
-        assertEquals(40f, r.width, 0.01f)    // scale = min(45/200=0.225, 20/100=0.2) = 0.2
-        assertEquals(20f, r.height, 0.01f)
+        assertEquals(45f, r.width, 0.01f)    // 光标在文字行右侧：按可用宽度等比缩放，不按行高硬缩成字大小
+        assertEquals(22.5f, r.height, 0.01f)
         assertEquals(255f, r.x, 0.01f)       // 文字后留 gap
         assertEquals(100f, r.y, 0.01f)       // 贴本行顶，不往上/不跳下一行
         assertFalse(r.usedPush)
@@ -105,7 +105,8 @@ class MediaPlacementSolverTest {
 
         val normal = fit(a, 200f, 100f, allowPush = false) as MediaPlacementSolver.Result.Placed
         assertFalse(normal.usedPush)
-        assertEquals(20f, normal.height, 0.01f) // hasTextBelow → 行高限制
+        // 光标在文字行右侧：不再按行高强制缩小到字大小，按可用宽度等比缩放
+        assertEquals(72.5f, normal.height, 0.01f)
     }
 
     @Test
@@ -255,9 +256,9 @@ class MediaPlacementSolverTest {
             ctx.anchor, naturalWidth = 150f, naturalHeight = 60f,
             contentWidth = 300f, gap = 5f, minWidth = 1f, minHeight = 1f
         ) as MediaPlacementSolver.Result.Placed
-        // scale = min(215/150, 20/60) = 1/3
-        assertEquals(50f, r.width, 0.01f)
-        assertEquals(20f, r.height, 0.01f)
+        // 光标在文字行右侧：按可写区域宽度等比缩放，不按行高强制变成字大小
+        assertEquals(150f, r.width, 0.01f)
+        assertEquals(60f, r.height, 0.01f)
         assertEquals(85f, r.x, 0.01f)
         assertEquals(0f, r.y, 0.01f)
     }

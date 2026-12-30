@@ -312,8 +312,10 @@ object MediaPlacementSolver {
         val availW = max(0f, regionRight - anchorX - gapSafe)
         val mediaX = if (atLineStart) lineLeft else (anchorX + gapSafe).coerceAtMost(regionRight)
 
-        // 行下方有文字：高度 <= 本行行高；否则不设硬上限（但仍不能压到本列下方已有媒体）
-        var availH = if (anchor.hasTextBelow) lineH else INF
+        // 行下方有文字：只有“空行/行首”才按本行行高限高；
+        // 光标在文字行右侧（已有文字让出右侧空间）时允许按自然/下方可用空间放大，不能缩成字大小。
+        val capByLineHeight = anchor.hasTextBelow && (anchor.isGhostLine || anchor.caretX <= lineLeft + 0.5f)
+        var availH = if (capByLineHeight) lineH else INF
         anchor.belowObstacleTop?.let { obst ->
             availH = min(availH, max(0f, obst - top))
         }
