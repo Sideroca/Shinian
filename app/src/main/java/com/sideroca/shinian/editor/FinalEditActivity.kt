@@ -2509,10 +2509,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
         }
         box.addView(colorBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
-        val imgBtn = EditorUiKit.actionButton(this, if (imagePath.isBlank()) "导入图片（作为线纹理）" else "已导入图片（点此更换）") {
+        var imgBtn: android.widget.TextView? = null
+        imgBtn = EditorUiKit.actionButton(this, if (imagePath.isBlank()) "导入图片（作为线纹理）" else "已导入图片（点此更换）") {
             regionHintImageCallback = { path ->
                 imagePath = path
-                imgBtn.text = "已导入图片（点此更换）"
+                imgBtn?.text = "已导入图片（点此更换）"
             }
             regionHintImagePicker.launch("image/*")
         }
