@@ -52,6 +52,7 @@ class InfinitySceneRenderer(
     private var instanceBuf: FloatBuffer? = null
 
     private var quadVbo = 0
+    private var panelQuadVbo = 0
 
     private class PartBuffers(
         val part: InfinityMesh.Part,
@@ -89,55 +90,61 @@ class InfinitySceneRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
 
-        val items = frame.items.filter { it.kind == "infinityBox" }
-        if (items.isEmpty()) return
+        val boxes = frame.items.filter { it.kind == "infinityBox" }
+        val panels = frame.items.filter { it.kind == "uiPanel" }
+        if (boxes.isEmpty() && panels.isEmpty()) return
 
         val vp = toColumnMajor((frame.camera.projectionMatrix() * frame.camera.viewMatrix()).toFloatArray())
 
-        // 142 boxes 的实例矩阵（列主序）
-        ensureInstanceCapacity(items.size)
-        val arr = instanceFloats
-        for (i in items.indices) {
-            val m = items[i].localToWorld.toFloatArray()   // row-major
-            val o = i * 16
-            for (c in 0 until 4) for (r in 0 until 4) arr[o + c * 4 + r] = m[r * 4 + c]
+        if (boxes.isNotEmpty()) {
+            // 142 boxes 的实例矩阵（列主序）
+            ensureInstanceCapacity(boxes.size)
+            val arr = instanceFloats
+            for (i in boxes.indices) {
+                val m = boxes[i].localToWorld.toFloatArray()   // row-major
+                val o = i * 16
+                for (c in 0 until 4) for (r in 0 until 4) arr[o + c * 4 + r] = m[r * 4 + c]
+            }
+            val fb = instanceBuf!!
+            fb.position(0); fb.put(instanceFloats, 0, boxes.size * 16); fb.position(0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, instanceVbo)
+            GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, boxes.size * 16 * 4, fb)
+
+            GLES30.glUseProgram(boxProgram)
+            GLES30.glUniformMatrix4fv(uVP, 1, false, vp, 0)
+            GLES30.glUniform3f(uLightDir, -0.35f, 0.75f, 0.55f)
+            GLES30.glUniform3f(uAmbient, 0.34f, 0.34f, 0.34f)
+            GLES30.glUniform3f(uLightCol, 0.92f, 0.88f, 0.80f)
+
+            for (k in 0..3) {
+                GLES30.glEnableVertexAttribArray(2 + k)
+                GLES30.glVertexAttribPointer(2 + k, 4, GLES30.GL_FLOAT, false, 64, k * 16)
+                GLES30.glVertexAttribDivisor(2 + k, 1)
+            }
+
+            for (pb in activeParts) {
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pb.posVbo)
+                GLES30.glEnableVertexAttribArray(0)
+                GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pb.nrmVbo)
+                GLES30.glEnableVertexAttribArray(1)
+                GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 0, 0)
+                GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, pb.idxVbo)
+                GLES30.glUniform3f(uColor, pb.part.r, pb.part.g, pb.part.b)
+                GLES30.glDrawElementsInstanced(
+                    GLES30.GL_TRIANGLES, pb.part.idxCount, GLES30.GL_UNSIGNED_INT, 0, boxes.size
+                )
+            }
+
+            // 可选：contentKey 文字纹理（贴在盒子正面）
+            if (contentTextures != null) drawContentTextures(boxes, vp)
+
+            // 清理 INSTANCED 状态，避免污染之后的绘制
+            for (k in 0..3) GLES30.glVertexAttribDivisor(2 + k, 0)
         }
-        val fb = instanceBuf!!
-        fb.position(0); fb.put(instanceFloats, 0, items.size * 16); fb.position(0)
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, instanceVbo)
-        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, items.size * 16 * 4, fb)
 
-        GLES30.glUseProgram(boxProgram)
-        GLES30.glUniformMatrix4fv(uVP, 1, false, vp, 0)
-        GLES30.glUniform3f(uLightDir, -0.35f, 0.75f, 0.55f)
-        GLES30.glUniform3f(uAmbient, 0.34f, 0.34f, 0.34f)
-        GLES30.glUniform3f(uLightCol, 0.92f, 0.88f, 0.80f)
-
-        for (k in 0..3) {
-            GLES30.glEnableVertexAttribArray(2 + k)
-            GLES30.glVertexAttribPointer(2 + k, 4, GLES30.GL_FLOAT, false, 64, k * 16)
-            GLES30.glVertexAttribDivisor(2 + k, 1)
-        }
-
-        for (pb in activeParts) {
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pb.posVbo)
-            GLES30.glEnableVertexAttribArray(0)
-            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, 0)
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pb.nrmVbo)
-            GLES30.glEnableVertexAttribArray(1)
-            GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 0, 0)
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, pb.idxVbo)
-            GLES30.glUniform3f(uColor, pb.part.r, pb.part.g, pb.part.b)
-            GLES30.glDrawElementsInstanced(
-                GLES30.GL_TRIANGLES, pb.part.idxCount, GLES30.GL_UNSIGNED_INT, 0, items.size
-            )
-        }
-
-        // 可选：contentKey 文字纹理（贴在盒子正面）
-        if (contentTextures != null) drawContentTextures(items, vp)
-
-        // 清理 INSTANCED 状态，避免污染之后的绘制
-        for (k in 0..3) GLES30.glVertexAttribDivisor(2 + k, 0)
+        // 通用 3D 面板（SceneUiPanel3D → kind=uiPanel）：按 localToWorld × size 铺 contentKey 的纹理
+        if (panels.isNotEmpty()) drawUiPanels(panels, vp)
     }
 
     override fun release() {
@@ -151,6 +158,7 @@ class InfinitySceneRenderer(
         }
         GLES30.glDeleteBuffers(1, intArrayOf(instanceVbo), 0)
         GLES30.glDeleteBuffers(1, intArrayOf(quadVbo), 0)
+        GLES30.glDeleteBuffers(1, intArrayOf(panelQuadVbo), 0)
         for (t in gpuTextures.values) GLES30.glDeleteTextures(1, intArrayOf(t.texId), 0)
         gpuTextures.clear()
         allParts = emptyList(); lowParts = emptyList()
@@ -249,6 +257,7 @@ class InfinitySceneRenderer(
         buildTexProgram()
         buildBuffers()
         buildQuad()
+        buildPanelQuad()
         initialized = true
     }
 
@@ -314,6 +323,79 @@ class InfinitySceneRenderer(
         val bb = ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder())
         bb.asFloatBuffer().put(v); bb.position(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, v.size * 4, bb, GLES30.GL_STATIC_DRAW)
+    }
+
+    /** uiPanel：用 localToWorld × (size.width,height,depth) 把单位 quad 缩成面板大小，再贴 contentKey 纹理。 */
+    private fun drawUiPanels(panels: List<SceneDrawItem3D>, vp: FloatArray) {
+        val provider = contentTextures
+        if (provider != null) {
+            val updates = HashMap<String, SceneContentTextureFrame>()
+            for (p in panels) {
+                val k = p.contentKey
+                if (k.isEmpty() || updates.containsKey(k)) continue
+                provider.frameFor(k)?.let { f -> updates[k] = f }
+            }
+            for ((k, f) in updates) updateGpuTexture(k, f)
+        }
+
+        val ready = panels.filter { it.contentKey.isNotEmpty() && gpuTextures.containsKey(it.contentKey) }
+        if (ready.isEmpty()) return
+
+        GLES30.glUseProgram(texProgram)
+        GLES30.glUniformMatrix4fv(uTexVP, 1, false, vp, 0)
+        GLES30.glUniform1i(uTex, 0)
+
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisableVertexAttribArray(2); GLES30.glDisableVertexAttribArray(3)
+        GLES30.glDisableVertexAttribArray(4); GLES30.glDisableVertexAttribArray(5)
+
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, panelQuadVbo)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 5 * 4, 0)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 5 * 4, 3 * 4)
+
+        for (p in ready) {
+            val g = gpuTextures[p.contentKey] ?: continue
+            val base = p.localToWorld.toFloatArray()   // row-major
+            val scaled = FloatArray(16)
+            for (r in 0 until 4) {
+                scaled[r * 4 + 0] = base[r * 4 + 0] * p.size.width
+                scaled[r * 4 + 1] = base[r * 4 + 1] * p.size.height
+                scaled[r * 4 + 2] = base[r * 4 + 2] * p.size.depth
+                scaled[r * 4 + 3] = base[r * 4 + 3]
+            }
+            val model = toColumnMajor(scaled)
+            GLES30.glUniformMatrix4fv(uTexModel, 1, false, model, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, g.texId)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
+        }
+
+        GLES30.glDisableVertexAttribArray(0)
+        GLES30.glDisableVertexAttribArray(1)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+    }
+
+    /** 单位面板 quad：local [-0.5,0.5]²，前面 z=+0.5，UV 左上=(0,0)。 */
+    private fun buildPanelQuad() {
+        val v = floatArrayOf(
+            -0.5f, -0.5f, 0.5f, 0f, 1f,
+             0.5f, -0.5f, 0.5f, 1f, 1f,
+             0.5f,  0.5f, 0.5f, 1f, 0f,
+            -0.5f, -0.5f, 0.5f, 0f, 1f,
+             0.5f,  0.5f, 0.5f, 1f, 0f,
+            -0.5f,  0.5f, 0.5f, 0f, 0f
+        )
+        val ids = IntArray(1); GLES30.glGenBuffers(1, ids, 0); panelQuadVbo = ids[0]
+        val bb = ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder())
+        bb.asFloatBuffer().put(v); bb.position(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, panelQuadVbo)
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, v.size * 4, bb, GLES30.GL_STATIC_DRAW)
     }
 
