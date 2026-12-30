@@ -55,6 +55,30 @@ class InlineObjectInsertTest {
     }
 
     @Test
+    fun insertAudioLeavesCaretOnRightSideOfCapsule() {
+        val s = session("hello", 5)
+        assertTrue(
+            s.insertInlineObject(
+                "audio", mapOf("path" to "/tmp/a.m4a", "title" to "语音"),
+                170f, -14f, 4f, '\uE004'
+            )
+        )
+        val b = BlockId("t0")
+        val block = s.article.blocks[b] as TextBlock
+        assertEquals("hello\uE004", block.text)
+        assertEquals(6, s.caret!!.offsetInBlock)
+        val page = ArticleLayout.layout(
+            s.article, 0,
+            StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f), M()
+        )
+        val line = page.stream(StreamId("main"))!!.lines.single()
+        val objGlyph = line.glyphs.first { it.inlineObjectId != null }
+        val geo = page.resolveCaret(s.caret!!)!!
+        assertEquals(objGlyph.x + objGlyph.width, geo.x, 0.01f)
+        assertTrue(geo.x > objGlyph.x)
+    }
+
+    @Test
     fun foldSelectionReplacesSelectedTextAndStoresHiddenPayload() {
         val s = session("hello", 1)
         val b = BlockId("t0")

@@ -1380,6 +1380,18 @@ class EditorSession(
         val newObjects = (block.objects.filter { it.end <= objStart || it.start >= objEnd } + obj).sortedBy { it.start }
         val newBlock = block.copy(objects = newObjects)
         replaceBlock(newBlock)
+        // 行内对象（音频/折叠/公式）插入后，光标明确落在对象右侧的块内偏移；不依赖旧 rowHint/虚拟行。
+        val ownerStream = article.streams.firstOrNull { pos.blockId in it.blockIds }?.id ?: pos.streamId
+        caret = CaretPosition(
+            pageIndex = pageIndex,
+            streamId = ownerStream,
+            blockId = pos.blockId,
+            offsetInBlock = objEnd,
+            affinity = CaretAffinity.DOWNSTREAM,
+            rowHint = -1,
+            virtualY = null,
+            virtualRowIndex = -1
+        )
         selectionAnchor = null
         return true
     }

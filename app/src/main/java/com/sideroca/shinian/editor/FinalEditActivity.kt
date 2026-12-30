@@ -134,6 +134,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var bgImageView: ImageView? = null
     private var aiChatDialog: AiChatDialog? = null
     private var audioRecorder: AudioRecorder? = null
+    private var audioCardRefresh: (() -> Unit)? = null
     private var gifLayer: EditorGifLayer? = null
     private var ambientConfig: AmbientConfig = AmbientConfig()
     private var bgScrimView: View? = null
@@ -187,7 +188,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         if (uri != null) insertPickedAudio(uri)
     }
     private val recordAudioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) beginRecording() else android.widget.Toast.makeText(this, "需要录音权限", android.widget.Toast.LENGTH_SHORT).show()
+        if (granted) {
+            beginRecording()
+            audioCardRefresh?.invoke()
+        } else {
+            android.widget.Toast.makeText(this, "需要录音权限", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) setWallpaperFromUri(uri)
@@ -2323,13 +2329,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun handleCustomLongTool(id: String) {
         when (id) {
             "audio" -> {
-                if (audioRecorder?.isRecording == true) {
-                    finishRecordingAndInsert()
-                } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    beginRecording()
-                } else {
-                    recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
-                }
+                // 长按音频按钮只打开音频卡片（录音按钮、计时、停止都在卡片里）；不直接开始录音。
+                showAudioCard()
             }
             "new_page" -> {
                 val cur = editor.currentPage()
@@ -2459,10 +2460,109 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val rec = AudioRecorder(this)
         if (rec.start()) {
             audioRecorder = rec
-            android.widget.Toast.makeText(this, "开始录音：再长按音频按钮结束", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, "开始录音：在音频卡片里点「停止并插入」结束", android.widget.Toast.LENGTH_SHORT).show()
         } else {
             android.widget.Toast.makeText(this, "录音启动失败（检查麦克风权限）", android.widget.Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /**
+     * 音频卡片（长按面板音频按钮打开）：
+     * - 录音按钮 + 录音计时 + 停止并插入 + 取消录音；
+     * - 选择音频文件；
+     * 长按面板按钮不再直接开始录音，卡片内实时刷新计时。
+     */
+    private fun showAudioCard() {
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "音频"))
+        val status = TextView(this).apply {
+            textSize = 13.5f
+            setTextColor(themeInk)
+        }
+        val timer = TextView(this).apply {
+            textSize = 22f
+            setTextColor(themeAccent)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, dp(4f), 0, dp(2f))
+        }
+        val recordBtn = EditorUiKit.actionButton(this, "开始录音") {}
+        val pickBtn = EditorUiKit.actionButton(this, "选择音频文件…") {}
+        val cancelBtn = EditorUiKit.actionButton(this, "取消录音") {}
+        val lp = { v: TextView ->
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6f)
+            }
+        }
+        box.addView(status)
+        box.addView(timer)
+        box.addView(recordBtn, lp(recordBtn))
+        box.addView(pickBtn, lp(pickBtn))
+        box.addView(cancelBtn, lp(cancelBtn))
+        box.addView(EditorUiKit.hint(this, "长按面板上的音频按钮打开本卡片；点按音频按钮仍是直接选择音频文件。录音结束后会插入到当前光标处。"))
+        var popup: android.widget.PopupWindow? = null
+        val tickHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var tickRunnable: Runnable? = null
+        fun fmt(ms: Long): String {
+            val s = (ms.coerceAtLeast(0L) / 1000L)
+            return String.format(java.util.Locale.US, "%02d:%02d", s / 60, s % 60)
+        }
+        fun refresh() {
+            val rec = audioRecorder
+            val recording = rec?.isRecording == true
+            if (recording) {
+                status.text = "正在录音…"
+                timer.text = "● " + fmt(rec?.elapsedMs() ?: 0L)
+                recordBtn.text = "停止并插入"
+                cancelBtn.visibility = View.VISIBLE
+                pickBtn.visibility = View.GONE
+            } else {
+                status.text = if (audioRecorder == null) "未在录音" else "录音已停止"
+                timer.text = ""
+                recordBtn.text = "开始录音"
+                cancelBtn.visibility = View.GONE
+                pickBtn.visibility = View.VISIBLE
+            }
+        }
+        recordBtn.setOnClickListener {
+            if (audioRecorder?.isRecording == true) {
+                finishRecordingAndInsert()
+                popup?.dismiss()
+            } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                beginRecording()
+                refresh()
+            } else {
+                recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        pickBtn.setOnClickListener {
+            popup?.dismiss()
+            audioPicker.launch("audio/*")
+        }
+        cancelBtn.setOnClickListener {
+            try { audioRecorder?.cancel() } catch (_: Throwable) {}
+            audioRecorder = null
+            refresh()
+            popup?.dismiss()
+        }
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box, onDismiss = {
+            audioCardRefresh = null
+            tickRunnable?.let { tickHandler.removeCallbacks(it) }
+            tickRunnable = null
+        })
+        audioCardRefresh = { refresh() }
+        refresh()
+        val r = object : Runnable {
+            override fun run() {
+                if (audioRecorder?.isRecording == true) {
+                    refresh()
+                    tickHandler.postDelayed(this, 200L)
+                } else {
+                    refresh()
+                }
+            }
+        }
+        tickRunnable = r
+        tickHandler.post(r)
     }
 
     private fun finishRecordingAndInsert() {
@@ -2495,6 +2595,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             AudioNotePlayer.onStateChanged = { editor.postInvalidateOnAnimation(); updateAudioTicker() }
             android.widget.Toast.makeText(this, "录音已保存并插入（${res.durationMs / 1000}秒）", android.widget.Toast.LENGTH_SHORT).show()
         }
+        audioCardRefresh?.invoke()
     }
 
     private fun insertPickedAudio(uri: Uri) {
@@ -3437,7 +3538,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             density = d
         )
         editor.setArticle(article)
-        editor.startTextAppearAnimation()
+        // 不再从 alpha=0 做 360ms 浮现：切后台/重建回来会看到“先空白一会儿才显示文字”。
         var ambCfg = AmbientAudioStore.load(this, noteId)
         if (ambCfg.path.isNotBlank() && File(ambCfg.path).exists() &&
             Settings.ambientAutoPlayOnOpen() && !ambCfg.enabled) {

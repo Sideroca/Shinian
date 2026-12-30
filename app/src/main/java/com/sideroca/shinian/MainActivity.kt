@@ -270,6 +270,9 @@ class MainActivity : AppCompatActivity() {
     private var wallPlayer: android.media.MediaPlayer? = null
     private var wallVideoPath: String? = null
     private var wallVideoKey: String? = null
+    /** 视频壁纸带音轨时，右下角音频按钮可按需出现并切换声音（默认仍静音循环）。 */
+    private var wallVideoHasAudio = false
+    private var wallVideoSoundOn = false
     /** 当前绑定的壁纸视频属于哪一页（切换页面时 curPage 先变，布局回调不能拿新页取景套旧视频） */
     private var wallVideoTarget = "page"
     private var wallVideoW = 0
@@ -1058,7 +1061,8 @@ class MainActivity : AppCompatActivity() {
         if (uiOverlayGesture || searchMode || dragGhost != null) return
         val hasPan = wallExtraX > dp(2f).toFloat()
         val hasAudio = cardVideos.values.any { it.kind == "video" } || hasHomeAmbient() ||
-            (AmbientAudioController.currentPath().isNotEmpty() && AmbientAudioController.isWanted())
+            (AmbientAudioController.currentPath().isNotEmpty() && AmbientAudioController.isWanted()) ||
+            (wallVideoHasAudio && wallPlayer != null)
         if (!hasPan && !hasAudio) return
         cancelWallSliderHide()
         updateWallPanSliderPos()
@@ -1078,7 +1082,8 @@ class MainActivity : AppCompatActivity() {
         val ambientAudible = AmbientAudioController.currentPath().isNotEmpty() &&
             AmbientAudioController.isWanted()
         val cardAudible = anyCardAudioPlaying()
-        val audible = ambientAudible || cardAudible
+        val wallAudible = wallVideoHasAudio && wallVideoSoundOn
+        val audible = ambientAudible || cardAudible || wallAudible
         wallAudioBadge?.visibility = if (audible) View.GONE else View.VISIBLE
         icon.alpha = if (audible) 1f else 0.55f
         val style = try { Settings.homeAudioIconStyle() } catch (_: Throwable) { "a4" }
@@ -1137,6 +1142,15 @@ class MainActivity : AppCompatActivity() {
                 // 只控制氛围音乐；不改变卡片视频各自的音频状态（允许多路同时播放）
                 AmbientAudioController.play(on.path, on.volumePct)
             }
+            updateWallAudioButton()
+            cancelWallSliderHide()
+            scheduleWallSliderHide()
+            return
+        }
+        // 视频壁纸带音轨：没有卡片视频在响时，音频按钮负责切换壁纸视频声音（默认静音循环）。
+        if (wallVideoHasAudio && !anyCardAudioPlaying()) {
+            wallVideoSoundOn = !wallVideoSoundOn
+            applyWallVideoVolume(wallPlayer)
             updateWallAudioButton()
             cancelWallSliderHide()
             scheduleWallSliderHide()
@@ -5149,6 +5163,13 @@ class MainActivity : AppCompatActivity() {
                     wallVideoW = p.videoWidth
                     wallVideoH = p.videoHeight
                 }
+                wallVideoHasAudio = try {
+                    p.trackInfo.any { it.trackType == android.media.MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO }
+                } catch (_: Throwable) {
+                    false
+                }
+                applyWallVideoVolume(p)
+                if (wallAudioBtn?.visibility == View.VISIBLE) updateWallAudioButton()
                 applyWallVideoMatrix()
                 try {
                     if (!isFinishing && !isDestroyed) p.start()
@@ -5179,9 +5200,17 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun applyWallVideoVolume(p: android.media.MediaPlayer?) {
+        val mp = p ?: wallPlayer ?: return
+        val v = if (wallVideoSoundOn && wallVideoHasAudio) 1f else 0f
+        try { mp.setVolume(v, v) } catch (_: Throwable) {}
+    }
+
     private fun releaseWallPlayer() {
         val p = wallPlayer
         wallPlayer = null
+        wallVideoHasAudio = false
+        wallVideoSoundOn = false
         if (p != null) {
             try {
                 if (p.isPlaying) p.stop()
@@ -5202,6 +5231,7 @@ class MainActivity : AppCompatActivity() {
         wallVideoW = 0
         wallVideoH = 0
         if (hide) video.visibility = View.GONE
+        updateWallAudioButton()
     }
 
     // ===== 自定义模式（自由 UI 编辑 / 狙击镜）=====

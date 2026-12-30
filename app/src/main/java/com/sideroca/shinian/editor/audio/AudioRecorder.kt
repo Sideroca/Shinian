@@ -16,6 +16,9 @@ class AudioRecorder(private val context: Context) {
 
     val isRecording: Boolean get() = recorder != null
 
+    /** 当前录音已持续的毫秒数（未录音返回 0）。 */
+    fun elapsedMs(): Long = if (recorder != null) (System.currentTimeMillis() - startedAt).coerceAtLeast(0L) else 0L
+
     fun start(): Boolean {
         if (recorder != null) return false
         val dir = File(context.filesDir, "media").apply { mkdirs() }
