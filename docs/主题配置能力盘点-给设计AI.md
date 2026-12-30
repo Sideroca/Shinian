@@ -1,6 +1,6 @@
 # 拾念 · 主题配置能力盘点（给设计 AI / 统一主题包）
 
-> 版本口径：**B136 / 2.6.99 / versionCode 301（2026-12-30）**。本文基于当前真实代码；B75 旧快照已过时。
+> 版本口径：**B156 / 2.7.19 / versionCode 321（2026-12-30）**。本文基于当前真实代码；B75 旧快照已过时。3D/∞ 的接口与边界另见 `docs/3D架构决策-JVM核心与原生渲染.md`。
 > 设计主题/布局前请先看本文件 + `docs/AI交接.md` + `UiPackGuide` 导出的目录；不要写当前不存在的字段。
 
 ## 0. 现在的统一层（先懂这个）
@@ -9,6 +9,13 @@
 - 导入前会显示预览，可分别勾选/应用：主题、壁纸、音频；模板导入会与现有 UiPack 合并，不再整包覆盖。
 - Android 内部仍保留旧 `SkinStore`（SharedPreferences）兼容层；`UiThemeAdapter` 会把 64 配色 + SkinStore 覆盖合流成 `UiThemeTokens` 给渲染层。`Settings` 里仍有字体/字号/笔画/壁纸等应用级设置。
 - `palettes.json`（64 套夕汀配色）仍是基础配色库：11 个语义色槽 + `shape`（cardRadius/btnRadius）+ `effects`（elev/solidBtn）+ 26 套浅色传统 `derived`（gen/ball/genText）；`derived` 目前保存但渲染层暂未消费。
+
+## 0.1 B137–B156 新增与状态（设计前先看）
+- `effectJson` → `core/ui/UiEffectSpec.kt`：alpha/elevationDp/textColor/文字阴影/文字发光；Android `UiControlApplier` 映射 TextView shadow 并恢复基线。
+- 2D 转场：`core/ui/UiTransitionPlan.kt`（`UiTransitionPlanner`）+ `ui/UiTransitionPlayer.kt` + `UiPageSpecTransition`，已接 `UiPageSpecRenderer.page.transition`；仅页内覆盖层，无跨 Activity/3D camera。
+- 3D/∞ 纯 JVM：`SceneRenderer`/`SceneFrame3D`/`SceneFrameBuilder3D`/`SceneRendererDriver3D`、`Quat`/`InfinityField`/`InfinityMotionSpec`/`InfinityScene`、`InfinitySceneRenderer`（GLES3 后端草稿）、`TextTextureService`/`InkOverlayService`（文字/笔迹纹理即时层）；详见 `docs/3D架构决策-JVM核心与原生渲染.md`。
+- PageSpec 编辑器：任意层嵌套 Tabs 深层编辑；控件目录/存储已从 UiControlRuntime 拆到 `UiControlCatalog/UiControlCatalogStore/UiPackStore`。
+- 主题能力文档本身管 2D/主题；3D 渲染与盒子写画边界以 3D 决策文档为准。
 
 ## 1. UiPack JSON（B136 实际字段）
 
@@ -50,7 +57,7 @@
 - 变换/颜色：`alpha`、`scaleX/scaleY`、`rotationDeg`、`offsetX/offsetY`、`tintColor`、`fillColor`、`visible`。
 - 样式：`textStyle`（UiTextStyle）、`shapeStyle`（UiShapeStyle）、`backgroundOnly`（图只做背景，保留原文字/图标）。
 - 动画/动图：`spriteSheet`、`lottie`；普通图片路径可自动识别 GIF / 动态 WebP / APNG（`UiImageFormat` + `UiAnimatedAssetDrawable`，保留 fit/tint/四状态）。
-- `effectJson`：**只有基础解释**（alpha/elevationDp/textColor 等少量字段）；还不是完整发光/阴影/描边/滤镜系统。
+- `effectJson`：`UiEffectSpec` 已支持 alpha/elevationDp/textColor/文字阴影（textShadowColor/RadiusDp/Dx/Dy）/文字发光（glowColor/glowRadiusDp），Android 映射 TextView.setShadowLayer；还不是完整滤镜/背景模糊/任意着色器特效系统。
 - 已登记控件可改四状态/命中/拆隐藏；旧页面仍有一些硬编码视觉。
 
 ### UiHitRegion
@@ -98,12 +105,11 @@
 
 ## 6. 动效/转场（当前真实边界）
 - `UiMotionSpec`：fade/slideUp/slideDown/scale/fadeScale/rotate/spring/none，duration/delay/easing/from-to 等；`UiMotionPlayer` 会播放 PageSpec `enterMotion` 和首页启动淡入；`spring` 不是真实弹簧物理。
-- `UiTransitionSpec`：`type(none/fade/zoom/sharedElement/camera)`、时长、缓动、source/target、motion；**仅解析/校验，尚无转场编排器**（关键缺口）。
-- 页面进入动画已用；跨页/共享元素/镜头转场尚未接线。
+- `UiTransitionSpec`：`type(none/fade/zoom/sharedElement/camera)`、时长、缓动、source/target、motion；B140 已有 2D `UiTransitionPlanner/UiTransitionPlayer`（fade/zoom/sharedElement，duration 0..3000、未知 easing 回退 easeOutCubic、camera/未知回退 fade、sharedElement 缺矩形回退；页面内覆盖层播放；无跨 Activity；3D camera 不碰）；3D/跨 Activity 转场仍未接。
 
 ## 7. 当前明确做不到 / 边界
-1. `effectJson` 只有基础 alpha/elevation/textColor 等；无完整辉光/模糊/玻璃/描边/阴影系统；无滤镜/背景模糊。
-2. `transition` 没有编排器；只有数据结构和校验。
+1. `effectJson` 已有 alpha/elevation/textColor/文字阴影/文字发光；仍无完整背景模糊/玻璃/滤镜/任意着色器。
+2. `transition` 已有 2D fade/zoom/sharedElement 页内覆盖层；无跨 Activity、无 3D camera 转场。
 3. `zIndex` 仅命中优先级，不改绘制层叠。
 4. `derived` 色（gen/ball/genText）保存但未用于渲染。
 5. 笔记正文编辑器、首页动态卡片 CanvasView、无限画布仍有大量原生代码；笔记主体未整页 PageSpec 化，首页只接了 chrome 切片。
