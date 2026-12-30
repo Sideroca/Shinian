@@ -5,8 +5,8 @@
 > **读序**：`docs/00-当前事实.md`（事实入口）→ `docs/术语表.md`（叫法）→ `docs/代码地图-按系统.md`（系统→文件夹）→ `docs/交互规则/拾念-交互规则总表.md`（行为规则）→ 本文 → 其它设计文档。`docs/archive/` 只作考古。
 > **文档收尾（每次改完代码）**：`python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；与代码冲突的旧句直接改/删，新增现行文档必须先归档被取代的旧文；历史文件进 `docs/archive/` 并加 `> 状态：历史归档` 横幅。
 
-> 仓库 `/workspace/Shinian`；**B170 / 2.7.33，versionCode 335**；HEAD `B170` 提交前（main，待 push/构建）。
-> 最新已构建 APK：`/workspace/拾念-B168.apk`（28,316,838 bytes，MD5 `6ba6af4fdcad6b4cdbc488199a1ad7b5`）；固定链接 `/workspace/update/拾念.apk` 同文件。
+> 仓库 `/workspace/Shinian`；**B170 / 2.7.33，versionCode 335**；HEAD `de95609`（main，已 push，CI 通过）。
+> 最新已构建 APK：`/workspace/拾念-B170.apk`（28,321,866 bytes，MD5 `a5c462d8db3d2ed271600f1c582449b9`）；固定链接 `/workspace/update/拾念.apk` 同文件。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 > **构建（Codespace billing 402 已不可用，改 GitHub Actions）**：
 > - 推 main 自动触发 `Android APK`（core 测试 + assembleDebug）与 `Build APK`（上传 release latest）。
