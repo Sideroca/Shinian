@@ -50,14 +50,15 @@ object AutoPaperSampler {
 
     fun lumaFromFile(file: File, kind: String, maxSide: Int = 64): PaperLumaImage? {
         if (!file.exists() || file.length() <= 0L) return null
+        val target = maxSide.coerceAtLeast(1)
         if (kind == "video" || kind == "gif") {
             val bmp = try {
-                DynamicWall.firstFrameScaled(file, kind, maxSide * 2)
+                DynamicWall.firstFrameScaled(file, kind, target * 2)
             } catch (_: Throwable) {
                 null
             } ?: return null
             return try {
-                lumaFromBitmap(bmp, maxSide)
+                lumaFromBitmap(bmp, target)
             } finally {
                 try { bmp.recycle() } catch (_: Throwable) {}
             }
@@ -67,7 +68,7 @@ object AutoPaperSampler {
         val longSide = max(bounds.outWidth, bounds.outHeight)
         if (longSide <= 0) return null
         var sample = 1
-        while (longSide / (sample * 2) >= maxSide * 2) sample *= 2
+        while (sample < 64 && longSide / (sample * 2) >= target * 2) sample *= 2
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -82,8 +83,9 @@ object AutoPaperSampler {
 
     fun lumaFromBitmap(bmp: Bitmap, maxSide: Int = 64): PaperLumaImage? {
         if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return null
+        val target = maxSide.coerceAtLeast(1)
         val longSide = max(bmp.width, bmp.height)
-        val scale = if (longSide > maxSide) maxSide.toFloat() / longSide else 1f
+        val scale = if (longSide > target) target.toFloat() / longSide else 1f
         val w = (bmp.width * scale).toInt().coerceAtLeast(1)
         val h = (bmp.height * scale).toInt().coerceAtLeast(1)
         val scaled = if (w == bmp.width && h == bmp.height) bmp else Bitmap.createScaledBitmap(bmp, w, h, true)
@@ -99,20 +101,21 @@ object AutoPaperSampler {
     }
 
     fun lumaFromDrawable(drawable: Drawable, maxSide: Int = 64): PaperLumaImage? {
-        if (drawable is WallDrawable) return lumaFromBitmap(drawable.bmp, maxSide)
-        if (drawable is BitmapDrawable) return drawable.bitmap?.let { lumaFromBitmap(it, maxSide) }
+        val target = maxSide.coerceAtLeast(1)
+        if (drawable is WallDrawable) return lumaFromBitmap(drawable.bmp, target)
+        if (drawable is BitmapDrawable) return drawable.bitmap?.let { lumaFromBitmap(it, target) }
         val d = try { drawable.constantState?.newDrawable() ?: drawable } catch (_: Throwable) { drawable }
-        val iw = d.intrinsicWidth.takeIf { it > 0 } ?: maxSide
-        val ih = d.intrinsicHeight.takeIf { it > 0 } ?: maxSide
+        val iw = d.intrinsicWidth.takeIf { it > 0 } ?: target
+        val ih = d.intrinsicHeight.takeIf { it > 0 } ?: target
         val aspect = iw.toFloat() / ih.coerceAtLeast(1)
-        val w = if (aspect >= 1f) maxSide else (maxSide * aspect).toInt().coerceIn(1, maxSide)
-        val h = if (aspect >= 1f) (maxSide / aspect).toInt().coerceIn(1, maxSide) else maxSide
+        val w = if (aspect >= 1f) target else (target * aspect).toInt().coerceIn(1, target)
+        val h = if (aspect >= 1f) (target / aspect).toInt().coerceIn(1, target) else target
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         return try {
             val c = Canvas(bmp)
             d.setBounds(0, 0, w, h)
             d.draw(c)
-            lumaFromBitmap(bmp, maxSide)
+            lumaFromBitmap(bmp, target)
         } finally {
             try { bmp.recycle() } catch (_: Throwable) {}
         }
