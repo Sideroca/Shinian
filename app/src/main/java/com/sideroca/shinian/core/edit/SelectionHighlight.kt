@@ -42,7 +42,14 @@ object SelectionHighlight {
                 val block = article.blocks[line.blockId] as? TextBlock ?: continue
                 val lineRanges = byBlock[line.blockId] ?: continue
                 val glyphs = line.glyphs
-                if (glyphs.isEmpty()) continue
+                if (glyphs.isEmpty()) {
+                    // 选中范围内的空行/空段也画一整条高亮，填满上下选中行之间的空白，不露出“没选中”的缺口。
+                    val covered = lineRanges.any { it.start <= line.startOffset && it.end > line.startOffset }
+                    if (covered && line.x1 > line.x0) {
+                        raw.add(SelectionHighlightRect(line.x0, line.y, line.x1, line.bottom))
+                    }
+                    continue
+                }
                 val intervals = ArrayList<FloatArray>() // [left, right]
                 var prevSelected = false
                 for (g in glyphs) {
