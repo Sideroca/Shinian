@@ -646,7 +646,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (!repoReady) return
-        applyLook()
         canvasView.post { refreshCardVideos() }
         if (this::holeView.isInitialized) holeView.cancelTransient()
         Diagnostics.attach(this)
@@ -666,6 +665,9 @@ class MainActivity : AppCompatActivity() {
         applyUiEdits()
         refreshHomeAmbient()
         try { UiControlRuntime.applyPage(this, findViewById(android.R.id.content), UiControlRuntime.HOME_PAGE) } catch (_: Throwable) {}
+        // 壁纸最后应用：UiControl/旧自定义可能给 mainContent/bgBase 套主题底色，
+        // 若在 applyLook 之后再套会把用户选的首页壁纸盖住（64 配色下“壁纸没反应”的嫌疑根因）。
+        applyLook()
         if (Diagnostics.enabled) {
             Diagnostics.stats(this)
             diagInvariants("resume")
