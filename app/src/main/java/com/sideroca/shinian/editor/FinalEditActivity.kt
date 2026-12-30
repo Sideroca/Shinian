@@ -150,14 +150,22 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) insertPickedImage(uri)
     }
+    private var regionHintImageCallback: ((String) -> Unit)? = null
+
     private val regionHintImagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
                 val out = File(filesDir, "region_grow_image.img")
                 contentResolver.openInputStream(uri)?.use { ins -> out.outputStream().use { ins.copyTo(it) } }
                     ?: throw java.io.IOException("read failed")
-                val cur = Settings.regionGrowStyle()
-                Settings.setRegionGrowStyle(cur.copy(imagePath = out.absolutePath))
+                val cb = regionHintImageCallback
+                regionHintImageCallback = null
+                if (cb != null) {
+                    cb(out.absolutePath)
+                } else {
+                    val cur = Settings.regionGrowStyle()
+                    Settings.setRegionGrowStyle(cur.copy(imagePath = out.absolutePath))
+                }
                 android.widget.Toast.makeText(this, "已导入区域框图片（作为线纹理，不裁剪）", android.widget.Toast.LENGTH_SHORT).show()
             } catch (t: Throwable) {
                 android.widget.Toast.makeText(this, "图片导入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
@@ -2502,6 +2510,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         box.addView(colorBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         val imgBtn = EditorUiKit.actionButton(this, if (imagePath.isBlank()) "导入图片（作为线纹理）" else "已导入图片（点此更换）") {
+            regionHintImageCallback = { path ->
+                imagePath = path
+                imgBtn.text = "已导入图片（点此更换）"
+            }
             regionHintImagePicker.launch("image/*")
         }
         box.addView(imgBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
