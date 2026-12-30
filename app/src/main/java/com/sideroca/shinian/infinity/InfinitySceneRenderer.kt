@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.opengl.GLES30
 import android.opengl.GLUtils
+import com.sideroca.shinian.core.scene3d.InfinityTextZone
+import com.sideroca.shinian.core.scene3d.InfinityTextZones
+import com.sideroca.shinian.core.scene3d.SceneDrawItem3D
 import com.sideroca.shinian.core.scene3d.SceneFrame3D
 import com.sideroca.shinian.core.scene3d.SceneRenderer
 import java.nio.ByteBuffer
@@ -66,7 +69,14 @@ class InfinitySceneRenderer(
     val partCount: Int get() = activeParts.size
     val trisPerBox: Int get() = activeParts.sumOf { it.part.tris }
 
-    private val textureCache = HashMap<String, Int>()
+    private class GpuTexture(var key: String, val texId: Int, var width: Int, var height: Int)
+    private val gpuTextures = HashMap<String, GpuTexture>()
+
+    /** text_zones（assets/infinity/text_zones.json；没有就回退占位 quad）。 */
+    private val mainZone: InfinityTextZone? = runCatching {
+        val txt = appContext.assets.open("infinity/text_zones.json").use { it.readBytes().toString(Charsets.UTF_8) }
+        InfinityTextZones.mainZone(InfinityTextZones.parse(txt))
+    }.getOrNull()
 
     // ------------------------------------------------------------- SceneRenderer
 
@@ -141,17 +151,29 @@ class InfinitySceneRenderer(
         }
         GLES30.glDeleteBuffers(1, intArrayOf(instanceVbo), 0)
         GLES30.glDeleteBuffers(1, intArrayOf(quadVbo), 0)
-        for (t in textureCache.values) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
-        textureCache.clear()
+        for (t in gpuTextures.values) GLES30.glDeleteTextures(1, intArrayOf(t.texId), 0)
+        gpuTextures.clear()
         allParts = emptyList(); lowParts = emptyList()
         initialized = false
     }
 
     // ------------------------------------------------------------- content textures
 
-    private fun drawContentTextures(items: List<com.sideroca.shinian.core.scene3d.SceneDrawItem3D>, vp: FloatArray) {
-        val itemsWithKey = items.filter { it.contentKey.isNotEmpty() }
-        if (itemsWithKey.isEmpty()) return
+    private fun drawContentTextures(items: List<SceneDrawItem3D>, vp: FloatArray) {
+        val provider = contentTextures ?: return
+
+        // 每帧对每个 contentKey 只取一次（TextTextureService.update 会消费 dirtyRect）
+        val updates = HashMap<String, SceneContentTextureFrame>()
+        for (it in items) {
+            val k = it.contentKey
+            if (k.isEmpty() || updates.containsKey(k)) continue
+            provider.frameFor(k)?.let { f -> updates[k] = f }
+        }
+        if (updates.isEmpty()) return
+        for ((k, f) in updates) updateGpuTexture(k, f)
+
+        val drawn = items.filter { it.contentKey.isNotEmpty() && gpuTextures.containsKey(it.contentKey) }
+        if (drawn.isEmpty()) return
 
         GLES30.glUseProgram(texProgram)
         GLES30.glUniformMatrix4fv(uTexVP, 1, false, vp, 0)
@@ -169,14 +191,12 @@ class InfinitySceneRenderer(
         GLES30.glEnableVertexAttribArray(1)
         GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 5 * 4, 3 * 4)
 
-        for (it in itemsWithKey) {
-            val bmp = contentTextures?.textureFor(it.contentKey) ?: continue
-            val texId = textureFor(it.contentKey, bmp)
-            if (texId == 0) continue
+        for (it in drawn) {
+            val g = gpuTextures[it.contentKey] ?: continue
             val model = toColumnMajor(it.localToWorld.toFloatArray())
             GLES30.glUniformMatrix4fv(uTexModel, 1, false, model, 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, g.texId)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
         }
 
@@ -187,19 +207,38 @@ class InfinitySceneRenderer(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
     }
 
-    private fun textureFor(key: String, bmp: Bitmap): Int {
-        textureCache[key]?.let { return it }
-        val ids = IntArray(1)
-        GLES30.glGenTextures(1, ids, 0)
-        val id = ids[0]
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+    private fun texParams() {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
-        textureCache[key] = id
-        return id
+    }
+
+    /** key 变 → 全量重传；key 不变 + dirtyRect → 只重传脏区（Bitmap 子区 + texSubImage2D）。 */
+    private fun updateGpuTexture(key: String, frame: SceneContentTextureFrame) {
+        val old = gpuTextures[key]
+        if (old == null) {
+            val ids = IntArray(1); GLES30.glGenTextures(1, ids, 0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
+            texParams()
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, frame.bitmap, 0)
+            gpuTextures[key] = GpuTexture(frame.textureKey, ids[0], frame.bitmap.width, frame.bitmap.height)
+            return
+        }
+        if (old.key != frame.textureKey) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, old.texId)
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, frame.bitmap, 0)
+            old.key = frame.textureKey
+            old.width = frame.bitmap.width
+            old.height = frame.bitmap.height
+            return
+        }
+        val d = frame.dirtyRect?.clamp(frame.bitmap.width, frame.bitmap.height) ?: return
+        if (d.isEmpty) return
+        val sub = Bitmap.createBitmap(frame.bitmap, d.left, d.top, d.width, d.height)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, old.texId)
+        GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, d.left, d.top, sub)
+        sub.recycle()
     }
 
     // ------------------------------------------------------------- init
@@ -249,17 +288,27 @@ class InfinitySceneRenderer(
         return ids[0]
     }
 
-    /** 正面贴图的 UV 四边形（局部居中坐标：z≈0.19，在盖板前）。 */
+    /** 内容贴图四边形：按 text_zones 的 front_main（模型本地 → 居中网格坐标）；没有就占位。 */
     private fun buildQuad() {
-        val hw = 1.55f; val hh = 0.9f; val z = 0.19f
-        // x,y,z,u,v；两三角
+        val z0 = mainZone
+        val x0: Float; val x1: Float; val y0: Float; val y1: Float; val z: Float
+        if (z0 != null) {
+            x0 = z0.x0 - InfinityTextZones.CENTER_X
+            x1 = z0.x1 - InfinityTextZones.CENTER_X
+            y0 = z0.y0 - InfinityTextZones.CENTER_Y
+            y1 = z0.y1 - InfinityTextZones.CENTER_Y
+            z = InfinityTextZones.FRONT_Z - InfinityTextZones.CENTER_Z + 0.008f
+        } else {
+            x0 = -1.55f; x1 = 1.55f; y0 = -0.9f; y1 = 0.9f; z = 0.19f
+        }
+        // x,y,z,u,v；两三角（顶边 UV v=0 对应 Bitmap 顶行）
         val v = floatArrayOf(
-            -hw, -hh, z, 0f, 1f,
-             hw, -hh, z, 1f, 1f,
-             hw,  hh, z, 1f, 0f,
-            -hw, -hh, z, 0f, 1f,
-             hw,  hh, z, 1f, 0f,
-            -hw,  hh, z, 0f, 0f
+            x0, y0, z, 0f, 1f,
+            x1, y0, z, 1f, 1f,
+            x1, y1, z, 1f, 0f,
+            x0, y0, z, 0f, 1f,
+            x1, y1, z, 1f, 0f,
+            x0, y1, z, 0f, 0f
         )
         val ids = IntArray(1); GLES30.glGenBuffers(1, ids, 0); quadVbo = ids[0]
         val bb = ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder())

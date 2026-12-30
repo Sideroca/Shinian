@@ -3,11 +3,17 @@ package com.sideroca.shinian.infinity
 import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import com.sideroca.shinian.core.scene3d.Camera3D
 import com.sideroca.shinian.core.scene3d.InfinityField
+import com.sideroca.shinian.core.scene3d.InfinityMotion
 import com.sideroca.shinian.core.scene3d.InfinityMotionSpec
 import com.sideroca.shinian.core.scene3d.InfinityScene
 import com.sideroca.shinian.core.scene3d.InfinitySlot3D
+import com.sideroca.shinian.core.scene3d.Scene3D
 import com.sideroca.shinian.core.scene3d.SceneFrameBuilder3D
+import com.sideroca.shinian.core.scene3d.SceneObject3D
+import com.sideroca.shinian.core.scene3d.Size3D
+import com.sideroca.shinian.core.scene3d.Transform3D
 import com.sideroca.shinian.core.scene3d.Vec3
 import com.sideroca.shinian.core.scene3d.Viewport3D
 import javax.microedition.khronos.egl.EGLConfig
@@ -18,6 +24,9 @@ import kotlin.math.sin
 /**
  * ∞ 宿主（GLSurfaceView.Renderer）：只做生命周期 / 触摸相机 / 每帧把 Scene3D → SceneFrame3D。
  * 真正的 GL 绘制在 [InfinitySceneRenderer]（实现 core/scene3d/SceneRenderer）。
+ *
+ * 分配优化：viewport / filmCamera / InfinityMotionSpec 只在表面或开关变化时重建；
+ * 每槽的 position/scale/size 只算一次；SceneObject3D 列表用一个可复用的 ArrayList 填充。
  */
 class InfinityRenderer(
     context: Context,
@@ -33,8 +42,10 @@ class InfinityRenderer(
     var fps: Double = 0.0
     var frameMs: Double = 0.0
 
-    private var viewportW = 1
-    private var viewportH = 1
+    private var viewport = Viewport3D(1f, 1f)
+    private var filmCamera: Camera3D = InfinityScene.filmCamera(viewport)
+    private var spec = InfinityMotionSpec()
+
     private var yaw = 0f
     private var pitch = 0f
     private var dist = 6470f
@@ -42,6 +53,18 @@ class InfinityRenderer(
     private var startNs = 0L
     private var frames = 0
     private var windowNs = 0L
+
+    // 每槽静态数据（只算一次）
+    private val slotIds = Array(slots.size) { "infinity:${slots[it].index}" }
+    private val slotPos = Array(slots.size) { slots[it].position }
+    private val slotScale = Array(slots.size) {
+        val s = slots[it]
+        val sx = s.widthPx / InfinityField.MODEL_WIDTH
+        val sy = s.heightPx / InfinityField.MODEL_HEIGHT
+        Vec3(sx, sy, sx)
+    }
+    private val modelSize = Size3D(InfinityField.MODEL_WIDTH, InfinityField.MODEL_HEIGHT, InfinityField.MODEL_DEPTH)
+    private val objectScratch = ArrayList<SceneObject3D>(slots.size)
 
     val partCount: Int get() = sceneRenderer.partCount
     val activeTris: Int get() = sceneRenderer.trisPerBox * slots.size
@@ -53,6 +76,7 @@ class InfinityRenderer(
 
     fun toggleSpin(): Boolean {
         spinning = !spinning
+        spec = spec.copy(spinEnabled = spinning)
         return spinning
     }
 
@@ -76,9 +100,9 @@ class InfinityRenderer(
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        viewportW = width.coerceAtLeast(1)
-        viewportH = height.coerceAtLeast(1)
-        GLES30.glViewport(0, 0, viewportW, viewportH)
+        viewport = Viewport3D(width.coerceAtLeast(1).toFloat(), height.coerceAtLeast(1).toFloat())
+        filmCamera = InfinityScene.filmCamera(viewport)
+        GLES30.glViewport(0, 0, width, height)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -86,18 +110,32 @@ class InfinityRenderer(
         if (startNs == 0L) startNs = ns
         val t = ((ns - startNs) / 1_000_000_000.0).toFloat()
 
-        val vp = Viewport3D(viewportW.toFloat(), viewportH.toFloat())
-        val film = InfinityScene.filmCamera(vp)
         val cp = cos(pitch)
-        val camPos = Vec3(dist * sin(yaw) * cp, dist * sin(pitch), dist * cos(yaw) * cp)
-        val camera = film.copy(position = camPos, target = Vec3.ZERO)
+        val camera = filmCamera.copy(
+            position = Vec3(dist * sin(yaw) * cp, dist * sin(pitch), dist * cos(yaw) * cp),
+            target = Vec3.ZERO
+        )
 
-        val spec = InfinityMotionSpec(spinEnabled = spinning)
-        val scene = InfinityScene.buildScene(slots, t, spec, camera)
+        objectScratch.clear()
+        for (i in slots.indices) {
+            objectScratch.add(
+                SceneObject3D(
+                    id = slotIds[i],
+                    transform = Transform3D(
+                        position = slotPos[i],
+                        rotationQuat = InfinityMotion.rotation(slots[i], t, spec),
+                        scale = slotScale[i]
+                    ),
+                    size = modelSize,
+                    kind = "infinityBox"
+                )
+            )
+        }
+        val scene = Scene3D(id = "infinity", objects = objectScratch, camera = camera)
         val frame = SceneFrameBuilder3D.build(
             scene = scene,
             camera = camera,
-            viewport = vp,
+            viewport = viewport,
             timeSec = t,
             cull = true,
             contentKeyProvider = null
