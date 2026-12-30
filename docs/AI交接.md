@@ -1,5 +1,10 @@
 # 拾念 · AI 交接（当前状态 / 2026-12-30 B118）
 
+> 状态：现行交接｜事实以 docs/00-当前事实.md 为准；本文只写构建、协作纪律、下一步。
+
+> **读序**：`docs/00-当前事实.md`（事实入口）→ `docs/术语表.md`（叫法）→ `docs/交互规则/拾念-交互规则总表.md`（行为规则）→ 本文 → 其它设计文档。`docs/archive/` 只作考古。
+> **文档收尾（每次改完代码）**：`python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；与代码冲突的旧句直接改/删，新增现行文档必须先归档被取代的旧文；历史文件进 `docs/archive/` 并加 `> 状态：历史归档` 横幅。
+
 > 仓库 `/workspace/Shinian`；**B163 / 2.7.26，versionCode 328**；HEAD `32a5600`（main，已 push）。
 > 最新已构建 APK：`/workspace/拾念-B163.apk`（28,182,862 bytes，MD5 `3b0bec593c77851e76ec8c690856f8f5`）；固定链接 `/workspace/update/拾念.apk` 同文件。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
@@ -97,3 +102,5 @@
 - 批量收口后统一构建、下载 APK、更新 `/workspace/update/拾念.apk`、更新本文件和版本号。
 - 子代理写代码必须独立 worktree/branch；主窗审查 diff，cherry-pick/merge，冲突自己解决（上次 `UiControlRuntime.resetPage` 冲突以 `UiPackMutations` 方案为准）；完成后 stop，不删除会话。
 - 读大文件先 `python3 tools/code_map.py --file`；不要盲目重写 5000 行 Activity。
+- **文档只留一份现行真相**：能力/字段/清单写进 `docs/00-当前事实.md`（机械事实自动生成）或对应现行文档；不要新建“XX总结/XX交接2”。子代理结果只进 `docs/archive/`，可复用结论先摘进现行文档。
+- **术语只按 `docs/术语表.md`**：新代码/新文档不用禁用别名（如把参数卡叫“弹窗”、把 `TextStream` 叫 Flow 流）。

@@ -1,5 +1,7 @@
 # 弹窗 PageSpec 迁移清单（2026-12-30 / B113 后）
 
+> 状态：现行清单｜以清单头部日期为准；弹窗支持以 docs/00-当前事实.md 为准。
+
 > 范围：全 App `AlertDialog.Builder` / `Dialog(...)` / `PopupWindow` 的非 Toast `show()` 站点。已接入 `UiDialogControls.attach/attachPopup` 的站点不再重复 `attach`；已迁移 `UiPageSpecDialog` 的 `UiResetDialog`（`dialog.reset`）不在条目内。
 > 盘点方法：`grep -rn "AlertDialog.Builder\|PopupWindow(\|Dialog(" app/src/main --include='*.kt'` + `.show()` 落点逐条对照 `UiDialogControls.attach/attachPopup`；脚本核对每个文件的 Builder 数与 attach 数。
 > 本轮新增 attach：`AiProviderSettingsDialog`（2 个 AlertDialog + 2 个自建 Dialog）、`EditorPanelController.showParamDialog` 兜底 AlertDialog（仅 Activity 上下文）、`AiChatDialog`。只加一行 `UiDialogControls.attach`，未改任何 UI 布局。
