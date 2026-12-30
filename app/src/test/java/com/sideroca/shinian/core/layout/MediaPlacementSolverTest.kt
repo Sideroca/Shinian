@@ -148,7 +148,7 @@ class MediaPlacementSolverTest {
                 caretX = 0f, isGhost = true, hasTextBelow = false, obstacleTop = 200f),
             nw = 300f, nh = 300f
         ) as MediaPlacementSolver.Result.Placed
-        assertEquals(300f, r.width, 0.01f)
+        assertEquals(100f, r.width, 0.01f)  // 高度只到障碍 200 → scale = 100/300
         assertEquals(100f, r.height, 0.01f) // 200-100
         assertEquals(200f, r.y + r.height, 0.01f)
     }
