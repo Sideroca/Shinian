@@ -52,7 +52,7 @@ internal class UiPageSpecNodeAdapter(
         val title = state?.label?.takeIf { it.isNotBlank() } ?: node.label
         val initialValue = state?.value ?: node.value
         val label = TextView(ctx).apply {
-            text = UiPageNodeMath.sliderLabel(title, initialValue, node.unit)
+            text = UiPageNodeMath.sliderLabel(title, initialValue, node.unit, node.valueScale, node.valueDecimals)
             textSize = 13.5f
             setTextColor(ink())
         }
@@ -69,7 +69,7 @@ internal class UiPageSpecNodeAdapter(
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     val v = UiPageNodeMath.sliderValueAt(progress, node.min, node.max)
-                    label.text = UiPageNodeMath.sliderLabel(title, v, node.unit)
+                    label.text = UiPageNodeMath.sliderLabel(title, v, node.unit, node.valueScale, node.valueDecimals)
                     if (fromUser) actions.execute(node.actionId, JSONObject().put("value", v))
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}

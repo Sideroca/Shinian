@@ -15,6 +15,14 @@ object UiCardSpecs {
     const val PAGE_PREFIX = "card."
     const val PAPER = "card.paper"
     const val FONT_SIZE = "card.font_size"
+    const val BOLD = "card.bold"
+    const val ITALIC = "card.italic"
+    const val ALPHA = "card.alpha"
+    const val QUOTE = "card.quote"
+    const val PARA_GAP = "card.para_gap"
+
+    const val DEFAULT_SLIDER_HINT =
+        "「当前值」只应用到这次选中的文字；「默认值」是持久状态机：之后新输入的文字都按它来（重启仍生效）。"
 
     fun pageId(cardId: String): String =
         if (cardId.startsWith(PAGE_PREFIX)) cardId else PAGE_PREFIX + cardId
@@ -206,16 +214,126 @@ object UiCardSpecs {
         )
     }
 
+    /**
+     * 通用双滑条参数卡（当前值 + 持久化默认值 + 取消/应用）：
+     * 对应原 EditorPanelController.showSliderCard 的加粗/斜体/透明/引用/段距等卡片。
+     * 动作 id 约定：`$pageId.current` / `.default` / `.cancel` / `.apply`。
+     */
+    fun sliderCard(
+        cardId: String,
+        title: String,
+        min: Int,
+        max: Int,
+        current: Int,
+        default: Int,
+        unit: String = "",
+        valueScale: Float = 1f,
+        valueDecimals: Int = 0,
+        hint: String = DEFAULT_SLIDER_HINT,
+        currentLabel: String = "当前值",
+        defaultLabel: String = "默认值",
+        applyLabel: String = "应用",
+        cancelLabel: String = "取消"
+    ): UiPageSpec {
+        val pid = pageId(cardId)
+        return UiPageSpec(
+            pageId = pid,
+            title = title,
+            root = UiNode.Column(
+                id = "$pid.root",
+                spacingDp = 6f,
+                children = listOf(
+                    UiNode.Text(
+                        id = "$pid.title",
+                        controlId = "$pid.title",
+                        text = title,
+                        style = "title",
+                        textStyle = UiTextStyle(fontSizeSp = 16f, fontWeight = 600)
+                    ),
+                    UiNode.Slider(
+                        id = "$pid.current",
+                        label = currentLabel,
+                        actionId = "$pid.current",
+                        controlId = "$pid.current",
+                        min = min, max = max,
+                        value = current.coerceIn(min, max),
+                        unit = unit,
+                        valueScale = valueScale,
+                        valueDecimals = valueDecimals
+                    ),
+                    UiNode.Slider(
+                        id = "$pid.default",
+                        label = defaultLabel,
+                        actionId = "$pid.default",
+                        controlId = "$pid.default",
+                        min = min, max = max,
+                        value = default.coerceIn(min, max),
+                        unit = unit,
+                        valueScale = valueScale,
+                        valueDecimals = valueDecimals
+                    ),
+                    UiNode.Text(
+                        id = "$pid.hint",
+                        controlId = "$pid.hint",
+                        text = hint,
+                        style = "hint"
+                    ),
+                    UiNode.Row(
+                        id = "$pid.buttons",
+                        spacingDp = 8f,
+                        children = listOf(
+                            UiNode.ActionRef(
+                                id = "$pid.cancel",
+                                label = cancelLabel,
+                                actionId = "$pid.cancel",
+                                controlId = "$pid.cancel",
+                                style = "pill"
+                            ),
+                            UiNode.ActionRef(
+                                id = "$pid.apply",
+                                label = applyLabel,
+                                actionId = "$pid.apply",
+                                controlId = "$pid.apply",
+                                style = "primary"
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    fun bold(current: Int = 100, default: Int = 100): UiPageSpec =
+        sliderCard(BOLD, "加粗力度", 10, 160, current, default, valueScale = 0.01f, valueDecimals = 2)
+
+    fun italic(current: Int = 28, default: Int = 28): UiPageSpec =
+        sliderCard(ITALIC, "斜体倾斜", 5, 80, current, default, valueScale = 0.01f, valueDecimals = 2)
+
+    fun alpha(current: Int = 180, default: Int = 180): UiPageSpec =
+        sliderCard(ALPHA, "文字透明度", 0, 255, current, default, unit = " / 255")
+
+    fun quote(current: Int = 16, default: Int = 16): UiPageSpec =
+        sliderCard(QUOTE, "引用缩进", 4, 200, current, default, unit = " px")
+
+    fun paraGap(current: Int = 6, default: Int = 6): UiPageSpec =
+        sliderCard(PARA_GAP, "段距额外像素", -60, 120, current, default, unit = " px")
+
     /** 无动态初值时的默认规格：用于控件目录（descriptor 只依赖 id/label/actionId，不依赖当前值）。 */
     fun defaultSpec(pageId: String): UiPageSpec? = when (pageId) {
         PAPER -> paper(currentHeight = 35, defaultHeight = 35)
         FONT_SIZE -> fontSize(currentPct = 100, defaultPct = 100, basePx = 0)
+        BOLD -> bold()
+        ITALIC -> italic()
+        ALPHA -> alpha()
+        QUOTE -> quote()
+        PARA_GAP -> paraGap()
         else -> null
     }
 
     fun allDefaultSpecs(): List<UiPageSpec> = listOf(
         paper(currentHeight = 35, defaultHeight = 35),
-        fontSize(currentPct = 100, defaultPct = 100, basePx = 0)
+        fontSize(currentPct = 100, defaultPct = 100, basePx = 0),
+        bold(), italic(), alpha(), quote(), paraGap()
     )
 
     /** 解析卡片 PageSpec：UiPack.pages 里有覆盖就用覆盖（AI 可整卡重排），否则用调用方给的默认规格。 */

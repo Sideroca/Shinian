@@ -190,8 +190,11 @@ object UiControlRuntime {
     fun hasOverrides(ctx: Context): Boolean = UiPackStore.hasOverrides(store(ctx))
 
     /** 页面优先使用 UiPack.pages[page] 的自定义层级树；没有就用内置默认。 */
-    fun loadPageSpec(ctx: Context, page: String, default: com.sideroca.shinian.core.ui.UiPageSpec): com.sideroca.shinian.core.ui.UiPageSpec =
-        UiPackStore.loadPageSpec(store(ctx), page, default)
+    fun loadPageSpec(ctx: Context, page: String, default: com.sideroca.shinian.core.ui.UiPageSpec): com.sideroca.shinian.core.ui.UiPageSpec {
+        val loaded = UiPackStore.loadPageSpec(store(ctx), page, default)
+        // 旧 UiPack.pages.look 里若仍写 NativeSlot 黑盒，加载时原地替换成新 PageSpec 节点（其余保留）
+        return if (page == LOOK_PAGE) SettingsPageSpec.migrateLegacy(loaded) else loaded
+    }
 
     fun savePageSpec(ctx: Context, spec: com.sideroca.shinian.core.ui.UiPageSpec) {
         UiPackStore.savePageSpec(store(ctx), spec)

@@ -242,3 +242,7 @@
 | `dialog.ui_hit` | #55 | ui/UiEditorActivity.kt · `editHit()` | 外壳+NativeSlot | 命中区多字段 box 注入；应用/取消与容错解析保持 |
 
 最终保留原生（6 条，均在对应清单行标注理由）：#1 全屏媒体；#2/#3 非模态 Scope Popup；#8 非 Activity 兜底；#25 启动期数据库致命弹窗；#51 EditorUiKit.showCard 基础设施（已接 attachPopup）。
+
+### 2026-12-30 增补：设置页三个参数弹窗正文 PageSpec 化
+
+`dialog.look.home_ambient`、`dialog.look.audio_link`、`dialog.look.pan_speed` 的正文已从 `NativeSlot body/ms_row` 改为 PageSpec 节点（`DialogPageSpecs.lookHomeAmbient/lookAudioLink/panSpeed`；仍保留 `dialog.look.pan_speed.preview` 自定义预览 View 原生槽）。旧 `UiPack.pages` 里仍含 `NativeSlot("body")` 时，`LookActivity` 会自动走旧原生逻辑兜底，不破坏旧覆盖。

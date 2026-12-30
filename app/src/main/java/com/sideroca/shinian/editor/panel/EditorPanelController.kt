@@ -217,9 +217,10 @@ class EditorPanelController(
                     val cur = s.styleAtSelectionStart().bold
                     val init = ((if (cur > 0f) cur else def) * 100f).toInt().coerceIn(10, 160)
                     val defInit = (def * 100f).toInt().coerceIn(10, 160)
-                    showSliderCard(act, "加粗力度", 10, 160, init, { String.format("%.2f", it / 100f) },
-                        { v -> execute(spec, (v / 100f).toString()) },
-                        defInit, { v -> saveDefaultArg(spec, (v / 100f).toString()) })
+                    showSliderToolCard(
+                        act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.BOLD, "加粗力度",
+                        10, 160, init, defInit, valueScale = 0.01f, valueDecimals = 2
+                    )
                     return
                 }
                 EditorActionIds.ITALIC -> {
@@ -227,22 +228,24 @@ class EditorPanelController(
                     val cur = s.styleAtSelectionStart().italicSkew
                     val init = ((if (cur > 0f) cur else def) * 100f).toInt().coerceIn(5, 80)
                     val defInit = (def * 100f).toInt().coerceIn(5, 80)
-                    showSliderCard(act, "斜体倾斜", 5, 80, init, { String.format("%.2f", it / 100f) },
-                        { v -> execute(spec, (v / 100f).toString()) },
-                        defInit, { v -> saveDefaultArg(spec, (v / 100f).toString()) })
+                    showSliderToolCard(
+                        act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.ITALIC, "斜体倾斜",
+                        5, 80, init, defInit, valueScale = 0.01f, valueDecimals = 2
+                    )
                     return
                 }
                 EditorActionIds.ALPHA -> {
                     val def = (defaultArgFor(spec).toIntOrNull() ?: 180).coerceIn(0, 255)
                     val cur = s.styleAtSelectionStart().alpha.coerceIn(0, 255)
                     val init = if (cur != 255) cur else def
-                    showSliderCard(act, "文字透明度", 0, 255, init, { "$it / 255" },
-                        { v -> execute(spec, v.toString()) },
-                        def, { v ->
-                            saveDefaultArg(spec, v.toString())
+                    showSliderToolCard(
+                        act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.ALPHA, "文字透明度",
+                        0, 255, init, def, unit = " / 255",
+                        onDefaultChange = { v ->
                             Settings.setDefaultTextAlpha(v)
                             onDefaultsChanged()
-                        })
+                        }
+                    )
                     return
                 }
                 EditorActionIds.FONT_SIZE -> {
@@ -253,18 +256,20 @@ class EditorPanelController(
                     val def = (defaultArgFor(spec).toIntOrNull() ?: 16).coerceIn(4, 200)
                     val cur = s.styleAtSelectionStart().quoteIndent
                     val init = (if (cur > 0f) cur else def.toFloat()).toInt().coerceIn(4, 200)
-                    showSliderCard(act, "引用缩进", 4, 200, init, { "$it px" },
-                        { v -> execute(spec, v.toString()) },
-                        def, { v -> saveDefaultArg(spec, v.toString()) })
+                    showSliderToolCard(
+                        act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.QUOTE, "引用缩进",
+                        4, 200, init, def, unit = " px"
+                    )
                     return
                 }
                 EditorActionIds.PARA_GAP -> {
                     val def = (defaultArgFor(spec).toIntOrNull() ?: 6).coerceIn(-60, 120)
                     val cur = s.styleAtSelectionStart().paragraphGapPx.toInt().coerceIn(-60, 120)
                     val init = if (cur != 0) cur else def
-                    showSliderCard(act, "段距额外像素", -60, 120, init, { "$it px" },
-                        { v -> execute(spec, v.toString()) },
-                        def, { v -> saveDefaultArg(spec, v.toString()) })
+                    showSliderToolCard(
+                        act, spec, com.sideroca.shinian.core.ui.UiCardSpecs.PARA_GAP, "段距额外像素",
+                        -60, 120, init, def, unit = " px"
+                    )
                     return
                 }
                 EditorActionIds.SIZE_DOWN -> {
@@ -340,6 +345,58 @@ class EditorPanelController(
             .show().also { dlg ->
                 (ctx as? android.app.Activity)?.let { com.sideroca.shinian.ui.UiDialogControls.attach(it, dlg) }
             }
+    }
+
+    /**
+     * 统一双滑条参数卡（加粗/斜体/透明/引用/段距）：UiCardSpecs.sliderCard + UiCardHost，
+     * 保留原行为：当前值只在点「应用」时写入选中文字；默认值拖动即持久化。
+     */
+    private fun showSliderToolCard(
+        act: android.app.Activity,
+        spec: PanelToolSpec,
+        cardId: String,
+        title: String,
+        min: Int,
+        max: Int,
+        initial: Int,
+        defaultInitial: Int,
+        unit: String = "",
+        valueScale: Float = 1f,
+        valueDecimals: Int = 0,
+        onDefaultChange: ((Int) -> Unit)? = null
+    ) {
+        var chosen = initial.coerceIn(min, max)
+        var defVal = defaultInitial.coerceIn(min, max)
+        var popup: android.widget.PopupWindow? = null
+        val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        fun argOf(v: Int): String = if (valueScale == 1f) v.toString() else (v * valueScale).toString()
+        actions.register(
+            "$cardId.current",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = chosen) }
+        ) { args ->
+            chosen = (args?.optInt("value", chosen) ?: chosen).coerceIn(min, max)
+            true
+        }
+        actions.register(
+            "$cardId.default",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = defVal) }
+        ) { args ->
+            val v = (args?.optInt("value", defVal) ?: defVal).coerceIn(min, max)
+            defVal = v
+            saveDefaultArg(spec, argOf(v))
+            onDefaultChange?.invoke(v)
+            true
+        }
+        actions.register("$cardId.cancel") { popup?.dismiss(); true }
+        actions.register("$cardId.apply") {
+            execute(spec, argOf(chosen))
+            popup?.dismiss()
+            true
+        }
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.sliderCard(
+            cardId, title, min, max, chosen, defVal, unit, valueScale, valueDecimals
+        )
+        popup = com.sideroca.shinian.ui.UiCardHost.show(act, panel, cardId, defaultSpec, actions)
     }
 
     private fun showSliderCard(

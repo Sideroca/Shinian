@@ -28,27 +28,9 @@ object SettingsPageSpec {
                     children = listOf(
                         UiNode.NativeSlot(slotId = "look.lookbar"),
                         settingsBgNode(),
-                        UiNode.ActionRef(
-                            id = "look.wall_pan",
-                            label = "壁纸边缘平移（点此调整）",
-                            actionId = "look.wall_pan",
-                            controlId = "look.wall_pan",
-                            style = "entry"
-                        ),
-                        UiNode.ActionRef(
-                            id = "look.home_ambient",
-                            label = "首页氛围音乐（当前页）…",
-                            actionId = "look.home_ambient",
-                            controlId = "look.home_ambient",
-                            style = "entry"
-                        ),
-                        UiNode.ActionRef(
-                            id = "look.audio_link",
-                            label = "首页声音按钮连线 · 粗细 / 图片 / 参数…",
-                            actionId = "look.audio_link",
-                            controlId = "look.audio_link",
-                            style = "entry"
-                        )
+                        wallPanNode(),
+                        homeAmbientNode(),
+                        audioLinkNode()
                     )
                 ),
                 UiNode.Section(
@@ -179,6 +161,48 @@ object SettingsPageSpec {
             )
         )
     )
+
+    fun wallPanNode(): UiNode = UiNode.ActionRef(
+        id = "look.wall_pan",
+        label = "壁纸边缘平移（点此调整）",
+        actionId = "look.wall_pan",
+        controlId = "look.wall_pan",
+        style = "entry"
+    )
+
+    fun homeAmbientNode(): UiNode = UiNode.ActionRef(
+        id = "look.home_ambient",
+        label = "首页氛围音乐（当前页）…",
+        actionId = "look.home_ambient",
+        controlId = "look.home_ambient",
+        style = "entry"
+    )
+
+    fun audioLinkNode(): UiNode = UiNode.ActionRef(
+        id = "look.audio_link",
+        label = "首页声音按钮连线 · 粗细 / 图片 / 参数…",
+        actionId = "look.audio_link",
+        controlId = "look.audio_link",
+        style = "entry"
+    )
+
+    /**
+     * 旧 UiPack.pages.look 兼容迁移（加载时执行，不改磁盘原文）：
+     * 把已 PageSpec 化的 NativeSlot（settings_bg / wall_pan / home_ambient / audio_link）
+     * 原地替换成新节点，其余节点/顺序/Tab 结构原样保留；look.lookbar 仍保留 NativeSlot。
+     */
+    fun migrateLegacy(spec: UiPageSpec): UiPageSpec {
+        val replacements = mapOf(
+            "look.settings_bg" to settingsBgNode(),
+            "look.wall_pan" to wallPanNode(),
+            "look.home_ambient" to homeAmbientNode(),
+            "look.audio_link" to audioLinkNode()
+        )
+        if (replacements.keys.none { com.sideroca.shinian.core.ui.UiPageSpecMigrations.hasNativeSlot(spec, it) }) {
+            return spec
+        }
+        return com.sideroca.shinian.core.ui.UiPageSpecMigrations.replaceNativeSlot(spec, replacements)
+    }
 
     val actionIds: List<String> = listOf(
         "look.settings_bg.follow", "look.settings_bg.custom", "look.settings_bg.choose",
