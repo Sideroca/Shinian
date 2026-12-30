@@ -34,6 +34,22 @@ jobs:
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" > /dev/null
 
+      - name: Pre-fetch Robolectric android-all (retry)
+        run: |
+          set -e
+          for ver in 14-robolectric-10818077-i7 9-robolectric-4913185-2-i7; do
+            dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$ver"
+            mkdir -p "$dir"
+            for ext in jar jar.sha512 pom pom.sha512; do
+              f="$dir/android-all-instrumented-$ver.$ext"
+              if [ ! -s "$f" ]; then
+                path="org/robolectric/android-all-instrumented/$ver/android-all-instrumented-$ver.$ext"
+                curl -fL --retry 8 --retry-delay 3 --retry-all-errors --connect-timeout 20 -o "$f" "https://repo1.maven.org/maven2/$path" || \
+                curl -fL --retry 8 --retry-delay 3 --retry-all-errors --connect-timeout 20 -o "$f" "https://repo.maven.apache.org/maven2/$path"
+              fi
+            done
+          done
+
       - name: Run core unit tests
         run: |
           gradle :app:testDebugUnitTest --console=plain || {
