@@ -1,7 +1,9 @@
 package com.sideroca.shinian.editor
 
 import android.content.Context
+import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import android.view.inputmethod.EditorInfo
 import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.model.Article
@@ -50,6 +52,46 @@ class ShinianEditorViewTest {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+    }
+
+    @Test
+    fun chromeOverlayMatchesEditorBoundsInvalidatesAndDoesNotConsumeTouch() {
+        val v = ShinianEditorView(context())
+        v.setArticle(mediaArticle())
+        val host = FrameLayout(context())
+        host.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        val chrome = EditorChromeView(context(), v)
+        host.addView(chrome, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        v.attachChromeOverlay(chrome)
+        host.measure(
+            View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        host.layout(0, 0, host.measuredWidth, host.measuredHeight)
+        assertEquals(v.width, chrome.width)
+        assertEquals(v.height, chrome.height)
+        assertTrue(!chrome.isClickable)
+        val ev = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 10f, 10f, 0)
+        try { assertTrue("chrome 不消费触摸", !chrome.onTouchEvent(ev)) } finally { ev.recycle() }
+
+        var invalidated = 0
+        val probe = object : View(context()) {
+            override fun invalidate() {
+                invalidated++
+                super.invalidate()
+            }
+        }
+        v.attachChromeOverlay(probe)
+        v.invalidate()
+        assertTrue("editor invalidate 应同步刷新 chrome 层", invalidated > 0)
+    }
+
+    @Test
+    fun maskedMediaContainerDoesNotConsumeTouch() {
+        val mask = MediaMaskedFrameLayout(context())
+        mask.setMaskPlacement(MediaPlacement(0, 0f, 0f, 100f, 100f))
+        val ev = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 10f, 10f, 0)
+        try { assertTrue(!mask.onTouchEvent(ev)) } finally { ev.recycle() }
     }
 
     @Test

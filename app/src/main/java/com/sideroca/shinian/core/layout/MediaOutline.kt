@@ -90,49 +90,19 @@ object MediaOutlines {
      * - 非法/退化轮廓返回 null。
      */
     fun fromPlacement(pl: MediaPlacement, contentWidth: Float = Float.MAX_VALUE): MediaOutline? {
-        val occ: MediaBox = MediaGeometry.occupancyBox(pl)
-        val disp: MediaBox = MediaGeometry.displayBox(pl)
+        val occ = MediaGeometry.occupancyBox(pl)
         if (!occ.width.isFinite() || !occ.height.isFinite() || occ.width <= 0.01f || occ.height <= 0.01f) return null
-        if (!disp.width.isFinite() || !disp.height.isFinite() || disp.width <= 0.01f || disp.height <= 0.01f) return null
-
-        val unit: List<Point2> = when (pl.shape) {
-            MediaShape.RECT -> listOf(
-                Point2(0f, 0f), Point2(1f, 0f), Point2(1f, 1f), Point2(0f, 1f)
-            )
-            MediaShape.CIRCLE, MediaShape.OVAL -> ellipseUnit(48)
-            MediaShape.ROUND, MediaShape.CAPSULE -> {
-                val r = MediaGeometry.effectiveCornerRadius(pl, disp)
-                val rx = (r / disp.width).coerceIn(0f, 0.5f)
-                val ry = (r / disp.height).coerceIn(0f, 0.5f)
-                roundedRectUnit(rx, ry, 8)
-            }
-            MediaShape.CUSTOM -> parsePolygonPointsUnit(pl.customPolygonPoints, disp.width, disp.height)
-        } ?: return null
-        if (unit.size < 3 || unit.size > MAX_POINTS) return null
-
-        // 归一化形状映射到占位框；轮廓与视觉同变换：绕占位框中心旋转，
-        // 再按 visualRotationScale 在占位框内等比缩放（不会向上/向外撑大布局框）。
-        val mapped = unit.map { p ->
-            Point2(
-                occ.left + p.x.coerceIn(0f, 1f) * occ.width,
-                occ.top + p.y.coerceIn(0f, 1f) * occ.height
-            )
+        val fp = MediaGeometry.pageFootprint(pl)
+        if (fp.rings.isEmpty()) return null
+        val rings = fp.rings.mapNotNull { r ->
+            val pts = r.points.map { Point2(it.x, it.y) }
+            if (isUsablePolygon(pts)) PolyRing(pts) else null
         }
-        val rotated = rotatePoints(mapped, occ.centerX, occ.centerY, pl.rotationDeg)
-        val fit = MediaGeometry.visualRotationScale(pl)
-        val finalPts = if (kotlin.math.abs(fit - 1f) > 0.001f) {
-            rotated.map { p ->
-                Point2(
-                    occ.centerX + (p.x - occ.centerX) * fit,
-                    occ.centerY + (p.y - occ.centerY) * fit
-                )
-            }
-        } else rotated
-        val bounds = boundsOf(finalPts) ?: return null
-        if (!isUsablePolygon(finalPts)) return null
+        if (rings.isEmpty()) return null
+        val bounds = boundsOf(rings[0].points) ?: return null
         return MediaOutline(
-            blockId = BlockId(""), // 调用方按需要可 copy 成真实 media blockId（仅诊断/查询用）
-            rings = listOf(PolyRing(finalPts)),
+            blockId = BlockId(""),
+            rings = rings,
             bounds = bounds,
             source = pl.shape.name.lowercase()
         )

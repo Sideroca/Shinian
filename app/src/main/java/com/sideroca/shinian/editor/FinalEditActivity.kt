@@ -142,6 +142,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var audioRecorder: AudioRecorder? = null
     private var audioCardRefresh: (() -> Unit)? = null
     private var gifLayer: EditorGifLayer? = null
+    private var chromeLayer: EditorChromeView? = null
     private var ambientConfig: AmbientConfig = AmbientConfig()
     private var bgScrimView: View? = null
     private var bgVideoView: TextureView? = null
@@ -967,7 +968,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         videoLayer = vLayer
         val gLayer = EditorGifLayer(editorHost, editor)
         gifLayer = gLayer
-        editor.onLayoutChanged = { vLayer.sync(); gLayer.sync() }
+        val chromeView = EditorChromeView(this, editor)
+        chromeLayer = chromeView
+        editorHost.addView(chromeView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        editor.attachChromeOverlay(chromeView)
+        editor.onLayoutChanged = { syncMediaLayers() }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val selRow = LinearLayout(this).apply {
@@ -1593,22 +1600,17 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         }
 
-        box.addView(smallSection("排版（实验）"))
-        val contourOn = try { Settings.contourLayoutEnabled() } catch (_: Throwable) { false }
+        box.addView(smallSection("排版"))
         val contourCheck = CheckBox(this).apply {
-            text = "按形状绕排（多边形/圆形/胶囊）"
+            text = "统一轮廓绕排（已默认启用）"
             textSize = 13f
             setTextColor(themeInk)
-            isChecked = contourOn
+            isChecked = true
+            isEnabled = false
             setPadding(0, dp(4f), 0, dp(2f))
         }
-        contourCheck.setOnCheckedChangeListener { _, checked ->
-            try { Settings.setContourLayoutEnabled(checked) } catch (_: Throwable) {}
-            try { editor.refreshStyle() } catch (_: Throwable) {}
-            android.widget.Toast.makeText(this, if (checked) "已开启按形状绕排（轮廓排版）" else "已关闭按形状绕排（回到旧矩形排版）", android.widget.Toast.LENGTH_SHORT).show()
-        }
         box.addView(contourCheck)
-        box.addView(EditorUiKit.hint(this, "实验功能：开启后文字每行按视频/图片的实际形状宽度绕排（多边形/圆/胶囊）；关闭时走旧矩形排版。默认关闭。"))
+        box.addView(EditorUiKit.hint(this, "文字每行按媒体真实轮廓（旋转/凹口/洞/多边形/圆形）逐行绕排；旧“按形状绕排”开关已并入统一轮廓，不再提供关闭回退。"))
 
         box.addView(smallSection("自动可读性纸底"))
         val autoPaperOn = try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false }
@@ -2569,15 +2571,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private fun insertPickedVideo(uri: Uri) {
         if (blockMediaInsertIfTextSelected()) return
+        val dir = File(filesDir, "media").apply { mkdirs() }
+        val file = File(dir, "vid_${System.nanoTime()}.mp4")
+        var normalized: File? = null
+        var inserted = false
         try {
-            val dir = File(filesDir, "media").apply { mkdirs() }
-            val file = File(dir, "vid_${System.nanoTime()}.mp4")
             val input = contentResolver.openInputStream(uri) ?: return
             input.use { inp -> FileOutputStream(file).use { out -> inp.copyTo(out) } }
             // 先归一化方向（无损重封装去 rotation metadata），再从归一化文件只取一次真实方向尺寸，
             // 禁止 MMR 已旋转尺寸再被代码二次 swap。
             val norm = try { VideoNormalizer.normalizeIfNeeded(file.absolutePath) } catch (_: Throwable) { VideoNormalizer.Result(file.absolutePath, 0, false) }
-            val srcPath = if (norm.normalized && norm.path.isNotEmpty()) norm.path else file.absolutePath
+            if (norm.normalized && norm.path.isNotEmpty() && norm.path != file.absolutePath) {
+                normalized = File(norm.path)
+            }
+            val srcPath = normalized?.absolutePath ?: file.absolutePath
             val rot = VideoMediaNormalizer.normalizeDeg(norm.rotationDeg)
             val nat = MediaNaturalSize.forVideo(srcPath, rot)
             if (nat == null || nat.width <= 0f || nat.height <= 0f) {
@@ -2594,10 +2601,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val media = MediaBlock(id, MediaKind.VIDEO, srcPath, rotationOffsetDeg = 0, baseRotationDeg = rot)
             val pl = MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
             if (editor.insertMediaAtCaret(media, pl)) {
+                inserted = true
+                // 归一化成功且正文只引用 .rot0.mp4 时，删除原始 vid_*.mp4，避免同一条视频占两份。
+                if (normalized != null && normalized?.absolutePath != file.absolutePath) {
+                    try { file.delete() } catch (_: Throwable) {}
+                }
                 android.widget.Toast.makeText(this, "已插入视频（暂显示代表帧）", android.widget.Toast.LENGTH_SHORT).show()
             }
         } catch (t: Throwable) {
             android.widget.Toast.makeText(this, "视频插入失败：${t.message}", android.widget.Toast.LENGTH_SHORT).show()
+        } finally {
+            // 插入失败/读取失败：清掉本次复制/归一化产生的临时文件，不留孤儿。
+            if (!inserted) {
+                try { file.delete() } catch (_: Throwable) {}
+                try { normalized?.delete() } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -3814,7 +3832,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         updateUndoButtons()
         panelController?.refresh()
         updatePageIndicator()
-        editor.post { videoLayer?.sync(); gifLayer?.sync() }
+        editor.post { syncMediaLayers() }
+    }
+
+    private fun syncMediaLayers() {
+        try { videoLayer?.sync() } catch (_: Throwable) {}
+        try { gifLayer?.sync() } catch (_: Throwable) {}
+        try { chromeLayer?.bringToFront() } catch (_: Throwable) {}
     }
 
     private fun updateUndoButtons() {

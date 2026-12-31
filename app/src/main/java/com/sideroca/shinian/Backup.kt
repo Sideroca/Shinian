@@ -21,10 +21,27 @@ object Backup {
 
     /** 导出全部；成功返回"可读的保存位置"用于提示 */
     fun exportAll(ctx: Context): String {
+        // 顺手清掉历史版本遗留在 cacheDir 的导出临时 zip（不碰用户“下载”里的正式备份）。
+        try {
+            ctx.cacheDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name.startsWith("拾念备份-") && (f.name.endsWith(".zip") || f.name.endsWith(".zip.tmp"))) {
+                    try { f.delete() } catch (_: Throwable) {}
+                }
+            }
+        } catch (_: Throwable) {}
         val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.CHINA).format(java.util.Date())
         val name = "拾念备份-" + stamp + ".zip"
         val tmp = File(ctx.cacheDir, name)
-        buildZip(ctx, tmp)
+        try {
+            buildZip(ctx, tmp)
+            return copyExportToDestination(ctx, name, tmp)
+        } finally {
+            // 临时 zip 可能是一份完整媒体备份：复制完成/失败都必须删除。
+            try { if (tmp.exists()) tmp.delete() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun copyExportToDestination(ctx: Context, name: String, tmp: File): String {
         return if (android.os.Build.VERSION.SDK_INT >= 29) {
             try {
                 val values = android.content.ContentValues().apply {
@@ -62,8 +79,8 @@ object Backup {
         }
     }
 
-    /** 把「全部笔记 + 文件夹 + 页面 + 图片」写进一个 zip。手动导出与自动快照共用。 */
-    fun buildZip(ctx: Context, outFile: File) {
+    /** 把「全部笔记 + 文件夹 + 页面 + 图片」写进一个 zip。手动导出带全部媒体；自动快照只写文本/JSON。 */
+    fun buildZip(ctx: Context, outFile: File, includeFiles: Boolean = true) {
         outFile.parentFile?.mkdirs()
         java.util.zip.ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
             val root = org.json.JSONObject()
@@ -135,24 +152,28 @@ object Backup {
                 }
             }
 
-            ctx.filesDir.listFiles()?.forEach { f ->
-                if (f.isFile && isUserFile(f.name)) {
-                    zos.putNextEntry(java.util.zip.ZipEntry("files/" + f.name))
-                    f.inputStream().use { it.copyTo(zos) }
-                    zos.closeEntry()
+            // 自动快照只备份笔记文本/文件夹/页面（JSON）：媒体文件本体留在 files/media，
+            // 恢复数据库不会动媒体；再复制整份媒体只会 7 倍膨胀且导入受体积限制。
+            if (includeFiles) {
+                ctx.filesDir.listFiles()?.forEach { f ->
+                    if (f.isFile && isUserFile(f.name)) {
+                        zos.putNextEntry(java.util.zip.ZipEntry("files/" + f.name))
+                        f.inputStream().use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
                 }
-            }
-            val dirs = listOf("media", "backnotes", "ambient", "skin_components", "legacy_note_backup")
-            for (dn in dirs) {
-                val dir = File(ctx.filesDir, dn)
-                if (!dir.exists()) continue
-                dir.walkTopDown().forEach { f ->
-                    if (f.isFile) {
-                        val rel = f.relativeTo(ctx.filesDir).path.replace('\\', '/')
-                        if (rel.isNotEmpty() && !rel.contains("..")) {
-                            zos.putNextEntry(java.util.zip.ZipEntry("files/" + rel))
-                            f.inputStream().use { it.copyTo(zos) }
-                            zos.closeEntry()
+                val dirs = listOf("media", "backnotes", "ambient", "skin_components", "legacy_note_backup")
+                for (dn in dirs) {
+                    val dir = File(ctx.filesDir, dn)
+                    if (!dir.exists()) continue
+                    dir.walkTopDown().forEach { f ->
+                        if (f.isFile) {
+                            val rel = f.relativeTo(ctx.filesDir).path.replace('\\', '/')
+                            if (rel.isNotEmpty() && !rel.contains("..")) {
+                                zos.putNextEntry(java.util.zip.ZipEntry("files/" + rel))
+                                f.inputStream().use { it.copyTo(zos) }
+                                zos.closeEntry()
+                            }
                         }
                     }
                 }
@@ -208,8 +229,8 @@ object Backup {
                             FileOutputStream(f).use { out ->
                                 val copied = zis.copyTo(out)
                                 totalBytes += copied
-                                if (totalBytes > 256L * 1024 * 1024) {
-                                    throw IllegalStateException("备份媒体超过 256MB")
+                                if (totalBytes > 8L * 1024 * 1024 * 1024) {
+                                    throw IllegalStateException("备份媒体超过 8GB")
                                 }
                             }
                         }
@@ -435,7 +456,7 @@ object Backup {
                 .format(java.util.Date())
             val tag = if (version != lastVersion) "升级-" + version else "每日"
             val out = File(dir, "自动-" + tag + "-" + stamp + ".zip")
-            buildZip(ctx, out)
+            buildZip(ctx, out, includeFiles = false)
             if (out.exists() && out.length() > 0) {
                 Settings.setLastRunVersion(version)
                 Settings.setAutoBackupDay(today)
@@ -456,7 +477,7 @@ object Backup {
             val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.CHINA)
                 .format(java.util.Date())
             val out = File(dir, "自动-手动-" + stamp + ".zip")
-            buildZip(ctx, out)
+            buildZip(ctx, out, includeFiles = false)
             rotate(dir)
             out
         } catch (t: Throwable) {
@@ -480,13 +501,50 @@ object Backup {
         }
     }
 
-    private fun rotate(dir: File) {
-        val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".zip") }
-            ?.sortedByDescending { it.lastModified() } ?: return
-        files.drop(KEEP_AUTO).forEach {
+    fun autoBackupTotalBytes(ctx: Context): Long =
+        listAuto(ctx).sumOf { it.length().coerceAtLeast(0L) }
+
+    /** 清理旧自动备份：保留最新一份，其余按数量(7)/总量(64MB)轮换；返回释放字节数。 */
+    @Synchronized
+    fun cleanupAuto(ctx: Context): Long {
+        val before = autoBackupTotalBytes(ctx)
+        try {
+            val dir = File(ctx.filesDir, AUTO_DIR)
+            val newest = listAuto(ctx).firstOrNull()
+            val max = com.sideroca.shinian.core.data.AutoBackupRetention.MAX_TOTAL_BYTES
+            if (newest == null || newest.length() > max) {
+                // 旧版含媒体的大包：先做一份新的纯文本快照，再按“只留最新”删除旧大包。
+                autoNow(ctx)
+            } else {
+                rotate(dir)
+            }
+            // 顺手清掉导出遗留缓存临时 zip / import 目录。
             try {
-                it.delete()
-            } catch (t: Throwable) {
+                ctx.cacheDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("拾念备份-") && f.name.endsWith(".zip")) {
+                        try { f.delete() } catch (_: Throwable) {}
+                    } else if (f.isDirectory && f.name.startsWith("import_")) {
+                        try { f.deleteRecursively() } catch (_: Throwable) {}
+                    }
+                }
+            } catch (_: Throwable) {}
+        } catch (_: Throwable) {}
+        val after = autoBackupTotalBytes(ctx)
+        return (before - after).coerceAtLeast(0L)
+    }
+
+    private fun rotate(dir: File) {
+        val files = (dir.listFiles()?.filter { it.isFile && it.name.endsWith(".zip") }
+            ?: return).sortedByDescending { it.lastModified() }
+        if (files.isEmpty()) return
+        val keep = com.sideroca.shinian.core.data.AutoBackupRetention
+            .keepIndexes(files.map { it.length() }).toHashSet()
+        for ((i, f) in files.withIndex()) {
+            if (i in keep) continue
+            try {
+                f.delete()
+                Logs.i("Backup", "清理旧自动备份：" + f.name + "（" + f.length() / 1024 + " KB）")
+            } catch (_: Throwable) {
             }
         }
     }

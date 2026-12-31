@@ -83,10 +83,10 @@ class MediaPlaceholderShapeTest {
     @Test
     fun layoutAndHitUsePlaceholderWhenPlaceholderLargerThanDisplay() {
         // 显示框 80x60，占位框 200x100 → 排版/命中按 200x100
-        val pl = MediaPlacement(
+        val pl = MediaGeometry.unifiedArea(MediaPlacement(
             0, 0f, 0f, 80f, 60f,
             placeholderWidth = 200f, placeholderHeight = 100f
-        )
+        ))
         val article = articleWithMedia(pl)
         val page = ArticleLayout.layout(article, 0, config(), M())
         val right = page.stream(StreamId("s"))!!

@@ -318,11 +318,10 @@ class PageLayoutResult(
      * 3) 返回完整光标位置或媒体命中，绝不只返回一个 offset。
      */
     fun hitTest(x: Float, y: Float): PageHit {
-        // 先命中后绘制（视觉上在最上层）的媒体，重叠时点击/长按符合直觉。
-        // 命中判定一律用占位框（可旋转），不按显示形状/显示框裁切。
+        // 媒体在上层：命中按统一 footprint 真实轮廓，空角/凹口/洞不算媒体（落到文字）。
         for (m in media.asReversed()) {
             val pl = m.placement
-            if (MediaGeometry.occupancyContains(pl, x, y)) {
+            if (MediaGeometry.footprintContains(pl, x, y)) {
                 val occCenterX = pl.x + pl.occupancyWidth / 2f
                 return PageHit.Media(m.blockId, pl, x < occCenterX)
             }

@@ -24,7 +24,7 @@ class EditorGifLayer(
     private inner class Holder(
         val blockId: BlockId,
         val path: String,
-        val container: FrameLayout,
+        val container: MediaMaskedFrameLayout,
         val view: ImageView,
         val drawable: Drawable?
     ) {
@@ -41,15 +41,22 @@ class EditorGifLayer(
                 }
                 container.invalidateOutline()
             }
+            // 旋转/缩放中心与 pageFootprint 完全一致：占位框中心（旧双框数据时可能与显示框中心不同）。
+            val dispBox = MediaGeometry.displayBox(pl)
+            val occBox = MediaGeometry.occupancyBox(pl)
+            val px = occBox.centerX - dispBox.left
+            val py = occBox.centerY - dispBox.top
+            if (container.pivotX != px) container.pivotX = px
+            if (container.pivotY != py) container.pivotY = py
             if (container.rotation != pl.rotationDeg) container.rotation = pl.rotationDeg
             val fit = MediaGeometry.visualRotationScale(pl)
             if (container.scaleX != fit) container.scaleX = fit
             if (container.scaleY != fit) container.scaleY = fit
-            val shapeKey = MediaShapeRender.shapeKey(pl)
+            val shapeKey = MediaShapeRender.shapeKey(pl) + "|" + pl.footprint
             if (appliedShapeKey != shapeKey) {
                 appliedShapeKey = shapeKey
                 container.background = null
-                MediaShapeRender.applyViewClip(container, pl)
+                container.setMaskPlacement(pl)
             }
         }
         fun start() { (drawable as? AnimatedImageDrawable)?.let { try { if (!it.isRunning) it.start() } catch (_: Throwable) {} } }
@@ -77,7 +84,7 @@ class EditorGifLayer(
         for (spec in specs) {
             val existing = holders[spec.blockId]
             if (existing != null) { existing.apply(spec); continue }
-            val container = FrameLayout(host.context).apply { isClickable = false; isFocusable = false }
+            val container = MediaMaskedFrameLayout(host.context)
             val iv = ImageView(host.context).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 isClickable = false; isFocusable = false

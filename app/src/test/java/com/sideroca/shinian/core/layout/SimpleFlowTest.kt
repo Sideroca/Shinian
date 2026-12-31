@@ -33,7 +33,8 @@ class SimpleFlowTest {
 
     private val cfg = StreamLayoutConfig(
         contentWidth = 300f, baseFontPx = 10f, lineSpacingMultiplier = 1f, lineSpacingExtra = 0f,
-        textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f, simpleFlow = true
+        textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f,
+        layoutMode = LayoutMode.POLYGON_V2, useDisplayShapeContour = true, simpleFlow = true
     )
     private val measurer = M()
 
@@ -562,6 +563,25 @@ class SimpleFlowTest {
     }
 
     @Test
+    fun legacyRectSimpleFlowStillWorksWhenExplicitlySelected() {
+        val legacyCfg = cfg.copy(layoutMode = LayoutMode.LEGACY_RECT, useDisplayShapeContour = false)
+        val t = BlockId("t"); val m = BlockId("m")
+        val article = Article(
+            id = "legacy-flow",
+            blocks = mapOf(t to TextBlock(t, "abc"), m to MediaBlock(m, MediaKind.IMAGE)),
+            logicalOrder = listOf(t, m),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(t))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 0f, 100f, 80f))
+        )
+        val s = EditorSession(article, CaretPosition(0, StreamId("main"), t, 3))
+        s.layout(legacyCfg, measurer)
+        assertTrue(s.insertMedia(MediaBlock(BlockId("m2"), MediaKind.IMAGE), MediaPlacement(0, 40f, 50f, 60f, 40f), 300f, 7f, 5f))
+        val page = s.layout(legacyCfg, measurer)
+        assertTrue(page.issues.toString(), page.issues.isEmpty())
+        assertCovered(s.article, page)
+    }
+
+    @Test
     fun rotatingMediaFourTimesKeepsTextLayoutUnchanged() {
         val t = BlockId("t"); val m = BlockId("m")
         val article = Article(
@@ -585,12 +605,24 @@ class SimpleFlowTest {
             }
         }
         val base = snapshot()
+        fun assertCoveredAndNoOverlap() {
+            val page = s.layout(cfg, measurer)
+            assertCovered(s.article, page)
+            val lines = page.streams.flatMap { it.lines }.filter { it.glyphs.isNotEmpty() }
+            for (i in lines.indices) for (j in i + 1 until lines.size) {
+                val a = lines[i]; val b = lines[j]
+                val overlap = a.y < b.bottom - 0.5f && b.y < a.bottom - 0.5f &&
+                    a.x0 < b.x1 - 0.5f && b.x0 < a.x1 - 0.5f
+                assertTrue("旋转后文字行重叠", !overlap)
+            }
+        }
         repeat(4) {
             assertTrue(s.updateMediaPlacement(m) { pl -> pl.copy(rotationDeg = (pl.rotationDeg + 90f) % 360f) })
-            assertEquals("第 ${it + 1} 次旋转后布局不应变化", base, snapshot())
+            assertCoveredAndNoOverlap()
             assertEquals("hello world ".repeat(10), (s.article.blocks[t] as TextBlock).text)
         }
-        // 4 次 90° 后回到 0°
+        // 4 次 90° 后回到 0°，布局与初始一致；中间 90/270 允许轮廓空角被文字利用。
+        assertEquals("旋转一圈回到初始布局", base, snapshot())
         assertEquals(0f, s.article.mediaPlacements[m]!!.rotationDeg % 360f, 0.01f)
     }
 

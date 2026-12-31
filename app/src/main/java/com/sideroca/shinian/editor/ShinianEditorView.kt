@@ -122,6 +122,34 @@ class ShinianEditorView @JvmOverloads constructor(
     }
     private val measurer = AndroidTextMeasurer(basePaint, baseFontPx) { key -> typefaceFor(key) }
     private val pageRenderer = EditorPageRenderer()
+    private var chromeOverlay: View? = null
+    fun attachChromeOverlay(v: View) { chromeOverlay = v }
+    override fun invalidate() {
+        super.invalidate()
+        chromeOverlay?.invalidate()
+    }
+    override fun postInvalidateOnAnimation() {
+        super.postInvalidateOnAnimation()
+        chromeOverlay?.postInvalidateOnAnimation()
+    }
+    /** 顶层编辑辅助层绘制：光标/拼音/选区手柄/媒体选择框，永远在视频/GIF 之上。 */
+    internal fun drawChromeOverlay(canvas: Canvas) {
+        val p = buildPageIfNeeded() ?: return
+        val s = editorSession ?: return
+        canvas.save()
+        canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+        pageRenderer.drawAssistLayer(
+            canvas = canvas,
+            article = s.article,
+            page = p,
+            session = s,
+            theme = theme(),
+            composingText = composingText,
+            caretVisible = caretVisible,
+            isFocused = isFocused
+        )
+        canvas.restore()
+    }
     private val regionGrowRenderer = RegionGrowRenderer()
     private data class ActiveRegionHint(
         val rect: com.sideroca.shinian.core.layout.HintRect,
@@ -377,8 +405,10 @@ class ShinianEditorView @JvmOverloads constructor(
             punctuationHangEnabled = try { Settings.punctuationHangEnabled() } catch (_: Throwable) { true },
             defaultGlyphAdjust = try { Settings.defaultGlyphAdjust() } catch (_: Throwable) { null },
             glyphDefaults = try { Settings.glyphDefaults() } catch (_: Throwable) { com.sideroca.shinian.core.model.GlyphDefaults.EMPTY },
-            layoutMode = layoutModeOverride ?: if (try { Settings.contourLayoutEnabled() } catch (_: Throwable) { false }) LayoutMode.POLYGON_V2 else LayoutMode.LEGACY_RECT,
-            useDisplayShapeContour = try { Settings.contourLayoutEnabled() } catch (_: Throwable) { false },
+            // 统一轮廓口径（2027-01）：simpleFlow 走 POLYGON_V2 + 同一份 MediaFootprint 轮廓；
+            // 旧矩形行为仍可通过测试 layoutModeOverride=LEGACY_RECT 兼容验证。
+            layoutMode = layoutModeOverride ?: LayoutMode.POLYGON_V2,
+            useDisplayShapeContour = layoutModeOverride != LayoutMode.LEGACY_RECT,
             simpleFlow = true
         )
     }
@@ -564,7 +594,8 @@ class ShinianEditorView @JvmOverloads constructor(
                                 val blk = s.article.blocks[id]
                                 if (blk is MediaBlock && (blk.kind == MediaKind.VIDEO || blk.kind == MediaKind.GIF)) setOf(id) else emptySet()
                             } else emptySet()
-                        }
+                        },
+                        drawAssist = false
                     )
                     canvas.restore()
                     canvas.restoreToCount(save)
@@ -596,7 +627,8 @@ class ShinianEditorView @JvmOverloads constructor(
                     val blk = s.article.blocks[id]
                     if (blk is MediaBlock && (blk.kind == MediaKind.VIDEO || blk.kind == MediaKind.GIF)) setOf(id) else emptySet()
                 } else emptySet()
-            }
+            },
+            drawAssist = false
         )
         drawRegionHints(canvas)
         canvas.restore()

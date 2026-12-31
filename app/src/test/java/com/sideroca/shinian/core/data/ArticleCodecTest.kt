@@ -4,6 +4,10 @@ import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaCropRect
+import com.sideroca.shinian.core.model.MediaFootprint
+import com.sideroca.shinian.core.model.MediaPoint
+import com.sideroca.shinian.core.model.MediaRing
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.MediaShape
@@ -87,6 +91,37 @@ class ArticleCodecTest {
         assertEquals(false, mediaObj.has("shapeAspectRatio"))
         assertEquals(false, mediaObj.has("customShapePath"))
         assertEquals(false, mediaObj.has("customPolygonPoints"))
+    }
+
+    @Test
+    fun explicitFootprintRoundTripsAndWinsOverLegacyShapeOnRead() {
+        val m1 = BlockId("m1")
+        val ring = MediaRing(listOf(
+            MediaPoint(0f, 0f), MediaPoint(0.35f, 0f), MediaPoint(0.35f, 0.65f),
+            MediaPoint(0.65f, 0.65f), MediaPoint(0.65f, 0f), MediaPoint(1f, 0f),
+            MediaPoint(1f, 1f), MediaPoint(0f, 1f)
+        ))
+        val fp = MediaFootprint(listOf(ring), MediaCropRect(0.1f, 0.2f, 0.9f, 0.8f))
+        val article = Article(
+            id = "fp", title = "",
+            blocks = mapOf(m1 to MediaBlock(m1, MediaKind.IMAGE, "/tmp/a.png")),
+            logicalOrder = listOf(m1), streams = emptyList(),
+            mediaPlacements = mapOf(m1 to MediaPlacement(
+                0, 10f, 20f, 100f, 100f,
+                shape = MediaShape.RECT,
+                customPolygonPoints = "0,0;1,0;1,1;0,1",
+                footprint = fp
+            ))
+        )
+        val back = ArticleCodec.decode(ArticleCodec.encode(article))
+        assertNotNull(back)
+        val pl = back!!.mediaPlacements[m1]!!
+        assertNotNull(pl.footprint)
+        assertEquals(0.1f, pl.footprint!!.crop.left, 0.001f)
+        assertEquals(8, pl.footprint!!.rings[0].points.size)
+        assertEquals("旧字段保留作降级", MediaShape.RECT, pl.shape)
+        // 读时 footprint 优先：U 凹口中心不是媒体
+        assertTrue(!com.sideroca.shinian.core.model.MediaGeometry.footprintContains(pl, 60f, 50f))
     }
 
     @Test

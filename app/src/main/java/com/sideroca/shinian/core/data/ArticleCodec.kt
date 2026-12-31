@@ -6,6 +6,11 @@ import com.sideroca.shinian.core.model.ContentBlock
 import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.InlineObject
 import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaCropRect
+import com.sideroca.shinian.core.model.MediaFillRule
+import com.sideroca.shinian.core.model.MediaFootprint
+import com.sideroca.shinian.core.model.MediaPoint
+import com.sideroca.shinian.core.model.MediaRing
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.LayoutContourMode
@@ -95,6 +100,26 @@ object ArticleCodec {
                 o.put("anchorBlock", ab.value)
                 o.put("anchorOffset", pl.anchorOffset)
             }
+            pl.footprint?.let { fp ->
+                o.put("footprint", JSONObject().apply {
+                    put("fillRule", fp.fillRule.name)
+                    put("crop", JSONArray().apply {
+                        put(fp.crop.left.toDouble()); put(fp.crop.top.toDouble())
+                        put(fp.crop.right.toDouble()); put(fp.crop.bottom.toDouble())
+                    })
+                    put("rings", JSONArray().apply {
+                        for (ring in fp.rings) {
+                            put(JSONArray().apply {
+                                for (p in ring.points) {
+                                    put(JSONArray().apply {
+                                        put(p.x.toDouble()); put(p.y.toDouble())
+                                    })
+                                }
+                            })
+                        }
+                    })
+                })
+            }
             media.put(o)
         }
         root.put("media", media)
@@ -179,13 +204,47 @@ object ArticleCodec {
                         else -> LayoutContourMode.OCCUPANCY_RECT
                     },
                     anchorBlockId = o.optString("anchorBlock", "").takeIf { it.isNotEmpty() }?.let { BlockId(it) },
-                    anchorOffset = o.optInt("anchorOffset", -1)
+                    anchorOffset = o.optInt("anchorOffset", -1),
+                    footprint = parseFootprint(o.optJSONObject("footprint"))
                 )
             }
             Article(id, title, blocks, order, streams, placements)
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun parseFootprint(o: JSONObject?): MediaFootprint? {
+        if (o == null) return null
+        val cropArr = o.optJSONArray("crop")
+        val crop = if (cropArr != null && cropArr.length() >= 4) {
+            MediaCropRect(
+                cropArr.optDouble(0, 0.0).toFloat(),
+                cropArr.optDouble(1, 0.0).toFloat(),
+                cropArr.optDouble(2, 1.0).toFloat(),
+                cropArr.optDouble(3, 1.0).toFloat()
+            ).sanitized()
+        } else MediaCropRect()
+        val ringsArr = o.optJSONArray("rings") ?: return null
+        val rings = ArrayList<MediaRing>()
+        for (i in 0 until ringsArr.length()) {
+            val ra = ringsArr.optJSONArray(i) ?: continue
+            val pts = ArrayList<MediaPoint>()
+            for (j in 0 until ra.length()) {
+                val pa = ra.optJSONArray(j) ?: continue
+                if (pa.length() >= 2) {
+                    val x = pa.optDouble(0, Double.NaN).toFloat()
+                    val y = pa.optDouble(1, Double.NaN).toFloat()
+                    if (x.isFinite() && y.isFinite()) pts.add(MediaPoint(x, y))
+                }
+            }
+            if (pts.size >= 3) rings.add(MediaRing(pts))
+        }
+        val rule = when (o.optString("fillRule", "EVEN_ODD")) {
+            "EVEN_ODD" -> MediaFillRule.EVEN_ODD
+            else -> MediaFillRule.EVEN_ODD
+        }
+        return MediaFootprint(rings, crop, rule).sanitized()
     }
 
     private fun encodeBlock(block: ContentBlock): JSONObject {

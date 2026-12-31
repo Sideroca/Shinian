@@ -69,20 +69,41 @@ class EditorPageRenderer {
         mediaBitmapProvider: ((MediaBlock, MediaPlacement) -> Bitmap?)? = null,
         inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null,
         inlineObjectFillProvider: ((InlineObject) -> Bitmap?)? = null,
-        skipMediaIds: Set<BlockId> = emptySet()
+        skipMediaIds: Set<BlockId> = emptySet(),
+        drawAssist: Boolean = true
     ) {
         val d = theme.density
         // 纸底先画：按自然段/连续行合并成整块 + 旧版三层羽化（不是逐字实色矩形）
         drawPaperBackdrops(canvas, article, page, theme)
         // 选区背景先画（在文字下方）
         drawSelection(canvas, article, page, session, theme)
-        // 媒体固定空间对象
+        // 引用竖条与文字（在静态媒体之下：统一媒体在上、文字在下）
+        for (stream in page.streams) {
+            drawQuoteBars(canvas, article, stream, theme)
+            for (line in stream.lines) drawLine(canvas, article, line, theme, inlineObjectBitmapProvider, inlineObjectFillProvider)
+        }
+        // 静态媒体：与视频/GIF 统一属于媒体层，压在正文之上
         for (pm in page.media) {
             if (pm.blockId in skipMediaIds) continue
             val mediaBlock = article.blocks[pm.blockId] as? MediaBlock
             val bmp = mediaBlock?.let { m -> mediaBitmapProvider?.invoke(m, pm.placement) }
             drawMedia(canvas, article, pm.blockId, pm.placement, theme, bmp)
         }
+        if (drawAssist) drawAssistLayer(canvas, article, page, session, theme, composingText, caretVisible, isFocused)
+    }
+
+    /** 编辑辅助层：永远画在所有媒体（静态图/视频/GIF）之上（由顶层 EditorChromeView 调用）。 */
+    fun drawAssistLayer(
+        canvas: Canvas,
+        article: Article,
+        page: PageLayoutResult,
+        session: EditorSession,
+        theme: EditorRenderTheme,
+        composingText: String,
+        caretVisible: Boolean,
+        isFocused: Boolean
+    ) {
+        val d = theme.density
         session.selectedMedia?.let { id ->
             val pm = page.media.firstOrNull { it.blockId == id }
             if (pm != null) {
@@ -93,12 +114,6 @@ class EditorPageRenderer {
                 selectionEdgePaint.strokeWidth = 2f * d
                 canvas.drawRect(occ.left - 2f, occ.top - 2f, occ.right + 2f, occ.bottom + 2f, selectionEdgePaint)
             }
-        }
-
-        // 引用竖条与文字
-        for (stream in page.streams) {
-            drawQuoteBars(canvas, article, stream, theme)
-            for (line in stream.lines) drawLine(canvas, article, line, theme, inlineObjectBitmapProvider, inlineObjectFillProvider)
         }
 
         // 光标 / 输入法组合文字
@@ -785,78 +800,45 @@ class EditorPageRenderer {
         val occ = MediaGeometry.occupancyBox(pl)
         val disp = MediaGeometry.displayBox(pl)
         val rect = RectF(disp.left, disp.top, disp.right, disp.bottom)
-        canvas.save()
-        // 旋转只作用于视觉：在占位矩形内等比缩放+裁切，不再向上一行撑大/溢出。
-        canvas.clipRect(occ.left, occ.top, occ.right, occ.bottom)
-        val fit = MediaGeometry.visualRotationScale(pl)
-        if (kotlin.math.abs(fit - 1f) > 0.001f || kotlin.math.abs(pl.rotationDeg) > 0.001f) {
-            canvas.translate(occ.centerX, occ.centerY)
-            canvas.scale(fit, fit)
-            canvas.rotate(pl.rotationDeg)
-            canvas.translate(-occ.centerX, -occ.centerY)
-        }
+        // 与编排/命中同一份页内轮廓：包含显示框、旋转、visualRotationScale、裁进占位框。
+        val pagePath = MediaShapeRender.footprintPagePath(pl)
         if (bitmap != null) {
-            if (pl.shape == MediaShape.RECT) {
+            canvas.save()
+            canvas.clipPath(pagePath)
+            val fit = MediaGeometry.visualRotationScale(pl)
+            if (kotlin.math.abs(fit - 1f) > 0.001f || kotlin.math.abs(pl.rotationDeg) > 0.001f) {
                 canvas.save()
-                MediaShapeRender.clip(canvas, pl, rect)
+                canvas.translate(occ.centerX, occ.centerY)
+                canvas.scale(fit, fit)
+                canvas.rotate(pl.rotationDeg)
+                canvas.translate(-occ.centerX, -occ.centerY)
                 drawBitmapCenterCrop(canvas, bitmap, rect)
                 canvas.restore()
             } else {
-                drawBitmapShapeShader(canvas, bitmap, rect, pl)
+                drawBitmapCenterCrop(canvas, bitmap, rect)
             }
-            canvas.drawRect(rect, mediaEdgePaint)
             canvas.restore()
-            return
+        } else {
+            canvas.drawPath(pagePath, mediaPaint)
+            val kindLabel = when ((block as? MediaBlock)?.kind) {
+                MediaKind.VIDEO -> "视频"
+                MediaKind.GIF -> "动态图"
+                MediaKind.AUDIO -> "音频"
+                else -> "图片"
+            }
+            textPaint.typeface = theme.baseTypeface
+            textPaint.textSize = 11f * d
+            textPaint.textSkewX = 0f
+            textPaint.style = Paint.Style.FILL
+            textPaint.strokeWidth = 0f
+            textPaint.clearShadowLayer()
+            textPaint.color = theme.accentColor
+            textPaint.textAlign = Paint.Align.CENTER
+            val fm = textPaint.fontMetrics
+            canvas.drawText(kindLabel, occ.centerX, occ.centerY - (fm.ascent + fm.descent) / 2f, textPaint)
+            textPaint.textAlign = Paint.Align.LEFT
         }
-        when (pl.shape) {
-            MediaShape.CIRCLE -> {
-                if (pl.shapeAspectRatio <= 0f) {
-                    // 旧笔记 CIRCLE（新字段缺省）保持旧占位画法：居中正圆。
-                    val r = minOf(rect.width(), rect.height()) / 2f
-                    canvas.drawCircle(rect.centerX(), rect.centerY(), r, mediaPaint)
-                    canvas.drawCircle(rect.centerX(), rect.centerY(), r, mediaEdgePaint)
-                } else {
-                    canvas.drawOval(rect, mediaPaint)
-                    canvas.drawOval(rect, mediaEdgePaint)
-                }
-            }
-            MediaShape.OVAL -> {
-                canvas.drawOval(rect, mediaPaint)
-                canvas.drawOval(rect, mediaEdgePaint)
-            }
-            MediaShape.ROUND, MediaShape.CAPSULE -> {
-                val rad = MediaGeometry.effectiveCornerRadius(pl, disp)
-                canvas.drawRoundRect(rect, rad, rad, mediaPaint)
-                canvas.drawRoundRect(rect, rad, rad, mediaEdgePaint)
-            }
-            MediaShape.CUSTOM -> {
-                val path = MediaShapeRender.pathFor(pl, rect)
-                canvas.drawPath(path, mediaPaint)
-                canvas.drawPath(path, mediaEdgePaint)
-            }
-            MediaShape.RECT -> {
-                canvas.drawRect(rect, mediaPaint)
-                canvas.drawRect(rect, mediaEdgePaint)
-            }
-        }
-        val kindLabel = when ((block as? com.sideroca.shinian.core.model.MediaBlock)?.kind) {
-            MediaKind.VIDEO -> "视频"
-            MediaKind.GIF -> "动态图"
-            MediaKind.AUDIO -> "音频"
-            else -> "图片"
-        }
-        textPaint.typeface = theme.baseTypeface
-        textPaint.textSize = 11f * d
-        textPaint.textSkewX = 0f
-        textPaint.style = Paint.Style.FILL
-        textPaint.strokeWidth = 0f
-        textPaint.clearShadowLayer()
-        textPaint.color = theme.accentColor
-        textPaint.textAlign = Paint.Align.CENTER
-        val fm = textPaint.fontMetrics
-        canvas.drawText(kindLabel, rect.centerX(), rect.centerY() - (fm.ascent + fm.descent) / 2f, textPaint)
-        textPaint.textAlign = Paint.Align.LEFT
-        canvas.restore()
+        canvas.drawPath(pagePath, mediaEdgePaint)
     }
 
     /** 显示形状裁切 + BitmapShader 居中裁剪（cover）绘制，不拉伸画面。 */

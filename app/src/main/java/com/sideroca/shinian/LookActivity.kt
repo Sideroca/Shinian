@@ -1872,14 +1872,23 @@ class LookActivity : AppCompatActivity() {
 
     // ───────────────────────── 备份与恢复 ─────────────────────────
 
+    private fun backupSizeText(bytes: Long): String = when {
+        bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.CHINA, "%.2f GB", bytes / 1024.0 / 1024.0 / 1024.0)
+        bytes >= 1024L * 1024 -> String.format(java.util.Locale.CHINA, "%.1f MB", bytes / 1024.0 / 1024.0)
+        else -> (bytes / 1024).toString() + " KB"
+    }
+
     private fun backupDialog() {
+        val autoCount = Backup.listAuto(this).size
+        val autoSize = Backup.autoBackupTotalBytes(this)
         PageSpecDialogs.choice(
             this, "dialog.look.backup", "备份与恢复",
             listOf(
                 "导出全部（zip 存到「下载」）",
                 "导入备份（选择一个 zip）",
-                "自动备份（最近 " + Backup.listAuto(this).size + " 份）",
-                "立即创建一份自动备份",
+                "自动备份（最近 $autoCount 份 · ${backupSizeText(autoSize)}）",
+                "立即创建一份自动备份（仅文本）",
+                "清理存储（旧自动备份 + 无主媒体）",
                 "查看运行日志"
             )
         ) { which ->
@@ -1899,13 +1908,34 @@ class LookActivity : AppCompatActivity() {
                 1 -> pickZip.launch("*/*")
                 2 -> autoBackupList()
                 3 -> {
-                    toast("正在备份…")
+                    toast("正在备份（仅文本）…")
                     Thread {
                         val f = Backup.autoNow(this)
                         runOnUiThread {
                             toast(if (f != null) "已备份：" + f.name else "备份失败，请查看运行日志")
                         }
                     }.start()
+                }
+                4 -> {
+                    PageSpecDialogs.confirm(
+                        this, "dialog.look.cleanup_storage", "清理存储空间？",
+                        message = "会删除：\n· 超过保留策略的旧自动备份（最新一份保留）\n· files/media 中没有任何笔记引用的图片/视频/音频\n不会删除当前笔记引用的媒体、壁纸或用户导出到下载的备份。",
+                        confirmLabel = "清理"
+                    ) {
+                        toast("正在清理…")
+                        Thread {
+                            val freedBackup = Backup.cleanupAuto(this)
+                            val media = Sweep.media(this)
+                            val total = freedBackup + media.freedBytes
+                            runOnUiThread {
+                                if (media.skipped) {
+                                    toast("旧备份释放 ${backupSizeText(freedBackup)}；无主媒体扫描因内容解析失败已安全跳过")
+                                } else {
+                                    toast("已释放约 ${backupSizeText(total)}（旧备份 ${backupSizeText(freedBackup)}，无主媒体 ${media.deletedCount} 个）")
+                                }
+                            }
+                        }.start()
+                    }
                 }
                 else -> startActivity(Intent(this, LogActivity::class.java))
             }
@@ -1926,7 +1956,7 @@ class LookActivity : AppCompatActivity() {
             } catch (t: Throwable) {
                 f.name
             }
-            whenText + " · " + (f.length() / 1024) + " KB"
+            whenText + " · " + backupSizeText(f.length())
         }
         PageSpecDialogs.choice(
             this, "dialog.look.autobackup", "自动备份",

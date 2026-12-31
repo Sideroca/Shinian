@@ -185,7 +185,9 @@ data class MediaPlacement(
     val layoutContour: LayoutContourMode = LayoutContourMode.OCCUPANCY_RECT,
     /** simpleFlow 插入媒体时所在文字块/块内偏移；删除媒体时用于把光标/编辑点还原回原字缝。 */
     val anchorBlockId: BlockId? = null,
-    val anchorOffset: Int = -1
+    val anchorOffset: Int = -1,
+    /** 统一可见轮廓源（归一化 rings + crop）；null 时由旧 shape/customPolygonPoints 派生。 */
+    val footprint: MediaFootprint? = null
 ) {
     /** 占位框宽（排版/命中/选择/避让/面积滑条用）。 */
     val occupancyWidth: Float get() = placeholderWidth ?: (width * placeholderScale)

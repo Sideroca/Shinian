@@ -59,6 +59,41 @@ object MediaShapeRender {
         }
     }
 
+    /** 页内坐标的统一可见轮廓路径（静态渲染/命中/燃烧裁剪共用）。 */
+    fun footprintPagePath(pl: MediaPlacement): Path {
+        val fp = MediaGeometry.pageFootprint(pl)
+        val path = Path()
+        path.fillType = Path.FillType.EVEN_ODD
+        for (ring in fp.rings) {
+            val pts = ring.points
+            if (pts.size < 3) continue
+            for ((i, p) in pts.withIndex()) {
+                if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+            }
+            path.close()
+        }
+        return path
+    }
+
+    /** 归一化轮廓映射到本地矩形（视频/GIF 容器本地裁剪用，随容器旋转/缩放）。 */
+    fun footprintLocalPath(pl: MediaPlacement, rect: RectF): Path {
+        val fp = MediaGeometry.footprintOf(pl)
+        val path = Path()
+        path.fillType = Path.FillType.EVEN_ODD
+        val w = rect.width(); val h = rect.height()
+        for (ring in fp.rings) {
+            val pts = ring.points
+            if (pts.size < 3) continue
+            for ((i, p) in pts.withIndex()) {
+                val x = rect.left + p.x.coerceIn(0f, 1f) * w
+                val y = rect.top + p.y.coerceIn(0f, 1f) * h
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+        }
+        return path
+    }
+
     /** 给视频/GIF 覆盖层容器设置与渲染器相同的形状裁切。 */
     fun applyViewClip(view: View, pl: MediaPlacement) {
         val shape = pl.shape

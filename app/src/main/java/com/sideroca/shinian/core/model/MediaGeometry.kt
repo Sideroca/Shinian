@@ -1,5 +1,11 @@
 package com.sideroca.shinian.core.model
 
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
 /** 页内本地坐标的轴对齐矩形（left/top/right/bottom）。 */
 data class MediaBox(
     val left: Float,
@@ -121,6 +127,170 @@ object MediaGeometry {
         val occ = occupancyBox(pl)
         if (occ.width <= 0f || occ.height <= 0f) return false
         return occ.contains(x, y, eps)
+    }
+
+    /** 归一化轮廓源：优先使用显式 footprint，否则由旧 shape/customPolygonPoints 派生；非法回退矩形。 */
+    fun footprintOf(pl: MediaPlacement): MediaFootprint {
+        val explicit = pl.footprint?.sanitized()
+        if (explicit != null) return explicit
+        val disp = displayBox(pl)
+        val unit: List<MediaPoint> = when (pl.shape) {
+            MediaShape.RECT -> rectUnit()
+            // 旧 CIRCLE 规则：非正方形显示框里是居中正圆（半径=短边/2），不是铺满框的椭圆；
+            // OVAL 才是铺满显示框的椭圆。
+            MediaShape.CIRCLE -> circleUnitInBox(disp.width, disp.height, 48)
+            MediaShape.OVAL -> ellipseUnit(48)
+            MediaShape.ROUND, MediaShape.CAPSULE -> {
+                val r = effectiveCornerRadius(pl, disp)
+                val rx = if (disp.width > 0.01f) (r / disp.width).coerceIn(0f, 0.5f) else 0f
+                val ry = if (disp.height > 0.01f) (r / disp.height).coerceIn(0f, 0.5f) else 0f
+                roundedRectUnit(rx, ry, 8)
+            }
+            MediaShape.CUSTOM -> MediaPolygonGeometry.parse(pl.customPolygonPoints, disp.width, disp.height)
+                .map { MediaPoint(it.x, it.y) }
+                .takeIf { it.size >= 3 } ?: rectUnit()
+        }
+        return (MediaFootprint(listOf(MediaRing(unit))).sanitized()
+            ?: MediaFootprint(listOf(MediaRing(rectUnit()))))
+    }
+
+    /** 页内最终可见轮廓：归一化 rings → 显示框 → 绕占位框中心旋转 → visualRotationScale → 裁进占位框。 */
+    fun pageFootprint(pl: MediaPlacement): MediaPageFootprint {
+        val fp = footprintOf(pl)
+        val occ = occupancyBox(pl)
+        val disp = displayBox(pl)
+        val fit = visualRotationScale(pl)
+        val rad = Math.toRadians(pl.rotationDeg.toDouble())
+        val c = cos(rad).toFloat()
+        val s = sin(rad).toFloat()
+        fun mapPoint(p: MediaPoint): MediaPoint {
+            var x = disp.left + p.x.coerceIn(0f, 1f) * disp.width
+            var y = disp.top + p.y.coerceIn(0f, 1f) * disp.height
+            val dx = x - occ.centerX
+            val dy = y - occ.centerY
+            val rx = occ.centerX + (dx * c - dy * s) * fit
+            val ry = occ.centerY + (dx * s + dy * c) * fit
+            x = rx
+            y = ry
+            return MediaPoint(x, y)
+        }
+        val rings = ArrayList<MediaRing>()
+        for (ring in fp.rings) {
+            val mapped = ring.points.map { mapPoint(it) }
+            val clipped = clipRingToBox(mapped, occ)
+            if (clipped.size >= 3) rings.add(MediaRing(clipped))
+        }
+        if (rings.isEmpty()) rings.add(MediaRing(rectUnit().map { p ->
+            MediaPoint(occ.left + p.x * occ.width, occ.top + p.y * occ.height)
+        }))
+        var x0 = Float.MAX_VALUE; var y0 = Float.MAX_VALUE
+        var x1 = -Float.MAX_VALUE; var y1 = -Float.MAX_VALUE
+        for (ring in rings) for (p in ring.points) {
+            if (p.x < x0) x0 = p.x
+            if (p.x > x1) x1 = p.x
+            if (p.y < y0) y0 = p.y
+            if (p.y > y1) y1 = p.y
+        }
+        val bounds = if (x0 <= x1 && y0 <= y1) MediaBox(x0, y0, x1, y1)
+        else MediaBox(occ.left, occ.top, occ.right, occ.bottom)
+        return MediaPageFootprint(rings, bounds)
+    }
+
+    /** 视觉命中：按真实页内轮廓（even-odd），空角/凹口/洞不算媒体。 */
+    fun footprintContains(pl: MediaPlacement, x: Float, y: Float): Boolean =
+        pageFootprint(pl).contains(x, y)
+
+    private fun rectUnit(): List<MediaPoint> = listOf(
+        MediaPoint(0f, 0f), MediaPoint(1f, 0f), MediaPoint(1f, 1f), MediaPoint(0f, 1f)
+    )
+
+    private fun circleUnitInBox(boxW: Float, boxH: Float, segments: Int): List<MediaPoint> {
+        val n = segments.coerceAtLeast(12)
+        val w = boxW.coerceAtLeast(0.01f)
+        val h = boxH.coerceAtLeast(0.01f)
+        val short = min(w, h)
+        val rx = (short / w) * 0.5f
+        val ry = (short / h) * 0.5f
+        val out = ArrayList<MediaPoint>(n)
+        for (i in 0 until n) {
+            val a = 2.0 * Math.PI * i / n
+            out.add(MediaPoint(0.5f + cos(a).toFloat() * rx, 0.5f + sin(a).toFloat() * ry))
+        }
+        return out
+    }
+
+    private fun ellipseUnit(segments: Int): List<MediaPoint> {
+        val n = segments.coerceAtLeast(12)
+        val out = ArrayList<MediaPoint>(n)
+        for (i in 0 until n) {
+            val a = 2.0 * Math.PI * i / n
+            out.add(MediaPoint(0.5f + 0.5f * cos(a).toFloat(), 0.5f + 0.5f * sin(a).toFloat()))
+        }
+        return out
+    }
+
+    private fun roundedRectUnit(rx: Float, ry: Float, arcSteps: Int): List<MediaPoint> {
+        val steps = arcSteps.coerceAtLeast(2)
+        val out = ArrayList<MediaPoint>()
+        fun corner(cx: Float, cy: Float, startDeg: Double, endDeg: Double) {
+            for (i in 0..steps) {
+                val a = Math.toRadians(startDeg + (endDeg - startDeg) * i / steps)
+                out.add(MediaPoint(
+                    (cx + cos(a).toFloat() * rx).coerceIn(0f, 1f),
+                    (cy + sin(a).toFloat() * ry).coerceIn(0f, 1f)
+                ))
+            }
+        }
+        corner(1f - rx, ry, -90.0, 0.0)
+        corner(1f - rx, 1f - ry, 0.0, 90.0)
+        corner(rx, 1f - ry, 90.0, 180.0)
+        corner(rx, ry, 180.0, 270.0)
+        return out
+    }
+
+    /** Sutherland–Hodgman：把点环裁进轴对齐占位框（display 溢出占位框时保证轮廓不越框）。 */
+    private fun clipRingToBox(points: List<MediaPoint>, box: MediaBox): List<MediaPoint> {
+        if (points.isEmpty()) return emptyList()
+        // 统一面积后 display==occupancy 且 visualRotationScale 已保证在框内；不越框就不裁剪，
+        // 避免对凹多边形做 Sutherland–Hodgman 产生退化桥边。
+        if (points.all {
+                it.x >= box.left - 0.01f && it.x <= box.right + 0.01f &&
+                    it.y >= box.top - 0.01f && it.y <= box.bottom + 0.01f
+            }) return points
+        var cur = points
+        fun clipEdge(inside: (MediaPoint) -> Boolean, intersect: (MediaPoint, MediaPoint) -> MediaPoint) {
+            val next = ArrayList<MediaPoint>()
+            var prev = cur.last()
+            var prevInside = inside(prev)
+            for (p in cur) {
+                val pin = inside(p)
+                if (pin) {
+                    if (!prevInside) next.add(intersect(prev, p))
+                    next.add(p)
+                } else if (prevInside) {
+                    next.add(intersect(prev, p))
+                }
+                prev = p; prevInside = pin
+            }
+            cur = next
+        }
+        clipEdge({ it.x >= box.left }, { a, b ->
+            val t = if (abs(b.x - a.x) > 1e-6f) (box.left - a.x) / (b.x - a.x) else 0f
+            MediaPoint(box.left, a.y + (b.y - a.y) * t)
+        })
+        clipEdge({ it.x <= box.right }, { a, b ->
+            val t = if (abs(b.x - a.x) > 1e-6f) (box.right - a.x) / (b.x - a.x) else 0f
+            MediaPoint(box.right, a.y + (b.y - a.y) * t)
+        })
+        clipEdge({ it.y >= box.top }, { a, b ->
+            val t = if (abs(b.y - a.y) > 1e-6f) (box.top - a.y) / (b.y - a.y) else 0f
+            MediaPoint(a.x + (b.x - a.x) * t, box.top)
+        })
+        clipEdge({ it.y <= box.bottom }, { a, b ->
+            val t = if (abs(b.y - a.y) > 1e-6f) (box.bottom - a.y) / (b.y - a.y) else 0f
+            MediaPoint(a.x + (b.x - a.x) * t, box.bottom)
+        })
+        return cur
     }
 
     /** 实际生效圆角（按显示框短边一半封顶；CAPSULE 固定半高/半宽）。 */
