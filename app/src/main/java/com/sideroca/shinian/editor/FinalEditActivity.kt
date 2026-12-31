@@ -3171,7 +3171,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 s.cancelGlyphAdjustPreview()
                 editor.previewGlyphSpacingChanged()
             }
-        }, backgroundAlpha = 180)
+        })
     }
 
     /** 默认字符间距：按字符类别 + 用户手动添加的指定字（单字默认优先于类别）。 */
@@ -3298,7 +3298,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
         box.addView(row)
-        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.glyph_defaults", box, backgroundAlpha = 180)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.glyph_defaults", box)
     }
 
     private fun showMediaCard(blockId: BlockId) {
@@ -3630,8 +3630,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             pages = listOf(pageOps, pageShape),
             initialPage = 0,
             focusable = true,
-            onDismiss = { cancelPreview() },
-            backgroundAlpha = 180
+            onDismiss = { cancelPreview() }
         )
         if (popup == null) cancelPreview()
     }
@@ -3702,7 +3701,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, editor, "card.media.resize", box, onDismiss = {
             EditorUiKit.setPopupAlpha(popup, 1f)
             cancelPreview()
-        }, backgroundAlpha = 180)
+        })
     }
 
     private fun updatePageIndicator() {

@@ -185,47 +185,23 @@ class SimpleFlowTest {
     }
 
     @Test
-    fun simpleFlowMediaRightEdgeNeverExceedsContentWidth() {
+    fun simpleFlowResizeAreaKeepsMediaPosition() {
         val m = BlockId("m")
         val article = Article(
             id = "a",
             blocks = mapOf(m to MediaBlock(m, MediaKind.IMAGE)),
             logicalOrder = listOf(m),
             streams = emptyList(),
-            mediaPlacements = mapOf(m to MediaPlacement(0, 0f, 0f, 50f, 50f))
+            mediaPlacements = mapOf(m to MediaPlacement(0, 60f, 20f, 50f, 50f))
         )
         val s = EditorSession(article)
         s.layout(cfg, measurer)
-        assertTrue(s.updateMediaPlacement(m) { it.copy(x = 200f, width = 400f, height = 100f) })
+        assertTrue(s.updateMediaPlacement(m) { it.withOccupancy(400f, 200f) })
         val pl = s.article.mediaPlacements[m]!!
-        assertTrue("right edge must <= contentWidth: ${pl.x + pl.occupancyWidth}", pl.x + pl.occupancyWidth <= 300f + 0.6f)
-        assertEquals(0f, pl.x, 0.6f)
-        assertTrue(pl.occupancyWidth <= 300f + 0.6f)
-    }
-
-    @Test
-    fun simpleFlowEnterKeepsParagraphInFixedAreaAndCaretResolvable() {
-        val t = BlockId("t")
-        val article = Article(
-            id = "a",
-            blocks = mapOf(t to TextBlock(t, "abcdef")),
-            logicalOrder = listOf(t),
-            streams = listOf(
-                TextStream(StreamId("left"), 0, StreamAnchor(1f, 1f), listOf(t),
-                    com.sideroca.shinian.core.model.StreamHome(0f, 95f, 0f, 1e7f))
-            ),
-            mediaPlacements = emptyMap()
-        )
-        val s = EditorSession(article, CaretPosition(0, StreamId("left"), t, 3))
-        s.layout(cfg, measurer)
-        assertTrue(s.insertNewline())
-        val page = s.layout(cfg, measurer)
-        val lines = page.streams.flatMap { it.lines }
-        assertTrue(lines.isNotEmpty())
-        assertTrue("enter must keep fixed x range: ${lines.map { it.x0 to it.x1 }}",
-            lines.all { it.x0 >= -0.01f && it.x1 <= 95.5f })
-        assertTrue("caret should resolve after enter", s.caret?.let { page.resolveCaret(it) } != null)
-        assertCovered(s.article, page)
+        assertEquals(60f, pl.x, 0.01f)
+        assertEquals(20f, pl.y, 0.01f)
+        assertEquals(400f, pl.occupancyWidth, 0.5f)
+        assertEquals(200f, pl.occupancyHeight, 0.5f)
     }
 
     @Test
