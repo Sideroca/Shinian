@@ -5,7 +5,7 @@
 > **读序**：`docs/00-当前事实.md` → `docs/术语表.md` → `docs/代码地图-按系统.md` → `docs/交互规则/拾念-交互规则总表.md` → `docs/待办需求清单-2026-12-28.md` → 本文。
 > **文档收尾**：每次改完代码运行 `python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；旧稿进 `docs/archive/` 并加历史归档横幅，不留平行现行文档。
 
-> 仓库 `/workspace/Shinian`；**B177 / 2.7.40，versionCode 342**；代码提交 `cb8b732`（main，已 push）。
+> 仓库 `/workspace/Shinian`；**B178 / 2.7.41，versionCode 343（构建中/待真机）**；上一版 B177 / 2.7.40，versionCode 342。
 > 最新 APK：`/workspace/update/拾念.apk`（固定链接）＝ `/workspace/拾念-B177.apk`（28,479,570 bytes，MD5 `9540dac956a51b3721f6d79c8ce37c71`）。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 
@@ -42,6 +42,7 @@
 - **B175**：点击音效默认关；动态图壁纸矩阵修复；首页视频壁纸自动开声 + 横向平移滑条；`insertMedia` 吃掉 suffix 前导换行（消多余空行）；`fitOnLine` 文字行右侧不按行高硬缩；全屏视频先 show 再 setVideoPath + 黑状态栏/隐藏系统栏。
 - **B176**：修 B174 反馈 #5（虚拟光标贴媒体槽删媒体后回到原文字插入点，不再跑行最左）与 #8（下一行最左/跨流块首退格先导航到上一视觉行末尾或右侧媒体光标槽，再按一次才删媒体）；补 `MediaDeleteFlowTest` 回归。注意：B176 里误做的“C 单页导出/按页合并导入”已在 B177 撤回。
 - **B177**：路线 C 重做为**全页面 AI 数据包**：C 入口一键导出 `ui_all_pages_ai_pack.zip`（`catalog_all.json` + `guide.md` + `palettes.json` + 当前整套 `manifest.json` + 全部引用素材；`ui/UiAllPagesPack.kt` + `UiPackZip.exportPack`）；C 导入自动识别 ZIP/JSON 走整包预览；保留单页目录备用；保留 B176 两条修复。
+- **B178**：修 `UiHitOverlay` 触摸旁路：只有改绑 `actionId` 或独立 `hit` 的 override 才截触摸，纯视觉覆盖（`visual.shapeStyle/textStyle/图片`）把触摸留给原 View，修复“导入全控件视觉覆盖包后设置页不能滚动/像卡死”。
 
 ## B174 用户测试 10 条 / 旧 39 条
 

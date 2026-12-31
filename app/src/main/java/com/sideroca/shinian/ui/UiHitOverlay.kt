@@ -81,7 +81,11 @@ class UiHitOverlay(
         val loc = IntArray(2)
         getLocationOnScreen(loc)
         val candidates = reg.overrides.values.asSequence()
-            .filter { !it.removed && !it.hidden && reg.descriptor(it.controlId)?.kind != com.sideroca.shinian.core.ui.UiControlKind.SURFACE }
+            .filter {
+                !it.removed && !it.hidden &&
+                    reg.descriptor(it.controlId)?.kind != com.sideroca.shinian.core.ui.UiControlKind.SURFACE &&
+                    interceptsTouch(it)
+            }
             .sortedByDescending { it.zIndex }
         for (ov in candidates) {
             val view = findView(host, ov.controlId) ?: continue
@@ -130,6 +134,14 @@ class UiHitOverlay(
     }
 
     companion object {
+        /**
+         * 只有“改了动作绑定”或“改了独立命中区”的 override 才需要旁路层截触摸；
+         * 纯换图/改颜色/改文字样式（hit 仍为默认 RECT 0×0、actionId 为空）必须把触摸留给原 View，
+         * 否则整个页面都没有控件能滚动了（B178：AI 给所有控件写视觉覆盖后设置页卡死的原因）。
+         */
+        internal fun interceptsTouch(ov: com.sideroca.shinian.core.ui.UiControlOverride): Boolean =
+            ov.actionId != null || ov.hit != com.sideroca.shinian.core.ui.UiHitRegion()
+
         fun install(root: ViewGroup, page: String, actions: UiActionRegistry): UiHitOverlay {
             val existing = (0 until root.childCount)
                 .map { root.getChildAt(it) }
