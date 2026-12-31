@@ -660,12 +660,91 @@ class EditorSession(article: Article, val config: LayoutConfig, initialCaret: Ca
     }
 
     fun deleteBackward() {
+        // 虚拟光标在空白行：退格先回上一视觉行末尾（只导航，不删字）
+        val v = virtualCaret
+        if (v != null) {
+            val above = layout.lines.filter { it.bottom <= v.point.y + 0.5f }
+                .minWithOrNull(compareBy<VisualLine>(
+                    { line ->
+                        line.segments.minOfOrNull { s ->
+                            when {
+                                v.point.x < s.x0 -> s.x0 - v.point.x
+                                v.point.x > s.x1 -> v.point.x - s.x1
+                                else -> 0f
+                            }
+                        } ?: Float.MAX_VALUE
+                    },
+                    { v.point.y - it.bottom }
+                ))
+            val seg = above?.segments?.lastOrNull() ?: return
+            val block = article.paragraphs.firstOrNull { it.id == seg.blockId } ?: return
+            caret = CaretPos(seg.blockId, seg.end.coerceIn(0, block.text.length), Affinity.DOWNSTREAM)
+            virtualCaret = null
+            selection = null
+            return
+        }
         val pos = caret ?: return
         val idx = article.paragraphIndex(pos.blockId)
         if (idx < 0) return
         val p = article.paragraphs[idx]
         val at = pos.offset.coerceIn(0, p.text.length)
-        if (at <= 0) return
+        if (at <= 0) {
+            // 空段落：退格移除该空段并回到上一段末尾
+            if (p.text.isEmpty() && idx > 0) {
+                val prev = article.paragraphs[idx - 1]
+                pushUndo()
+                val ps = article.paragraphs.toMutableList().apply { removeAt(idx) }
+                val newMedia = article.media.map { m ->
+                    val a = m.anchor
+                    if (a != null && a.paragraphId == p.id) m.copy(anchor = MediaAnchor(prev.id, prev.text.length))
+                    else m
+                }
+                article = article.copy(paragraphs = ps, media = newMedia)
+                caret = CaretPos(prev.id, prev.text.length, Affinity.DOWNSTREAM)
+                selection = null
+                relayout()
+                return
+            }
+            // 段首退格：同列上一段则合并；不同列则先导航到上方最近行末尾
+            if (idx > 0) {
+                val prev = article.paragraphs[idx - 1]
+                val sameLane = abs((prev.hint?.x ?: 0f) - (p.hint?.x ?: 0f)) <= 1f
+                if (sameLane) {
+                    pushUndo()
+                    val prevLen = prev.text.length
+                    val merged = prev.copy(text = prev.text + p.text)
+                    val ps = article.paragraphs.toMutableList()
+                    ps[idx - 1] = merged
+                    ps.removeAt(idx)
+                    val newMedia = article.media.map { m ->
+                        val a = m.anchor
+                        if (a != null && a.paragraphId == p.id)
+                            m.copy(anchor = MediaAnchor(prev.id, prevLen + a.offset))
+                        else m
+                    }
+                    article = article.copy(paragraphs = ps, media = newMedia)
+                    caret = CaretPos(prev.id, prevLen, Affinity.DOWNSTREAM)
+                    selection = null
+                    relayout()
+                } else {
+                    val line = layout.lines.filter { l -> l.segments.any { it.blockId == p.id } }
+                        .minByOrNull { it.y }
+                    val aboveSeg = line?.let { l ->
+                        layout.lines.filter { it.bottom <= l.y + 0.5f }.maxByOrNull { it.bottom }
+                            ?.segments?.lastOrNull()
+                    }
+                    if (aboveSeg != null) {
+                        val blk = article.paragraphs.firstOrNull { it.id == aboveSeg.blockId }
+                        if (blk != null) {
+                            caret = CaretPos(aboveSeg.blockId, aboveSeg.end.coerceIn(0, blk.text.length), Affinity.DOWNSTREAM)
+                            selection = null
+                        }
+                    }
+                }
+                return
+            }
+            return
+        }
         pushUndo()
         val start = at - 1
         val newP = p.copy(text = p.text.removeRange(start, at))
