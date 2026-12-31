@@ -2196,6 +2196,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 if (ok) editor.notifyDocumentMutated()
                 else android.widget.Toast.makeText(this, "没有需要缩进的段落", android.widget.Toast.LENGTH_SHORT).show()
             }
+            "big_space" -> {
+                val half = try { Settings.bigSpaceHalfWidth() } catch (_: Throwable) { false }
+                val count = try { Settings.bigSpaceCount() } catch (_: Throwable) { 10 }.coerceIn(1, 100)
+                val spaceText = (if (half) " " else "\u3000").repeat(count)
+                if (!editor.insertPlainText(spaceText)) {
+                    android.widget.Toast.makeText(this, "先把光标放到要插入的位置", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
             "cleanup" -> showCleanupDialog()
             "new_page" -> {
                 if (!Settings.bookPageMode()) {
@@ -2445,6 +2453,43 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         )
     }
 
+    /** 大空格参数卡：一次插入的空格数量 + 全/半角。 */
+    private fun showBigSpaceCard() {
+        var popup: android.widget.PopupWindow? = null
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
+        }
+        box.addView(EditorUiKit.title(this, "大空格"))
+        box.addView(EditorUiKit.hint(this, "点一下按钮插入一组空白，并把光标移到空格右边；这里可改数量与全/半角。"))
+        val countField = EditorUiKit.field(this, Settings.bigSpaceCount().toString(), "空格数量 1–100").apply {
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        box.addView(countField)
+        val halfCheck = CheckBox(this).apply {
+            text = "半角空格（默认全角）"
+            textSize = 13f
+            setTextColor(EditorUiKit.ink(this@FinalEditActivity))
+            isChecked = Settings.bigSpaceHalfWidth()
+        }
+        box.addView(halfCheck)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(8f), 0, 0)
+        }
+        row.addView(EditorUiKit.chip(this, "取消") { popup?.dismiss() })
+        row.addView(EditorUiKit.chip(this, "应用", selected = true) {
+            val v = countField.text?.toString()?.trim()?.toIntOrNull()?.coerceIn(1, 100) ?: Settings.bigSpaceCount()
+            Settings.setBigSpaceCount(v)
+            Settings.setBigSpaceHalfWidth(halfCheck.isChecked)
+            popup?.dismiss()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        box.addView(row)
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box, focusable = true)
+    }
+
     private fun showFormulaDialog() {
         val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val input = EditorUiKit.field(this, "", "LaTeX，如 x^2 + y^2")
@@ -2571,6 +2616,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             "indent" -> {
                 showIndentCard()
+                return
+            }
+            "big_space" -> {
+                showBigSpaceCard()
                 return
             }
             "audio" -> {

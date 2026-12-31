@@ -904,6 +904,12 @@ object Settings {
     fun indentHalfWidth(): Boolean = sp.getBoolean("indent_half", false)
     fun setIndentHalfWidth(v: Boolean) { sp.edit().putBoolean("indent_half", v).apply() }
 
+    // 大空格按钮：一次插入一组连续空格并把光标移到右侧
+    fun bigSpaceCount(): Int = sp.getInt("big_space_count", 10).coerceIn(1, 100)
+    fun setBigSpaceCount(v: Int) { sp.edit().putInt("big_space_count", v.coerceIn(1, 100)).apply() }
+    fun bigSpaceHalfWidth(): Boolean = sp.getBoolean("big_space_half", false)
+    fun setBigSpaceHalfWidth(v: Boolean) { sp.edit().putBoolean("big_space_half", v).apply() }
+
     // 插图
     fun insertImageInlineDefault(): Boolean = sp.getBoolean("insert_image_inline_default", false)
     fun setInsertImageInlineDefault(v: Boolean) { sp.edit().putBoolean("insert_image_inline_default", v).apply() }

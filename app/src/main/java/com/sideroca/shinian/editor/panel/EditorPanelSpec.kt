@@ -38,6 +38,7 @@ object EditorPanelSpecs {
         PanelToolSpec("link", "跳转", secondary = true),
         PanelToolSpec("divider", "分割线", secondary = true),
         PanelToolSpec("indent", "缩进", secondary = true),
+        PanelToolSpec("big_space", "大空格", secondary = true),
         PanelToolSpec("cleanup", "清理", secondary = true),
         PanelToolSpec("new_page", "新页", secondary = true),
         PanelToolSpec("book_mode", "书页", secondary = true),
