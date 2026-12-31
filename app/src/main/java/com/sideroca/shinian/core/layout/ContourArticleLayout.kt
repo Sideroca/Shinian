@@ -71,6 +71,19 @@ internal object ContourArticleLayout {
             val wantY = h.y0.coerceAtLeast(0f)
             var best: TextRegion? = null
             var bestOverlap = 0f
+            if (config.simpleFlow) {
+                // simpleFlow：按 x 范围认横向区域，允许 home.y0 在媒体底边以下继续写
+                for (r in assignableRegions) {
+                    val ix0 = maxOf(hx0, r.x0)
+                    val ix1 = minOf(hx1, r.x1)
+                    val overlap = ix1 - ix0
+                    if (overlap > bestOverlap + 0.01f) {
+                        bestOverlap = overlap
+                        best = TextRegion(ix0, ix1, r.y0, r.y1)
+                    }
+                }
+                return if (bestOverlap > 0.5f) best else null
+            }
             for (r in assignableRegions) {
                 if (r.y0 > wantY + 0.5f) continue
                 if (r.y1 <= wantY + 0.5f) continue
@@ -183,11 +196,16 @@ internal object ContourArticleLayout {
             val all = incoming[id].orEmpty() + own
             val stackStart = regionStackBottom[region]
             val inMin = incomingMinY[id]
-            val initialMin = when {
+            val anchorMin = if (config.simpleFlow) {
+                val h = stream.home
+                (h?.y0 ?: (stream.anchor.y - 1f)).coerceAtLeast(region.y0)
+            } else null
+            var initialMin = when {
                 stackStart == null -> inMin
                 inMin == null -> stackStart
                 else -> max(stackStart, inMin)
             }
+            if (anchorMin != null) initialMin = if (initialMin == null) anchorMin else max(initialMin, anchorMin)
             val dst = fallbackInPage[id]
             if (dst == null && continuationByStream.containsKey(id)) {
                 val chain = listOf(region) + continuationByStream[id].orEmpty()

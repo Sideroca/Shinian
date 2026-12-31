@@ -764,18 +764,20 @@ class EditorSession(
                 pushUndo()
                 alreadyPushed = true
             }
+            val virtualSimple = simpleFlowNow()
             val topY = pos.virtualY?.coerceAtLeast(region.y0) ?: region.y0
-            val span = if (page.config.layoutMode == LayoutMode.LEGACY_RECT) null
+            val span = if (page.config.layoutMode == LayoutMode.LEGACY_RECT && !virtualSimple) null
                 else region.geometry.spansAt(topY).ifEmpty { region.geometry.spansAt(region.y0) }.firstOrNull()
             val hx0 = span?.x0 ?: region.x0
             val hx1 = span?.x1 ?: region.x1
+            val startY = if (virtualSimple) topY else region.y0.coerceAtLeast(0f)
             stream = TextStream(
                 id = pos.streamId,
                 pageIndex = pageIndex,
-                anchor = com.sideroca.shinian.core.model.StreamAnchor(hx0 + 1f, region.y0 + 1f),
+                anchor = com.sideroca.shinian.core.model.StreamAnchor(hx0 + 1f, startY + 1f),
                 blockIds = emptyList(),
                 home = com.sideroca.shinian.core.model.StreamHome(
-                    hx0, hx1, region.y0.coerceAtLeast(0f),
+                    hx0, hx1, startY,
                     if (region.y1 > 1e7f) 1e7f else region.y1
                 )
             )
@@ -786,7 +788,8 @@ class EditorSession(
             // 空区域写作位置：按虚拟行生成前导空段落，再写字。
             val existingLines = page?.stream(pos.streamId)?.lines?.size ?: 0
             val virtualRow = if (pos.virtualRowIndex >= 0) pos.virtualRowIndex else existingLines
-            val leading = (virtualRow - existingLines).coerceAtLeast(0)
+            // simpleFlow：纵向落点由新流 home.y0/初始 y 决定，不再往正文塞前导空行
+            val leading = if (simpleFlowNow()) 0 else (virtualRow - existingLines).coerceAtLeast(0)
             val newId = nextBlockId("t")
             val leadingText = "\n".repeat(leading)
             val blockText = leadingText + text

@@ -77,8 +77,11 @@ object ArticleLayout {
             var best: TextRegion? = null
             var bestOverlap = 0f
             for (r in assignableRegions) {
-                if (r.y0 > wantY + 0.5f) continue
-                if (r.y1 <= wantY + 0.5f) continue
+                // simpleFlow：按 x 范围认横向区域，允许 home.y0 已经落在媒体底边以下（下方续写）
+                if (!config.simpleFlow) {
+                    if (r.y0 > wantY + 0.5f) continue
+                    if (r.y1 <= wantY + 0.5f) continue
+                }
                 val ix0 = maxOf(hx0, r.x0)
                 val ix1 = minOf(hx1, r.x1)
                 val overlap = ix1 - ix0
@@ -184,11 +187,17 @@ object ArticleLayout {
             val all = incoming[id].orEmpty() + own
             val stackStart = regionStackBottom[region]
             val inMin = incomingMinY[id]
-            val initialMin = when {
+            val anchorMin = if (config.simpleFlow) {
+                val h = stream.home
+                val start = (h?.y0 ?: (stream.anchor.y - 1f)).coerceAtLeast(region.y0)
+                start
+            } else null
+            var initialMin = when {
                 stackStart == null -> inMin
                 inMin == null -> stackStart
                 else -> max(stackStart, inMin)
             }
+            if (anchorMin != null) initialMin = if (initialMin == null) anchorMin else max(initialMin, anchorMin)
             val dst = fallbackInPage[id]
             if (dst == null && continuationByStream.containsKey(id)) {
                 val chain = listOf(region) + continuationByStream[id].orEmpty()
