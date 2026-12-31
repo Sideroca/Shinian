@@ -19,7 +19,7 @@
 - `zIndex` 目前只影响命中优先级，不改绘制层叠；`effectJson` 支持 alpha/elevation/textColor/文字阴影/文字发光，没有完整模糊/滤镜/着色器。
 - `theme.audioBar` 5 槽支持 `accent/paper/text/#RRGGBB/#AARRGGBB`；点击音默认关；`derived` 色保存但渲染未消费。
 - 首页壁纸不实时读 `UiPack.wallpapers`（只在主题包导入时应用一次）；改壁纸/主题后需在 App 里核对实际效果。
-- 3D/∞ 方向见 `docs/3D架构决策-JVM核心与原生渲染.md`；终局数据模型/镜头见 `docs/终局数据与排版模型.md`、`docs/终局与镜头系统.md`。
+- 3D/∞ 方向见 `docs/设计规范/3D架构决策-JVM核心与原生渲染.md`；终局数据模型/镜头见 `docs/设计规范/终局数据与排版模型.md`、`docs/设计规范/终局与镜头系统.md`。
 
 ## 4. 示例与验证
 - 小样：`docs/examples/ui-pack-settings-bg.json`（`look.settings_bg.*` 覆盖示例）。
