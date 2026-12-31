@@ -39,7 +39,9 @@ object MediaFullscreenDialog {
         if (media.kind == MediaKind.VIDEO) {
             val vv = VideoView(activity)
             video = vv
-            vv.visibility = android.view.View.INVISIBLE
+            // 不要先设 INVISIBLE：SurfaceView 不可见时不创建 Surface，MediaPlayer 可能永远不 prepared/黑屏。
+            vv.visibility = android.view.View.VISIBLE
+            vv.setBackgroundColor(Color.BLACK)
             content.addView(vv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                 gravity = android.view.Gravity.CENTER
             })
@@ -69,7 +71,10 @@ object MediaFullscreenDialog {
                     try { vv.start() } catch (_: Throwable) {}
                 }
             }
-            vv.setOnErrorListener { _, _, _ ->
+            vv.setOnErrorListener { _, what, extra ->
+                try {
+                    android.widget.Toast.makeText(activity, "视频播放失败（$what/$extra）", android.widget.Toast.LENGTH_SHORT).show()
+                } catch (_: Throwable) {}
                 dialog.dismiss()
                 true
             }
@@ -160,13 +165,24 @@ object MediaFullscreenDialog {
             decorView.setBackgroundColor(Color.BLACK)
             decorView.setPadding(0, 0, 0, 0)
             addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
-            addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
             addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
             addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
             statusBarColor = Color.BLACK
             navigationBarColor = Color.BLACK
             WindowCompat.setDecorFitsSystemWindows(this, false)
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    attributes = attributes.apply {
+                        layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
+            } catch (_: Throwable) {}
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
+            } catch (_: Throwable) {}
         }
         val activityWindow = activity.window
         val prevStatusColor = try { activityWindow?.statusBarColor } catch (_: Throwable) { null }
@@ -209,6 +225,15 @@ object MediaFullscreenDialog {
                     }
                     hideBars()
                     w.decorView.post { hideBars() }
+                    w.decorView.postDelayed({ hideBars() }, 180L)
+                    w.decorView.postDelayed({ hideBars() }, 600L)
+                    try {
+                        w.decorView.setOnSystemUiVisibilityChangeListener { vis ->
+                            if ((vis and android.view.View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) {
+                                w.decorView.post { hideBars() }
+                            }
+                        }
+                    } catch (_: Throwable) {}
                 }
             } catch (_: Throwable) {}
         }
