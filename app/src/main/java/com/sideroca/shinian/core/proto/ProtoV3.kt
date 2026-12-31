@@ -459,11 +459,18 @@ class LayoutEngine(val config: LayoutConfig) {
                 var lineEnd = shaped.next
                 var maxAsc = shaped.maxAscent
                 var maxDesc = shaped.maxDescent
-                val hasAnchorHere = article.media.any { it.anchor?.paragraphId == p.id && it.anchor.offset == lineEnd }
-                if (hasAnchorHere && lineEnd < p.text.length) {
+                // 同一段落在媒体锚点处：只允许继续到“这个锚点媒体正右侧”的 span（同一列内），
+                // 不能跨过已有媒体跳到另一列（否则左边文字会跑到最右边去）。
+                val anchorMedia = article.media.firstOrNull { m ->
+                    val a = m.anchor
+                    a != null && a.paragraphId == p.id && a.offset == lineEnd &&
+                        m.placement.y < y + lineH && m.placement.y + m.placement.h > y
+                }
+                if (anchorMedia != null && lineEnd < p.text.length) {
+                    val mediaRight = anchorMedia.placement.x + anchorMedia.placement.w + config.textGap
                     val rightSpans = obstacles.freeSpans(y, y + lineH)
                         .filter { it.x0 >= chosen.x1 - 0.5f && it.x1 > it.x0 + 0.01f }
-                    val right = rightSpans.minByOrNull { it.x0 }
+                    val right = rightSpans.firstOrNull { abs(it.x0 - mediaRight) <= 2f }
                     if (right != null) {
                         val shaped2 = shape(p, lineEnd, p.text.length, right)
                         if (shaped2.glyphs.isNotEmpty()) {
