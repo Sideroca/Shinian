@@ -266,10 +266,16 @@ class MediaObstacles(
     }
 
     private fun sampleYs(yTop: Float, yBottom: Float): List<Float> {
-        if (yBottom <= yTop + 0.001f) return listOf(yTop)
-        val ys = sortedSetOf(yTop, yBottom)
+        if (yBottom <= yTop + 0.001f) return listOf((yTop + yBottom) / 2f)
+        // 行带只算开区间内部：媒体顶边正好贴在本排底边时不能影响这一排；
+        // 媒体底边正好贴在下排顶边时也不能影响下一排。
+        val eps = 0.001f
+        val lo = yTop + eps
+        val hi = yBottom - eps
+        if (hi <= lo) return listOf((yTop + yBottom) / 2f)
+        val ys = sortedSetOf(lo, hi)
         for (y in criticalYs) {
-            if (y > yTop + 0.001f && y < yBottom - 0.001f) ys.add(y)
+            if (y > lo + eps && y < hi - eps) ys.add(y)
         }
         val base = ys.toList()
         val out = ArrayList<Float>(base.size * 2)

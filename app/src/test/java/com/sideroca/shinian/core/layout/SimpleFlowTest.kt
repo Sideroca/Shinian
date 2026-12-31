@@ -209,6 +209,28 @@ class SimpleFlowTest {
     }
 
     @Test
+    fun mediaStartingAtNextLineDoesNotShrinkPreviousLine() {
+        val t = BlockId("t")
+        val m = BlockId("m")
+        val text = "a".repeat(60)
+        val article = Article(
+            id = "a",
+            blocks = mapOf(t to TextBlock(t, text), m to MediaBlock(m, MediaKind.IMAGE)),
+            logicalOrder = listOf(t, m),
+            streams = listOf(
+                TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(t),
+                    com.sideroca.shinian.core.model.StreamHome(0f, 300f, 0f, 1e7f))
+            ),
+            // 媒体顶边正好贴在第一排底边（第一排行高 13）
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 13f, 100f, 40f))
+        )
+        val page = ArticleLayout.layout(article, 0, cfg, measurer)
+        val first = page.stream(StreamId("main"))!!.lines.first()
+        assertTrue("first line should stay full width (30 chars), got ${first.endOffset}: ${first.glyphs.size}",
+            first.endOffset == 30)
+    }
+
+    @Test
     fun unifiedAreaCollapsesDisplayAndOccupancyIntoOneRect() {
         val pl = MediaPlacement(
             pageIndex = 0, x = 10f, y = 20f, width = 200f, height = 100f,
