@@ -50,7 +50,11 @@ data class LayoutConfig(
     val baseFontPx: Float = 20f,
     val textGap: Float = 4f,
     val minTextWidth: Float = 16f,
-    val lineSpacing: Float = 0f
+    val lineSpacing: Float = 0f,
+    /** Android 宿主可注入真实 Paint 测量；纯 JVM 原型默认走内置公式。 */
+    val measureChar: ((Char, Float) -> Float)? = null,
+    /** 返回 (正值 ascent, 正值 descent)，与绘制同一字体。 */
+    val measureVertical: ((Float) -> Pair<Float, Float>)? = null
 )
 
 // ───────────────────────── 几何/障碍并集 ─────────────────────────
@@ -291,14 +295,22 @@ data class Layout(
         return if (pos.affinity == Affinity.UPSTREAM) slots.first() else slots.last()
     }
 
-    fun hitTest(x: Float, y: Float): Hit {
+    fun hitTest(rawX: Float, rawY: Float): Hit {
+        val x = rawX.coerceIn(0f, config.contentWidth)
+        val y = rawY.coerceAtLeast(0f)
         // 媒体优先（后画的在上）
         for (pm in media.asReversed()) {
             if (pointInPolygon(pm.polygon, x, y)) return Hit.Media(pm.block.id)
         }
         // 行带内：只有在某个 segment 的横向范围内（或悬挂 glyph 视觉盒内）才算命中内容
         val candidates = lines.filter { y >= it.y - 0.01f && y < it.bottom }
-            .ifEmpty { listOfNotNull(pickNearestLine(y)) }
+        // 点在文字上方：落到第 1 行最左（交互规则），不是任意虚拟光标
+        val firstLine = lines.minByOrNull { it.y }
+        if (candidates.isEmpty() && firstLine != null && y < firstLine.y - 0.01f) {
+            val seg = firstLine.segments.firstOrNull() ?: return Hit.Blank(VirtualCaret(Point(x, y), -1))
+            val caret = CaretPos(seg.blockId, seg.start, Affinity.UPSTREAM)
+            return Hit.Content(caret, slotAt(seg, seg.start))
+        }
         for (line in candidates) {
             val seg = line.segments.firstOrNull { s ->
                 x >= s.x0 - 0.01f && x <= s.x1 + 0.01f ||
@@ -343,11 +355,19 @@ data class Layout(
                     insertAfter = max(insertAfter, pi)
             }
         }
-        return Hit.Blank(VirtualCaret(Point(x, y), insertAfter))
+        // 空白处虚拟光标：吸附到该行带可用 span 的左缘，保证落点一定能输入
+        val probeH = config.baseFontPx.coerceAtLeast(8f)
+        val spans = obstacles.freeSpans(y, y + probeH).ifEmpty { obstacles.freeSpans(y, y + 1f) }
+        val span = spans.minByOrNull { s ->
+            when {
+                x < s.x0 -> s.x0 - x
+                x > s.x1 -> x - s.x1
+                else -> 0f
+            }
+        }
+        val snapX = span?.x0 ?: x
+        return Hit.Blank(VirtualCaret(Point(snapX, y), insertAfter))
     }
-
-    private fun pickNearestLine(y: Float): VisualLine? =
-        lines.minByOrNull { if (y < it.y) it.y - y else if (y > it.bottom) y - it.bottom else 0f }
 
     private fun segDistance(seg: LineSegment, x: Float): Float = when {
         x < seg.x0 -> seg.x0 - x
@@ -387,12 +407,14 @@ class LayoutEngine(val config: LayoutConfig) {
             var y = hint?.y?.coerceAtLeast(0f) ?: (lines.maxOfOrNull { it.bottom } ?: 0f)
             val xPref = hint?.x ?: lastSpan?.x0 ?: 0f
             if (p.text.isEmpty()) {
-                val h = fontSize(p, 0)
+                val fs = fontSize(p, 0)
+                val (a, d) = metricsFor(fs)
+                val h = a + d + config.lineSpacing
                 val span = chooseSpan(obstacles.freeSpans(y, y + h), xPref)
                     ?: XSpan(0f, config.contentWidth)
                 lines.add(
                     VisualLine(
-                        lines.size, y, h, y + h * 0.8f,
+                        lines.size, y, h, y + a,
                         listOf(LineSegment(p.id, 0, 0, span.x0, span.x1, emptyList()))
                     )
                 )
@@ -402,7 +424,9 @@ class LayoutEngine(val config: LayoutConfig) {
             var off = 0
             var guard = 0
             while (off < p.text.length && guard++ < 10000) {
-                val h0 = fontSize(p, off)
+                val fs0 = fontSize(p, off)
+                val (a0, d0) = metricsFor(fs0)
+                val h0 = a0 + d0 + config.lineSpacing
                 var span = chooseSpan(obstacles.freeSpans(y, y + h0), xPref)
                 var tries = 0
                 while (span == null && tries++ < 20000) {
@@ -477,7 +501,10 @@ class LayoutEngine(val config: LayoutConfig) {
     }
 
     private fun charWidth(ch: Char, fs: Float): Float =
-        if (ch.code < 128) fs * 0.55f else fs
+        config.measureChar?.invoke(ch, fs) ?: if (ch.code < 128) fs * 0.55f else fs
+
+    private fun metricsFor(fs: Float): Pair<Float, Float> =
+        config.measureVertical?.invoke(fs) ?: (fs * 0.8f to fs * 0.2f)
 
     private data class ShapeResult(
         val glyphs: List<Glyph>, val next: Int, val maxAscent: Float, val maxDescent: Float, val xEnd: Float
@@ -494,8 +521,7 @@ class LayoutEngine(val config: LayoutConfig) {
             val ch = p.text[off]
             val fs = fontSize(p, off)
             val w = charWidth(ch, fs)
-            val asc = fs * 0.8f
-            val desc = fs * 0.2f
+            val (asc, desc) = metricsFor(fs)
             if (x + w > span.x1 + 0.01f && glyphs.isNotEmpty()) {
                 if (ch in hangables) {
                     val limit = hangLimit ?: w
@@ -755,7 +781,17 @@ class EditorSession(article: Article, val config: LayoutConfig, initialCaret: Ca
 
     fun enter(): Boolean {
         val v = virtualCaret
-        if (v != null) { insertText("\n"); return true }
+        if (v != null) {
+            // 虚拟写入位按回车：就地在点击处生成一个空段落，不写入 '\n' 字符
+            pushUndo()
+            val insertAt = (v.insertAfterParagraph + 1).coerceIn(0, article.paragraphs.size)
+            val p = Paragraph(nextBlockId("p"), "", hint = v.point)
+            val ps = article.paragraphs.toMutableList().apply { add(insertAt, p) }
+            article = article.copy(paragraphs = ps)
+            caret = CaretPos(p.id, 0)
+            virtualCaret = null; selection = null
+            relayout(); return true
+        }
         val pos = caret ?: return false
         val idx = article.paragraphIndex(pos.blockId)
         if (idx < 0) return false
@@ -765,7 +801,7 @@ class EditorSession(article: Article, val config: LayoutConfig, initialCaret: Ca
 
         if (wholeParagraphSelected(idx) && p.text.isNotEmpty()) {
             // 新段落到区域外下一个可用区域（原型：媒体底部之后或当前行底部）
-            val line = layout.lines.firstOrNull { l -> l.segments.any { it.blockId == p.id } }
+            val line = layout.lines.filter { l -> l.segments.any { it.blockId == p.id } }.maxByOrNull { it.bottom }
             val curY = line?.y ?: 0f
             val mediaBottom = layout.media.filter { it.bounds.bottom > curY + 0.01f }
                 .maxOfOrNull { it.bounds.bottom } ?: curY
@@ -786,9 +822,18 @@ class EditorSession(article: Article, val config: LayoutConfig, initialCaret: Ca
         val firstText = p.text.substring(0, off)
         val secondText = p.text.substring(off, p.text.length)
         val secondId = nextBlockId("p")
+        val caretSlot = layout.resolveCaret(pos)
+        val caretLine = caretSlot?.let { layout.lines[it.lineIndex] }
+        val paraLineIdx = caretLine?.let { cl ->
+            layout.lines.filter { l -> l.segments.any { it.blockId == p.id } }.indexOfFirst { it.index == cl.index }
+        } ?: -1
+        val atLineStart = caretSlot != null && caretLine != null &&
+            caretSlot.segmentIndex == 0 &&
+            off == caretLine.segments.firstOrNull()?.start &&
+            paraLineIdx > 0
         val secondHint = Point(
-            layout.resolveCaret(pos)?.let { s -> layout.lines[s.lineIndex].segments[s.segmentIndex].x0 } ?: (p.hint?.x ?: 0f),
-            (layout.lines.firstOrNull { l -> l.segments.any { it.blockId == p.id } }?.bottom ?: 0f)
+            caretSlot?.let { layout.lines[it.lineIndex].segments[it.segmentIndex].x0 } ?: (p.hint?.x ?: 0f),
+            if (atLineStart) caretLine!!.y else (caretLine?.bottom ?: (p.hint?.y ?: 0f))
         )
         val first = p.copy(text = firstText)
         val second = Paragraph(secondId, secondText, hint = secondHint)

@@ -137,6 +137,7 @@ class ProtoV3LabActivity : AppCompatActivity() {
         private var lastWidth = -1
         private var composing = ""
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(35, 32, 28) }
+        private val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val caretPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(180, 50, 40); strokeWidth = 2.4f * d }
         private val mediaFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(214, 209, 199) }
         private val mediaStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(140, 133, 122); style = Paint.Style.STROKE; strokeWidth = 1.2f * d }
@@ -152,13 +153,7 @@ class ProtoV3LabActivity : AppCompatActivity() {
             if (w > 0 && w != lastWidth) {
                 lastWidth = w
                 val cw = (w - pad * 2).coerceAtLeast(80f)
-                val newCfg = LayoutConfig(
-                    contentWidth = cw,
-                    baseFontPx = baseFontPx,
-                    textGap = 4f * d,
-                    minTextWidth = baseFontPx * 0.7f,
-                    lineSpacing = 2f * d
-                )
+                val newCfg = buildConfig(cw)
                 cfg = newCfg
                 val old = session
                 session = if (old == null) EditorSession(buildInitialArticle(cw), newCfg)
@@ -180,9 +175,29 @@ class ProtoV3LabActivity : AppCompatActivity() {
             return Article(listOf(left, right), listOf(media))
         }
 
+        private fun buildConfig(cw: Float): LayoutConfig {
+            measurePaint.typeface = textPaint.typeface
+            return LayoutConfig(
+                contentWidth = cw,
+                baseFontPx = baseFontPx,
+                textGap = 4f * d,
+                minTextWidth = baseFontPx * 0.7f,
+                lineSpacing = 2f * d,
+                measureChar = { ch, fs ->
+                    measurePaint.textSize = fs
+                    measurePaint.measureText(ch.toString())
+                },
+                measureVertical = { fs ->
+                    measurePaint.textSize = fs
+                    val fm = measurePaint.fontMetrics
+                    (-fm.ascent) to fm.descent
+                }
+            )
+        }
+
         fun reset() {
             val cw = (width - pad * 2).coerceAtLeast(80f)
-            val newCfg = cfg ?: LayoutConfig(cw, baseFontPx, 4f * d, baseFontPx * 0.7f, 2f * d)
+            val newCfg = buildConfig(cw)
             session = EditorSession(buildInitialArticle(cw), newCfg)
             composing = ""
             refresh()
@@ -249,8 +264,8 @@ class ProtoV3LabActivity : AppCompatActivity() {
                 val s = session
                 if (s != null) {
                     requestFocus()
-                    val lx = event.x - pad
-                    val ly = event.y - pad
+                    val lx = (event.x - pad).coerceIn(0f, (width - pad * 2).coerceAtLeast(1f))
+                    val ly = (event.y - pad).coerceAtLeast(0f)
                     val hit = s.click(lx, ly)
                     if (hit is Hit.Media) toast("点到媒体：${hit.id.v}（原型只做占位）")
                     refresh()
