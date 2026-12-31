@@ -152,6 +152,36 @@ class SimpleFlowTest {
     }
 
     @Test
+    fun simpleFlowInsertMediaDoesNotSplitBlockOrCreateStream() {
+        val t = BlockId("t")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(t to TextBlock(t, "abcdef")),
+            logicalOrder = listOf(t),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(t))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(article, CaretPosition(0, StreamId("main"), t, 3))
+        s.layout(cfg, measurer)
+        val mId = BlockId("m")
+        val pl = MediaPlacement(0, 40f, 0f, 60f, 40f)
+        val ok = s.insertMedia(MediaBlock(mId, MediaKind.IMAGE), pl, 300f, 7f, 5f)
+        assertTrue(detailMessage(s, ok), ok)
+        assertEquals("insert must not split text block", 1, s.article.streams.size)
+        assertEquals(1, s.article.streams.single().blockIds.size)
+        assertEquals(t, s.article.streams.single().blockIds.single())
+        assertEquals("abcdef", (s.article.blocks[t] as TextBlock).text)
+        assertEquals(listOf(t, mId), s.article.logicalOrder)
+        val page = s.layout(cfg, measurer)
+        assertCovered(article.copy(blocks = s.article.blocks), page)
+        // 删除媒体正文应完全不变、块/流也不拆
+        assertTrue(s.deleteMediaBlock(mId))
+        assertEquals("abcdef", (s.article.blocks[t] as TextBlock).text)
+        assertEquals(1, s.article.streams.size)
+        assertTrue(!s.article.blocks.containsKey(mId))
+    }
+
+    @Test
     fun unifiedAreaCollapsesDisplayAndOccupancyIntoOneRect() {
         val pl = MediaPlacement(
             pageIndex = 0, x = 10f, y = 20f, width = 200f, height = 100f,
@@ -190,4 +220,6 @@ class SimpleFlowTest {
         assertTrue("simpleFlow must not delete block media via backspace", s.article.blocks.containsKey(m))
         assertEquals("abc", (s.article.blocks[t] as TextBlock).text)
     }
+    private fun detailMessage(s: EditorSession, ok: Boolean): String = "ok=$ok article=${s.article}"
 }
+

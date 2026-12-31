@@ -1286,6 +1286,30 @@ class EditorSession(
         val pos = caret
         val bid = pos?.blockId
         val block = bid?.let { article.blocks[it] as? TextBlock }
+        if (simpleFlowNow() && pos != null && block != null) {
+            // 收敛模式：插入媒体只新增媒体块+位置，不剪开 TextBlock、不新建 TextStream。
+            // 文字绕到右侧/下方由 simpleFlow 排版按媒体障碍几何计算；删除媒体时正文不再需要合并。
+            val newBlocks = LinkedHashMap(article.blocks)
+            newBlocks[media.id] = media
+            val newPlacements = LinkedHashMap(article.mediaPlacements)
+            newPlacements[media.id] = placement
+            val order = article.logicalOrder.toMutableList()
+            val ai = order.indexOf(block.id)
+            if (ai < 0) {
+                undoStack.removeLastOrNull()
+                return false
+            }
+            order.add(ai + 1, media.id)
+            article = article.copy(
+                blocks = newBlocks,
+                mediaPlacements = newPlacements,
+                logicalOrder = order
+            )
+            selectionAnchor = null
+            selectedMedia = null
+            invalidateLayoutCache()
+            return true
+        }
         if (pos == null || block == null) {
             val newBlocks = LinkedHashMap(article.blocks)
             newBlocks[media.id] = media
