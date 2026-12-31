@@ -356,13 +356,17 @@ class PageLayoutResult(
                 ?: return PageHit.None
         }
 
-        // simpleFlow：先按行/segment 的实际 x 范围命中已有文字（整行宽流绕过媒体时，右侧空白不能被左侧行吃掉）。
+        // simpleFlow：先按行实际 x 范围命中已有文字（整行宽流绕过媒体时，右侧空白不能被左侧行吃掉）。
         if (config.simpleFlow) {
             val directLine = streams.asSequence().flatMap { it.lines.asSequence() }
                 .filter { y >= it.y - 0.01f && y < it.bottom }
                 .firstOrNull { line ->
-                    line.segments.any { s -> x >= s.x0 - 0.5f && x <= s.x1 + 0.5f } ||
-                        line.glyphs.any { g -> x >= g.x - 0.5f && x <= g.x + g.width + 0.5f }
+                    val lx0 = minOf(line.x0, line.glyphs.minOfOrNull { it.x } ?: line.x0)
+                    val lx1 = maxOf(
+                        line.x1,
+                        line.glyphs.maxOfOrNull { it.x + it.width } ?: line.x1
+                    )
+                    x >= lx0 - 0.5f && x <= lx1 + 0.5f
                 }
             if (directLine != null) {
                 return contentHitAtLine(directLine, x)
