@@ -202,6 +202,10 @@ class SimpleFlowTest {
         assertEquals(20f, pl.y, 0.01f)
         assertEquals(400f, pl.occupancyWidth, 0.5f)
         assertEquals(200f, pl.occupancyHeight, 0.5f)
+        val page = s.layout(cfg, measurer)
+        val placed = page.media.single { it.blockId == m }.placement
+        assertEquals("layout must keep media x fixed", 60f, placed.x, 0.01f)
+        assertEquals("layout must keep media y fixed", 20f, placed.y, 0.01f)
     }
 
     @Test

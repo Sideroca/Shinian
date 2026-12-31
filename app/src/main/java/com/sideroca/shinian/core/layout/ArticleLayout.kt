@@ -31,8 +31,10 @@ object ArticleLayout {
         val pageMedia = article.mediaPlacements
             .filterValues { it.pageIndex == pageIndex }
             .map { (bid, rawPl) ->
-                // 满宽按占位框判断并强制整行铺满 x=0，不能在左边留下可写缝隙（仅影响本次布局的有效几何）。
-                val pl = if (rawPl.occupancyWidth >= config.contentWidth - 0.5f) rawPl.copy(x = 0f) else rawPl
+                // 满宽按占位框判断并强制整行铺满 x=0（旧行为）。
+                // simpleFlow 下改面积必须保持媒体左上角 x/y 不动，不能在布局副本里偷偷改 x。
+                val pl = if (!config.simpleFlow && rawPl.occupancyWidth >= config.contentWidth - 0.5f)
+                    rawPl.copy(x = 0f) else rawPl
                 PageMedia(bid, pl)
             }
             .sortedBy { orderIndex[it.blockId] ?: Int.MAX_VALUE }

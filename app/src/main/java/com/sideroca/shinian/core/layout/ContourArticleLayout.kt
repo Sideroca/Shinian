@@ -29,7 +29,8 @@ internal object ContourArticleLayout {
         val pageMedia = article.mediaPlacements
             .filterValues { it.pageIndex == pageIndex }
             .map { (bid, rawPl) ->
-                val pl = if (rawPl.occupancyWidth >= config.contentWidth - 0.5f) rawPl.copy(x = 0f) else rawPl
+                val pl = if (!config.simpleFlow && rawPl.occupancyWidth >= config.contentWidth - 0.5f)
+                    rawPl.copy(x = 0f) else rawPl
                 PageMedia(bid, pl)
             }
             .sortedBy { orderIndex[it.blockId] ?: Int.MAX_VALUE }
