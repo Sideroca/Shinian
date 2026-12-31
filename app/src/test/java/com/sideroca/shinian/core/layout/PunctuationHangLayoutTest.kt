@@ -86,19 +86,27 @@ class PunctuationHangLayoutTest {
     }
 
     @Test
-    fun consecutiveHangingPunctuationStaysVisualOnlyAndCaretStaysInsideLayoutEdge() {
+    fun consecutiveHangingPunctuationIsCappedToOneGlyphAndNextLineStaysNormal() {
         val page = layout("ab。。")
-        val line = page.stream(StreamId("main"))!!.lines.single()
-        assertEquals(4, line.glyphs.size)
+        val lines = page.stream(StreamId("main"))!!.lines
+        // Q11 回归：一行只允许挂出一个标点宽度；第二个句号回到下一行正常排版。
+        assertEquals(2, lines.size)
+        val line = lines[0]
+        assertEquals(3, line.glyphs.size)
         assertTrue(line.glyphs[2].hang)
-        assertTrue(line.glyphs[3].hang)
         assertEquals(20f, line.glyphs[2].x, 0.01f)
-        assertEquals(30f, line.glyphs[3].x, 0.01f)
+        assertEquals("挂出槽最多一个标点宽", 10f, line.glyphs[2].width, 0.01f)
         assertEquals(25f, line.x1, 0.01f)
+        val next = lines[1]
+        assertEquals(3, next.startOffset)
+        assertEquals(1, next.glyphs.size)
+        assertFalse(next.glyphs[0].hang)
+        assertEquals(0f, next.glyphs[0].x, 0.01f)
+        assertEquals("下一行不能继承挂出宽度/额外空间", 25f, next.x1, 0.01f)
 
         val sid = StreamId("main")
         val bid = BlockId("b")
-        for (off in listOf(1, 2, 3, 4)) {
+        for (off in listOf(1, 2, 3)) {
             for (slot in page.caretSlots(sid, bid, off)) {
                 assertTrue("光标槽不能跟随挂出标点漂到排版右缘外：off=$off x=${slot.x}", slot.x <= line.x1 + 0.01f)
                 assertTrue(slot.x >= line.x0 - 0.01f)

@@ -50,6 +50,8 @@ internal class StreamLineShaper(
         var x = left
         var hangX = left
         var hungAny = false
+        var hangLimit = Float.MAX_VALUE
+        var hangUsed = 0f
         var overfull = false
         val glyphs = ArrayList<GlyphBox>()
         var ascent = Float.MAX_VALUE
@@ -112,10 +114,13 @@ internal class StreamLineShaper(
             }
             if (hang) {
                 // 回挂标点“只视觉挂出”：不推进 wrapX/x，不参与行宽/行高/下一行/媒体避让/光标槽；
-                // 连续闭合标点沿 hangX 依次向外排，但不改变行的排版宽度。
+                // 行尾特殊槽最多只容纳一个标点宽度（B180 修 Q11：连续标点不能无限向右挂）。
+                val advance = (before + m.width + after).coerceAtLeast(0.1f)
+                if (hungAny && hangUsed + advance > hangLimit + 0.01f) break
                 if (!hungAny) {
                     hangX = x
                     hungAny = true
+                    hangLimit = advance
                 }
                 glyphs.add(
                     GlyphBox(
@@ -132,7 +137,8 @@ internal class StreamLineShaper(
                         hang = true
                     )
                 )
-                hangX += (before + m.width + after).coerceAtLeast(0.1f)
+                hangX += advance
+                hangUsed += advance
                 off = end
                 continue
             }

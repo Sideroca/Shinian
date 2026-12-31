@@ -5,7 +5,7 @@
 > **读序**：`docs/00-当前事实.md` → `docs/术语表.md` → `docs/代码地图-按系统.md` → `docs/交互规则/拾念-交互规则总表.md` → `docs/待办需求清单-2026-12-28.md` → 本文。
 > **文档收尾**：每次改完代码运行 `python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；旧稿进 `docs/archive/` 并加历史归档横幅，不留平行现行文档。
 
-> 仓库 `/workspace/Shinian`；**B179 / 2.7.42，versionCode 344（构建中/待真机）**；上一版 B178 / 2.7.41，versionCode 343。
+> 仓库 `/workspace/Shinian`；**B180 / 2.7.43，versionCode 345（构建中/待真机）**；上一版 B179 / 2.7.42，versionCode 344。
 > 最新 APK：`/workspace/update/拾念.apk`（固定链接）＝ `/workspace/拾念-B177.apk`（28,479,570 bytes，MD5 `9540dac956a51b3721f6d79c8ce37c71`）。
 > 固定下载链接：`http://127.0.0.1:8080/api/files/path/workspaces/de8485b0-f657-4e9e-b328-31ef7816cddc/files/update/拾念.apk`
 
@@ -44,6 +44,7 @@
 - **B177**：路线 C 重做为**全页面 AI 数据包**：C 入口一键导出 `ui_all_pages_ai_pack.zip`（`catalog_all.json` + `guide.md` + `palettes.json` + 当前整套 `manifest.json` + 全部引用素材；`ui/UiAllPagesPack.kt` + `UiPackZip.exportPack`）；C 导入自动识别 ZIP/JSON 走整包预览；保留单页目录备用；保留 B176 两条修复。
 - **B178**：修 `UiHitOverlay` 触摸旁路：只有改绑 `actionId` 或独立 `hit` 的 override 才截触摸，纯视觉覆盖（`visual.shapeStyle/textStyle/图片`）把触摸留给原 View，修复“导入全控件视觉覆盖包后设置页不能滚动/像卡死”。
 - **B179**：新增 `UiFullReset.resetAll` 完整恢复默认：UiPack 先备份再清空 + SkinStore 色槽/形状/效果/组件 + 主题回默认纸色 + 字体/字号/笔画/音频条/燃烧音效/点击音路径 + 首页所有页/设置页/面板壁纸 + 旧 UiEdit 与布局方案；设置页「恢复默认界面 / 主题」（旧“清空全部界面自定义”按钮）与 `UiResetDialog`“恢复全部”、UiEditor「重置全部 UI 覆盖」统一走它。补 `UiFullResetTest`。
+- **B180**：修标点回挂：`StreamLineShaper` 行尾挂出标点槽总宽限制为最多一个标点宽度，连续 `。。。` 只有第一个可挂出，其余回到下一行；下一行宽度/光标槽保持正常（Q11）。补 `PunctuationHangLayoutTest` 回归。
 
 ## B174 用户测试 10 条 / 旧 39 条
 
