@@ -3515,33 +3515,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         pageShape.addView(shapeScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         pageShape.addView(EditorUiKit.hint(this, "圆形预设会写宽高比 1 得正圆；旧笔记 CIRCLE 且宽高比 0 仍按旧椭圆渲染，点“圆形”可改成正圆。"))
 
-        pageShape.addView(EditorUiKit.sectionLabel(this, "占位框（排版/命中/选择/避让/面积）"))
-        val occRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        occRow.addView(occWField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        occRow.addView(occHField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
-        pageShape.addView(occRow)
-        pageShape.addView(scaleField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
-        pageShape.addView(fixedCheck)
-        pageShape.addView(EditorUiKit.hint(this, "开启固定后改显示宽高不改变占位框；取消只解除锁定，显式占位宽高仍保留。清空占位宽/高或点下方按钮可让占位框跟随显示框。"))
-        pageShape.addView(EditorUiKit.chip(this, "占位框对齐显示框") {
-            preview { it.copy(placeholderWidth = null, placeholderHeight = null, placeholderScale = 1f, placeholderFixed = false) }
-            syncFieldsFromCurrent()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2f) })
-
-        pageShape.addView(EditorUiKit.sectionLabel(this, "显示框（绘制）"))
-        val dispRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        dispRow.addView(dispWField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        dispRow.addView(dispHField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8f) })
-        pageShape.addView(dispRow)
-        val overflowHintView = EditorUiKit.hint(this, "")
-        overflowHint = overflowHintView
-        pageShape.addView(overflowHintView)
+        // 第三档降级：暂不开放“占位缩放/占位宽高/固定占位/显示框”双尺寸控件；
+        // 媒体面积统一在“操作 → 调整大小（占位面积）”里改；字段仍保留兼容旧数据。
+        pageShape.addView(EditorUiKit.hint(this, "媒体面积请用“操作 → 调整大小（占位面积）”；旧数据的占位覆盖仍兼容读取。"))
 
         pageShape.addView(EditorUiKit.sectionLabel(this, "形状参数"))
         val paramRow = LinearLayout(this).apply {

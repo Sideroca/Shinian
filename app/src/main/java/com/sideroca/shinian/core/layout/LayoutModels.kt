@@ -33,7 +33,15 @@ data class StreamLayoutConfig(
     /** 总开关：默认 LEGACY_RECT 保持旧矩形路径逐值不变；POLYGON 系列启用新几何。 */
     val layoutMode: LayoutMode = LayoutMode.LEGACY_RECT,
     /** UI「按形状绕排」开关：开启后轮廓模式使用媒体的显示形状（多边形/圆/胶囊），未显式设 layoutContour 也生效。 */
-    val useDisplayShapeContour: Boolean = false
+    val useDisplayShapeContour: Boolean = false,
+    /**
+     * 收敛模式（第三档降级）：编辑器运行时使用。
+     * - 排版不再自动回写 stream.home（home 只作列偏好）；
+     * - 光标退格/Delete 不再删除块媒体（图片/视频/GIF），媒体只走媒体卡片/选中删除；
+     * - 删媒体暂不自动合并文字块/文字流。
+     * 默认 false 保持旧行为与旧测试不变；UI 编辑器传 true。
+     */
+    val simpleFlow: Boolean = false
 ) {
     init {
         require(contentWidth > 0f) { "contentWidth must > 0" }

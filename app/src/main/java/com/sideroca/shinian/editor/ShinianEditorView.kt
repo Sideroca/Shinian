@@ -374,7 +374,8 @@ class ShinianEditorView @JvmOverloads constructor(
             defaultGlyphAdjust = try { Settings.defaultGlyphAdjust() } catch (_: Throwable) { null },
             glyphDefaults = try { Settings.glyphDefaults() } catch (_: Throwable) { com.sideroca.shinian.core.model.GlyphDefaults.EMPTY },
             layoutMode = layoutModeOverride ?: if (try { Settings.contourLayoutEnabled() } catch (_: Throwable) { false }) LayoutMode.POLYGON_V2 else LayoutMode.LEGACY_RECT,
-            useDisplayShapeContour = try { Settings.contourLayoutEnabled() } catch (_: Throwable) { false }
+            useDisplayShapeContour = try { Settings.contourLayoutEnabled() } catch (_: Throwable) { false },
+            simpleFlow = true
         )
     }
 

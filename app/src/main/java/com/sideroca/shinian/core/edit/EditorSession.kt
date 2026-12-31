@@ -214,7 +214,8 @@ class EditorSession(
         // 新语义：home 只存列偏好 x0/x1 + 起始 y0；y1 仅兼容旧数据保存，布局不再用它截断。
         var homeChanged = false
         val newStreams = article.streams.map { st ->
-            if (st.pageIndex == pageIndex && st.home == null && !st.id.value.startsWith("__empty")) {
+            // simpleFlow：排版不再回写 home（避免媒体铺满/区域塌缩时把临时区域记成永久原区域）
+            if (!config.simpleFlow && st.pageIndex == pageIndex && st.home == null && !st.id.value.startsWith("__empty")) {
                 val res = page.stream(st.id)
                 val r = res?.region
                 if (r != null) {
@@ -243,6 +244,8 @@ class EditorSession(
      * - 编辑/删除媒体后旧缓存一律失效，用上次布局配置与测量器按当前文档重算，
      *   绝不把旧布局的行/媒体/光标槽拿去决定下一次删除（避免 stale page 双删/闪烁）。
      */
+    private fun simpleFlowNow(): Boolean = lastLayoutConfig?.simpleFlow == true
+
     private fun currentPageOrNull(): PageLayoutResult? {
         val cached = lastPage
         if (cached != null && lastPageArticle === article) return cached
@@ -897,21 +900,23 @@ class EditorSession(
                 return true
             }
         }
-        // 光标紧邻媒体（左侧；不看媒体高度/是否独占一行）：纯 JVM 规则判定后删媒体。
-        if (page != null) {
-            val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.BACKWARD)
-            if (adjacent != null) return deleteMediaBlock(adjacent)
-        } else {
-            // 没有布局上下文时的兼容兜底：流第一块前的逻辑媒体。
-            val stream = article.streams.firstOrNull { it.id == pos.streamId }
-            if (stream != null) {
-                val firstId = stream.blockIds.firstOrNull()
-                if (firstId != null) {
-                    val idx = article.logicalOrder.indexOf(firstId)
-                    if (idx > 0) {
-                        val prev = article.blocks[article.logicalOrder[idx - 1]]
-                        if (prev is com.sideroca.shinian.core.model.MediaBlock) {
-                            return deleteMediaBlock(prev.id)
+        // 光标紧邻媒体（左侧；不看媒体高度/是否独占一行）：简单流程下不再由光标退格删块媒体。
+        if (!simpleFlowNow()) {
+            if (page != null) {
+                val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.BACKWARD)
+                if (adjacent != null) return deleteMediaBlock(adjacent)
+            } else {
+                // 没有布局上下文时的兼容兜底：流第一块前的逻辑媒体。
+                val stream = article.streams.firstOrNull { it.id == pos.streamId }
+                if (stream != null) {
+                    val firstId = stream.blockIds.firstOrNull()
+                    if (firstId != null) {
+                        val idx = article.logicalOrder.indexOf(firstId)
+                        if (idx > 0) {
+                            val prev = article.blocks[article.logicalOrder[idx - 1]]
+                            if (prev is com.sideroca.shinian.core.model.MediaBlock) {
+                                return deleteMediaBlock(prev.id)
+                            }
                         }
                     }
                 }
@@ -1115,16 +1120,18 @@ class EditorSession(
         // 块首：纯 JVM 规则判断光标是否直接贴着左侧媒体（光标与媒体之间没有文字/别的对象），
         // 不看媒体高度/是否独占一行；不满足规则就不删远处媒体。
         val page = currentPageOrNull()
-        if (page != null) {
-            val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.BACKWARD)
-            if (adjacent != null) return deleteMediaBlock(adjacent)
-        } else {
-            // 没有布局上下文（老调用/未 layout）的兼容兜底：逻辑顺序前一个是媒体。
-            val orderIdx = article.logicalOrder.indexOf(bid)
-            if (orderIdx > 0) {
-                val prevLogical = article.blocks[article.logicalOrder[orderIdx - 1]]
-                if (prevLogical is com.sideroca.shinian.core.model.MediaBlock) {
-                    return deleteMediaBlock(prevLogical.id)
+        if (!simpleFlowNow()) {
+            if (page != null) {
+                val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.BACKWARD)
+                if (adjacent != null) return deleteMediaBlock(adjacent)
+            } else {
+                // 没有布局上下文（老调用/未 layout）的兼容兜底：逻辑顺序前一个是媒体。
+                val orderIdx = article.logicalOrder.indexOf(bid)
+                if (orderIdx > 0) {
+                    val prevLogical = article.blocks[article.logicalOrder[orderIdx - 1]]
+                    if (prevLogical is com.sideroca.shinian.core.model.MediaBlock) {
+                        return deleteMediaBlock(prevLogical.id)
+                    }
                 }
             }
         }
@@ -1177,6 +1184,7 @@ class EditorSession(
         if (hasSelection()) return deleteSelection()
         val pos = caret ?: return false
         if (pos.blockId == null) {
+            if (simpleFlowNow()) return false
             val page = currentPageOrNull() ?: return false
             val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.FORWARD)
             return adjacent != null && deleteMediaBlock(adjacent)
@@ -1201,17 +1209,19 @@ class EditorSession(
             )
             return true
         }
-        // 块尾：与退格同一纯 JVM 规则（方向向前）判断是否删光标右侧紧邻媒体。
+        // 块尾：与退格同一纯 JVM 规则（方向向前）判断是否删光标右侧紧邻媒体；简单流程不删块媒体。
         val page = currentPageOrNull()
-        if (page != null) {
-            val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.FORWARD)
-            if (adjacent != null) return deleteMediaBlock(adjacent)
-        } else {
-            val orderIdx = article.logicalOrder.indexOf(bid)
-            if (orderIdx >= 0 && orderIdx + 1 < article.logicalOrder.size) {
-                val nextLogical = article.blocks[article.logicalOrder[orderIdx + 1]]
-                if (nextLogical is com.sideroca.shinian.core.model.MediaBlock) {
-                    return deleteMediaBlock(nextLogical.id)
+        if (!simpleFlowNow()) {
+            if (page != null) {
+                val adjacent = MediaCaretDeletionRule.adjacentMedia(page, pos, MediaDeleteDirection.FORWARD)
+                if (adjacent != null) return deleteMediaBlock(adjacent)
+            } else {
+                val orderIdx = article.logicalOrder.indexOf(bid)
+                if (orderIdx >= 0 && orderIdx + 1 < article.logicalOrder.size) {
+                    val nextLogical = article.blocks[article.logicalOrder[orderIdx + 1]]
+                    if (nextLogical is com.sideroca.shinian.core.model.MediaBlock) {
+                        return deleteMediaBlock(nextLogical.id)
+                    }
                 }
             }
         }
@@ -2125,7 +2135,8 @@ class EditorSession(
         } else null
         val prevBlock = prevId?.let { article.blocks[it] as? TextBlock }
         val nextBlock = nextId?.let { article.blocks[it] as? TextBlock }
-        val merge = prevBlock != null && nextBlock != null
+        // simpleFlow：删媒体暂不自动合并前后文字块（文字不丢，可能多一个段落间隔）
+        val merge = !simpleFlowNow() && prevBlock != null && nextBlock != null
         val keepOldLen = prevBlock?.text?.length ?: 0
         val mergedLen = if (merge) keepOldLen + (nextBlock?.text?.length ?: 0) else 0
         // 虚拟光标贴在媒体右侧/左侧槽时删媒体：删后要回到被删媒体原本的文字插入点，
