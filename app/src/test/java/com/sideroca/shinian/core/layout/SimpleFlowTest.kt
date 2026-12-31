@@ -174,6 +174,9 @@ class SimpleFlowTest {
         assertEquals(listOf(t, mId), s.article.logicalOrder)
         val page = s.layout(cfg, measurer)
         assertCovered(article.copy(blocks = s.article.blocks), page)
+        // 插入后光标仍在原内容位置，必须可解析
+        val slot = s.caret?.let { page.resolveCaret(it) }
+        assertTrue("caret should resolve after media insert", slot != null)
         // 删除媒体正文应完全不变、块/流也不拆
         assertTrue(s.deleteMediaBlock(mId))
         assertEquals("abcdef", (s.article.blocks[t] as TextBlock).text)
@@ -198,6 +201,31 @@ class SimpleFlowTest {
         assertTrue("right edge must <= contentWidth: ${pl.x + pl.occupancyWidth}", pl.x + pl.occupancyWidth <= 300f + 0.6f)
         assertEquals(0f, pl.x, 0.6f)
         assertTrue(pl.occupancyWidth <= 300f + 0.6f)
+    }
+
+    @Test
+    fun simpleFlowEnterKeepsParagraphInFixedAreaAndCaretResolvable() {
+        val t = BlockId("t")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(t to TextBlock(t, "abcdef")),
+            logicalOrder = listOf(t),
+            streams = listOf(
+                TextStream(StreamId("left"), 0, StreamAnchor(1f, 1f), listOf(t),
+                    com.sideroca.shinian.core.model.StreamHome(0f, 95f, 0f, 1e7f))
+            ),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(article, CaretPosition(0, StreamId("left"), t, 3))
+        s.layout(cfg, measurer)
+        assertTrue(s.enter())
+        val page = s.layout(cfg, measurer)
+        val lines = page.streams.flatMap { it.lines }
+        assertTrue(lines.isNotEmpty())
+        assertTrue("enter must keep fixed x range: ${lines.map { it.x0 to it.x1 }}",
+            lines.all { it.x0 >= -0.01f && it.x1 <= 95.5f })
+        assertTrue("caret should resolve after enter", s.caret?.let { page.resolveCaret(it) } != null)
+        assertCovered(s.article, page)
     }
 
     @Test

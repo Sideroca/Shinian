@@ -973,7 +973,8 @@ class ShinianEditorView @JvmOverloads constructor(
             try {
                 val pl = s.article.mediaPlacements[media.id]
                 val np = buildPageIfNeeded()
-                if (pl != null && np != null) {
+                // simpleFlow：插媒体不拆段，光标留在原内容位置；不再用 hitTest 探右区坐标改光标。
+                if (pl != null && np != null && !np.config.simpleFlow) {
                     val mediaRight = pl.x + pl.occupancyWidth
                     val mediaBottom = pl.y + pl.occupancyHeight
                     if (np.config.layoutMode == LayoutMode.LEGACY_RECT) {
