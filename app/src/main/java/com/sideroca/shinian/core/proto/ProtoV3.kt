@@ -24,7 +24,7 @@ data class Paragraph(
     val hint: Point? = null
 )
 
-/** 媒体在文中的逻辑锚点：media 位于 text[0..offset) 与 text[offset..] 之间。 */
+/** 媒体在文中的逻辑锚点：media 位于 text 的 offset 位置（前为 0..offset，后为 offset..末尾）。 */
 data class MediaAnchor(val paragraphId: BlockId, val offset: Int)
 
 enum class ShapeKind { RECT, POLYGON }
@@ -174,7 +174,7 @@ class ObstacleField(val placed: List<PlacedMedia>, val config: LayoutConfig) {
         return mergeSpans(raw, cw)
     }
 
-    /** 整个行带 [y0,y1] 都要避开媒体（用顶点+端点采样取并集）。 */
+    /** 整个行带 y0 到 y1 都要避开媒体（用顶点+端点采样取并集）。 */
     fun freeSpans(y0: Float, y1: Float, allowCaretOnly: Boolean = false): List<XSpan> {
         val ys = sortedSetOf(y0, y1, (y0 + y1) / 2f)
         for (v in vertexYs) if (v > y0 + 0.01f && v < y1 - 0.01f) ys.add(v)
