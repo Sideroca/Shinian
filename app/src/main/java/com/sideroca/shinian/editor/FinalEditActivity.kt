@@ -3111,13 +3111,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "字符间距"))
         box.addView(EditorUiKit.hint(this, "批量作用于当前选中的 $count 个字：左/右间隔（相邻两字之间 = 左字的右间距 + 右字的左间距，会叠加）只改变视觉位置，不影响换行判定；偏移/朝向/旋转也不撑行高。拖动滑条实时预览。"))
-        box.addView(EditorUiKit.sliderRow(this, "左间距（字前）", -100, 100, before, { String.format("%.2f em", it / 100f) }) { before = it; previewNow() })
-        box.addView(EditorUiKit.sliderRow(this, "右间距（字后）", -100, 100, after, { String.format("%.2f em", it / 100f) }) { after = it; previewNow() })
-        box.addView(EditorUiKit.sliderRow(this, "左右偏移", -100, 100, offsetX, { String.format("%.2f em", it / 100f) }) { offsetX = it; previewNow() })
-        box.addView(EditorUiKit.sliderRow(this, "上下偏移", -100, 100, offsetY, { String.format("%.2f em", it / 100f) }) { offsetY = it; previewNow() })
-        box.addView(EditorUiKit.sliderRow(this, "立体朝向（正=朝用户 / 负=朝屏幕内）", -60, 60, pitch, { "${it}°" }) { pitch = it; previewNow() })
-        box.addView(EditorUiKit.sliderRow(this, "左右旋转（绕字中心）", -180, 180, rotation, { "${it}°" }) { rotation = it; previewNow() })
         var popup: android.widget.PopupWindow? = null
+        fun dragStart() = EditorUiKit.setPopupAlpha(popup, 0.62f)
+        fun dragStop() = EditorUiKit.setPopupAlpha(popup, 1f)
+        box.addView(EditorUiKit.sliderRowWithTracking(this, "左间距（字前）", -100, 100, before, { String.format("%.2f em", it / 100f) }, { dragStart() }, { dragStop() }) { before = it; previewNow() })
+        box.addView(EditorUiKit.sliderRowWithTracking(this, "右间距（字后）", -100, 100, after, { String.format("%.2f em", it / 100f) }, { dragStart() }, { dragStop() }) { after = it; previewNow() })
+        box.addView(EditorUiKit.sliderRowWithTracking(this, "左右偏移", -100, 100, offsetX, { String.format("%.2f em", it / 100f) }, { dragStart() }, { dragStop() }) { offsetX = it; previewNow() })
+        box.addView(EditorUiKit.sliderRowWithTracking(this, "上下偏移", -100, 100, offsetY, { String.format("%.2f em", it / 100f) }, { dragStart() }, { dragStop() }) { offsetY = it; previewNow() })
+        box.addView(EditorUiKit.sliderRowWithTracking(this, "立体朝向（正=朝用户 / 负=朝屏幕内）", -60, 60, pitch, { "${it}°" }, { dragStart() }, { dragStop() }) { pitch = it; previewNow() })
+        box.addView(EditorUiKit.sliderRowWithTracking(this, "左右旋转（绕字中心）", -180, 180, rotation, { "${it}°" }, { dragStart() }, { dragStop() }) { rotation = it; previewNow() })
         var committed = false
         fun dismissCancel() { popup?.dismiss() }
         val row = LinearLayout(this).apply {
@@ -3169,7 +3171,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 s.cancelGlyphAdjustPreview()
                 editor.previewGlyphSpacingChanged()
             }
-        })
+        }, backgroundAlpha = 180)
     }
 
     /** 默认字符间距：按字符类别 + 用户手动添加的指定字（单字默认优先于类别）。 */
@@ -3296,7 +3298,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             popup?.dismiss()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = EditorUiKit.dp(this@FinalEditActivity, 6f) })
         box.addView(row)
-        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.glyph_defaults", box)
+        popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.glyph_defaults", box, backgroundAlpha = 180)
     }
 
     private fun showMediaCard(blockId: BlockId) {
@@ -3628,7 +3630,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             pages = listOf(pageOps, pageShape),
             initialPage = 0,
             focusable = true,
-            onDismiss = { cancelPreview() }
+            onDismiss = { cancelPreview() },
+            backgroundAlpha = 180
         )
         if (popup == null) cancelPreview()
     }
@@ -3671,7 +3674,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             "占位框宽度（内容宽%）",
             minPct, maxPct, startPct,
             { "$it%" },
-            onStartTracking = { EditorUiKit.setPopupAlpha(popup, 0.8f) },
+            onStartTracking = { EditorUiKit.setPopupAlpha(popup, 0.62f) },
             onStopTracking = { EditorUiKit.setPopupAlpha(popup, 1f) }
         ) { v ->
             if (finalized) return@sliderRowWithTracking
@@ -3699,7 +3702,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, editor, "card.media.resize", box, onDismiss = {
             EditorUiKit.setPopupAlpha(popup, 1f)
             cancelPreview()
-        })
+        }, backgroundAlpha = 180)
     }
 
     private fun updatePageIndicator() {

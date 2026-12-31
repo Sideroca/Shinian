@@ -35,7 +35,8 @@ object UiCardHost {
         actions: UiActionRegistry,
         onDismiss: (() -> Unit)? = null,
         focusable: Boolean = false,
-        slotProvider: ((String, String) -> View?)? = null
+        slotProvider: ((String, String) -> View?)? = null,
+        backgroundAlpha: Int = 255
     ): PopupWindow? {
         val d = activity.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
@@ -47,7 +48,9 @@ object UiCardHost {
         val root = ClickSoundFrameLayout(activity).apply { clickSoundPageHint = pageId }
         val wrap = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = ContextCompat.getDrawable(activity, R.drawable.bg_card)
+            background = ContextCompat.getDrawable(activity, R.drawable.bg_card)?.mutate()?.also {
+                it.alpha = backgroundAlpha.coerceIn(0, 255)
+            }
             elevation = dp(12f).toFloat()
             setPadding(dp(8f), dp(6f), dp(8f), dp(8f))
             isClickable = true
@@ -149,13 +152,15 @@ object UiCardHost {
         pageId: String,
         content: View,
         focusable: Boolean = false,
-        onDismiss: (() -> Unit)? = null
+        onDismiss: (() -> Unit)? = null,
+        backgroundAlpha: Int = 255
     ): PopupWindow? = show(
         activity, anchor, pageId,
         com.sideroca.shinian.core.ui.UiCardSpecs.nativeShell(pageId),
         UiActionRegistry(),
         onDismiss = onDismiss,
         focusable = focusable,
-        slotProvider = { _, _ -> content }
+        slotProvider = { _, _ -> content },
+        backgroundAlpha = backgroundAlpha
     )
 }

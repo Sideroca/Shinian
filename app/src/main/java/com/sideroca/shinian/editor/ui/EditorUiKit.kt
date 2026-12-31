@@ -179,14 +179,17 @@ object EditorUiKit {
         anchor: View?,
         content: LinearLayout,
         focusable: Boolean = false,
-        onDismiss: (() -> Unit)? = null
+        onDismiss: (() -> Unit)? = null,
+        backgroundAlpha: Int = 255
     ): PopupWindow? {
         val d = activity.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
         val root = com.sideroca.shinian.ui.ClickSoundFrameLayout(activity)
         val wrap = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = ContextCompat.getDrawable(activity, R.drawable.bg_card)
+            background = ContextCompat.getDrawable(activity, R.drawable.bg_card)?.mutate()?.also {
+                it.alpha = backgroundAlpha.coerceIn(0, 255)
+            }
             elevation = dp(12f).toFloat()
             setPadding(dp(8f), dp(6f), dp(8f), dp(8f))
             isClickable = true
@@ -286,7 +289,8 @@ object EditorUiKit {
         initialPage: Int = 0,
         focusable: Boolean = false,
         onDismiss: (() -> Unit)? = null,
-        onPageChanged: ((Int) -> Unit)? = null
+        onPageChanged: ((Int) -> Unit)? = null,
+        backgroundAlpha: Int = 255
     ): PopupWindow? {
         if (tabLabels.isEmpty() || tabLabels.size != pages.size) return null
         val d = activity.resources.displayMetrics.density
@@ -294,7 +298,9 @@ object EditorUiKit {
         val root = com.sideroca.shinian.ui.ClickSoundFrameLayout(activity)
         val wrap = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = ContextCompat.getDrawable(activity, R.drawable.bg_card)
+            background = ContextCompat.getDrawable(activity, R.drawable.bg_card)?.mutate()?.also {
+                it.alpha = backgroundAlpha.coerceIn(0, 255)
+            }
             elevation = dp(12f).toFloat()
             setPadding(dp(8f), dp(6f), dp(8f), dp(8f))
             isClickable = true
