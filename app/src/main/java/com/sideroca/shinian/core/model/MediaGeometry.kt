@@ -24,6 +24,26 @@ data class MediaBox(
  */
 object MediaGeometry {
 
+    /**
+     * 第三档统一面积：把旧数据里“显示框/占位框”两套尺寸合并成一份。
+     * 以排版一直在用的占位框尺寸为准（文字避让/命中/面积滑条用的就是它），
+     * 清掉 placeholder* 覆盖；形状参数/旋转/位置保留。旧笔记加载时调用，
+     * 之后绘制/覆盖层/命中/拖动都看到同一矩形，不再出现“文字躲小框、视频画大框”重叠。
+     */
+    fun unifiedArea(pl: MediaPlacement): MediaPlacement {
+        val w = pl.occupancyWidth.takeIf { it.isFinite() && it > 0.01f } ?: pl.width
+        val h = pl.occupancyHeight.takeIf { it.isFinite() && it > 0.01f } ?: pl.height
+        if (!pl.hasPlaceholderOverride && pl.width == w && pl.height == h) return pl
+        return pl.copy(
+            width = w,
+            height = h,
+            placeholderWidth = null,
+            placeholderHeight = null,
+            placeholderScale = 1f,
+            placeholderFixed = false
+        )
+    }
+
     fun occupancyBox(pl: MediaPlacement): MediaBox =
         MediaBox(pl.x, pl.y, pl.x + pl.occupancyWidth, pl.y + pl.occupancyHeight)
 

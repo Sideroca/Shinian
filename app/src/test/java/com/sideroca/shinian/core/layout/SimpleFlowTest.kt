@@ -5,6 +5,7 @@ import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.StreamAnchor
@@ -118,6 +119,25 @@ class SimpleFlowTest {
         assertTrue("new text should exist", lines.isNotEmpty())
         assertTrue("new right-area text should stay in right x range: ${lines.map { it.x0 }}",
             lines.all { it.x0 >= 200f })
+    }
+
+    @Test
+    fun unifiedAreaCollapsesDisplayAndOccupancyIntoOneRect() {
+        val pl = MediaPlacement(
+            pageIndex = 0, x = 10f, y = 20f, width = 200f, height = 100f,
+            placeholderWidth = 120f, placeholderHeight = 80f,
+            placeholderScale = 1.5f, placeholderFixed = true
+        )
+        val u = MediaGeometry.unifiedArea(pl)
+        assertEquals(120f, u.width, 0.01f)
+        assertEquals(80f, u.height, 0.01f)
+        assertFalse(u.hasPlaceholderOverride)
+        val disp = MediaGeometry.displayBox(u)
+        val occ = MediaGeometry.occupancyBox(u)
+        assertEquals(occ.left, disp.left, 0.01f)
+        assertEquals(occ.right, disp.right, 0.01f)
+        assertEquals(occ.top, disp.top, 0.01f)
+        assertEquals(occ.bottom, disp.bottom, 0.01f)
     }
 
     @Test
