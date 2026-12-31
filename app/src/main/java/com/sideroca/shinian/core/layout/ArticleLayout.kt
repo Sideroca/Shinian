@@ -381,7 +381,13 @@ object ArticleLayout {
         fun overlapsClaimed(r: TextRegion): Boolean = claimed.any { c ->
             c.x1 > r.x0 + 0.5f && c.x0 < r.x1 - 0.5f && c.y1 > r.y0 + 0.5f && c.y0 < r.y1 - 0.5f
         }
-        val synthetic = regions.filter { !overlapsClaimed(it) }.map { r ->
+        fun sameWidthClaimed(r: TextRegion): Boolean = claimed.any { c ->
+            kotlin.math.abs(c.x0 - r.x0) < 0.5f && kotlin.math.abs(c.x1 - r.x1) < 0.5f
+        }
+        val synthetic = regions.filter { r ->
+            if (!overlapsClaimed(r)) true
+            else config.simpleFlow && r.y1 < Float.MAX_VALUE / 4f && !sameWidthClaimed(r)
+        }.map { r ->
             val sid = StreamId(
                 "__empty_${pageIndex}_${r.x0.toRawBits().toString(16)}_${r.x1.toRawBits().toString(16)}_" +
                     "${r.y0.toRawBits().toString(16)}_${r.y1.toRawBits().toString(16)}"

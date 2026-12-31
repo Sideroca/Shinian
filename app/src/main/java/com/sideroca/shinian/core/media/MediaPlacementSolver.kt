@@ -81,7 +81,7 @@ object MediaInsertionAnchorResolver {
             var x0 = region.x0.coerceIn(0f, cw)
             var x1 = region.x1.coerceIn(x0, cw)
             var lineSpan: XSpan? = null
-            if (page.config.layoutMode != LayoutMode.LEGACY_RECT) {
+            if (page.config.layoutMode != LayoutMode.LEGACY_RECT || page.config.simpleFlow) {
                 // 新几何：虚拟插入点按该 y 的真实可用 span（没有则找最近可用 y/span）。
                 val spans = region.geometry.spansAt(top).ifEmpty { region.geometry.spansAt(region.y0) }
                 val chosen = spans.filter { it.width > EPS }.maxByOrNull { it.width }
@@ -136,7 +136,7 @@ object MediaInsertionAnchorResolver {
         val region = page.stream(line.streamId)?.region
         // 行文字右缘（x1）与可写区域右缘分开：短行文字末尾右侧仍有一大片可写空白。
         // 新轮廓几何下，可写右缘取本行 y 带实际可用 span 的右缘（不是整列包络）。
-        val regionRight = if (page.config.layoutMode == LayoutMode.LEGACY_RECT) {
+        val regionRight = if (page.config.layoutMode == LayoutMode.LEGACY_RECT && !page.config.simpleFlow) {
             region?.x1?.coerceIn(x0, cw)?.let { maxOf(x1, it) } ?: maxOf(x1, cw)
         } else {
             val spans = region?.geometry?.spansForBand(line.y, line.bottom).orEmpty()
@@ -209,7 +209,7 @@ object MediaInsertionAnchorResolver {
         for (pm in page.media) {
             val pl = pm.placement
             // 避让用占位框；新轮廓模式下若该媒体显式开启轮廓，按轮廓顶边近似（保守取轮廓 y 范围与 x 范围相交）。
-            if (page.config.layoutMode != LayoutMode.LEGACY_RECT &&
+            if ((page.config.layoutMode != LayoutMode.LEGACY_RECT || page.config.simpleFlow) &&
                 pl.layoutContour == com.sideroca.shinian.core.model.LayoutContourMode.OCCUPANCY_SHAPE
             ) {
                 val outline = MediaOutlines.fromPlacement(pl, page.config.contentWidth)

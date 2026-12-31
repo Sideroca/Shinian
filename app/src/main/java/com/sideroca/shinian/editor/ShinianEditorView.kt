@@ -1003,7 +1003,23 @@ class ShinianEditorView @JvmOverloads constructor(
             try {
                 val pl = s.article.mediaPlacements[media.id]
                 val np = buildPageIfNeeded()
-                // simpleFlow：插媒体不拆段，光标留在原内容位置；不再用 hitTest 探右区坐标改光标。
+                // simpleFlow：插媒体不拆段，但若有可点的右侧横向区域（含窄缝/零宽槽），把光标放到那里。
+                if (pl != null && np != null && np.config.simpleFlow) {
+                    val mediaRight = pl.x + pl.occupancyWidth
+                    val probeY = (pl.y + minOf(pl.occupancyHeight * 0.5f, baseFontPx * 0.5f)).coerceAtLeast(pl.y + 0.5f)
+                    val rightStream = np.streams.asSequence()
+                        .filter {
+                            it.streamId.value.startsWith("__empty") &&
+                                it.region.x0 >= mediaRight - 1f &&
+                                it.region.coversY(probeY)
+                        }
+                        .minByOrNull { it.region.x0 }
+                    if (rightStream != null) {
+                        val tx = maxOf(rightStream.region.x0, mediaRight) + 0.5f
+                        val hit = np.hitTest(tx, probeY)
+                        if (hit is PageHit.Caret) s.placeCaretAt(np, tx, probeY)
+                    }
+                }
                 if (pl != null && np != null && !np.config.simpleFlow) {
                     val mediaRight = pl.x + pl.occupancyWidth
                     val mediaBottom = pl.y + pl.occupancyHeight

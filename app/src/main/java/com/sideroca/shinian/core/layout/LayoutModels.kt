@@ -346,9 +346,28 @@ class PageLayoutResult(
         // 这样不会因为 computed region 比 home 更大而抢先命中、反而匹配不到 home 里的行。
         val allRegions = streams.map { it.region }.distinct()
         val inBand = allRegions.filter { it.coversY(y) }
-        val targetRegion = inBand.minByOrNull { regionDistance(x, y, it) }
-            ?: allRegions.minByOrNull { rectDistanceSq(x, y, it) }
-            ?: return PageHit.None
+        val targetRegion = if (config.simpleFlow) {
+            inBand.minWithOrNull(compareBy<TextRegion>({ regionDistance(x, y, it) }, { it.width }))
+                ?: allRegions.minWithOrNull(compareBy<TextRegion>({ rectDistanceSq(x, y, it) }, { it.width }))
+                ?: return PageHit.None
+        } else {
+            inBand.minByOrNull { regionDistance(x, y, it) }
+                ?: allRegions.minByOrNull { rectDistanceSq(x, y, it) }
+                ?: return PageHit.None
+        }
+
+        // simpleFlow：先按行/segment 的实际 x 范围命中已有文字（整行宽流绕过媒体时，右侧空白不能被左侧行吃掉）。
+        if (config.simpleFlow) {
+            val directLine = streams.asSequence().flatMap { it.lines.asSequence() }
+                .filter { y >= it.y - 0.01f && y < it.bottom }
+                .firstOrNull { line ->
+                    line.segments.any { s -> x >= s.x0 - 0.5f && x <= s.x1 + 0.5f } ||
+                        line.glyphs.any { g -> x >= g.x - 0.5f && x <= g.x + g.width + 0.5f }
+                }
+            if (directLine != null) {
+                return contentHitAtLine(directLine, x)
+            }
+        }
 
         fun lineInRegion(line: LineBox): Boolean {
             val verticalOk = line.y >= targetRegion.y0 - 0.5f &&
@@ -365,34 +384,14 @@ class PageLayoutResult(
             val ls = st.lines.filter { lineInRegion(it) }
             if (ls.isEmpty()) null else st to ls
         }
-        val lineHit = streamLines.firstNotNullOfOrNull { (st, ls) ->
-            ls.firstOrNull { y >= it.y - 0.01f && y < it.bottom }?.let { st to it }
-        }
-        if (lineHit != null) {
-            val (st, line) = lineHit
-            if (line.glyphs.isEmpty()) {
-                return PageHit.Caret(
-                    CaretPosition(
-                        pageIndex = pageIndex,
-                        streamId = st.streamId,
-                        blockId = line.blockId,
-                        offsetInBlock = line.startOffset,
-                        affinity = CaretAffinity.UPSTREAM,
-                        rowHint = line.rowIndex
-                    )
-                )
+        if (!config.simpleFlow) {
+            val lineHit = streamLines.firstNotNullOfOrNull { (st, ls) ->
+                ls.firstOrNull { y >= it.y - 0.01f && y < it.bottom }?.let { st to it }
             }
-            val (off, aff) = offsetAtX(line, x)
-            return PageHit.Caret(
-                CaretPosition(
-                    pageIndex = pageIndex,
-                    streamId = st.streamId,
-                    blockId = line.blockId,
-                    offsetInBlock = off,
-                    affinity = aff,
-                    rowHint = line.rowIndex
-                )
-            )
+            if (lineHit != null) {
+                val (st, line) = lineHit
+                return contentHitAtLine(line, x, st.streamId)
+            }
         }
 
         // 点击区域空白处（非已有文字行）：光标落到点击所在那一行的最左边；
@@ -458,6 +457,33 @@ class PageLayoutResult(
 
     fun caretForClick(x: Float, y: Float): CaretPosition? =
         (hitTest(x, y) as? PageHit.Caret)?.position
+
+    private fun contentHitAtLine(line: LineBox, x: Float, streamId: StreamId? = null): PageHit.Caret {
+        val sid = streamId ?: line.streamId
+        if (line.glyphs.isEmpty()) {
+            return PageHit.Caret(
+                CaretPosition(
+                    pageIndex = pageIndex,
+                    streamId = sid,
+                    blockId = line.blockId,
+                    offsetInBlock = line.startOffset,
+                    affinity = CaretAffinity.UPSTREAM,
+                    rowHint = line.rowIndex
+                )
+            )
+        }
+        val (off, aff) = offsetAtX(line, x)
+        return PageHit.Caret(
+            CaretPosition(
+                pageIndex = pageIndex,
+                streamId = sid,
+                blockId = line.blockId,
+                offsetInBlock = off,
+                affinity = aff,
+                rowHint = line.rowIndex
+            )
+        )
+    }
 
     private fun offsetAtX(line: LineBox, x: Float): Pair<Int, CaretAffinity> {
         val gs = line.glyphs

@@ -1,6 +1,8 @@
 package com.sideroca.shinian.core.layout
 
 import com.sideroca.shinian.core.edit.EditorSession
+import com.sideroca.shinian.core.media.MediaInsertionAnchorResolver
+import com.sideroca.shinian.core.media.MediaPlacementSolver
 import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
@@ -228,6 +230,72 @@ class SimpleFlowTest {
         val first = page.stream(StreamId("main"))!!.lines.first()
         assertTrue("first line should stay full width (30 chars), got ${first.endOffset}: ${first.glyphs.size}",
             first.endOffset == 30)
+    }
+
+    @Test
+    fun simpleFlowClickRightOfMediaUsesRightAreaNotLeftLine() {
+        val t = BlockId("t")
+        val m = BlockId("m")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(
+                t to TextBlock(t, "left"),
+                m to MediaBlock(m, MediaKind.IMAGE)
+            ),
+            logicalOrder = listOf(t, m),
+            streams = listOf(
+                TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(t),
+                    com.sideroca.shinian.core.model.StreamHome(0f, 300f, 0f, 1e7f))
+            ),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 150f, 0f, 120f, 80f))
+        )
+        val s = EditorSession(article)
+        val page = s.layout(cfg, measurer)
+        val hit = s.placeCaretAt(page, 285f, 10f)
+        assertTrue(hit is PageHit.Caret)
+        val pos = (hit as PageHit.Caret).position
+        assertTrue("right blank should be virtual caret, not left line: $pos", pos.blockId == null)
+        val region = page.stream(pos.streamId)?.region
+        assertTrue("should choose right area: region=${region?.x0}", region != null && region.x0 >= 270f)
+        assertTrue(s.insertText("R", page))
+        val blockId = s.caret?.blockId
+        assertTrue(blockId != null)
+        val page2 = s.layout(cfg, measurer)
+        val lines = page2.streams.flatMap { it.lines }.filter { it.blockId == blockId }
+        assertTrue(lines.isNotEmpty())
+        assertTrue("new text should stay in right area: ${lines.map { it.x0 }}", lines.all { it.x0 >= 270f })
+    }
+
+    @Test
+    fun simpleFlowSecondMediaAvoidsExistingMediaSpan() {
+        val t = BlockId("t")
+        val m = BlockId("m")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(
+                t to TextBlock(t, "abcdefghij"),
+                m to MediaBlock(m, MediaKind.IMAGE)
+            ),
+            logicalOrder = listOf(t, m),
+            streams = listOf(
+                TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(t),
+                    com.sideroca.shinian.core.model.StreamHome(0f, 300f, 0f, 1e7f))
+            ),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 180f, 0f, 100f, 60f))
+        )
+        val s = EditorSession(article)
+        val page = s.layout(cfg, measurer)
+        val caret = CaretPosition(0, StreamId("main"), t, 3)
+        val ctx = MediaInsertionAnchorResolver.resolve(page, caret, 300f)
+        assertTrue(ctx != null)
+        val solved = MediaPlacementSolver.solve(
+            context = ctx, naturalWidth = 200f, naturalHeight = 100f,
+            contentWidth = 300f, gap = 5f, minWidth = 7f, minHeight = 1f, allowPush = true
+        )
+        assertTrue(solved != null)
+        val r = solved!!
+        assertTrue("second media must stay left of existing media: x=${r.x} w=${r.width}",
+            r.x + r.width <= 180f + 0.5f)
     }
 
     @Test
