@@ -182,6 +182,25 @@ class SimpleFlowTest {
     }
 
     @Test
+    fun simpleFlowMediaRightEdgeNeverExceedsContentWidth() {
+        val m = BlockId("m")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(m to MediaBlock(m, MediaKind.IMAGE)),
+            logicalOrder = listOf(m),
+            streams = emptyList(),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 0f, 0f, 50f, 50f))
+        )
+        val s = EditorSession(article)
+        s.layout(cfg, measurer)
+        assertTrue(s.updateMediaPlacement(m) { it.copy(x = 200f, width = 400f, height = 100f) })
+        val pl = s.article.mediaPlacements[m]!!
+        assertTrue("right edge must <= contentWidth: ${pl.x + pl.occupancyWidth}", pl.x + pl.occupancyWidth <= 300f + 0.6f)
+        assertEquals(0f, pl.x, 0.6f)
+        assertTrue(pl.occupancyWidth <= 300f + 0.6f)
+    }
+
+    @Test
     fun unifiedAreaCollapsesDisplayAndOccupancyIntoOneRect() {
         val pl = MediaPlacement(
             pageIndex = 0, x = 10f, y = 20f, width = 200f, height = 100f,

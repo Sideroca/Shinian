@@ -246,6 +246,24 @@ class EditorSession(
      */
     private fun simpleFlowNow(): Boolean = lastLayoutConfig?.simpleFlow == true
 
+    /** 临时限制：simpleFlow 下媒体右缘不越过内容右边界（超过时先等比缩回，再左移贴边）。 */
+    private fun clampMediaForSimpleFlow(pl: com.sideroca.shinian.core.model.MediaPlacement): com.sideroca.shinian.core.model.MediaPlacement {
+        if (!simpleFlowNow()) return pl
+        val cw = lastLayoutConfig?.contentWidth ?: return pl
+        if (cw <= 1f) return pl
+        var out = pl
+        val occW = out.occupancyWidth
+        val occH = out.occupancyHeight
+        if (occW > cw) {
+            val scale = cw / occW
+            out = out.withOccupancy(cw, (occH * scale).coerceAtLeast(1f))
+        }
+        val right = out.x + out.occupancyWidth
+        if (right > cw + 0.01f) out = out.copy(x = (cw - out.occupancyWidth).coerceAtLeast(0f))
+        if (out.x < 0f) out = out.copy(x = 0f)
+        return out
+    }
+
     private fun currentPageOrNull(): PageLayoutResult? {
         val cached = lastPage
         if (cached != null && lastPageArticle === article) return cached
@@ -2058,7 +2076,7 @@ class EditorSession(
     ): Boolean {
         if (mediaGestureBlock != blockId) return false
         val old = article.mediaPlacements[blockId] ?: return false
-        val next = transform(old)
+        val next = clampMediaForSimpleFlow(transform(old))
         if (next.width <= 0f || next.height <= 0f ||
             next.occupancyWidth <= 0f || next.occupancyHeight <= 0f || next == old) return false
         val map = LinkedHashMap(article.mediaPlacements)
@@ -2103,7 +2121,7 @@ class EditorSession(
         transform: (com.sideroca.shinian.core.model.MediaPlacement) -> com.sideroca.shinian.core.model.MediaPlacement
     ): Boolean {
         val old = article.mediaPlacements[blockId] ?: return false
-        val next = transform(old)
+        val next = clampMediaForSimpleFlow(transform(old))
         if (next.width <= 0f || next.height <= 0f ||
             next.occupancyWidth <= 0f || next.occupancyHeight <= 0f) return false
         if (next == old) return false
