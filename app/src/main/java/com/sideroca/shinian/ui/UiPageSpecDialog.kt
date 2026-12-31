@@ -49,6 +49,7 @@ object UiPageSpecDialog {
             }) else null
         )
         val content = renderer.render(spec)
+        val rootView: android.view.View
         if (scrollable) {
             val scroll = ScrollView(activity).apply {
                 // 统一卡片外观：圆角卡片 + 描边，不再是一整块铺满屏宽/屏高的页面底色。
@@ -57,23 +58,42 @@ object UiPageSpecDialog {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ))
             }
+            rootView = scroll
             dlg.setContentView(scroll)
         } else {
+            rootView = content
             dlg.setContentView(content)
         }
-        dlg.show()
         try {
             val dm = activity.resources.displayMetrics
             val density = dm.density.coerceAtLeast(0.1f)
-            val cardW = minOf(
-                (dm.widthPixels - (24f * density).toInt()).coerceAtLeast((200f * density).toInt()),
-                (360f * density).toInt()
+            // 默认卡片改成紧凑居中卡片（不再几乎铺满手机宽度/高度）；只有调用方显式指定时才用大窗。
+            val compactW = minOf(
+                (dm.widthPixels - (32f * density).toInt()).coerceAtLeast((180f * density).toInt()),
+                (288f * density).toInt()
             )
-            val w = windowWidth?.takeIf { it > 0 } ?: cardW
-            val h = windowHeight?.takeIf { it > 0 } ?: WindowManager.LayoutParams.WRAP_CONTENT
+            val w = windowWidth?.takeIf { it > 0 } ?: compactW
+            val maxH = (dm.heightPixels * 0.72f).toInt().coerceAtLeast((120f * density).toInt())
+            val measuredH = try {
+                rootView.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED)
+                )
+                rootView.measuredHeight
+            } catch (_: Throwable) { 0 }
+            val h = windowHeight?.takeIf { it > 0 }
+                ?: if (measuredH > 0) measuredH.coerceAtMost(maxH) else WindowManager.LayoutParams.WRAP_CONTENT
+            dlg.window?.apply {
+                setBackgroundDrawableResource(android.R.color.transparent)
+                setGravity(android.view.Gravity.CENTER)
+                setLayout(w, h)
+            }
+            dlg.show()
+            // 部分 ROM 在 show 后会重置窗口参数，再设一次
             dlg.window?.setLayout(w, h)
-            dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        } catch (_: Throwable) {}
+        } catch (_: Throwable) {
+            try { dlg.show() } catch (_: Throwable) {}
+        }
         try { UiDialogControls.attach(activity, dlg, page = pageId) } catch (_: Throwable) {}
         return dlg
     }
