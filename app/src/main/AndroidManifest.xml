@@ -124,6 +124,11 @@
             android:name=".HoleVideoProtoActivity"
             android:exported="false" />
 
+        <!-- v3 排版原型（实验室入口，无桌面图标） -->
+        <activity
+            android:name=".labs.ProtoV3LabActivity"
+            android:exported="false" />
+
         <!-- ∞ 盒子阵列 P2 原型（外观页入口，无桌面图标） -->
         <activity
             android:name=".infinity.InfinityProtoActivity"

@@ -6,7 +6,7 @@ import com.sideroca.shinian.core.ui.UiPageSpec
 
 /** 实验室页默认 PageSpec（可被 UiPack.pages["lab"] 覆盖）。 */
 object LabPageSpec {
-    val actionIds = listOf("lab.entry.0", "lab.entry.1", "lab.entry.2", "lab.entry.3", "lab.entry.4", "lab.entry.5")
+    val actionIds = listOf("lab.entry.0", "lab.entry.1", "lab.entry.2", "lab.entry.3", "lab.entry.4", "lab.entry.5", "lab.entry.6")
     fun default(): UiPageSpec {
         val labs = listOf(
             Triple("版式预览 · 曲面实验", "内容 → 几何 → 排版 → 曲面渲染链路预览", "lab.entry.0"),
@@ -14,7 +14,8 @@ object LabPageSpec {
             Triple("可读性实验室 · 壁纸文字自适应（四方案）", "壁纸背景上的文字可读性方案实验", "lab.entry.2"),
             Triple("试验田 · 物理实验", "物理交互实验", "lab.entry.3"),
             Triple("∞ 盒子阵列 · 莱茵档案盒原型", "∞ 盒子阵列 P2 隔离原型", "lab.entry.4"),
-            Triple("M14 黑洞视频皮肤原型", "M14 视频动态黑洞皮肤隔离原型", "lab.entry.5")
+            Triple("M14 黑洞视频皮肤原型", "M14 视频动态黑洞皮肤隔离原型", "lab.entry.5"),
+            Triple("v3 排版原型 · 左右段/回车/媒体", "纯 JVM 新架构原型试玩：点区域、回车、段中插媒体、面积/重叠", "lab.entry.6")
         )
         val children = ArrayList<UiNode>()
         children.add(UiNode.Text(text = "实验室", style = "title"))

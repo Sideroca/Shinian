@@ -27,7 +27,8 @@ class LabActivity : AppCompatActivity() {
             ReadabilityLabActivity::class.java,
             ExperimentActivity::class.java,
             com.sideroca.shinian.infinity.InfinityProtoActivity::class.java,
-            HoleVideoProtoActivity::class.java
+            HoleVideoProtoActivity::class.java,
+            com.sideroca.shinian.labs.ProtoV3LabActivity::class.java
         )
         LabPageSpec.actionIds.forEachIndexed { i, id ->
             actions.register(id) {
