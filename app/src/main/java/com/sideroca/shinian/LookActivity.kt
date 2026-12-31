@@ -3,6 +3,7 @@ package com.sideroca.shinian
 import android.content.Intent
 import com.sideroca.shinian.ui.PageSpecDialogs
 import com.sideroca.shinian.ui.UiControlRuntime
+import com.sideroca.shinian.ui.UiFullReset
 import com.sideroca.shinian.ui.UiPageSpecViewQuery
 import com.sideroca.shinian.ui.shinianUiThemeTokens
 import com.sideroca.shinian.core.ui.UiNode
@@ -1018,12 +1019,12 @@ class LookActivity : AppCompatActivity() {
 
     private fun confirmClearUiEdit() {
         PageSpecDialogs.confirm(
-            this, "dialog.look.uiedit_clear", "清空全部界面自定义？",
-            message = "会清除所有布局方案里的位置/文字/透明度/缩放/旋转/字号/字色/隐藏设置；不影响笔记数据与 64 配色。",
-            confirmLabel = "清空", danger = true
+            this, "dialog.look.uiedit_clear", "恢复默认界面 / 主题？",
+            message = "会恢复默认外观：清空 AI 导入包与控件覆盖、页面结构、主题配色/字体、首页/设置页/面板壁纸、音频条配色和旧版布局自定义；不影响笔记内容。",
+            confirmLabel = "恢复默认", danger = true
         ) {
-            UiEdit.clearAll(this)
-            toast("已清空界面自定义")
+            UiFullReset.resetAll(this)
+            toast("已恢复默认界面/主题")
             recreate()
         }
     }

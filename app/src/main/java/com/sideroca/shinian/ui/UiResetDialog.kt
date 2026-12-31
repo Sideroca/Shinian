@@ -11,8 +11,8 @@ object UiResetDialog {
         var dlg: android.app.Dialog? = null
         fun finish(page: String?) {
             if (page == null) {
-                UiControlRuntime.resetAll(activity)
-                Toast.makeText(activity, "已恢复全部页面为初始界面", Toast.LENGTH_SHORT).show()
+                UiFullReset.resetAll(activity)
+                Toast.makeText(activity, "已恢复默认界面/主题/壁纸/字体", Toast.LENGTH_SHORT).show()
             } else {
                 UiControlRuntime.resetPage(activity, page)
                 val name = when (page) {

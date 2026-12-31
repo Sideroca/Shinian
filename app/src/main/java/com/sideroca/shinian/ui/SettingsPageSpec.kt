@@ -85,7 +85,7 @@ object SettingsPageSpec {
                         UiNode.ActionRef(label = "布局方案", actionId = "look.layout_profiles", controlId = cid("布局方案")),
                         UiNode.ActionRef(label = "界面自定义数据 · 复制 JSON（发给 AI）", actionId = "look.ui_json_export", controlId = cid("界面自定义数据 · 复制 JSON（发给 AI）")),
                         UiNode.ActionRef(label = "界面自定义数据 · 导入 JSON", actionId = "look.ui_json_import", controlId = cid("界面自定义数据 · 导入 JSON")),
-                        UiNode.ActionRef(label = "清空全部界面自定义", actionId = "look.ui_edit_clear", controlId = cid("清空全部界面自定义"), style = "danger"),
+                        UiNode.ActionRef(label = "恢复默认界面 / 主题", actionId = "look.ui_edit_clear", controlId = cid("清空全部界面自定义"), style = "danger"),
                         UiNode.ActionRef(label = "实验室 · 原型 / 效果预览", actionId = "look.lab", controlId = cid("实验室 · 原型 / 效果预览"))
                     )
                 )

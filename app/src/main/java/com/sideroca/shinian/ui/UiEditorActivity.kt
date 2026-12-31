@@ -440,11 +440,10 @@ class UiEditorActivity : AppCompatActivity() {
         b.addView(row2)
         val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row3.addView(action("重置全部 UI 覆盖") {
-            UiControlRuntime.backupPack(this)
-            pack = UiPack()
-            UiControlRuntime.savePack(this, pack)
+            UiFullReset.resetAll(this)
+            pack = UiControlRuntime.loadPack(this)
             rebuild()
-            toast("已恢复默认")
+            toast("已恢复默认界面/主题")
         }, weight())
         row3.addView(action("撤销上一步") {
             if (UiControlRuntime.restoreBackup(this)) {

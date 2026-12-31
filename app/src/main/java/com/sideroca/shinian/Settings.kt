@@ -1666,4 +1666,34 @@ object Settings {
         scrimView.setBackgroundColor(baseColor(target))
         scrimView.alpha = scrim(target) / 100f
     }
+
+    /** 恢复默认主题/界面时清理壁纸：首页所有页壁纸、设置页壁纸模式、底部面板壁纸。 */
+    fun resetWallpapers(ctx: Context) {
+        try {
+            val targets = LinkedHashSet<String>()
+            targets.add("page")
+            for (k in sp.all.keys) {
+                if (k == "wall_page" || k.startsWith("wall_page:")) targets.add(k.removePrefix("wall_"))
+            }
+            for (t in targets) {
+                setWall(t, "none")
+                try { customFile(ctx, t).delete() } catch (_: Throwable) {}
+            }
+            val ed = sp.edit()
+            for (k in sp.all.keys) {
+                if (k.startsWith("wall_pan_pos") || k.startsWith("wall_pan_explicit_")) ed.remove(k)
+            }
+            ed.apply()
+            setSettingsWallMode("theme")
+            try { settingsWallFile(ctx).delete() } catch (_: Throwable) {}
+            try { panelWallpaperFile(ctx).delete() } catch (_: Throwable) {}
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 恢复默认界面时清掉旧版布局方案列表与当前方案。 */
+    fun resetUiLayoutProfiles() {
+        sp.edit().remove("ui_layout_profile").remove("ui_layout_profiles").apply()
+    }
+
 }
