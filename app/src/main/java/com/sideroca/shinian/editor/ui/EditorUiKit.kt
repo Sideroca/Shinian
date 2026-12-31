@@ -155,6 +155,14 @@ object EditorUiKit {
             progress = (initial - min).coerceIn(0, this.max)
             setPadding(dp(ctx, 4f), dp(ctx, 4f), dp(ctx, 4f), dp(ctx, 4f))
         }
+        fun cardRoot(): View? {
+            var p: android.view.ViewParent? = bar.parent
+            while (p != null) {
+                if (p is com.sideroca.shinian.ui.ClickSoundFrameLayout) return p
+                p = p.parent
+            }
+            return null
+        }
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
@@ -162,8 +170,15 @@ object EditorUiKit {
                 label.text = "$title：${fmt(v)}"
                 onChange(v)
             }
-            override fun onStartTrackingTouch(sb: SeekBar?) { onStartTracking?.invoke() }
-            override fun onStopTrackingTouch(sb: SeekBar?) { onStopTracking?.invoke() }
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                // 调控滑条时自动降低所在卡片透明度，尽量不遮住预览；只影响浮层卡片，不动整页设置页。
+                cardRoot()?.alpha = 0.62f
+                onStartTracking?.invoke()
+            }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                cardRoot()?.alpha = 1f
+                onStopTracking?.invoke()
+            }
         })
         row.addView(label)
         row.addView(bar)
