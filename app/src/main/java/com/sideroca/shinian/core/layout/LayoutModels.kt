@@ -404,11 +404,6 @@ class PageLayoutResult(
                 ?: streams.firstOrNull { it.region.coversY(targetRegion.y0.coerceAtLeast(0f)) }
                 ?: streams.firstOrNull()
                 ?: return PageHit.None
-            val baseY = targetRegion.y0.coerceAtLeast(0f)
-            val rowFromClick = if (config.simpleFlow) {
-                ((y.coerceAtLeast(baseY) - baseY) / baseLineHeight).toInt().coerceAtLeast(0)
-            } else 0
-            val virtualY = if (config.simpleFlow) baseY + rowFromClick * baseLineHeight else baseY
             return PageHit.Caret(
                 CaretPosition(
                     pageIndex = pageIndex,
@@ -417,8 +412,8 @@ class PageLayoutResult(
                     offsetInBlock = 0,
                     affinity = CaretAffinity.DOWNSTREAM,
                     rowHint = -1,
-                    virtualY = virtualY,
-                    virtualRowIndex = rowFromClick
+                    virtualY = targetRegion.y0.coerceAtLeast(0f),
+                    virtualRowIndex = 0
                 )
             )
         }

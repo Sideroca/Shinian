@@ -122,35 +122,6 @@ class SimpleFlowTest {
     }
 
     @Test
-    fun clickBlankLowerInRightAreaCreatesTextNearClickedRow() {
-        val l = BlockId("l")
-        val m = BlockId("m")
-        val article = Article(
-            id = "a",
-            blocks = mapOf(
-                l to TextBlock(l, "left"),
-                m to MediaBlock(m, MediaKind.IMAGE)
-            ),
-            logicalOrder = listOf(l, m),
-            streams = listOf(TextStream(StreamId("left"), 0, StreamAnchor(1f, 1f), listOf(l))),
-            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 0f, 100f, 80f))
-        )
-        val s = EditorSession(article)
-        val page = s.layout(cfg, measurer)
-        val hit = s.placeCaretAt(page, 250f, 150f)
-        assertTrue(hit is PageHit.Caret)
-        val pos = (hit as PageHit.Caret).position
-        assertTrue("virtual caret should track clicked row: ${pos.virtualY}", (pos.virtualY ?: 0f) >= 120f)
-        assertTrue(s.insertText("xyz", page))
-        val blockId = s.caret?.blockId!!
-        val page2 = s.layout(cfg, measurer)
-        val lines = page2.streams.flatMap { it.lines }.filter { it.blockId == blockId }
-        assertTrue(lines.isNotEmpty())
-        assertTrue("text should appear near clicked row, not top: ${lines.map { it.y }}", lines.any { it.y >= 120f })
-        assertTrue("keep right x range: ${lines.map { it.x0 }}", lines.all { it.x0 >= 200f })
-    }
-
-    @Test
     fun unifiedAreaCollapsesDisplayAndOccupancyIntoOneRect() {
         val pl = MediaPlacement(
             pageIndex = 0, x = 10f, y = 20f, width = 200f, height = 100f,
