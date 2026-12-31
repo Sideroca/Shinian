@@ -443,24 +443,29 @@ class LayoutEngine(val config: LayoutConfig) {
                     lineH = max(1f, shaped.maxAscent + shaped.maxDescent + config.lineSpacing)
                 }
                 val chosen = span2 ?: firstSpan
-                // 与已放下的其它列/行冲突则向下让
-                val conflict = lines.firstOrNull { l ->
-                    l.bottom > y + 0.01f && l.y < y + lineH - 0.01f &&
-                        l.segments.any { s -> s.x1 > chosen.x0 + 0.5f && s.x0 < chosen.x1 - 0.5f }
+                val fullWidthSpan = chosen.x0 <= 0.5f && chosen.x1 >= config.contentWidth - 0.5f
+                val anchorAtEnd = article.media.any { m ->
+                    val a = m.anchor
+                    a != null && a.paragraphId == p.id && a.offset == shaped.next
                 }
-                if (conflict != null) {
-                    y = conflict.bottom + config.lineSpacing
-                    continue
+                // 右列文字进入媒体下方整行区时保持右对齐，不能掉到最左边
+                val rightAligned = hint != null && hint.x > config.contentWidth * 0.55f &&
+                    fullWidthSpan && !anchorAtEnd
+                var glyphs = shaped.glyphs
+                if (rightAligned && glyphs.isNotEmpty()) {
+                    val use = glyphs.filter { !it.hang }.ifEmpty { glyphs }
+                    val rightEdge = use.maxOf { it.x + it.width }
+                    val shift = chosen.x1 - rightEdge
+                    if (shift > 0.01f) glyphs = glyphs.map { it.copy(x = it.x + shift) }
                 }
                 val segments = ArrayList<LineSegment>()
-                segments.add(LineSegment(p.id, off, shaped.next, chosen.x0, chosen.x1, shaped.glyphs))
+                segments.add(LineSegment(p.id, off, shaped.next, chosen.x0, chosen.x1, glyphs))
 
-                // 同一段落在媒体锚点处：剩余文字可继续排到同一行带右侧 span（行内多段，仅限同一段）
+                // 同一段落在媒体锚点处：只允许继续到“这个锚点媒体正右侧”的 span（同一列内），
+                // 不能跨过已有媒体跳到另一列（否则左边文字会跑到最右边去）。
                 var lineEnd = shaped.next
                 var maxAsc = shaped.maxAscent
                 var maxDesc = shaped.maxDescent
-                // 同一段落在媒体锚点处：只允许继续到“这个锚点媒体正右侧”的 span（同一列内），
-                // 不能跨过已有媒体跳到另一列（否则左边文字会跑到最右边去）。
                 val anchorMedia = article.media.firstOrNull { m ->
                     val a = m.anchor
                     a != null && a.paragraphId == p.id && a.offset == lineEnd &&
@@ -482,6 +487,15 @@ class LayoutEngine(val config: LayoutConfig) {
                     }
                 }
                 val height = max(1f, maxAsc + maxDesc + config.lineSpacing)
+                // 冲突只按实际字形范围算：左右两列短行可以在同一 y 带共存（左左对齐、右右对齐）
+                val conflict = lines.firstOrNull { l ->
+                    l.bottom > y + 0.01f && l.y < y + height - 0.01f &&
+                        segmentsConflict(segments, l.segments)
+                }
+                if (conflict != null) {
+                    y = conflict.bottom + config.lineSpacing
+                    continue
+                }
                 val baseline = y + maxAsc
                 lines.add(VisualLine(lines.size, y, height, baseline, segments))
                 lastSpan = segments.last().let { XSpan(it.x0, it.x1) }
@@ -491,6 +505,23 @@ class LayoutEngine(val config: LayoutConfig) {
             }
         }
         return Layout(article, config, lines, placed, obstacles)
+    }
+
+    private fun glyphExtent(seg: LineSegment): Pair<Float, Float> {
+        val gs = seg.glyphs.filter { !it.hang }.ifEmpty { seg.glyphs }
+        if (gs.isEmpty()) return seg.x0 to seg.x1
+        return gs.minOf { it.x } to gs.maxOf { it.x + it.width }
+    }
+
+    private fun segmentsConflict(a: List<LineSegment>, b: List<LineSegment>): Boolean {
+        for (sa in a) {
+            val ea = glyphExtent(sa)
+            for (sb in b) {
+                val eb = glyphExtent(sb)
+                if (ea.second > eb.first + 0.5f && ea.first < eb.second - 0.5f) return true
+            }
+        }
+        return false
     }
 
     private fun chooseSpan(spans: List<XSpan>, xPref: Float): XSpan? {
