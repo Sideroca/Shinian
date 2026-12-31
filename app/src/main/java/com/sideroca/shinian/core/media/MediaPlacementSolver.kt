@@ -298,7 +298,8 @@ object MediaPlacementSolver {
         // 唯一例外：光标在同行两个字形之间且字距≈0 → 允许原尺寸（内容宽封顶）并推挤后面的文字
         if (allowPush && anchor.isBetweenGlyphs) {
             val caretX = anchor.caretX.coerceIn(lineLeft, regionRight)
-            val maxW = max(0f, cw - caretX)
+            // 推挤也只能在本行/本横向区域可用右缘内推走文字，不能穿过/盖住右侧已有媒体。
+            val maxW = max(0f, minOf(regionRight, cw) - caretX)
             val scale = if (nw <= 0f) 1f else min(1f, maxW / nw)
             val w = nw * scale
             val h = nh * scale
