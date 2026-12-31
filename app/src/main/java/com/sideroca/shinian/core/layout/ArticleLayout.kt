@@ -98,8 +98,19 @@ object ArticleLayout {
             if (region == null) {
                 issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
             } else {
-                regionByStream[stream.id] = if (config.simpleFlow && simpleObstacles != null)
-                    extendSimpleRegion(region, simpleObstacles, config) else region
+                val fixed = if (config.simpleFlow && simpleObstacles != null) {
+                    // simpleFlow 且已有 home：直接用 home 的 x 范围作为固定横向区域，不按媒体 slab 缩小。
+                    val h = stream.home
+                    if (h != null && h.x1 - h.x0 > 0.5f) {
+                        val hx0 = h.x0.coerceIn(0f, config.contentWidth)
+                        val hx1 = h.x1.coerceIn(hx0, config.contentWidth)
+                        val hy0 = h.y0.coerceAtLeast(0f)
+                        extendSimpleRegion(TextRegion(hx0, hx1, hy0, hy0 + 1f), simpleObstacles, config)
+                    } else {
+                        extendSimpleRegion(region, simpleObstacles, config)
+                    }
+                } else region
+                regionByStream[stream.id] = fixed
             }
         }
 

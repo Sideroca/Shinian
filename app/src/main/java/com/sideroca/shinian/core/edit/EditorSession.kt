@@ -1307,6 +1307,19 @@ class EditorSession(
         if (simpleFlowNow() && pos != null && block != null) {
             // 收敛模式：插入媒体只新增媒体块+位置，不剪开 TextBlock、不新建 TextStream。
             // 文字绕到右侧/下方由 simpleFlow 排版按媒体障碍几何计算；删除媒体时正文不再需要合并。
+            // 先把所属流当前横向区域宽高记成 home（列偏好），否则插媒体后旧流会被重新认成左侧窄列。
+            val owner = article.streams.firstOrNull { block.id in it.blockIds }
+            var newStreams = article.streams
+            if (owner != null && owner.home == null) {
+                val curRegion = currentPageOrNull()?.stream(owner.id)?.region
+                if (curRegion != null) {
+                    val home = com.sideroca.shinian.core.model.StreamHome(
+                        curRegion.x0, curRegion.x1, curRegion.y0.coerceAtLeast(0f),
+                        if (curRegion.y1 > 1e7f) 1e7f else curRegion.y1
+                    )
+                    newStreams = newStreams.map { if (it.id == owner.id) it.copy(home = home) else it }
+                }
+            }
             val newBlocks = LinkedHashMap(article.blocks)
             newBlocks[media.id] = media
             val newPlacements = LinkedHashMap(article.mediaPlacements)
@@ -1321,7 +1334,8 @@ class EditorSession(
             article = article.copy(
                 blocks = newBlocks,
                 mediaPlacements = newPlacements,
-                logicalOrder = order
+                logicalOrder = order,
+                streams = newStreams
             )
             selectionAnchor = null
             selectedMedia = null
