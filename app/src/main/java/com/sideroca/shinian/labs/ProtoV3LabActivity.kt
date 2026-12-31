@@ -82,7 +82,7 @@ class ProtoV3LabActivity : AppCompatActivity() {
             if (view.session?.caret == null && view.session?.virtualCaret == null) {
                 toast("先点击屏幕定位光标")
             } else {
-                val ok = view.session?.insertMedia(BlockId("m_${mediaSeq++}"), dp(90f), dp(60f), ShapeKind.RECT, emptyList(), TextFlow.RECT) ?: false
+                val ok = view.session?.insertMedia(BlockId("m_${mediaSeq++}"), 90f * d, 60f * d, ShapeKind.RECT, emptyList(), TextFlow.RECT) ?: false
                 if (ok) { view.refresh(); toast("已插入媒体") } else toast("插入失败（先点击有效位置）")
             }
         }
