@@ -352,7 +352,9 @@ internal object ContourArticleLayout {
         }
         val synthetic = regions.filter { !overlapsClaimed(it) }.mapIndexed { idx, r ->
             val sid = StreamId("__empty_${pageIndex}_c${idx}")
-            StreamLayoutResult(sid, r, emptyList())
+            val reg = if (config.simpleFlow && simpleObstacles != null)
+                extendSimpleRegion(r, simpleObstacles, config) else r
+            StreamLayoutResult(sid, reg, emptyList())
         }
         val ordered = realWithOverflow + synthetic
         return PageLayoutResult(

@@ -91,6 +91,36 @@ class SimpleFlowTest {
     }
 
     @Test
+    fun clickBlankRightAreaCreatesTextInRightFixedArea() {
+        val l = BlockId("l")
+        val m = BlockId("m")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(
+                l to TextBlock(l, "left"),
+                m to MediaBlock(m, MediaKind.IMAGE)
+            ),
+            logicalOrder = listOf(l, m),
+            streams = listOf(TextStream(StreamId("left"), 0, StreamAnchor(1f, 1f), listOf(l))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 0f, 100f, 80f))
+        )
+        val s = EditorSession(article)
+        val page = s.layout(cfg, measurer)
+        val hit = s.placeCaretAt(page, 250f, 10f)
+        assertTrue(hit is PageHit.Caret)
+        val pos = (hit as PageHit.Caret).position
+        assertTrue("blank right click should be virtual caret", pos.blockId == null)
+        assertTrue(s.insertText("xyz", page))
+        val blockId = s.caret?.blockId
+        assertTrue(blockId != null)
+        val page2 = s.layout(cfg, measurer)
+        val lines = page2.streams.flatMap { it.lines }.filter { it.blockId == blockId }
+        assertTrue("new text should exist", lines.isNotEmpty())
+        assertTrue("new right-area text should stay in right x range: ${lines.map { it.x0 }}",
+            lines.all { it.x0 >= 200f })
+    }
+
+    @Test
     fun simpleFlowBackspaceDoesNotDeleteBlockMedia() {
         val t = BlockId("t")
         val m = BlockId("m")

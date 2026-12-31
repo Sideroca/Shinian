@@ -364,7 +364,9 @@ object ArticleLayout {
                 "__empty_${pageIndex}_${r.x0.toRawBits().toString(16)}_${r.x1.toRawBits().toString(16)}_" +
                     "${r.y0.toRawBits().toString(16)}_${r.y1.toRawBits().toString(16)}"
             )
-            StreamLayoutResult(sid, r, emptyList())
+            val reg = if (config.simpleFlow && simpleObstacles != null)
+                extendSimpleRegion(r, simpleObstacles, config) else r
+            StreamLayoutResult(sid, reg, emptyList())
         }
         val ordered = realWithOverflow + synthetic
         return PageLayoutResult(
