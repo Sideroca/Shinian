@@ -2198,10 +2198,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             "big_space" -> {
                 val half = try { Settings.bigSpaceHalfWidth() } catch (_: Throwable) { false }
-                val count = try { Settings.bigSpaceCount() } catch (_: Throwable) { 10 }.coerceIn(1, 100)
-                val spaceText = (if (half) " " else "\u3000").repeat(count)
-                if (!editor.insertPlainText(spaceText)) {
-                    android.widget.Toast.makeText(this, "先把光标放到要插入的位置", android.widget.Toast.LENGTH_SHORT).show()
+                val requested = try { Settings.bigSpaceCount() } catch (_: Throwable) { 10 }.coerceIn(1, 100)
+                val count = try { editor.bigSpaceMaxCount(half, requested) } catch (_: Throwable) { requested }
+                if (count <= 0) {
+                    android.widget.Toast.makeText(this, "当前这一排右侧放不下大空格", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val spaceText = (if (half) " " else "\u3000").repeat(count)
+                    if (!editor.insertPlainText(spaceText)) {
+                        android.widget.Toast.makeText(this, "先把光标放到要插入的位置", android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             "cleanup" -> showCleanupDialog()

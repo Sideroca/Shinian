@@ -880,6 +880,36 @@ class ShinianEditorView @JvmOverloads constructor(
 
     fun contentWidthForMedia(): Float = contentWidthPx()
 
+    /**
+     * 大空格按钮用：当前光标所在排右侧还能放几个全角/半角空格（不超过 requested）。
+     * 保证插入后光标只在当前排向右移动，不会因为空格超宽把光标甩到下一排/多排。
+     */
+    fun bigSpaceMaxCount(halfWidth: Boolean, requested: Int): Int {
+        if (requested <= 0) return 0
+        val p = buildPageIfNeeded() ?: return 0
+        val s = editorSession ?: return 0
+        val pos = s.caret ?: return 0
+        val geo = p.resolveCaret(pos) ?: return 0
+        val region = p.stream(geo.streamId)?.region ?: return 0
+        val spans = region.geometry.spansAt(geo.top + 0.01f).ifEmpty { region.geometry.spansAt(geo.top) }
+        val span = spans.firstOrNull { geo.x >= it.x0 - 0.5f && geo.x <= it.x1 + 0.5f }
+            ?: spans.minByOrNull { sp ->
+                when {
+                    geo.x < sp.x0 -> sp.x0 - geo.x
+                    geo.x > sp.x1 -> geo.x - sp.x1
+                    else -> 0f
+                }
+            }
+        val right = span?.x1 ?: region.x1
+        val cp = if (halfWidth) ' '.code else '\u3000'.code
+        val w = try {
+            measurer.measure(cp, baseFontPx, com.sideroca.shinian.core.model.TextStyle()).width
+        } catch (_: Throwable) { baseFontPx }
+        if (w <= 0.01f) return 0
+        val avail = (right - geo.x - 0.02f).coerceAtLeast(0f)
+        return kotlin.math.floor(avail / w).toInt().coerceAtMost(requested).coerceAtLeast(0)
+    }
+
     fun insertPlainText(text: String): Boolean {
         if (text.isEmpty()) return false
         val s = editorSession ?: return false
