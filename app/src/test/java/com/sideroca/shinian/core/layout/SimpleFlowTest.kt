@@ -1,0 +1,113 @@
+package com.sideroca.shinian.core.layout
+
+import com.sideroca.shinian.core.edit.EditorSession
+import com.sideroca.shinian.core.layout.CaretPosition
+import com.sideroca.shinian.core.model.Article
+import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaKind
+import com.sideroca.shinian.core.model.MediaPlacement
+import com.sideroca.shinian.core.model.StreamAnchor
+import com.sideroca.shinian.core.model.StreamId
+import com.sideroca.shinian.core.model.TextBlock
+import com.sideroca.shinian.core.model.TextStream
+import com.sideroca.shinian.core.model.TextStyle
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 收敛模式（simpleFlow）：横向区域固定 x 范围向下续写，无自动回退/续排/兜底/合成 overflow。 */
+class SimpleFlowTest {
+    private class M : TextMeasurer {
+        override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+        override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) =
+            TextMetrics(10f, -10f, 3f)
+    }
+
+    private val cfg = StreamLayoutConfig(
+        contentWidth = 300f, baseFontPx = 10f, lineSpacingMultiplier = 1f, lineSpacingExtra = 0f,
+        textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f, simpleFlow = true
+    )
+    private val measurer = M()
+
+    private fun assertCovered(article: Article, page: PageLayoutResult) {
+        for ((id, b) in article.blocks) {
+            if (b !is TextBlock) continue
+            val len = b.text.length
+            if (len == 0) continue
+            val intervals = page.streams.asSequence().flatMap { it.lines.asSequence() }
+                .filter { it.blockId == id && it.endOffset > it.startOffset }
+                .map { it.startOffset.coerceIn(0, len) to it.endOffset.coerceIn(0, len) }
+                .toList()
+            for (i in 0 until len) {
+                val ch = b.text[i]
+                if (ch == '\n' || ch == '\r') continue
+                assertTrue("char $i of ${id.value} not covered", intervals.any { i >= it.first && i < it.second })
+            }
+        }
+    }
+
+    @Test
+    fun leftHorizontalAreaKeepsFixedXAndContinuesBelowMedia() {
+        val l = BlockId("l")
+        val m = BlockId("m")
+        val text = "a".repeat(200)
+        val article = Article(
+            id = "a",
+            blocks = mapOf(l to TextBlock(l, text), m to MediaBlock(m, MediaKind.IMAGE)),
+            logicalOrder = listOf(l, m),
+            streams = listOf(TextStream(StreamId("left"), 0, StreamAnchor(1f, 1f), listOf(l))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 0f, 100f, 80f))
+        )
+        val page = ArticleLayout.layout(article, 0, cfg, measurer)
+        val left = page.stream(StreamId("left"))
+        assertTrue(left != null && left.lines.isNotEmpty())
+        val lines = left!!.lines
+        // 固定左侧 x 范围（媒体 100..200，pad 5 -> 左侧文字右缘 <= 95）
+        assertTrue("left lines should keep x<=95: ${lines.map { it.x1 }}", lines.all { it.x1 <= 95.5f })
+        // 继续向下，越过媒体底边 80
+        assertTrue("should continue below media bottom", lines.any { it.y >= 80f })
+        assertCovered(article, page)
+        // 不产生兜底 overflow 合成流
+        assertTrue(page.streams.none { it.streamId.value.startsWith("__overflow") })
+    }
+
+    @Test
+    fun simpleFlowDoesNotWriteHomeDuringLayout() {
+        val b = BlockId("b")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(b to TextBlock(b, "abcdef")),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(article)
+        val page = s.layout(cfg, measurer)
+        assertTrue(page.streams.isNotEmpty())
+        assertNull(s.article.streams.single().home)
+    }
+
+    @Test
+    fun simpleFlowBackspaceDoesNotDeleteBlockMedia() {
+        val t = BlockId("t")
+        val m = BlockId("m")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(
+                t to TextBlock(t, "abc"),
+                m to MediaBlock(m, MediaKind.IMAGE)
+            ),
+            logicalOrder = listOf(m, t),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(120f, 1f), listOf(t))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 0f, 0f, 80f, 60f))
+        )
+        val s = EditorSession(article, CaretPosition(0, StreamId("main"), t, 0))
+        s.layout(cfg, measurer)
+        s.deleteBackward()
+        assertTrue("simpleFlow must not delete block media via backspace", s.article.blocks.containsKey(m))
+        assertEquals("abc", (s.article.blocks[t] as TextBlock).text)
+    }
+}

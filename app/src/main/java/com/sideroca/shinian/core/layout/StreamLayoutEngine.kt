@@ -26,7 +26,8 @@ internal object StreamLayoutEngine {
         measurer: TextMeasurer
     ): StreamLayoutResult {
         // 默认总开关：旧矩形路径完全沿用旧实现，保证旧笔记逐行逐坐标不变。
-        if (cfg.layoutMode == LayoutMode.LEGACY_RECT) {
+        // simpleFlow 使用 RegionGeometry 路径（横向区域固定 x 范围向下，按障碍跳过遮挡）。
+        if (cfg.layoutMode == LayoutMode.LEGACY_RECT && !cfg.simpleFlow) {
             return layoutLegacy(article, streamId, region, fragments, initialMinY, cfg, measurer)
         }
         return layoutGeometry(article, streamId, region, fragments, initialMinY, cfg, measurer)

@@ -50,6 +50,13 @@ object ArticleLayout {
             pad = config.textMediaGapPx,
             verticalPad = config.mediaVerticalPad
         )
+        val simpleObstacles = if (config.simpleFlow) {
+            val outlines = pageMedia.map { pm ->
+                val box = MediaGeometry.rotatedOccupancyBounds(pm.placement)
+                MediaOutlines.fromRect(pm.blockId, MediaRect(box.left, box.top, box.right, box.bottom))
+            }
+            MediaObstacles(outlines, config.textMediaGapPx, config.contentWidth)
+        } else null
 
         val streamsForPage = article.streams.filter { it.pageIndex == pageIndex }
         val streamById = streamsForPage.associateBy { it.id }
@@ -88,14 +95,15 @@ object ArticleLayout {
             if (region == null) {
                 issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
             } else {
-                regionByStream[stream.id] = region
+                regionByStream[stream.id] = if (config.simpleFlow && simpleObstacles != null)
+                    extendSimpleRegion(region, simpleObstacles, config) else region
             }
         }
 
         // 未显式指定回退关系时：区域写到媒体底部后，自动落到同页“媒体下方整行”等更晚出现的区域流。
         val effectiveFallback = HashMap<StreamId, StreamId>()
         effectiveFallback.putAll(fallback)
-        if (autoFallback && fallback.isEmpty()) {
+        if (!config.simpleFlow && autoFallback && fallback.isEmpty()) {
             for (src in streamsForPage) {
                 val sr = regionByStream[src.id] ?: continue
                 if (sr.y1 >= Float.MAX_VALUE / 4f) continue
@@ -151,11 +159,13 @@ object ArticleLayout {
         // 没有其它流可接住越界片段时，允许一条流按“顶部整行 → 左侧窄列 → 下方整行”这样的区域链继续排，
         // 避免长文第一次插入媒体后大量文字因为“没有回退流”而直接消失。
         val continuationByStream = HashMap<StreamId, List<TextRegion>>()
-        for (s in streamsForPage) {
-            if (s.id in fallbackInPage) continue
-            val primary = regionByStream[s.id] ?: continue
-            val chain = continuationRegions(primary, assignableRegions)
-            if (chain.isNotEmpty()) continuationByStream[s.id] = chain
+        if (!config.simpleFlow) {
+            for (s in streamsForPage) {
+                if (s.id in fallbackInPage) continue
+                val primary = regionByStream[s.id] ?: continue
+                val chain = continuationRegions(primary, assignableRegions)
+                if (chain.isNotEmpty()) continuationByStream[s.id] = chain
+            }
         }
 
         for (id in topo) {
@@ -267,7 +277,8 @@ object ArticleLayout {
         // （测试里同时断言“所有文字块被行覆盖”，防止这个兜底掩盖真正的回退 bug。）
         val realWithOverflow = ArrayList<StreamLayoutResult>()
         realWithOverflow.addAll(orderedReal)
-        run {
+        // simpleFlow：固定 x 范围向下续写，不再造 __overflow_* 兜底流（文字由区域几何保证排下）。
+        if (!config.simpleFlow) run {
             val textBlockIds = LinkedHashSet<BlockId>()
             for (st in streamsForPage) for (bid in st.blockIds) {
                 if (article.blocks[bid] is TextBlock) textBlockIds.add(bid)
@@ -372,6 +383,26 @@ object ArticleLayout {
      * 依次排到媒体下方整行区域。媒体在中间时通常得到 顶部整行 → 左侧窄列 → 下方整行。
      * 只用于没有其它文字流接住越界片段的情况。
      */
+    /** simpleFlow：把流所在的横向区域固定 x 范围向下无限延伸；障碍仍按几何绕开。 */
+    private fun extendSimpleRegion(
+        r: TextRegion,
+        obstacles: MediaObstacles,
+        config: StreamLayoutConfig
+    ): TextRegion {
+        val y0 = r.y0.coerceAtLeast(0f)
+        val bounds = RegionBounds(r.x0, r.x1, y0, Float.MAX_VALUE)
+        val key = "s_${r.x0.toRawBits().toString(16)}_${r.x1.toRawBits().toString(16)}_${y0.toRawBits().toString(16)}"
+        return TextRegion(
+            x0 = r.x0,
+            x1 = r.x1,
+            y0 = y0,
+            y1 = Float.MAX_VALUE,
+            caretOnly = r.caretOnly,
+            geometry = ContourRegionGeometry(bounds, obstacles, config.minTextWidth, r.caretOnly, key),
+            key = key
+        )
+    }
+
     private fun continuationRegions(primary: TextRegion, regions: List<TextRegion>): List<TextRegion> {
         if (primary.y1 >= Float.MAX_VALUE / 4f) return emptyList()
         val out = ArrayList<TextRegion>()

@@ -51,6 +51,9 @@ internal object ContourArticleLayout {
             pad = config.textMediaGapPx,
             verticalPad = config.mediaVerticalPad
         )
+        val simpleObstacles = if (config.simpleFlow) {
+            MediaObstacles(outlines, config.textMediaGapPx, config.contentWidth)
+        } else null
 
         val streamsForPage = article.streams.filter { it.pageIndex == pageIndex }
         val streamById = streamsForPage.associateBy { it.id }
@@ -93,7 +96,8 @@ internal object ContourArticleLayout {
             if (region == null) {
                 issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
             } else {
-                regionByStream[stream.id] = region
+                regionByStream[stream.id] = if (config.simpleFlow && simpleObstacles != null)
+                    extendSimpleRegion(region, simpleObstacles, config) else region
             }
         }
 
@@ -102,7 +106,7 @@ internal object ContourArticleLayout {
 
         val effectiveFallback = HashMap<StreamId, StreamId>()
         effectiveFallback.putAll(fallback)
-        if (autoFallback && fallback.isEmpty()) {
+        if (!config.simpleFlow && autoFallback && fallback.isEmpty()) {
             for (src in streamsForPage) {
                 val sr = regionByStream[src.id] ?: continue
                 if (sr.y1 >= Float.MAX_VALUE / 4f) continue
@@ -154,11 +158,13 @@ internal object ContourArticleLayout {
         val regionStackBottom = HashMap<TextRegion, Float>()
 
         val continuationByStream = HashMap<StreamId, List<TextRegion>>()
-        for (s in streamsForPage) {
-            if (s.id in fallbackInPage) continue
-            val primary = regionByStream[s.id] ?: continue
-            val chain = continuationRegions(primary, assignableRegions)
-            if (chain.isNotEmpty()) continuationByStream[s.id] = chain
+        if (!config.simpleFlow) {
+            for (s in streamsForPage) {
+                if (s.id in fallbackInPage) continue
+                val primary = regionByStream[s.id] ?: continue
+                val chain = continuationRegions(primary, assignableRegions)
+                if (chain.isNotEmpty()) continuationByStream[s.id] = chain
+            }
         }
 
         for (id in topo) {
@@ -267,7 +273,7 @@ internal object ContourArticleLayout {
         // 安全兜底：任何文字都不允许 pending 后没人画。
         val realWithOverflow = ArrayList<StreamLayoutResult>()
         realWithOverflow.addAll(orderedReal)
-        run {
+        if (!config.simpleFlow) run {
             val textBlockIds = LinkedHashSet<BlockId>()
             for (st in streamsForPage) for (bid in st.blockIds) {
                 if (article.blocks[bid] is TextBlock) textBlockIds.add(bid)
@@ -357,6 +363,25 @@ internal object ContourArticleLayout {
             media = pageMedia,
             issues = issues,
             baseMetrics = measurer.base(config.baseFontPx)
+        )
+    }
+
+    private fun extendSimpleRegion(
+        r: TextRegion,
+        obstacles: MediaObstacles,
+        config: StreamLayoutConfig
+    ): TextRegion {
+        val y0 = r.y0.coerceAtLeast(0f)
+        val bounds = RegionBounds(r.x0, r.x1, y0, Float.MAX_VALUE)
+        val key = "sc_${r.x0.toRawBits().toString(16)}_${r.x1.toRawBits().toString(16)}_${y0.toRawBits().toString(16)}"
+        return TextRegion(
+            x0 = r.x0,
+            x1 = r.x1,
+            y0 = y0,
+            y1 = Float.MAX_VALUE,
+            caretOnly = r.caretOnly,
+            geometry = ContourRegionGeometry(bounds, obstacles, config.minTextWidth, r.caretOnly, key),
+            key = key
         )
     }
 
