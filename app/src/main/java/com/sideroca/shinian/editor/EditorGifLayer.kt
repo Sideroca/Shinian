@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import com.sideroca.shinian.DynamicWall
 import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaShape
 import java.io.File
@@ -41,6 +42,9 @@ class EditorGifLayer(
                 container.invalidateOutline()
             }
             if (container.rotation != pl.rotationDeg) container.rotation = pl.rotationDeg
+            val fit = MediaGeometry.visualRotationScale(pl)
+            if (container.scaleX != fit) container.scaleX = fit
+            if (container.scaleY != fit) container.scaleY = fit
             val shapeKey = MediaShapeRender.shapeKey(pl)
             if (appliedShapeKey != shapeKey) {
                 appliedShapeKey = shapeKey

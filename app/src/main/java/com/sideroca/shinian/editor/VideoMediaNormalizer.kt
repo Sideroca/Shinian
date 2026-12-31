@@ -81,18 +81,8 @@ object VideoMediaNormalizer {
                 blocks[id] = nb
                 changed = true
             }
-            val pl = placements[id] ?: continue
-            val raw = rawVideoSize(source) ?: continue
-            val rot = normalizeDeg(base + block.rotationOffsetDeg)
-            val dw = if (rot == 90 || rot == 270) raw.second else raw.first
-            val dh = if (rot == 90 || rot == 270) raw.first else raw.second
-            if (dw > 0 && dh > 0 && pl.width > 0f) {
-                val targetH = pl.width * dh.toFloat() / dw.toFloat()
-                if (abs(pl.height - targetH) > maxOf(1.5f, targetH * 0.015f)) {
-                    placements[id] = pl.copy(height = targetH)
-                    changed = true
-                }
-            }
+            // 不再在加载阶段改写 placement.height：自然尺寸/面积由导入时统一决定，
+            // 避免重开笔记时静默缩放媒体（旋转方向仅改 block/baseRotationDeg）。
         }
         if (!changed) return article
         return article.copy(blocks = blocks, mediaPlacements = placements)

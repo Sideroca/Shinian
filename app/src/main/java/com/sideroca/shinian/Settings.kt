@@ -160,6 +160,8 @@ object Settings {
             }
             sp.edit().putBoolean("cursor_torch_default_v2", true).apply()
         }
+        // 安装 app→UI 引擎宿主适配（Settings.init 在 App.onCreate 与测试 setup 都会调用，保证幂等）。
+        try { com.sideroca.shinian.appui.UiAppHostAdapter.install() } catch (_: Throwable) {}
     }
 
     fun wall(target: String): String = sp.getString("wall_" + target, "none") ?: "none"

@@ -105,7 +105,9 @@ class ArticleCodecTest {
             placeholderFixed = true,
             shapeAspectRatio = 1.5f,
             customShapePath = "M0,0 L10,0 L10,10 Z",
-            customPolygonPoints = "0,0;1,0;1,1"
+            customPolygonPoints = "0,0;1,0;1,1",
+            anchorBlockId = BlockId("t1"),
+            anchorOffset = 4
         )
         val article = Article(
             id = "note-new",
@@ -126,5 +128,7 @@ class ArticleCodecTest {
         assertEquals(1.5f, decoded.shapeAspectRatio, 0f)
         assertEquals("M0,0 L10,0 L10,10 Z", decoded.customShapePath)
         assertEquals("0,0;1,0;1,1", decoded.customPolygonPoints)
+        assertEquals(BlockId("t1"), decoded.anchorBlockId)
+        assertEquals(4, decoded.anchorOffset)
     }
 }

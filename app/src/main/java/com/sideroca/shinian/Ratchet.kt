@@ -1,73 +1,32 @@
 package com.sideroca.shinian
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ObjectAnimator
-import android.graphics.drawable.GradientDrawable
-import android.view.HapticFeedbackConstants
 import android.widget.SeekBar
-import androidx.core.content.ContextCompat
+import com.sideroca.shinian.ui.UiSeekRatchet
 
 /**
- * B13 · 滑条棘轮卡位 + 阻尼。
- *
- *  · 拖动中吸附到 step 的整数倍，每过一档给一次 CLOCK_TICK 轻震；
- *  · 松手用 140ms 动画吸到最近档，结束后再刷一次值 + 轻震；
- *  · 值一旦对齐就立刻刷新，不写 `if (!fromUser) return`；
- *  · thumb 用自绘实心圆，比系统默认小约 15%。
+ * 拾念主题适配的滑条棘轮卡位：实际逻辑在 UI 引擎通用 `ui/UiSeekRatchet`，
+ * 这里只负责取当前主题文字色作为 thumb 颜色，兼容旧调用点。
  */
 object Ratchet {
+    fun defaultStep(range: Int): Int = UiSeekRatchet.defaultStep(range)
 
     fun attach(
         sb: SeekBar,
         step: Int,
         onChanged: () -> Unit,
-        onFinished: () -> Unit = {}
+        onFinished: () -> Unit = {},
+        onStartTracking: (() -> Unit)? = null,
+        onUserChanged: (() -> Unit)? = null
     ) {
-        val s = step.coerceAtLeast(1)
-        val d = sb.resources.displayMetrics.density
-        val thumb = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Themes.color(sb.context, R.attr.cInk))
-            setStroke((d).toInt().coerceAtLeast(1), 0x22000000)
-            setSize((14f * d).toInt().coerceAtLeast(1), (14f * d).toInt().coerceAtLeast(1))
-        }
-        sb.thumb = thumb
-        sb.splitTrack = false
-
-        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                val snapped = ((progress + s / 2) / s) * s
-                if (fromUser && snapped != progress) {
-                    // 吸附会递归回调一次（fromUser=false），由那次刷新 UI
-                    bar.progress = snapped
-                    return
-                }
-                // ★ 值对齐就刷新，不区分 fromUser —— 否则吸附那次会把数字卡在旧值
-                if (fromUser) {
-                    bar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                }
-                onChanged()
-            }
-
-            override fun onStartTrackingTouch(bar: SeekBar) {}
-
-            override fun onStopTrackingTouch(bar: SeekBar) {
-                val snapped = ((bar.progress + s / 2) / s) * s
-                if (snapped != bar.progress) {
-                    val a = ObjectAnimator.ofInt(bar, "progress", snapped).setDuration(140)
-                    a.addListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationEnd(animation: Animator) {
-                            onChanged()
-                            onFinished()
-                            bar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        }
-                    })
-                    a.start()
-                } else {
-                    onFinished()
-                }
-            }
-        })
+        val ink = try { Themes.color(sb.context, R.attr.cInk) } catch (_: Throwable) { 0xFF3A342B.toInt() }
+        UiSeekRatchet.attach(
+            sb = sb,
+            step = step,
+            inkColor = ink,
+            onChanged = onChanged,
+            onFinished = onFinished,
+            onStartTracking = onStartTracking,
+            onUserChanged = onUserChanged
+        )
     }
 }

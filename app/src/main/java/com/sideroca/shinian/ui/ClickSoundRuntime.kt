@@ -17,7 +17,6 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.EditText
 import android.widget.FrameLayout
-import com.sideroca.shinian.Settings
 import com.sideroca.shinian.core.ui.ClickGestureRules
 import com.sideroca.shinian.core.ui.UiClickSoundRequest
 import com.sideroca.shinian.core.ui.UiClickSoundResolution
@@ -167,7 +166,8 @@ object ClickSoundRuntime {
     }
 
     private fun handleTap(root: View, activity: Activity?, pageHint: String?, rawX: Float, rawY: Float) {
-        if (!Settings.clickSoundEnabled()) return
+        val hostSettings = UiAppHost.clickSoundSettings?.invoke() ?: return
+        if (!hostSettings.enabled) return
         val ctx: Context = root.context
         val overlayHit = findOverlayHit(root, rawX, rawY)
         val target = overlayHit?.let { findViewByControlId(root, it.first) }
@@ -187,13 +187,13 @@ object ClickSoundRuntime {
             ?: pageFromTag
             ?: chain.firstNotNullOfOrNull { UiControlTags.pageOf(it) }
             ?: pageHint
-            ?: pageForActivity(activity)
+            ?: UiAppHost.pageForActivity?.invoke(activity).orEmpty()
         val pack = loadPackCached(ctx)
         val registry = registryCached(ctx, page)
         val rawControl = overlayHit?.first ?: controlFromTag
         val desc = rawControl?.let { registry?.descriptor(it) }
         val isSurface = desc?.kind == UiControlKind.SURFACE
-        val isEditorView = chain.any { it.javaClass.simpleName.contains("ShinianEditorView") }
+        val isEditorView = chain.any { UiAppHost.isTextInputView?.invoke(it) == true }
         val isCursorTap = (!isSurface && chain.any { it is EditText }) || isEditorView
         val hasControl = !rawControl.isNullOrBlank() && !isSurface
         val role = when {
@@ -219,10 +219,10 @@ object ClickSoundRuntime {
                 role = role,
                 overrideClickSound = overrideClick,
                 audio = pack.audio,
-                settingsGlobal = Settings.clickSoundPath(),
-                settingsBlank = Settings.blankClickSoundPath(),
-                settingsCursor = Settings.cursorClickSoundPath(),
-                enabled = Settings.clickSoundEnabled()
+                settingsGlobal = hostSettings.clickPath,
+                settingsBlank = hostSettings.blankPath,
+                settingsCursor = hostSettings.cursorPath,
+                enabled = hostSettings.enabled
             ),
             exists = { p -> UiClickSound.resolveFile(ctx, p) != null }
         )
@@ -331,18 +331,6 @@ object ClickSoundRuntime {
         val tag = v.tag as? String ?: return null
         if (!tag.startsWith("ui_page_spec:")) return null
         return tag.substringAfter(':').substringBefore('@').takeIf { it.isNotBlank() }
-    }
-
-    private fun pageForActivity(activity: Activity?): String = when (activity?.javaClass?.simpleName) {
-        "MainActivity", "FolderActivity" -> "home"
-        "LookActivity" -> "look"
-        "FinalEditActivity" -> "note"
-        "FinalSceneActivity" -> "canvas"
-        "LabActivity" -> "lab"
-        "ThemeMixActivity" -> "theme_mix"
-        "UiCustomHomeActivity" -> "custom_home"
-        "UiEditorActivity" -> "ui_editor"
-        else -> ""
     }
 
     /** 包装整个窗口的触摸分发，先做点击判定/播放，再原样交给原回调。 */

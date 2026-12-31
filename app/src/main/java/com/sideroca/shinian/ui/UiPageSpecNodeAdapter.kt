@@ -66,16 +66,21 @@ internal class UiPageSpecNodeAdapter(
         val seek = SeekBar(ctx).apply {
             max = range
             progress = UiPageNodeMath.sliderProgress(initialValue, node.min, node.max)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val v = UiPageNodeMath.sliderValueAt(progress, node.min, node.max)
-                    label.text = UiPageNodeMath.sliderLabel(title, v, node.unit, node.valueScale, node.valueDecimals)
-                    if (fromUser) actions.execute(node.actionId, JSONObject().put("value", v))
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
-            })
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
         }
+        UiSeekRatchet.attach(
+            sb = seek,
+            step = UiSeekRatchet.defaultStep(range),
+            inkColor = ink(),
+            onChanged = {
+                val v = UiPageNodeMath.sliderValueAt(seek.progress, node.min, node.max)
+                label.text = UiPageNodeMath.sliderLabel(title, v, node.unit, node.valueScale, node.valueDecimals)
+            },
+            onUserChanged = {
+                val v = UiPageNodeMath.sliderValueAt(seek.progress, node.min, node.max)
+                actions.execute(node.actionId, JSONObject().put("value", v))
+            }
+        )
         box.addView(seek, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))

@@ -104,24 +104,44 @@ internal object ContourArticleLayout {
             if (best != null) return best
             return null
         }
+        val fixedBase = HashMap<StreamId, TextRegion>()
         for (stream in streamsForPage) {
             val homeRegion = homeRegionOf(stream.home)
             val region = homeRegion ?: TextRegions.pickRegion(assignableRegions, stream.anchor)
             if (region == null) {
                 issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
             } else {
-                val fixed = if (config.simpleFlow && simpleObstacles != null) {
+                val base = if (config.simpleFlow && simpleObstacles != null) {
                     val h = stream.home
                     if (h != null && h.x1 - h.x0 > 0.5f) {
                         val hx0 = h.x0.coerceIn(0f, config.contentWidth)
                         val hx1 = h.x1.coerceIn(hx0, config.contentWidth)
                         val hy0 = h.y0.coerceAtLeast(0f)
-                        extendSimpleRegion(TextRegion(hx0, hx1, hy0, hy0 + 1f), simpleObstacles, config)
-                    } else {
-                        extendSimpleRegion(region, simpleObstacles, config)
-                    }
+                        TextRegion(hx0, hx1, hy0, hy0 + 1f)
+                    } else region
                 } else region
-                regionByStream[stream.id] = fixed
+                if (config.simpleFlow && simpleObstacles != null) {
+                    fixedBase[stream.id] = base
+                } else {
+                    regionByStream[stream.id] = base
+                }
+            }
+        }
+        if (config.simpleFlow && simpleObstacles != null) {
+            val reserved = fixedBase.mapNotNull { (id, r) ->
+                val stream = streamById[id]
+                val hasContent = stream?.blockIds?.any { bid ->
+                    (article.blocks[bid] as? TextBlock)?.let { it.text.isNotEmpty() || it.objects.isNotEmpty() } == true
+                } == true
+                if (hasContent && !r.caretOnly && r.width > 0.5f && r.width < config.contentWidth - 0.5f) {
+                    id to MediaRect(r.x0, r.y0, r.x1, 1e8f)
+                } else null
+            }
+            for ((id, base) in fixedBase) {
+                val others = reserved.filter { it.first != id }.map { it.second }
+                val obstacles = if (others.isEmpty()) simpleObstacles
+                else MediaObstacles(outlines, config.textMediaGapPx, config.contentWidth, others)
+                regionByStream[id] = extendSimpleRegion(base, obstacles, config)
             }
         }
 
@@ -179,7 +199,10 @@ internal object ContourArticleLayout {
         val incoming = HashMap<StreamId, MutableList<TextFragment>>()
         val incomingMinY = HashMap<StreamId, Float>()
         val results = LinkedHashMap<StreamId, StreamLayoutResult>()
-        val regionStackBottom = HashMap<TextRegion, Float>()
+        val regionStackBottom = HashMap<Any, Float>()
+        // simpleFlow：同 x 范围的多条流（尤其两条满宽流）按列栈式向下排，不能叠在同一位置。
+        fun stackKey(r: TextRegion): Any =
+            if (config.simpleFlow) "${r.x0.toRawBits()}_${r.x1.toRawBits()}" else r
 
         val continuationByStream = HashMap<StreamId, List<TextRegion>>()
         if (!config.simpleFlow) {
@@ -205,7 +228,7 @@ internal object ContourArticleLayout {
                 own.addAll(ArticleLayout.paragraphFragments(block))
             }
             val all = incoming[id].orEmpty() + own
-            val stackStart = regionStackBottom[region]
+            val stackStart = regionStackBottom[stackKey(region)]
             val inMin = incomingMinY[id]
             val anchorMin = if (config.simpleFlow) {
                 val h = stream.home
@@ -226,7 +249,7 @@ internal object ContourArticleLayout {
                 var pending: List<TextFragment> = emptyList()
                 var pendingMinY: Float? = null
                 for (r in chain) {
-                    val bottomAtRegion = regionStackBottom[r]
+                    val bottomAtRegion = regionStackBottom[stackKey(r)]
                     val startY = when {
                         minY == null -> bottomAtRegion
                         bottomAtRegion == null -> minY
@@ -245,8 +268,8 @@ internal object ContourArticleLayout {
                         val baseRow = accLines.size
                         for (line in res.lines) accLines.add(line.copy(rowIndex = line.rowIndex + baseRow))
                         val bottom = res.contentBottom
-                        val old = regionStackBottom[r]
-                        regionStackBottom[r] = if (old == null) bottom else max(old, bottom)
+                        val old = regionStackBottom[stackKey(r)]
+                        regionStackBottom[stackKey(r)] = if (old == null) bottom else max(old, bottom)
                     }
                     pending = res.pending
                     pendingMinY = res.pendingMinY
@@ -278,8 +301,8 @@ internal object ContourArticleLayout {
             results[id] = res
             if (res.lines.isNotEmpty()) {
                 val bottom = res.contentBottom
-                val old = regionStackBottom[region]
-                regionStackBottom[region] = if (old == null) bottom else max(old, bottom)
+                val old = regionStackBottom[stackKey(region)]
+                regionStackBottom[stackKey(region)] = if (old == null) bottom else max(old, bottom)
             }
             if (res.pending.isNotEmpty()) {
                 if (dst != null) {

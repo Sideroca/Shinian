@@ -179,6 +179,20 @@ class IrregularLayoutTest {
     }
 
     @Test
+    fun rotatedCustomContourStaysInsideOccupancyBox() {
+        val pl = MediaPlacement(
+            0, 100f, 40f, 100f, 60f,
+            shape = MediaShape.CUSTOM,
+            customPolygonPoints = "0,0;1,0;1,1;0.2,1",
+            rotationDeg = 45f,
+            layoutContour = LayoutContourMode.OCCUPANCY_SHAPE
+        )
+        val o = MediaOutlines.fromPlacement(pl, 300f)!!
+        assertTrue("旋转轮廓不能超出占位框: ${o.bounds}", o.bounds.x0 >= 100f - 0.01f && o.bounds.x1 <= 200f + 0.01f)
+        assertTrue(o.bounds.y0 >= 40f - 0.01f && o.bounds.y1 <= 100f + 0.01f)
+    }
+
+    @Test
     fun malformedPolygonFallsBackToOccupancyRect() {
         val bad = MediaPlacement(
             0, 100f, 0f, 100f, 80f,

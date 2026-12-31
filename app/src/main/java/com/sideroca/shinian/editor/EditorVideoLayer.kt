@@ -17,6 +17,7 @@ import android.widget.ImageView
 import com.sideroca.shinian.DynamicWall
 import com.sideroca.shinian.Settings
 import com.sideroca.shinian.core.model.BlockId
+import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.MediaShape
@@ -88,6 +89,9 @@ class EditorVideoLayer(
                 view.requestLayout()
             }
             if (container.rotation != pl.rotationDeg) container.rotation = pl.rotationDeg
+            val fit = MediaGeometry.visualRotationScale(pl)
+            if (container.scaleX != fit) container.scaleX = fit
+            if (container.scaleY != fit) container.scaleY = fit
             updateSoundIcon()
             val shapeKey = MediaShapeRender.shapeKey(pl)
             if (appliedShapeKey != shapeKey) {

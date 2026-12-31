@@ -19,28 +19,55 @@ data class MediaBox(
 /**
  * 媒体占位框/显示框的唯一纯 JVM 几何规则：
  * - 占位框：排版/命中/选择/插入避让/面积滑条；x/y 是占位框左上角；
- * - 显示框：按 width/height 与 shapeAspectRatio 在占位框中心居中（旧数据无覆盖时两者完全相等）；
- * - 旋转：绕占位框中心；旋转后的外接矩形只用于排版/避让。
+ * - 显示框：与占位框同一矩形（形状只负责裁切）；旧数据未 unified 时保留兼容分支；
+ * - 旋转：只作用于视觉，在固定占位矩形内缩放/裁切，不再用旋转 AABB 反向撑大占位框。
  */
 object MediaGeometry {
 
     /**
-     * 第三档统一面积：把旧数据里“显示框/占位框”两套尺寸合并成一份。
-     * 以排版一直在用的占位框尺寸为准（文字避让/命中/面积滑条用的就是它），
-     * 清掉 placeholder* 覆盖；形状参数/旋转/位置保留。旧笔记加载时调用，
-     * 之后绘制/覆盖层/命中/拖动都看到同一矩形，不再出现“文字躲小框、视频画大框”重叠。
+     * 统一面积：把旧数据里“显示框/占位框”两套尺寸合并成一份，保持原比例。
+     * - 只给单边 placeholder 覆盖时，用原显示宽高比补全另一边，避免比例失真；
+     * - 清掉 placeholder* 覆盖/placeholderFixed/shapeAspectRatio（形状只裁切，不再缩显示框）；
+     * - 形状参数/旋转/位置保留。旧笔记加载时调用，之后绘制/排版/命中/拖动同源。
      */
     fun unifiedArea(pl: MediaPlacement): MediaPlacement {
-        val w = pl.occupancyWidth.takeIf { it.isFinite() && it > 0.01f } ?: pl.width
-        val h = pl.occupancyHeight.takeIf { it.isFinite() && it > 0.01f } ?: pl.height
-        if (!pl.hasPlaceholderOverride && pl.width == w && pl.height == h) return pl
+        val displayW = pl.width.takeIf { it.isFinite() && it > 0.01f } ?: 1f
+        val displayH = pl.height.takeIf { it.isFinite() && it > 0.01f } ?: 1f
+        val ratio = displayW / displayH
+        val pw = pl.placeholderWidth?.takeIf { it.isFinite() && it > 0.01f }
+        val ph = pl.placeholderHeight?.takeIf { it.isFinite() && it > 0.01f }
+        val scale = pl.placeholderScale.takeIf { it.isFinite() && it > 0.01f } ?: 1f
+        val w: Float
+        val h: Float
+        when {
+            pw != null && ph != null -> {
+                w = pw
+                h = ph
+            }
+            pw != null -> {
+                w = pw
+                h = (pw / ratio).takeIf { it.isFinite() && it > 0.01f } ?: displayH
+            }
+            ph != null -> {
+                h = ph
+                w = (ph * ratio).takeIf { it.isFinite() && it > 0.01f } ?: displayW
+            }
+            else -> {
+                w = (displayW * scale).takeIf { it.isFinite() && it > 0.01f } ?: displayW
+                h = (displayH * scale).takeIf { it.isFinite() && it > 0.01f } ?: displayH
+            }
+        }
+        if (!pl.hasPlaceholderOverride && !pl.placeholderFixed && pl.shapeAspectRatio <= 0f &&
+            pl.width == w && pl.height == h
+        ) return pl
         return pl.copy(
             width = w,
             height = h,
             placeholderWidth = null,
             placeholderHeight = null,
             placeholderScale = 1f,
-            placeholderFixed = false
+            placeholderFixed = false,
+            shapeAspectRatio = 0f
         )
     }
 
@@ -68,31 +95,32 @@ object MediaGeometry {
         )
     }
 
-    /** 旋转后占位框的轴对齐外接矩形（排版切区域用）。 */
-    fun rotatedOccupancyBounds(pl: MediaPlacement): MediaBox {
+    /** 布局/避让用占位框：旋转只作用于视觉，不再用旋转 AABB 向上扩行高。 */
+    fun rotatedOccupancyBounds(pl: MediaPlacement): MediaBox = occupancyBox(pl)
+
+    /** 旋转后视觉矩形在原占位框内的等比缩放系数（<=1）；旋转不会撑大行高/占位框。 */
+    fun visualRotationScale(pl: MediaPlacement): Float {
         val occ = occupancyBox(pl)
-        if (pl.rotationDeg == 0f) return occ
-        val rad = Math.toRadians(pl.rotationDeg.toDouble())
+        if (occ.width <= 0.01f || occ.height <= 0.01f) return 1f
+        val deg = ((pl.rotationDeg % 360f) + 360f) % 360f
+        if (deg < 0.01f || kotlin.math.abs(deg - 360f) < 0.01f) return 1f
+        val disp = displayBox(pl)
+        val w = disp.width.coerceAtLeast(0.01f)
+        val h = disp.height.coerceAtLeast(0.01f)
+        val rad = Math.toRadians(deg.toDouble())
         val c = kotlin.math.abs(kotlin.math.cos(rad)).toFloat()
         val s = kotlin.math.abs(kotlin.math.sin(rad)).toFloat()
-        val halfW = (c * occ.width + s * occ.height) / 2f
-        val halfH = (s * occ.width + c * occ.height) / 2f
-        return MediaBox(occ.centerX - halfW, occ.centerY - halfH, occ.centerX + halfW, occ.centerY + halfH)
+        val bw = c * w + s * h
+        val bh = s * w + c * h
+        if (bw <= 0.01f || bh <= 0.01f) return 1f
+        return minOf(1f, occ.width / bw, occ.height / bh).coerceAtLeast(0.01f)
     }
 
-    /** 点是否落在（可旋转的）占位框内；命中不按显示形状裁切。 */
+    /** 点是否落在占位框内；命中按统一占位矩形，不按旋转 AABB/显示形状裁切。 */
     fun occupancyContains(pl: MediaPlacement, x: Float, y: Float, eps: Float = 0.01f): Boolean {
         val occ = occupancyBox(pl)
         if (occ.width <= 0f || occ.height <= 0f) return false
-        if (pl.rotationDeg == 0f) return occ.contains(x, y, eps)
-        val rad = Math.toRadians(-pl.rotationDeg.toDouble())
-        val c = kotlin.math.cos(rad).toFloat()
-        val s = kotlin.math.sin(rad).toFloat()
-        val dx = x - occ.centerX
-        val dy = y - occ.centerY
-        val lx = dx * c - dy * s
-        val ly = dx * s + dy * c
-        return kotlin.math.abs(lx) <= occ.width / 2f + eps && kotlin.math.abs(ly) <= occ.height / 2f + eps
+        return occ.contains(x, y, eps)
     }
 
     /** 实际生效圆角（按显示框短边一半封顶；CAPSULE 固定半高/半宽）。 */

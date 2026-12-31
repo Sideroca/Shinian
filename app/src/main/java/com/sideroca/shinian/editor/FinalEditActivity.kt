@@ -2574,30 +2574,18 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val file = File(dir, "vid_${System.nanoTime()}.mp4")
             val input = contentResolver.openInputStream(uri) ?: return
             input.use { inp -> FileOutputStream(file).use { out -> inp.copyTo(out) } }
-            var mw = 0; var mh = 0
-            var mmr: MediaMetadataRetriever? = null
-            try {
-                mmr = MediaMetadataRetriever()
-                mmr.setDataSource(file.absolutePath)
-                mw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-                mh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            } finally {
-                try { mmr?.release() } catch (_: Throwable) {}
-            }
-            if (mw <= 0 || mh <= 0) {
-                android.widget.Toast.makeText(this, "视频读取失败", android.widget.Toast.LENGTH_SHORT).show()
-                return
-            }
-            // 继承旧编辑器 VideoNormalizer：带 rotation metadata 的视频无损重封装成 .rot0.mp4，
-            // 真实方向显式存 baseRotationDeg，后续首帧/实时层/全屏都按这个角度旋转。
+            // 先归一化方向（无损重封装去 rotation metadata），再从归一化文件只取一次真实方向尺寸，
+            // 禁止 MMR 已旋转尺寸再被代码二次 swap。
             val norm = try { VideoNormalizer.normalizeIfNeeded(file.absolutePath) } catch (_: Throwable) { VideoNormalizer.Result(file.absolutePath, 0, false) }
             val srcPath = if (norm.normalized && norm.path.isNotEmpty()) norm.path else file.absolutePath
             val rot = VideoMediaNormalizer.normalizeDeg(norm.rotationDeg)
-            val swap = rot == 90 || rot == 270
-            val dw = if (swap) mh else mw
-            val dh = if (swap) mw else mh
-            // 原先尺寸 = 视频像素宽高（已按朝向交换）；空间不够时由插入位置等比缩小
-            val slot = editor.mediaInsertionPlacement(dw.toFloat(), dh.toFloat())
+            val nat = MediaNaturalSize.forVideo(srcPath, rot)
+            if (nat == null || nat.width <= 0f || nat.height <= 0f) {
+                android.widget.Toast.makeText(this, "视频读取失败", android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            // 原先尺寸 = 归一化后视频的真实方向像素宽高；空间不够时由插入位置等比缩小
+            val slot = editor.mediaInsertionPlacement(nat.width, nat.height)
             if (slot == null) {
                 android.widget.Toast.makeText(this, "请先把光标放到要插入的位置", android.widget.Toast.LENGTH_SHORT).show()
                 return
@@ -4050,9 +4038,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val cw = editor.contentWidthForMedia()
         var mw = args.optDouble("width", 0.0).toFloat()
         var mh = 0f
+        var sourcePath = path
+        var baseRot = -1
         if (kind == MediaKind.VIDEO) {
-            val rot = try { com.sideroca.shinian.VideoNormalizer.probeRotation(path) } catch (_: Throwable) { 0 }
-            val nat = MediaNaturalSize.forVideo(path, rot) ?: return false
+            val norm = try { VideoNormalizer.normalizeIfNeeded(path) } catch (_: Throwable) { VideoNormalizer.Result(path, 0, false) }
+            sourcePath = if (norm.normalized && norm.path.isNotEmpty()) norm.path else path
+            baseRot = VideoMediaNormalizer.normalizeDeg(norm.rotationDeg)
+            val nat = MediaNaturalSize.forVideo(sourcePath, baseRot) ?: return false
             if (mw <= 0f) {
                 mw = nat.width
                 mh = nat.height
@@ -4080,7 +4072,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             MediaPlacement(editor.currentPage(), slot.x, slot.y, slot.width, slot.height)
         }
         val id = BlockId("m_${System.nanoTime()}")
-        val media = MediaBlock(id, kind, path)
+        val media = MediaBlock(id, kind, sourcePath, baseRotationDeg = baseRot)
         return editor.insertMediaAtCaret(media, pl)
     }
 

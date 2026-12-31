@@ -263,13 +263,13 @@ internal object StreamLayoutEngine {
 
         fun chooseSpan(spans: List<XSpan>): XSpan? {
             if (spans.isEmpty()) return null
-            val preferred = lastSpan?.let { (it.x0 + it.x1) / 2f }
-            if (preferred != null) {
+            val preferredX = lastSpan?.x0
+            if (preferredX != null) {
                 spans.maxByOrNull { s ->
                     when {
-                        preferred < s.x0 -> -(s.x0 - preferred)
-                        preferred > s.x1 -> -(preferred - s.x1)
-                        else -> 1_000_000f + s.width
+                        // 优先延续上一行的左缘所在 span（LTR 文字不要因为上一行居中而跳到媒体右侧）
+                        preferredX >= s.x0 - 0.5f && preferredX <= s.x1 + 0.5f -> 2_000_000f + s.width
+                        else -> -kotlin.math.abs(s.x0 - preferredX)
                     }
                 }?.let { return it }
             }

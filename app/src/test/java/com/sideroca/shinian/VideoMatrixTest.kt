@@ -178,4 +178,19 @@ class VideoMatrixRotatedTest {
             assertTrue("cover $b", b[0] <= 0.02f && b[1] <= 0.02f && b[2] >= vw - 0.02f && b[3] >= vh - 0.02f)
         }
     }
+
+    @Test
+    fun containRotation90FitsEntireVideoCenteredWithoutCrop() {
+        // 全屏播放：归一化 rot0 竖屏视频（raw 1920x1080, 显式 rot=90）应完整显示在 1440x3200 屏幕内。
+        val vw = 1440f; val vh = 3200f; val rw = 1920f; val rh = 1080f
+        val f = VideoMatrixMath.fitRotatedContain(vw, vh, rw, rh, 90, 1f, 0.5f, 0.5f)
+        val b = bounds(f, vw, vh)
+        val w = b[2] - b[0]
+        val h = b[3] - b[1]
+        assertEquals(1080f / 1920f, w / h, 0.005f)
+        assertTrue("contain must not exceed view: $b", w <= vw + 0.5f && h <= vh + 0.5f)
+        assertTrue("contain should touch one axis: $b", kotlin.math.abs(w - vw) < 0.5f || kotlin.math.abs(h - vh) < 0.5f)
+        assertEquals(vw / 2f, (b[0] + b[2]) / 2f, 0.5f)
+        assertEquals(vh / 2f, (b[1] + b[3]) / 2f, 0.5f)
+    }
 }

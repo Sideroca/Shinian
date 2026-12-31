@@ -102,20 +102,9 @@ object UiControlCatalog {
                 defaultHit = UiHitRegion(UiHitKind.NONE)
             )
         )
-        try {
-            com.sideroca.shinian.editor.panel.EditorPanelSpecs.defaultTools().forEachIndexed { i, spec ->
-                out.add(
-                    UiControlDescriptor(
-                        controlId = "editor.tool.${spec.id}",
-                        displayName = spec.label,
-                        shortCode = "P%02d".format(i + 1),
-                        page = NOTE_PAGE,
-                        actionId = "editor.tool.${spec.id}"
-                    )
-                )
-            }
-        } catch (_: Throwable) {
-        }
+        // 编辑器工具栏属于 app 层：由宿主通过 UiAppHost.extraDescriptors 注入，
+        // 通用 UI 引擎不再 import EditorPanelSpecs；注入后的 controlId/overrides 行为不变。
+        out.addAll(UiAppHost.extraDescriptors?.invoke(NOTE_PAGE).orEmpty())
         return out
     }
 

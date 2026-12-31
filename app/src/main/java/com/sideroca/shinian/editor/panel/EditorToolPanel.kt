@@ -263,7 +263,7 @@ class EditorToolPanel @JvmOverloads constructor(
             setPadding(dp(12f), dp(6f), dp(12f), dp(10f))
             isFocusable = false
             onPullUp = { setDrawerOpen(true) }
-            onPullDown = { setDrawerOpen(false) }
+            // 收起态单行栏不拦截下滑：按钮自身用下滑召唤该按钮详情卡片
         }
         barScroll.addView(
             singleRow,
@@ -540,7 +540,7 @@ class EditorToolPanel @JvmOverloads constructor(
                 "阴影" -> setShadowLayer(dp(2.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0x77000000)
             }
         }
-        attachTouchHandler(b, spec)
+        attachTouchHandler(b, spec, allowDownSwipeDetail = !grid)
         allButtons.add(b)
         buttons.getOrPut(spec.id) { ArrayList() }.add(b)
         if (!grid) {
@@ -557,13 +557,14 @@ class EditorToolPanel @JvmOverloads constructor(
         return b
     }
 
-    private fun attachTouchHandler(v: TextView, spec: PanelToolSpec) {
+    private fun attachTouchHandler(v: TextView, spec: PanelToolSpec, allowDownSwipeDetail: Boolean = false) {
         val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         v.setOnTouchListener(object : View.OnTouchListener {
             private var downRawX = 0f
             private var downRawY = 0f
             private var moved = false
             private var dragging = false
+            private var detailSwipe = false
             private var targetId: String? = null
             private var targetView: TextView? = null
             private var dragMoved = false
@@ -596,7 +597,7 @@ class EditorToolPanel @JvmOverloads constructor(
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downRawX = e.rawX; downRawY = e.rawY
-                        moved = false; dragging = false; targetId = null; dragMoved = false
+                        moved = false; dragging = false; detailSwipe = false; targetId = null; dragMoved = false
                         view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start()
                         val r = Runnable {
                             if (!moved && !dragging) {
@@ -616,7 +617,22 @@ class EditorToolPanel @JvmOverloads constructor(
                     MotionEvent.ACTION_MOVE -> {
                         val dx = e.rawX - downRawX
                         val dy = e.rawY - downRawY
-                        if (!dragging && kotlin.math.hypot(dx.toDouble(), dy.toDouble()) > slop) {
+                        // 收起态单行栏：在按钮上明确向下滑 = 召唤该按钮详情（复用长按参数卡回调）
+                        if (allowDownSwipeDetail && !dragging && !detailSwipe) {
+                            val threshold = 20f * density
+                            if (dy > threshold && dy > abs(dx) * 1.2f) {
+                                detailSwipe = true
+                                moved = true
+                                longRunnable?.let { handler.removeCallbacks(it) }
+                                longRunnable = null
+                                view.parent?.requestDisallowInterceptTouchEvent(true)
+                                view.animate().scaleX(1f).scaleY(1f).setDuration(60).start()
+                                try {
+                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                                } catch (_: Throwable) {}
+                            }
+                        }
+                        if (!dragging && !detailSwipe && kotlin.math.hypot(dx.toDouble(), dy.toDouble()) > slop) {
                             moved = true
                             longRunnable?.let { handler.removeCallbacks(it) }
                             longRunnable = null
@@ -645,8 +661,10 @@ class EditorToolPanel @JvmOverloads constructor(
                         longRunnable?.let { handler.removeCallbacks(it) }
                         longRunnable = null
                         val wasDragging = dragging
+                        val wasDetailSwipe = detailSwipe
                         val tgt = targetId
                         dragging = false
+                        detailSwipe = false
                         view.alpha = 1f
                         view.translationX = 0f
                         view.translationY = 0f
@@ -655,7 +673,9 @@ class EditorToolPanel @JvmOverloads constructor(
                         view.animate().scaleX(1f).scaleY(1f).setDuration(60).start()
                         clearTarget()
                         if (e.actionMasked == MotionEvent.ACTION_UP) {
-                            if (wasDragging) {
+                            if (wasDetailSwipe) {
+                                onLong?.invoke(spec)
+                            } else if (wasDragging) {
                                 if (tgt != null) {
                                     onReorder?.invoke(spec.id, tgt)
                                 } else if (!dragMoved) {

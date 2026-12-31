@@ -20,6 +20,7 @@ import com.sideroca.shinian.core.model.StreamId
 import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextStream
 import com.sideroca.shinian.core.model.TextSpan
+import com.sideroca.shinian.core.model.TextDefaults
 import com.sideroca.shinian.core.model.TextStyle
 import com.sideroca.shinian.core.space.CameraChannel
 import com.sideroca.shinian.core.space.CameraChannelTrack
@@ -121,6 +122,72 @@ class BugfixRegressionTest {
     }
 
     @Test
+    fun pendingFontSizeSurvivesClickingBlankNearMediaAndAppliesToTypedText() {
+        val t = BlockId("t0"); val m = BlockId("m")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(t to TextBlock(t, "abc"), m to MediaBlock(m, MediaKind.IMAGE)),
+            logicalOrder = listOf(t, m),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(t))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 0f, 100f, 80f))
+        )
+        val s = EditorSession(article)
+        val cfg = StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f, simpleFlow = true)
+        val mtr = M()
+        s.layout(cfg, mtr)
+        assertTrue(s.applyOrStoreStyle { it.copy(fontScale = 0.6f) })
+        val page = s.layout(cfg, mtr)
+        val hit = s.placeCaretAt(page, 250f, 35f)
+        assertTrue(hit is PageHit.Caret && hit.position.blockId == null)
+        assertNotNull("点媒体旁空白不应丢掉待用字号", s.pendingStyle)
+        assertTrue(s.insertText("x", page))
+        val bid = s.caret!!.blockId!!
+        val st = TextStyleOps.styleAt(s.article.blocks[bid] as TextBlock, 0)
+        assertEquals(0.6f, st.fontScale, 0.001f)
+    }
+
+    @Test
+    fun styleAtSelectionStartReflectsTextDefaultsAtVirtualCaretNearMedia() {
+        val m = BlockId("m"); val t = BlockId("t0")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(m to MediaBlock(m, MediaKind.IMAGE), t to TextBlock(t, "abc")),
+            logicalOrder = listOf(t, m),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(t))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 100f, 0f, 100f, 80f))
+        )
+        val s = EditorSession(article)
+        s.textDefaults = TextDefaults(fontScale = 0.8f, alpha = 180)
+        val cfg = StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f, simpleFlow = true)
+        val mtr = M()
+        val page = s.layout(cfg, mtr)
+        val hit = s.placeCaretAt(page, 250f, 35f)
+        assertTrue(hit is PageHit.Caret && hit.position.blockId == null)
+        val st = s.styleAtSelectionStart()
+        assertEquals(0.8f, st.fontScale, 0.001f)
+        assertEquals(180, st.alpha)
+    }
+
+    @Test
+    fun pendingStyleStillClearedWhenClickingExistingText() {
+        val t = BlockId("t0")
+        val article = Article(
+            id = "a",
+            blocks = mapOf(t to TextBlock(t, "abcdef")),
+            logicalOrder = listOf(t),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(t))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(article)
+        val cfg = StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f, simpleFlow = true)
+        val mtr = M()
+        val page = s.layout(cfg, mtr)
+        assertTrue(s.applyOrStoreStyle { it.copy(fontScale = 0.6f) })
+        s.placeCaretAt(page, 25f, 5f)
+        assertNull(s.pendingStyle)
+    }
+
+    @Test
     fun pendingClearColorOverridesPreviousColoredText() {
         val b = BlockId("t0")
         val article = Article(
@@ -138,7 +205,7 @@ class BugfixRegressionTest {
     }
 
     @Test
-    fun rotatedMediaUsesRotatedBoundsForTextAvoidance() {
+    fun rotatedMediaKeepsOccupancyBoundsForTextAvoidance() {
         val b = BlockId("t")
         val m = BlockId("m")
         val main = StreamId("main")
@@ -155,8 +222,8 @@ class BugfixRegressionTest {
         val cfg = StreamLayoutConfig(300f, 10f, textMediaGapPx = 5f, minTextWidth = 7f, mediaVerticalPad = 0f)
         val page = ArticleLayout.layout(article, 0, cfg, M())
         val region = page.stream(main)!!.region
-        // 90° 旋转后视觉宽 40（x=130..170），加上 5 pad，右区从 175 开始（未旋转时是 205）
-        assertEquals(175f, region.x0, 0.01f)
+        // 旋转只作用于视觉；布局避让仍按原占位框 100..200，加 5 pad，右区从 205 开始。
+        assertEquals(205f, region.x0, 0.01f)
     }
 
     @Test

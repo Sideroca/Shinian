@@ -89,6 +89,23 @@ class CaretSlotsModelTest {
     }
 
     @Test
+    fun insertingTextThatEndsAtSoftWrapBoundaryKeepsCaretOnPreviousVisualLine() {
+        val a = singleBlockArticle("abcd")
+        val s = EditorSession(
+            a,
+            CaretPosition(0, StreamId("main"), BlockId("b"), 1, CaretAffinity.DOWNSTREAM, rowHint = -1)
+        )
+        s.layout(cfgNew, m)
+        assertTrue(s.insertText("xy"))
+        assertEquals("axybcd", (s.article.blocks[BlockId("b")] as TextBlock).text)
+        assertEquals(3, s.caret!!.offsetInBlock)
+        val page = s.layout(cfgNew, m)
+        val geo = page.resolveCaret(s.caret!!)!!
+        assertEquals("刚好填满一行时光标应留在本行末，而不是跳到下一行行首", 0, geo.rowIndex)
+        assertEquals(30f, geo.x, 0.01f)
+    }
+
+    @Test
     fun selectionEndpointsNormalizeAndResolveAcrossSoftWrap() {
         val a = singleBlockArticle("abcdef")
         val s = EditorSession(a)

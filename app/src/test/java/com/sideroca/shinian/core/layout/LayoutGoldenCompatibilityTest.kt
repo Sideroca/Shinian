@@ -130,7 +130,7 @@ class LayoutGoldenCompatibilityTest {
     }
 
     @Test
-    fun legacyRotatedMediaGoldenRegionsStayUnchanged() {
+    fun rotatedMediaLayoutUsesUnrotatedOccupancyBox() {
         val b = BlockId("b"); val m = BlockId("m")
         val article = Article(
             id = "rot",
@@ -141,9 +141,10 @@ class LayoutGoldenCompatibilityTest {
         )
         val page = ArticleLayout.layout(article, 0, cfg, measurer)
         val main = page.stream(StreamId("main"))!!
-        assertEquals(175f, main.region.x0, 0.01f)
+        // 旋转不撑大布局框：右区仍从未旋转占位框右缘 200 + gap 5 = 205 开始。
+        assertEquals(205f, main.region.x0, 0.01f)
         assertEquals(300f, main.region.x1, 0.01f)
-        assertEquals(175f, main.lines[0].x0, 0.01f)
+        assertEquals(205f, main.lines[0].x0, 0.01f)
         assertEquals(300f, main.lines[0].x1, 0.01f)
     }
 }

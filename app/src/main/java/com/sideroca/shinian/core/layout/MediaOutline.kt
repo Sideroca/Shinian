@@ -84,7 +84,8 @@ object MediaOutlines {
 
     /**
      * 从 MediaPlacement 的显示形状生成布局轮廓（纯 JVM）。
-     * - 轮廓以占位框为边界：形状按显示框归一化后映射到占位框，再绕占位框中心旋转；
+     * - 轮廓以占位框为边界：形状按显示框归一化后映射到占位框；
+     * - 旋转只作用于视觉（在占位框内缩放/裁切），布局轮廓不再旋转扩出原占位框；
      * - 只有 customShapePath、没有 customPolygonPoints 时返回 null（安全回退占位矩形）；
      * - 非法/退化轮廓返回 null。
      */
@@ -109,7 +110,8 @@ object MediaOutlines {
         } ?: return null
         if (unit.size < 3 || unit.size > MAX_POINTS) return null
 
-        // 归一化形状映射到占位框。
+        // 归一化形状映射到占位框；轮廓与视觉同变换：绕占位框中心旋转，
+        // 再按 visualRotationScale 在占位框内等比缩放（不会向上/向外撑大布局框）。
         val mapped = unit.map { p ->
             Point2(
                 occ.left + p.x.coerceIn(0f, 1f) * occ.width,
@@ -117,11 +119,20 @@ object MediaOutlines {
             )
         }
         val rotated = rotatePoints(mapped, occ.centerX, occ.centerY, pl.rotationDeg)
-        val bounds = boundsOf(rotated) ?: return null
-        if (!isUsablePolygon(rotated)) return null
+        val fit = MediaGeometry.visualRotationScale(pl)
+        val finalPts = if (kotlin.math.abs(fit - 1f) > 0.001f) {
+            rotated.map { p ->
+                Point2(
+                    occ.centerX + (p.x - occ.centerX) * fit,
+                    occ.centerY + (p.y - occ.centerY) * fit
+                )
+            }
+        } else rotated
+        val bounds = boundsOf(finalPts) ?: return null
+        if (!isUsablePolygon(finalPts)) return null
         return MediaOutline(
             blockId = BlockId(""), // 调用方按需要可 copy 成真实 media blockId（仅诊断/查询用）
-            rings = listOf(PolyRing(rotated)),
+            rings = listOf(PolyRing(finalPts)),
             bounds = bounds,
             source = pl.shape.name.lowercase()
         )
@@ -238,11 +249,16 @@ object MediaOutlines {
 class MediaObstacles(
     val outlines: List<MediaOutline>,
     val gap: Float,
-    val contentWidth: Float
+    val contentWidth: Float,
+    /** 额外保留列/矩形（simpleFlow 其它文字流的固定列），同样按 gap 外扩。 */
+    val extraRects: List<MediaRect> = emptyList()
 ) {
     private val cw = contentWidth.coerceAtLeast(1f)
     private val safeGap = gap.coerceAtLeast(0f)
-    val criticalYs: List<Float> = outlines.flatMap { it.criticalYs() }.sorted()
+    val criticalYs: List<Float> = (
+        outlines.flatMap { it.criticalYs() } +
+            extraRects.flatMap { listOf(it.y0, it.y1) }
+        ).filter { it.isFinite() && it < 1e8f }.sorted()
 
     fun occupiedAt(y: Float): List<XSpan> {
         val raw = ArrayList<XSpan>()
@@ -252,6 +268,12 @@ class MediaObstacles(
                 val r = (s.x1 + safeGap).coerceIn(0f, cw)
                 if (r > l + 0.01f) raw.add(XSpan(l, r))
             }
+        }
+        for (r in extraRects) {
+            if (y < r.y0 - 0.001f || y >= r.y1 + 0.001f) continue
+            val l = (r.x0 - safeGap).coerceIn(0f, cw)
+            val rr = (r.x1 + safeGap).coerceIn(0f, cw)
+            if (rr > l + 0.01f) raw.add(XSpan(l, rr))
         }
         if (raw.isEmpty()) return emptyList()
         raw.sortBy { it.x0 }

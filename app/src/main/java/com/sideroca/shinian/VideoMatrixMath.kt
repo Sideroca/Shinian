@@ -62,6 +62,22 @@ object VideoMatrixMath {
     fun fitRotated(
         viewW: Float, viewH: Float, rawW: Float, rawH: Float,
         rotationDeg: Int, zoom: Float, focusX: Float, focusY: Float
+    ): RotatedFit = fitRotatedInternal(
+        viewW, viewH, rawW, rawH, rotationDeg, zoom, focusX, focusY, crop = true
+    )
+
+    /** 全屏播放用：带显式旋转的 contain（完整显示原画面，不裁切）矩阵。 */
+    fun fitRotatedContain(
+        viewW: Float, viewH: Float, rawW: Float, rawH: Float,
+        rotationDeg: Int, zoom: Float = 1f, focusX: Float = 0.5f, focusY: Float = 0.5f
+    ): RotatedFit = fitRotatedInternal(
+        viewW, viewH, rawW, rawH, rotationDeg, zoom, focusX, focusY, crop = false
+    )
+
+    private fun fitRotatedInternal(
+        viewW: Float, viewH: Float, rawW: Float, rawH: Float,
+        rotationDeg: Int, zoom: Float, focusX: Float, focusY: Float,
+        crop: Boolean
     ): RotatedFit {
         if (viewW <= 0f || viewH <= 0f || rawW <= 0f || rawH <= 0f) {
             return RotatedFit(1f, 0f, 0f, 0f, 1f, 0f)
@@ -77,7 +93,7 @@ object VideoMatrixMath {
         val dispW = if (swap) rawH else rawW
         val dispH = if (swap) rawW else rawH
         val z = zoom.coerceIn(1f, 3.5f)
-        val k = maxOf(viewW / dispW, viewH / dispH) * z
+        val k = (if (crop) maxOf(viewW / dispW, viewH / dispH) else minOf(viewW / dispW, viewH / dispH)) * z
         val ax = k * rawW / viewW
         val ay = k * rawH / viewH
         val m00: Float; val m01: Float; val m10: Float; val m11: Float

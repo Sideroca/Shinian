@@ -182,7 +182,10 @@ data class MediaPlacement(
     /** 预留：CUSTOM 形状的归一化多边形顶点（"x,y;x,y;..."，0..1 归一坐标或 rect 局部像素）。 */
     val customPolygonPoints: String = "",
     /** 布局轮廓模式；默认 OCCUPANCY_RECT 保持旧矩形避让，显式 OCCUPANCY_SHAPE 才按形状轮廓绕排。 */
-    val layoutContour: LayoutContourMode = LayoutContourMode.OCCUPANCY_RECT
+    val layoutContour: LayoutContourMode = LayoutContourMode.OCCUPANCY_RECT,
+    /** simpleFlow 插入媒体时所在文字块/块内偏移；删除媒体时用于把光标/编辑点还原回原字缝。 */
+    val anchorBlockId: BlockId? = null,
+    val anchorOffset: Int = -1
 ) {
     /** 占位框宽（排版/命中/选择/避让/面积滑条用）。 */
     val occupancyWidth: Float get() = placeholderWidth ?: (width * placeholderScale)

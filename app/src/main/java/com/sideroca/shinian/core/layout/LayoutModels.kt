@@ -143,7 +143,9 @@ data class CaretPosition(
     val affinity: CaretAffinity = CaretAffinity.DOWNSTREAM,
     val rowHint: Int = -1,
     val virtualY: Float? = null,
-    val virtualRowIndex: Int = -1
+    val virtualRowIndex: Int = -1,
+    /** 虚拟光标的明确视觉 x（如插媒体后右侧槽）；null 时沿用旧的区域左缘/几何回退。 */
+    val virtualX: Float? = null
 ) {
     val isVirtual: Boolean get() = blockId == null && virtualY != null
 }
@@ -277,10 +279,11 @@ class PageLayoutResult(
             val vy = position.virtualY ?: return null
             val region = activeStream.region
             val top = max(vy, region.y0)
-            val x = if (config.layoutMode == LayoutMode.LEGACY_RECT) {
-                region.x0
-            } else {
-                region.geometry.spansAt(top).firstOrNull()?.x0 ?: region.x0
+            val explicitX = position.virtualX
+            val x = when {
+                explicitX != null -> explicitX.coerceIn(0f, config.contentWidth)
+                config.layoutMode == LayoutMode.LEGACY_RECT -> region.x0
+                else -> region.geometry.spansAt(top).firstOrNull()?.x0 ?: region.x0
             }
             val lineHeight = if (config.layoutMode == LayoutMode.LEGACY_RECT) {
                 baseLineHeight
@@ -357,17 +360,38 @@ class PageLayoutResult(
         }
 
         // simpleFlow：先按行实际 x 范围命中已有文字（整行宽流绕过媒体时，右侧空白不能被左侧行吃掉）。
+        // 多条流重叠/ghost 行时按“点中字形 > 属于目标区域 > 非空行 > 更窄列 > 更近行”选，避免 streams 顺序抢占。
         if (config.simpleFlow) {
+            fun lineXRange(line: LineBox): Pair<Float, Float> {
+                val lx0 = minOf(line.x0, line.glyphs.minOfOrNull { it.x } ?: line.x0)
+                val lx1 = maxOf(
+                    line.x1,
+                    line.glyphs.maxOfOrNull { it.x + it.width } ?: line.x1
+                )
+                return lx0 to lx1
+            }
+            fun lineHasGlyphAt(line: LineBox, px: Float): Boolean =
+                line.glyphs.any { px >= it.x - 0.5f && px <= it.x + it.width + 0.5f }
+            fun lineMatchesTarget(line: LineBox): Boolean {
+                if (targetRegion.key != null && line.regionKey != null && line.regionKey == targetRegion.key) return true
+                return line.x0 >= targetRegion.x0 - 0.5f && line.x1 <= targetRegion.x1 + 0.5f
+            }
             val directLine = streams.asSequence().flatMap { it.lines.asSequence() }
                 .filter { y >= it.y - 0.01f && y < it.bottom }
-                .firstOrNull { line ->
-                    val lx0 = minOf(line.x0, line.glyphs.minOfOrNull { it.x } ?: line.x0)
-                    val lx1 = maxOf(
-                        line.x1,
-                        line.glyphs.maxOfOrNull { it.x + it.width } ?: line.x1
-                    )
+                .filter { line ->
+                    val (lx0, lx1) = lineXRange(line)
                     x >= lx0 - 0.5f && x <= lx1 + 0.5f
                 }
+                .minWithOrNull(
+                    compareBy<LineBox>(
+                        { if (lineHasGlyphAt(it, x)) 0 else 1 },
+                        { if (lineMatchesTarget(it)) 0 else 1 },
+                        { if (it.glyphs.isEmpty()) 1 else 0 },
+                        { it.x1 - it.x0 },
+                        { kotlin.math.abs(y - (it.y + it.height / 2f)) },
+                        { it.rowIndex }
+                    )
+                )
             if (directLine != null) {
                 return contentHitAtLine(directLine, x)
             }
@@ -439,22 +463,40 @@ class PageLayoutResult(
                 )
             )
         }
-        val lastLinePair = allRegionLines.maxByOrNull { it.second.bottom } ?: return PageHit.None
-        val (lastStream, lastLine) = lastLinePair
-        val lineHeight = lastLine.height.coerceAtLeast(1f)
-        val extraRows = ((y - lastLine.bottom) / lineHeight).toInt().coerceAtLeast(0)
-        val fullStreamLines = streams.firstOrNull { it.streamId == lastStream.streamId }?.lines?.size
-            ?: allRegionLines.count { it.first.streamId == lastStream.streamId }
+        // 空白落点：取点击上方最近的一行（而不是整个区域最底行），避免在空档/媒体旁空白时跳到远处底部。
+        val abovePair = allRegionLines
+            .filter { it.second.bottom <= y + 0.5f }
+            .maxWithOrNull(compareBy<Pair<StreamLayoutResult, LineBox>>({ it.second.bottom }, { it.second.rowIndex }))
+        if (abovePair != null) {
+            val (aboveStream, aboveLine) = abovePair
+            val lineHeight = aboveLine.height.coerceAtLeast(1f)
+            val extraRows = ((y - aboveLine.bottom) / lineHeight).toInt().coerceAtLeast(0)
+            val virtualY = (aboveLine.bottom + extraRows * lineHeight)
+                .coerceAtLeast(targetRegion.y0.coerceAtLeast(0f))
+            return PageHit.Caret(
+                CaretPosition(
+                    pageIndex = pageIndex,
+                    streamId = aboveStream.streamId,
+                    blockId = null,
+                    offsetInBlock = 0,
+                    affinity = CaretAffinity.DOWNSTREAM,
+                    rowHint = -1,
+                    virtualY = virtualY,
+                    virtualRowIndex = aboveLine.rowIndex + 1 + extraRows
+                )
+            )
+        }
+        // y 在第一行带内但 x 不在该行范围（例如区域左侧空白）：仍按该行最左。
+        val fallbackPair = firstLinePair ?: return PageHit.None
+        val (fbStream, fbLine) = fallbackPair
         return PageHit.Caret(
             CaretPosition(
                 pageIndex = pageIndex,
-                streamId = lastStream.streamId,
-                blockId = null,
-                offsetInBlock = 0,
-                affinity = CaretAffinity.DOWNSTREAM,
-                rowHint = -1,
-                virtualY = (lastLine.bottom + extraRows * lineHeight).coerceAtLeast(targetRegion.y0),
-                virtualRowIndex = fullStreamLines + extraRows
+                streamId = fbStream.streamId,
+                blockId = fbLine.blockId,
+                offsetInBlock = fbLine.startOffset,
+                affinity = CaretAffinity.UPSTREAM,
+                rowHint = fbLine.rowIndex
             )
         )
     }

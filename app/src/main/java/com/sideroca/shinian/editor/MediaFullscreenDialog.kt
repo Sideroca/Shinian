@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
@@ -12,11 +13,12 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.Surface
+import android.view.TextureView
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.VideoView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -33,50 +35,93 @@ object MediaFullscreenDialog {
         val root = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) }
         val content = FrameLayout(activity).apply { clipChildren = false }
         root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        var video: VideoView? = null
+        var releaseVideo: (() -> Unit)? = null
         var gifDrawable: Drawable? = null
 
         if (media.kind == MediaKind.VIDEO) {
-            val vv = VideoView(activity)
-            video = vv
-            // 不要先设 INVISIBLE：SurfaceView 不可见时不创建 Surface，MediaPlayer 可能永远不 prepared/黑屏。
-            vv.visibility = android.view.View.VISIBLE
-            vv.setBackgroundColor(Color.BLACK)
-            content.addView(vv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                gravity = android.view.Gravity.CENTER
+            // 全屏也用 TextureView + MediaPlayer + 显式旋转矩阵（与页内视频层同一套数学）：
+            // 不用 VideoView/SurfaceView.setRotation，避免旋转 SurfaceView 在部分 ROM 上变成黑屏只剩声音。
+            val tv = TextureView(activity)
+            tv.setBackgroundColor(Color.BLACK)
+            content.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = Gravity.CENTER
             })
-            vv.setOnPreparedListener { mp: MediaPlayer ->
-                mp.isLooping = true
-                mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-                // 文件已是 rot0 归一化视频：按显式 rotation 旋转整个 View，并按旋转后的显示尺寸居中适配屏幕。
+            val rot = VideoMediaNormalizer.totalRotation(media)
+            var rawW = 0
+            var rawH = 0
+            var player: MediaPlayer? = null
+            var surface: Surface? = null
+            fun applyMatrix() {
+                val vw = tv.width
+                val vh = tv.height
+                if (vw <= 0 || vh <= 0 || rawW <= 0 || rawH <= 0) return
                 try {
-                    val rw = mp.videoWidth
-                    val rh = mp.videoHeight
-                    if (rw > 0 && rh > 0) {
-                        val rot = VideoMediaNormalizer.totalRotation(media)
-                        val swap = rot == 90 || rot == 270
-                        val dispW = if (swap) rh else rw
-                        val dispH = if (swap) rw else rh
-                        val dm = activity.resources.displayMetrics
-                        val scale = minOf(dm.widthPixels.toFloat() / dispW, dm.heightPixels.toFloat() / dispH)
-                        val nw = (rw * scale).toInt().coerceAtLeast(1)
-                        val nh = (rh * scale).toInt().coerceAtLeast(1)
-                        vv.layoutParams = FrameLayout.LayoutParams(nw, nh, android.view.Gravity.CENTER)
-                        vv.rotation = rot.toFloat()
-                        vv.requestLayout()
-                    }
+                    tv.setTransform(DynamicWall.videoMatrixRotatedContain(vw, vh, rawW, rawH, rot))
                 } catch (_: Throwable) {}
-                vv.post {
-                    vv.visibility = android.view.View.VISIBLE
-                    try { vv.start() } catch (_: Throwable) {}
-                }
             }
-            vv.setOnErrorListener { _, what, extra ->
-                try {
-                    android.widget.Toast.makeText(activity, "视频播放失败（$what/$extra）", android.widget.Toast.LENGTH_SHORT).show()
-                } catch (_: Throwable) {}
-                dialog.dismiss()
-                true
+            fun releasePlayer() {
+                try { player?.setSurface(null) } catch (_: Throwable) {}
+                try { player?.stop() } catch (_: Throwable) {}
+                try { player?.release() } catch (_: Throwable) {}
+                player = null
+                try { surface?.release() } catch (_: Throwable) {}
+                surface = null
+            }
+            releaseVideo = { releasePlayer() }
+            tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                    releasePlayer()
+                    try {
+                        val s = Surface(st)
+                        surface = s
+                        val mp = MediaPlayer()
+                        player = mp
+                        mp.isLooping = true
+                        mp.setVolume(1f, 1f)
+                        mp.setDataSource(media.source)
+                        mp.setSurface(s)
+                        mp.setOnVideoSizeChangedListener { _, w, h ->
+                            if (w > 0 && h > 0) {
+                                rawW = w
+                                rawH = h
+                            }
+                            applyMatrix()
+                        }
+                        mp.setOnPreparedListener { p ->
+                            if (rawW <= 0 || rawH <= 0) {
+                                rawW = p.videoWidth
+                                rawH = p.videoHeight
+                            }
+                            applyMatrix()
+                            tv.post { try { p.start() } catch (_: Throwable) {} }
+                        }
+                        mp.setOnErrorListener { _, what, extra ->
+                            try {
+                                android.widget.Toast.makeText(activity, "视频播放失败（$what/$extra）", android.widget.Toast.LENGTH_SHORT).show()
+                            } catch (_: Throwable) {}
+                            dialog.dismiss()
+                            true
+                        }
+                        mp.prepareAsync()
+                        tv.post { applyMatrix() }
+                    } catch (_: Throwable) {
+                        dialog.dismiss()
+                    }
+                }
+
+                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                    applyMatrix()
+                }
+
+                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                    releasePlayer()
+                    return true
+                }
+
+                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+            }
+            tv.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+                if (r - l != or - ol || b - t != ob - ot) applyMatrix()
             }
         } else {
             val iv = ImageView(activity).apply {
@@ -238,7 +283,7 @@ object MediaFullscreenDialog {
             } catch (_: Throwable) {}
         }
         dialog.setOnDismissListener {
-            try { video?.stopPlayback() } catch (_: Throwable) {}
+            try { releaseVideo?.invoke() } catch (_: Throwable) {}
             try { (gifDrawable as? AnimatedImageDrawable)?.stop() } catch (_: Throwable) {}
             try {
                 val ac = activityWindow
@@ -252,16 +297,6 @@ object MediaFullscreenDialog {
             onDismiss()
         }
         dialog.show()
-        if (media.kind == MediaKind.VIDEO) {
-            val vv = video
-            vv?.post {
-                try {
-                    vv.setVideoPath(media.source)
-                } catch (_: Throwable) {
-                    dialog.dismiss()
-                }
-            }
-        }
     }
 
     private fun ViewGroup.children(): List<android.view.View> = (0 until childCount).map { getChildAt(it) }

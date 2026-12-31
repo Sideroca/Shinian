@@ -307,10 +307,22 @@ class EditorSession(
         val hit = page.hitTest(x, y)
         when (hit) {
             is PageHit.Caret -> {
-                caret = hit.position
+                val pos = hit.position
+                // 点到空白/虚拟行/空行时保留已设置的下一次输入样式（字号等），
+                // 否则在媒体旁落光标会把刚调好的字号静默丢掉；点到已有文字才跟随该处样式。
+                val blankTarget = pos.blockId == null || run {
+                    val block = article.blocks[pos.blockId] as? TextBlock
+                    if (block == null || block.text.isEmpty()) true
+                    else page.streams.asSequence().flatMap { it.lines.asSequence() }.any { l ->
+                        l.blockId == pos.blockId && l.glyphs.isEmpty() &&
+                            (pos.rowHint < 0 || l.rowIndex == pos.rowHint) &&
+                            pos.offsetInBlock >= l.startOffset && pos.offsetInBlock <= l.endOffset
+                    }
+                }
+                caret = pos
                 selectionAnchor = null
                 selectedMedia = null
-                pendingStyle = null
+                if (!blankTarget) pendingStyle = null
             }
             is PageHit.Media -> {
                 selectedMedia = hit.blockId
@@ -488,14 +500,15 @@ class EditorSession(
         pendingStyle?.let { return it }
         val pos = caret
         val bid = pos?.blockId
-        if (bid != null) {
+        val base = if (bid != null) {
             val block = article.blocks[bid] as? TextBlock
             if (block != null && block.text.isNotEmpty()) {
                 val off = pos.offsetInBlock.coerceIn(0, block.text.length - 1)
-                return TextStyleOps.styleAt(block, off)
-            }
-        }
-        return TextStyle()
+                TextStyleOps.styleAt(block, off)
+            } else TextStyle()
+        } else TextStyle()
+        // 虚拟光标/空段没有字形样式时也要反映“新输入文字默认状态机”，否则媒体旁开字号卡会跳回 100%。
+        return textDefaults?.takeIf { it.isActive }?.applyTo(base) ?: base
     }
 
     /** 对当前选区应用样式变换（加粗、字号、颜色、引用、纸底等共用入口）。 */
@@ -579,6 +592,11 @@ class EditorSession(
         newBlocks[blockId] = next
         article = article.copy(blocks = newBlocks)
         return true
+    }
+
+    /** 清掉尚未输入的“待用样式快照”（例如持久化默认样式刚变化时）。 */
+    fun clearPendingStyle() {
+        pendingStyle = null
     }
 
     /** 有选区就改选区样式；无选区则把当前光标处样式改好后暂存为下一次输入的“待用样式快照”。 */
@@ -752,8 +770,19 @@ class EditorSession(
                 virtualRowIndex = 0
             )
         }
-        val pos = caret!!
-        if (pos.pageIndex != pageIndex) return false
+        val pos0 = caret!!
+        if (pos0.pageIndex != pageIndex) return false
+        // 极窄/零宽右光标槽（caretOnly）只用于落光标，不直接建 1px 永久窄列：
+        // 输入时回退到紧邻媒体的原插入点（有 anchor 时）或最近已有文字行末尾。
+        if (pos0.blockId == null && page != null) {
+            val slotRegion = page.stream(pos0.streamId)?.region
+            if (slotRegion?.caretOnly == true) {
+                val fallback = narrowSlotFallbackCaret(page, pos0) ?: return false
+                caret = fallback
+                return insertTextInternal(text, page, push)
+            }
+        }
+        val pos = pos0
         var stream = article.streams.firstOrNull { it.id == pos.streamId }
         var alreadyPushed = false
         if (stream == null) {
@@ -766,8 +795,19 @@ class EditorSession(
             }
             val virtualSimple = simpleFlowNow()
             val topY = pos.virtualY?.coerceAtLeast(region.y0) ?: region.y0
-            val span = if (page.config.layoutMode == LayoutMode.LEGACY_RECT && !virtualSimple) null
-                else region.geometry.spansAt(topY).ifEmpty { region.geometry.spansAt(region.y0) }.firstOrNull()
+            val spansAtY = if (page.config.layoutMode == LayoutMode.LEGACY_RECT && !virtualSimple) emptyList()
+                else region.geometry.spansAt(topY).ifEmpty { region.geometry.spansAt(region.y0) }
+            val span = if (pos.virtualX != null) {
+                val vx = pos.virtualX
+                spansAtY.firstOrNull { vx >= it.x0 - 0.5f && vx <= it.x1 + 0.5f }
+                    ?: spansAtY.minByOrNull { s ->
+                        when {
+                            vx < s.x0 -> s.x0 - vx
+                            vx > s.x1 -> vx - s.x1
+                            else -> 0f
+                        }
+                    }
+            } else spansAtY.firstOrNull()
             val hx0 = span?.x0 ?: region.x0
             val hx1 = span?.x1 ?: region.x1
             val startY = if (virtualSimple) topY else region.y0.coerceAtLeast(0f)
@@ -838,12 +878,14 @@ class EditorSession(
             // 待用样式是完整快照（含清除过的字段），直接套给新输入，不再只能叠加不能清除
             newBlock = TextStyleOps.applyStyleRange(newBlock, at, at + text.length) { ps }
         }
+        val editRow = rowHintForEdit(pos, page)
         if (push) pushUndo()
         replaceBlock(newBlock)
+        adjustMediaAnchorsForBlockEdit(block.id, at, at, text.length)
         caret = pos.copy(
             offsetInBlock = at + text.length,
             affinity = CaretAffinity.DOWNSTREAM,
-            rowHint = -1,
+            rowHint = editRow,
             virtualY = null,
             virtualRowIndex = -1
         )
@@ -1088,12 +1130,14 @@ class EditorSession(
                     spans = shiftSpansDelete(block.spans, start, end),
                     objects = shiftObjectsDelete(block.objects, start, end)
                 )
+                val editRow = rowHintForEdit(pos)
                 pushUndo()
                 replaceBlock(newBlock)
+                adjustMediaAnchorsForBlockEdit(bid, start, end, 0)
                 caret = pos.copy(
                     offsetInBlock = start,
                     affinity = CaretAffinity.DOWNSTREAM,
-                    rowHint = -1,
+                    rowHint = editRow,
                     virtualY = null,
                     virtualRowIndex = -1
                 )
@@ -1108,12 +1152,14 @@ class EditorSession(
                 spans = shiftSpansDelete(block.spans, start, at),
                 objects = shiftObjectsDelete(block.objects, start, at)
             )
+            val editRow = rowHintForEdit(pos)
             pushUndo()
             replaceBlock(newBlock)
+            adjustMediaAnchorsForBlockEdit(bid, start, at, 0)
             caret = pos.copy(
                 offsetInBlock = start,
                 affinity = CaretAffinity.DOWNSTREAM,
-                rowHint = -1,
+                rowHint = editRow,
                 virtualY = null,
                 virtualRowIndex = -1
             )
@@ -1169,6 +1215,7 @@ class EditorSession(
         }
         val newOrder = article.logicalOrder.filter { it != bid }
         article = article.copy(blocks = newBlocks, streams = newStreams, logicalOrder = newOrder)
+        remapMediaAnchorsOnMerge(prevId, bid, prevLen, block.text.length, merged.text.length)
         caret = CaretPosition(
             pageIndex = pageIndex,
             streamId = stream.id,
@@ -1203,12 +1250,14 @@ class EditorSession(
                 spans = shiftSpansDelete(block.spans, at, end),
                 objects = shiftObjectsDelete(block.objects, at, end)
             )
+            val editRow = rowHintForEdit(pos)
             pushUndo()
             replaceBlock(newBlock)
+            adjustMediaAnchorsForBlockEdit(bid, at, end, 0)
             caret = pos.copy(
                 offsetInBlock = at,
                 affinity = CaretAffinity.DOWNSTREAM,
-                rowHint = -1
+                rowHint = editRow
             )
             return true
         }
@@ -1251,6 +1300,7 @@ class EditorSession(
         }
         val newOrder = article.logicalOrder.filter { it != nextId }
         article = article.copy(blocks = newBlocks, streams = newStreams, logicalOrder = newOrder)
+        remapMediaAnchorsOnMerge(bid, nextId, block.text.length, next.text.length, merged.text.length)
         caret = pos.copy(
             streamId = stream.id,
             blockId = bid,
@@ -1305,7 +1355,13 @@ class EditorSession(
             val newBlocks = LinkedHashMap(article.blocks)
             newBlocks[media.id] = media
             val newPlacements = LinkedHashMap(article.mediaPlacements)
-            newPlacements[media.id] = placement
+            val anchored = if (placement.anchorBlockId == null) {
+                placement.copy(
+                    anchorBlockId = block.id,
+                    anchorOffset = pos.offsetInBlock.coerceIn(0, block.text.length)
+                )
+            } else placement
+            newPlacements[media.id] = anchored
             val order = article.logicalOrder.toMutableList()
             val ai = order.indexOf(block.id)
             if (ai < 0) {
@@ -1322,6 +1378,13 @@ class EditorSession(
             selectionAnchor = null
             selectedMedia = null
             invalidateLayoutCache()
+            // 插入后光标槽由 core 计算：优先落到新布局媒体右侧区域（含尾部窄缝/零宽槽）；
+            // 满宽媒体等没有右侧区域时回退到插入前的原光标。
+            val afterPage = if (lastLayoutConfig != null && lastMeasurer != null) currentPageOrNull() else null
+            val rightSlot = afterPage?.let {
+                com.sideroca.shinian.core.media.SimpleMediaAreaSolver.caretAfterMedia(it, media.id)
+            }
+            caret = rightSlot ?: pos
             return true
         }
         if (pos == null || block == null) {
@@ -1466,6 +1529,7 @@ class EditorSession(
                 objects = shiftObjectsDelete(firstBlock.objects, startOff, endOff)
             )
             replaceBlock(newBlock)
+            adjustMediaAnchorsForBlockEdit(firstBlock.id, startOff, endOff, 0)
             val finalStream = article.streams.firstOrNull { firstBlock.id in it.blockIds }
             caret = CaretPosition(
                 pageIndex = pageIndex,
@@ -1497,6 +1561,30 @@ class EditorSession(
         for (id in removed) newBlocks.remove(id)
         val newPlacements = LinkedHashMap(article.mediaPlacements)
         for (id in removed) newPlacements.remove(id)
+        // 选区跨块删除：指向首块/末块/被删中间块的媒体锚点映射到合并后的首块偏移。
+        for ((mid, pl) in newPlacements.entries.toList()) {
+            val ab = pl.anchorBlockId ?: continue
+            if (pl.anchorOffset < 0) continue
+            val mapped = when {
+                ab == firstBlock.id -> {
+                    val no = if (pl.anchorOffset <= firstStart) pl.anchorOffset else firstStart
+                    firstBlock.id to no
+                }
+                ab == lastBlock.id -> {
+                    val no = if (pl.anchorOffset >= lastEnd) prefix.text.length + (pl.anchorOffset - lastEnd)
+                    else prefix.text.length
+                    firstBlock.id to no
+                }
+                ab in removeIds -> firstBlock.id to prefix.text.length
+                else -> null
+            }
+            if (mapped != null) {
+                newPlacements[mid] = pl.copy(
+                    anchorBlockId = mapped.first,
+                    anchorOffset = mapped.second.coerceIn(0, merged.text.length)
+                )
+            }
+        }
         val newOrder = article.logicalOrder.filter { it !in removed }
         val newStreams = article.streams.map { st ->
             st.copy(blockIds = st.blockIds.filter { id -> id !in removed })
@@ -1707,6 +1795,25 @@ class EditorSession(
             return null
         }
         article = article.copy(blocks = newBlocks, logicalOrder = newOrder, streams = newStreams)
+        if (at > 0 && at < block.text.length && article.mediaPlacements.isNotEmpty()) {
+            val placements = LinkedHashMap(article.mediaPlacements)
+            val blockIdx = newOrder.indexOf(block.id)
+            val splitId = if (blockIdx >= 0) newOrder.getOrNull(blockIdx + 2) else null
+            val splitBlock = splitId?.let { newBlocks[it] as? TextBlock }
+            if (splitId != null && splitBlock != null) {
+                var changed = false
+                for ((mid, pl) in article.mediaPlacements) {
+                    if (pl.anchorBlockId == block.id && pl.anchorOffset >= at) {
+                        placements[mid] = pl.copy(
+                            anchorBlockId = splitId,
+                            anchorOffset = (pl.anchorOffset - at).coerceIn(0, splitBlock.text.length)
+                        )
+                        changed = true
+                    }
+                }
+                if (changed) article = article.copy(mediaPlacements = placements)
+            }
+        }
         return newPage
     }
 
@@ -1799,17 +1906,21 @@ class EditorSession(
         }
         if (targets.isEmpty()) return false
         val newBlocks = LinkedHashMap(article.blocks)
+        val anchorEdits = ArrayList<Pair<BlockId, Pair<List<IntRange>, Int>>>()
         var changed = false
         for ((id, range) in targets) {
             val b = newBlocks[id] as? TextBlock ?: continue
             val del = TextCleanup.rangesForBlock(b, range.first, range.last + 1, mode)
             if (del.isEmpty()) continue
-            newBlocks[id] = TextStyleOps.deleteRanges(b, del)
+            val nb = TextStyleOps.deleteRanges(b, del)
+            newBlocks[id] = nb
+            anchorEdits.add(id to (del to nb.text.length))
             changed = true
         }
         if (!changed) return false
         pushUndo()
         article = article.copy(blocks = newBlocks)
+        for ((id, pair) in anchorEdits) adjustMediaAnchorsForDeletedRanges(id, pair.first, pair.second)
         selectionAnchor = null
         if (caret?.blockId != null) {
             val cb = newBlocks[caret!!.blockId] as? TextBlock
@@ -1831,6 +1942,7 @@ class EditorSession(
         else article.logicalOrder.filter { article.blocks[it] is TextBlock }.toSet()
         if (targetIds.isEmpty()) return false
         val newBlocks = LinkedHashMap(article.blocks)
+        val insertEdits = ArrayList<Pair<BlockId, List<Int>>>()
         var changed = false
         for (id in targetIds) {
             val b = newBlocks[id] as? TextBlock ?: continue
@@ -1881,11 +1993,16 @@ class EditorSession(
                 text = text.substring(0, st) + indentText + text.substring(st)
             }
             newBlocks[id] = b.copy(text = text, spans = spans, objects = objs)
+            insertEdits.add(id to insertAt)
             changed = true
         }
         if (!changed) return false
         pushUndo()
         article = article.copy(blocks = newBlocks)
+        for ((id, positions) in insertEdits) {
+            val newLen = (newBlocks[id] as? TextBlock)?.text?.length ?: 0
+            adjustMediaAnchorsForInsertions(id, positions, indentText.length, newLen)
+        }
         selectionAnchor = null
         if (caret?.blockId != null) {
             val cb = newBlocks[caret!!.blockId] as? TextBlock
@@ -2045,6 +2162,7 @@ class EditorSession(
         hiddenObjects.forEach { newObjects.add(it.copy(start = it.start + s, end = it.end + s)) }
         pushUndo()
         replaceBlock(block.copy(text = newText, spans = newSpans, objects = newObjects.sortedBy { it.start }))
+        adjustMediaAnchorsForBlockEdit(blockId, s, e, hidden.length)
         caret = CaretPosition(
             pageIndex = pageIndex,
             streamId = caret?.streamId ?: article.streams.firstOrNull { blockId in it.blockIds }?.id ?: caret?.streamId ?: StreamId("main"),
@@ -2167,6 +2285,9 @@ class EditorSession(
      */
     fun deleteMediaBlock(blockId: BlockId): Boolean {
         val block = article.blocks[blockId] as? com.sideroca.shinian.core.model.MediaBlock ?: return false
+        val erasedPlacement = article.mediaPlacements[blockId]
+        val anchorBlockId = erasedPlacement?.anchorBlockId
+        val anchorOffset = erasedPlacement?.anchorOffset ?: -1
         val idx = article.logicalOrder.indexOf(blockId)
         val prevId = if (idx > 0) {
             article.logicalOrder[idx - 1].takeIf { article.blocks[it] is TextBlock }
@@ -2215,14 +2336,18 @@ class EditorSession(
         caret = normalizeCaretForEdit(caret)
         selectionAnchor = normalizeCaretForEdit(selectionAnchor)
         if (virtualCaretAdjacent) {
+            val anchoredBlock = anchorBlockId?.let { article.blocks[it] as? TextBlock }
             val targetId = when {
+                anchorBlockId != null && anchoredBlock != null -> anchorBlockId
                 prevBlock != null && prevId != null -> prevId
                 nextBlock != null && nextId != null -> nextId
                 else -> null
             }
             if (targetId != null) {
-                val targetOffset = if (targetId == prevId) keepOldLen else 0
                 val targetLen = (article.blocks[targetId] as? TextBlock)?.text?.length ?: 0
+                val targetOffset = if (anchorBlockId == targetId && anchorOffset >= 0) {
+                    anchorOffset.coerceIn(0, targetLen)
+                } else if (targetId == prevId) keepOldLen else 0
                 val targetStream = article.streams.firstOrNull { targetId in it.blockIds }
                     ?: article.streams.firstOrNull { it.pageIndex == pageIndex }
                 caret = CaretPosition(
@@ -2257,7 +2382,18 @@ class EditorSession(
             if (ids.isEmpty() && st.blockIds.isNotEmpty()) continue
             newStreams.add(if (ids.size != st.blockIds.size) st.copy(blockIds = ids) else st)
         }
-        return src.copy(blocks = newBlocks, logicalOrder = newOrder, streams = newStreams)
+        val newPlacements = LinkedHashMap(src.mediaPlacements)
+        for ((mid, pl) in src.mediaPlacements) {
+            if (pl.anchorBlockId == dropId && pl.anchorOffset >= 0) {
+                newPlacements[mid] = pl.copy(
+                    anchorBlockId = keepId,
+                    anchorOffset = (keep.text.length + pl.anchorOffset).coerceIn(0, merged.text.length)
+                )
+            } else if (pl.anchorBlockId == keepId && pl.anchorOffset > merged.text.length) {
+                newPlacements[mid] = pl.copy(anchorOffset = merged.text.length)
+            }
+        }
+        return src.copy(blocks = newBlocks, logicalOrder = newOrder, streams = newStreams, mediaPlacements = newPlacements)
     }
 
     /** 删媒体事务后重映射光标/选区：被合并块偏移映射到保留块，其他块清掉旧行槽；流消失则改指所在流。 */
@@ -2394,7 +2530,153 @@ class EditorSession(
         // 直接回收（至少保留一条流，避免出现零流文章）。
         val nonEmpty = src.streams.filter { it.blockIds.isNotEmpty() }
         val cleaned = if (nonEmpty.isEmpty()) src else src.copy(streams = nonEmpty)
+        // simpleFlow：删媒体暂不合并文字流/清 home（第三档降级）；只回收空流。
+        if (simpleFlowNow()) return cleaned
         return normalizeStreamsWithoutMedia(cleaned)
+    }
+
+    /** caretOnly 窄槽输入回退：媒体插入 anchor > 同页最近有字行的行尾（都不允许建永久窄列）。 */
+    private fun narrowSlotFallbackCaret(page: PageLayoutResult, pos: CaretPosition): CaretPosition? {
+        val region = page.stream(pos.streamId)?.region ?: return null
+        val y = (pos.virtualY ?: region.y0).coerceAtLeast(0f)
+        val lineH = page.baseLineHeight.coerceAtLeast(1f)
+        val mediaPlacement = page.media.map { it to MediaGeometry.occupancyBox(it.placement) }
+            .filter { (_, b) ->
+                b.right <= region.x0 + 1.5f &&
+                    b.bottom > y - 0.5f && b.top <= y + lineH + 0.5f
+            }
+            .minByOrNull { kotlin.math.abs(it.second.right - region.x0) }
+            ?.first
+            ?.placement
+        val mediaAnchor = mediaPlacement?.anchorBlockId
+        if (mediaAnchor != null) {
+            val tb = article.blocks[mediaAnchor] as? TextBlock
+            if (tb != null) {
+                val st = article.streams.firstOrNull { mediaAnchor in it.blockIds }
+                val off = (mediaPlacement.anchorOffset.takeIf { it >= 0 } ?: 0)
+                    .coerceIn(0, tb.text.length)
+                return CaretPosition(
+                    pageIndex = pageIndex,
+                    streamId = st?.id ?: pos.streamId,
+                    blockId = mediaAnchor,
+                    offsetInBlock = off,
+                    affinity = CaretAffinity.DOWNSTREAM,
+                    rowHint = -1
+                )
+            }
+        }
+        val above = page.streams.asSequence().flatMap { it.lines.asSequence() }
+            .filter { it.y <= y + 0.5f && (it.glyphs.isNotEmpty() || it.isGhost) }
+            .maxByOrNull { it.bottom } ?: return null
+        val len = (article.blocks[above.blockId] as? TextBlock)?.text?.length ?: above.endOffset
+        val st = article.streams.firstOrNull { above.blockId in it.blockIds }
+        return CaretPosition(
+            pageIndex = pageIndex,
+            streamId = st?.id ?: above.streamId,
+            blockId = above.blockId,
+            offsetInBlock = above.endOffset.coerceIn(0, len),
+            affinity = CaretAffinity.DOWNSTREAM,
+            rowHint = above.rowIndex
+        )
+    }
+
+    private fun rowHintForEdit(pos: CaretPosition, page: PageLayoutResult? = null): Int {
+        if (pos.rowHint >= 0) return pos.rowHint
+        val p = page ?: currentPageOrNull() ?: return -1
+        return p.resolveCaret(pos)?.rowIndex ?: -1
+    }
+
+    private fun transformOffsetForEdit(offset: Int, start: Int, end: Int, insertedLen: Int): Int {
+        if (offset < 0) return offset
+        return when {
+            offset < start -> offset
+            offset >= end -> offset + insertedLen - (end - start)
+            else -> start + (offset - start).coerceAtMost(insertedLen)
+        }
+    }
+
+    /** 文本块内插入/删除/替换后，同步所有指向该块的媒体 anchorOffset（撤销快照仍保存旧值）。 */
+    private fun adjustMediaAnchorsForBlockEdit(blockId: BlockId, start: Int, end: Int, insertedLen: Int) {
+        if (article.mediaPlacements.isEmpty()) return
+        val nl = (article.blocks[blockId] as? TextBlock)?.text?.length
+        var changed = false
+        val map = LinkedHashMap(article.mediaPlacements)
+        for ((id, pl) in article.mediaPlacements) {
+            if (pl.anchorBlockId != blockId || pl.anchorOffset < 0) continue
+            var no = transformOffsetForEdit(pl.anchorOffset, start, end, insertedLen)
+            if (nl != null) no = no.coerceIn(0, nl)
+            if (no != pl.anchorOffset) {
+                map[id] = pl.copy(anchorOffset = no)
+                changed = true
+            }
+        }
+        if (changed) article = article.copy(mediaPlacements = map)
+    }
+
+    private fun adjustMediaAnchorsForInsertions(blockId: BlockId, positions: List<Int>, insertLen: Int, newLen: Int) {
+        if (positions.isEmpty() || article.mediaPlacements.isEmpty()) return
+        val sorted = positions.sorted()
+        var changed = false
+        val map = LinkedHashMap(article.mediaPlacements)
+        for ((id, pl) in article.mediaPlacements) {
+            if (pl.anchorBlockId != blockId || pl.anchorOffset < 0) continue
+            var shift = 0
+            for (st in sorted) {
+                if (pl.anchorOffset >= st) shift += insertLen else break
+            }
+            val no = (pl.anchorOffset + shift).coerceIn(0, newLen)
+            if (no != pl.anchorOffset) {
+                map[id] = pl.copy(anchorOffset = no)
+                changed = true
+            }
+        }
+        if (changed) article = article.copy(mediaPlacements = map)
+    }
+
+    private fun adjustMediaAnchorsForDeletedRanges(blockId: BlockId, ranges: List<IntRange>, newLen: Int) {
+        if (ranges.isEmpty() || article.mediaPlacements.isEmpty()) return
+        val sorted = ranges.sortedBy { it.first }
+        var changed = false
+        val map = LinkedHashMap(article.mediaPlacements)
+        for ((id, pl) in article.mediaPlacements) {
+            if (pl.anchorBlockId != blockId || pl.anchorOffset < 0) continue
+            val old = pl.anchorOffset
+            var shift = 0
+            var insideAt = -1
+            for (r in sorted) {
+                val st = r.first
+                val en = r.last + 1
+                if (old <= st) break
+                if (old >= en) { shift += (en - st); continue }
+                insideAt = st - shift
+                break
+            }
+            val no = (if (insideAt >= 0) insideAt else old - shift).coerceIn(0, newLen)
+            if (no != old) {
+                map[id] = pl.copy(anchorOffset = no)
+                changed = true
+            }
+        }
+        if (changed) article = article.copy(mediaPlacements = map)
+    }
+
+    private fun remapMediaAnchorsOnMerge(keepId: BlockId, dropId: BlockId, keepOldLen: Int, dropLen: Int, mergedLen: Int) {
+        if (article.mediaPlacements.isEmpty()) return
+        var changed = false
+        val map = LinkedHashMap(article.mediaPlacements)
+        for ((id, pl) in article.mediaPlacements) {
+            if (pl.anchorBlockId == dropId && pl.anchorOffset >= 0) {
+                map[id] = pl.copy(
+                    anchorBlockId = keepId,
+                    anchorOffset = (keepOldLen + pl.anchorOffset).coerceIn(0, mergedLen)
+                )
+                changed = true
+            } else if (pl.anchorBlockId == keepId && pl.anchorOffset > mergedLen) {
+                map[id] = pl.copy(anchorOffset = mergedLen)
+                changed = true
+            }
+        }
+        if (changed) article = article.copy(mediaPlacements = map)
     }
 
     private fun nextBlockId(prefix: String): BlockId {

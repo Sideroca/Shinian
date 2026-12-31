@@ -163,23 +163,25 @@ object EditorUiKit {
             }
             return null
         }
-        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                val v = min + progress
+        // 所有卡片滑条统一走 Ratchet 棘轮卡位（小刻度 + 轻震 + 松手吸档）
+        com.sideroca.shinian.Ratchet.attach(
+            sb = bar,
+            step = com.sideroca.shinian.Ratchet.defaultStep(max - min),
+            onChanged = {
+                val v = min + bar.progress
                 label.text = "$title：${fmt(v)}"
                 onChange(v)
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {
+            },
+            onFinished = {
+                cardRoot()?.alpha = 1f
+                onStopTracking?.invoke()
+            },
+            onStartTracking = {
                 // 调控滑条时自动降低所在卡片透明度，尽量不遮住预览；只影响浮层卡片，不动整页设置页。
                 cardRoot()?.alpha = 0.62f
                 onStartTracking?.invoke()
             }
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                cardRoot()?.alpha = 1f
-                onStopTracking?.invoke()
-            }
-        })
+        )
         row.addView(label)
         row.addView(bar)
         return row
@@ -623,16 +625,16 @@ object EditorUiKit {
             setPadding(dp(activity, 4f), dp(activity, 4f), dp(activity, 4f), dp(activity, 4f))
         }
         alphaBar = alphaSeek
-        alphaSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                chosen = (chosen and 0x00FFFFFF) or (progress.coerceIn(0, 255) shl 24)
+        com.sideroca.shinian.Ratchet.attach(
+            sb = alphaSeek,
+            step = com.sideroca.shinian.Ratchet.defaultStep(255),
+            onChanged = {
+                val progress = alphaSeek.progress.coerceIn(0, 255)
+                chosen = (chosen and 0x00FFFFFF) or (progress shl 24)
                 alphaLbl.text = "透明度 · $progress / 255"
                 refreshPreview()
             }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
+        )
         box.addView(alphaLbl, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         box.addView(alphaSeek, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 

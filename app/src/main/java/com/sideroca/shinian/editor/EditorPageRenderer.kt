@@ -87,14 +87,11 @@ class EditorPageRenderer {
             val pm = page.media.firstOrNull { it.blockId == id }
             if (pm != null) {
                 val pl = pm.placement
-                // 选择框始终画占位框（排版/命中/选择同一套几何）。
+                // 选择框始终画统一的占位框（排版/命中/选择同一套几何；旋转不撑大框）。
                 val occ = MediaGeometry.occupancyBox(pl)
-                canvas.save()
-                canvas.rotate(pl.rotationDeg, occ.centerX, occ.centerY)
                 selectionEdgePaint.color = theme.caretColor
                 selectionEdgePaint.strokeWidth = 2f * d
                 canvas.drawRect(occ.left - 2f, occ.top - 2f, occ.right + 2f, occ.bottom + 2f, selectionEdgePaint)
-                canvas.restore()
             }
         }
 
@@ -789,8 +786,15 @@ class EditorPageRenderer {
         val disp = MediaGeometry.displayBox(pl)
         val rect = RectF(disp.left, disp.top, disp.right, disp.bottom)
         canvas.save()
-        // 旋转绕占位框中心（显示框居中于占位框，默认与旧 center 完全相同）。
-        canvas.rotate(pl.rotationDeg, occ.centerX, occ.centerY)
+        // 旋转只作用于视觉：在占位矩形内等比缩放+裁切，不再向上一行撑大/溢出。
+        canvas.clipRect(occ.left, occ.top, occ.right, occ.bottom)
+        val fit = MediaGeometry.visualRotationScale(pl)
+        if (kotlin.math.abs(fit - 1f) > 0.001f || kotlin.math.abs(pl.rotationDeg) > 0.001f) {
+            canvas.translate(occ.centerX, occ.centerY)
+            canvas.scale(fit, fit)
+            canvas.rotate(pl.rotationDeg)
+            canvas.translate(-occ.centerX, -occ.centerY)
+        }
         if (bitmap != null) {
             if (pl.shape == MediaShape.RECT) {
                 canvas.save()

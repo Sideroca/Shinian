@@ -69,12 +69,15 @@ class MediaPlaceholderShapeTest {
         assertEquals(occ, disp)
         assertEquals(MediaRect(40f, 10f, 340f, 110f), MediaRect(occ.left, occ.top, occ.right, occ.bottom))
 
-        // 旧版旋转外接矩形公式：90° 时宽高互换，中心不变
+        // 旋转不撑大布局占位：布局仍用原占位框；视觉在原框内等比缩放。
         val rb = MediaGeometry.rotatedOccupancyBounds(pl)
-        assertEquals(140f, rb.left, 0.01f)
-        assertEquals(240f, rb.right, 0.01f)
-        assertEquals(-90f, rb.top, 0.01f)
-        assertEquals(210f, rb.bottom, 0.01f)
+        assertEquals(40f, rb.left, 0.01f)
+        assertEquals(340f, rb.right, 0.01f)
+        assertEquals(10f, rb.top, 0.01f)
+        assertEquals(110f, rb.bottom, 0.01f)
+        // 300x100 旋转 90° 后视觉包围盒 100x300，适配原 300x100 框需要 1/3 缩放。
+        assertEquals(1f / 3f, MediaGeometry.visualRotationScale(pl), 0.01f)
+        assertTrue(pl.copy(rotationDeg = 90f).let { MediaGeometry.occupancyContains(it, 41f, 11f) })
     }
 
     @Test

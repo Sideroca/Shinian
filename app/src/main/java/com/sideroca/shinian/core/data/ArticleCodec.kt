@@ -91,6 +91,10 @@ object ArticleCodec {
             if (pl.layoutContour != LayoutContourMode.OCCUPANCY_RECT) {
                 o.put("layoutContour", pl.layoutContour.name)
             }
+            pl.anchorBlockId?.let { ab ->
+                o.put("anchorBlock", ab.value)
+                o.put("anchorOffset", pl.anchorOffset)
+            }
             media.put(o)
         }
         root.put("media", media)
@@ -173,7 +177,9 @@ object ArticleCodec {
                     layoutContour = when (o.optString("layoutContour", "OCCUPANCY_RECT")) {
                         "OCCUPANCY_SHAPE" -> LayoutContourMode.OCCUPANCY_SHAPE
                         else -> LayoutContourMode.OCCUPANCY_RECT
-                    }
+                    },
+                    anchorBlockId = o.optString("anchorBlock", "").takeIf { it.isNotEmpty() }?.let { BlockId(it) },
+                    anchorOffset = o.optInt("anchorOffset", -1)
                 )
             }
             Article(id, title, blocks, order, streams, placements)

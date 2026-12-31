@@ -53,6 +53,37 @@ class ShinianEditorViewTest {
     }
 
     @Test
+    fun imeNewlineCommitsPendingComposingTextBeforeNewline() {
+        val t = BlockId("t")
+        val v = ShinianEditorView(context())
+        v.setArticle(Article(
+            id = "ime-newline",
+            blocks = mapOf(t to TextBlock(t, "ab")),
+            logicalOrder = listOf(t),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(t))),
+            mediaPlacements = emptyMap()
+        ))
+        measureAndLayout(v)
+        v.session!!.layout(
+            com.sideroca.shinian.core.layout.StreamLayoutConfig(
+                contentWidth = 300f, baseFontPx = v.baseFontPx,
+                lineSpacingExtra = v.lineSpacingExtraPx,
+                textMediaGapPx = 3f * 3f, minTextWidth = v.baseFontPx * 0.7f,
+                mediaVerticalPad = v.lineSpacingExtraPx
+            ),
+            AndroidTextMeasurer(android.text.TextPaint().apply { textSize = v.baseFontPx }, v.baseFontPx)
+        )
+        v.session!!.setSelection(
+            com.sideroca.shinian.core.layout.CaretPosition(0, StreamId("main"), t, 2),
+            com.sideroca.shinian.core.layout.CaretPosition(0, StreamId("main"), t, 2)
+        )
+        v.imeSetComposing("ni")
+        v.imeNewline()
+        val text = (v.currentArticle()!!.blocks[t] as TextBlock).text
+        assertEquals("abni\n", text)
+    }
+
+    @Test
     fun inputConnectionCommitsTextIntoCurrentStreamAndSupportsUndo() {
         val v = ShinianEditorView(context())
         v.setArticle(mediaArticle())

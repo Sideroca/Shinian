@@ -52,12 +52,14 @@ object ArticleLayout {
             pad = config.textMediaGapPx,
             verticalPad = config.mediaVerticalPad
         )
-        val simpleObstacles = if (config.simpleFlow) {
-            val outlines = pageMedia.map { pm ->
+        val simpleOutlines = if (config.simpleFlow) {
+            pageMedia.map { pm ->
                 val box = MediaGeometry.rotatedOccupancyBounds(pm.placement)
                 MediaOutlines.fromRect(pm.blockId, MediaRect(box.left, box.top, box.right, box.bottom))
             }
-            MediaObstacles(outlines, config.textMediaGapPx, config.contentWidth)
+        } else null
+        val simpleObstacles = if (simpleOutlines != null) {
+            MediaObstacles(simpleOutlines, config.textMediaGapPx, config.contentWidth)
         } else null
 
         val streamsForPage = article.streams.filter { it.pageIndex == pageIndex }
@@ -94,25 +96,47 @@ object ArticleLayout {
             }
             return if (bestOverlap > 0.5f) best else null
         }
+        val fixedBase = HashMap<StreamId, TextRegion>()
         for (stream in streamsForPage) {
             val homeRegion = homeRegionOf(stream.home)
             val region = homeRegion ?: TextRegions.pickRegion(assignableRegions, stream.anchor)
             if (region == null) {
                 issues.add("文字流 ${stream.id.value} 找不到对应文字区域")
             } else {
-                val fixed = if (config.simpleFlow && simpleObstacles != null) {
+                val base = if (config.simpleFlow && simpleObstacles != null) {
                     // simpleFlow 且已有 home：直接用 home 的 x 范围作为固定横向区域，不按媒体 slab 缩小。
                     val h = stream.home
                     if (h != null && h.x1 - h.x0 > 0.5f) {
                         val hx0 = h.x0.coerceIn(0f, config.contentWidth)
                         val hx1 = h.x1.coerceIn(hx0, config.contentWidth)
                         val hy0 = h.y0.coerceAtLeast(0f)
-                        extendSimpleRegion(TextRegion(hx0, hx1, hy0, hy0 + 1f), simpleObstacles, config)
-                    } else {
-                        extendSimpleRegion(region, simpleObstacles, config)
-                    }
+                        TextRegion(hx0, hx1, hy0, hy0 + 1f)
+                    } else region
                 } else region
-                regionByStream[stream.id] = fixed
+                if (config.simpleFlow && simpleOutlines != null) {
+                    fixedBase[stream.id] = base
+                } else {
+                    regionByStream[stream.id] = base
+                }
+            }
+        }
+        if (config.simpleFlow && simpleOutlines != null) {
+            // 横向文字列持续向下（Q13/Q15）：非满宽的固定列作为其它流的保留列，
+            // 整行流在下方给侧列让出宽度、文字顺延到下一行，避免多条流重叠/抢命中。
+            val reserved = fixedBase.mapNotNull { (id, r) ->
+                val stream = streamById[id]
+                val hasContent = stream?.blockIds?.any { bid ->
+                    (article.blocks[bid] as? TextBlock)?.let { it.text.isNotEmpty() || it.objects.isNotEmpty() } == true
+                } == true
+                if (hasContent && !r.caretOnly && r.width > 0.5f && r.width < config.contentWidth - 0.5f) {
+                    id to MediaRect(r.x0, r.y0, r.x1, 1e8f)
+                } else null
+            }
+            for ((id, base) in fixedBase) {
+                val others = reserved.filter { it.first != id }.map { it.second }
+                val obstacles = if (others.isEmpty()) simpleObstacles!!
+                else MediaObstacles(simpleOutlines, config.textMediaGapPx, config.contentWidth, others)
+                regionByStream[id] = extendSimpleRegion(base, obstacles, config)
             }
         }
 
@@ -170,7 +194,10 @@ object ArticleLayout {
         val results = LinkedHashMap<StreamId, StreamLayoutResult>()
         // 多条流可能因为媒体移开/移入暂时落到同一个区域：保留各流原锚点，区域里按顺序向下栈式排列；
         // 媒体回到不遮挡原区域的位置时，各流会按原锚点自动回到原区域（弹性恢复，不丢原位置）。
-        val regionStackBottom = HashMap<TextRegion, Float>()
+        val regionStackBottom = HashMap<Any, Float>()
+        // simpleFlow：同 x 范围的多条流（尤其两条满宽流）按列栈式向下排，不能叠在同一位置。
+        fun stackKey(r: TextRegion): Any =
+            if (config.simpleFlow) "${r.x0.toRawBits()}_${r.x1.toRawBits()}" else r
 
         // 没有其它流可接住越界片段时，允许一条流按“顶部整行 → 左侧窄列 → 下方整行”这样的区域链继续排，
         // 避免长文第一次插入媒体后大量文字因为“没有回退流”而直接消失。
@@ -198,7 +225,7 @@ object ArticleLayout {
                 own.addAll(paragraphFragments(block))
             }
             val all = incoming[id].orEmpty() + own
-            val stackStart = regionStackBottom[region]
+            val stackStart = regionStackBottom[stackKey(region)]
             val inMin = incomingMinY[id]
             val anchorMin = if (config.simpleFlow) {
                 val h = stream.home
@@ -220,7 +247,7 @@ object ArticleLayout {
                 var pending: List<TextFragment> = emptyList()
                 var pendingMinY: Float? = null
                 for (r in chain) {
-                    val bottomAtRegion = regionStackBottom[r]
+                    val bottomAtRegion = regionStackBottom[stackKey(r)]
                     val startY = when {
                         minY == null -> bottomAtRegion
                         bottomAtRegion == null -> minY
@@ -239,8 +266,8 @@ object ArticleLayout {
                         val baseRow = accLines.size
                         for (line in res.lines) accLines.add(line.copy(rowIndex = line.rowIndex + baseRow))
                         val bottom = res.contentBottom
-                        val old = regionStackBottom[r]
-                        regionStackBottom[r] = if (old == null) bottom else max(old, bottom)
+                        val old = regionStackBottom[stackKey(r)]
+                        regionStackBottom[stackKey(r)] = if (old == null) bottom else max(old, bottom)
                     }
                     pending = res.pending
                     pendingMinY = res.pendingMinY
@@ -272,8 +299,8 @@ object ArticleLayout {
             results[id] = res
             if (res.lines.isNotEmpty()) {
                 val bottom = res.contentBottom
-                val old = regionStackBottom[region]
-                regionStackBottom[region] = if (old == null) bottom else max(old, bottom)
+                val old = regionStackBottom[stackKey(region)]
+                regionStackBottom[stackKey(region)] = if (old == null) bottom else max(old, bottom)
             }
             if (res.pending.isNotEmpty()) {
                 if (dst != null) {

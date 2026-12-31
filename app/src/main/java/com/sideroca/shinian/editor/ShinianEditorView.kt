@@ -231,7 +231,11 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 重新从设置读取“新输入文字默认状态机”（默认字号/透明度），并套到当前会话。 */
     fun refreshTextDefaults() {
         try {
-            editorSession?.textDefaults = Settings.textDefaults()
+            editorSession?.let { s ->
+                s.textDefaults = Settings.textDefaults()
+                // 默认状态机刚变化时，旧的 pendingStyle 完整快照会覆盖新默认字号/透明度，丢弃旧待用样式。
+                s.clearPendingStyle()
+            }
         } catch (_: Throwable) {
         }
         // 样式参数卡（透明度/删除线/阴影等）改的是 Settings，刷新后需要重绘让新样式立刻可见
@@ -802,8 +806,8 @@ class ShinianEditorView @JvmOverloads constructor(
 
     /**
      * 计算新插入媒体的位置与尺寸。
-     * 唯一规则见 docs/媒体面积与插入位置计算规范.md，由纯 JVM core 的
-     * MediaInsertionAnchorResolver + MediaPlacementSolver 决定；这里只做取行/调用/写回。
+     * simpleFlow 使用单向几何模型 SimpleMediaAreaSolver（不读 hasTextBelow/ghost/行高）；
+     * 旧模式仍走 MediaInsertionAnchorResolver + MediaPlacementSolver。
      * 没有光标/没有有效插入点 → null（调用方必须拒绝插入，不自动找位置）。
      */
     fun mediaInsertionPlacement(mediaWidth: Float, mediaHeight: Float): MediaInsertPlacement? {
@@ -811,9 +815,26 @@ class ShinianEditorView @JvmOverloads constructor(
         val p = buildPageIfNeeded() ?: return null
         val s = editorSession ?: return null
         val caret = s.caret ?: return null
+        val gap = 3f * density
+        if (p.config.simpleFlow) {
+            val solved = com.sideroca.shinian.core.media.SimpleMediaAreaSolver.solve(
+                page = p,
+                caret = caret,
+                naturalWidth = mediaWidth.coerceAtLeast(0.01f),
+                naturalHeight = mediaHeight.coerceAtLeast(0.01f),
+                contentWidth = cw,
+                gap = gap
+            ) ?: return null
+            if (solved.width <= 0.01f || solved.height <= 0.01f) return null
+            return MediaInsertPlacement(
+                solved.x,
+                solved.y.coerceAtLeast(0f),
+                solved.width,
+                solved.height
+            )
+        }
         val context = com.sideroca.shinian.core.media.MediaInsertionAnchorResolver.resolve(p, caret, cw)
             ?: return null
-        val gap = 3f * density
         val minW = (10f * density).coerceAtMost(cw.coerceAtLeast(1f))
         val solved = com.sideroca.shinian.core.media.MediaPlacementSolver.solve(
             context = context,
@@ -906,7 +927,8 @@ class ShinianEditorView @JvmOverloads constructor(
             measurer.measure(cp, baseFontPx, com.sideroca.shinian.core.model.TextStyle()).width
         } catch (_: Throwable) { baseFontPx }
         if (w <= 0.01f) return 0
-        val avail = (right - geo.x - 0.02f).coerceAtLeast(0f)
+        // 与 StreamLineShaper 的换行容差统一为 0.01f（旧 0.02 会少算一个临界空格）。
+        val avail = (right - geo.x - 0.01f).coerceAtLeast(0f)
         return kotlin.math.floor(avail / w).toInt().coerceAtMost(requested).coerceAtLeast(0)
     }
 
@@ -1003,23 +1025,8 @@ class ShinianEditorView @JvmOverloads constructor(
             try {
                 val pl = s.article.mediaPlacements[media.id]
                 val np = buildPageIfNeeded()
-                // simpleFlow：插媒体不拆段，但若有可点的右侧横向区域（含窄缝/零宽槽），把光标放到那里。
-                if (pl != null && np != null && np.config.simpleFlow) {
-                    val mediaRight = pl.x + pl.occupancyWidth
-                    val probeY = (pl.y + minOf(pl.occupancyHeight * 0.5f, baseFontPx * 0.5f)).coerceAtLeast(pl.y + 0.5f)
-                    val rightStream = np.streams.asSequence()
-                        .filter {
-                            it.streamId.value.startsWith("__empty") &&
-                                it.region.x0 >= mediaRight - 1f &&
-                                it.region.coversY(probeY)
-                        }
-                        .minByOrNull { it.region.x0 }
-                    if (rightStream != null) {
-                        val tx = maxOf(rightStream.region.x0, mediaRight) + 0.5f
-                        val hit = np.hitTest(tx, probeY)
-                        if (hit is PageHit.Caret) s.placeCaretAt(np, tx, probeY)
-                    }
-                }
+                // simpleFlow：插入后的光标槽已由 core（EditorSession.insertMedia → SimpleMediaAreaSolver.caretAfterMedia）计算；
+                // View 不再找 __empty 合成流或 hitTest 探坐标。
                 if (pl != null && np != null && !np.config.simpleFlow) {
                     val mediaRight = pl.x + pl.occupancyWidth
                     val mediaBottom = pl.y + pl.occupancyHeight
@@ -1958,7 +1965,9 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     internal fun imeNewline() {
-        clearComposition()
+        // 组合输入中按回车：先把未提交的 composing 文本落入正文，再换行；
+        // 旧代码 clearComposition() 直接丢掉组合文本。
+        if (composingText.isNotEmpty()) imeFinishComposing() else clearComposition()
         val s = editorSession ?: return
         val p = buildPageIfNeeded()
         if (s.insertNewline(p)) afterDocumentChanged()
