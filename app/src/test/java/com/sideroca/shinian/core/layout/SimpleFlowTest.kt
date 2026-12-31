@@ -218,7 +218,7 @@ class SimpleFlowTest {
         )
         val s = EditorSession(article, CaretPosition(0, StreamId("left"), t, 3))
         s.layout(cfg, measurer)
-        assertTrue(s.enter())
+        assertTrue(s.insertNewline())
         val page = s.layout(cfg, measurer)
         val lines = page.streams.flatMap { it.lines }
         assertTrue(lines.isNotEmpty())
