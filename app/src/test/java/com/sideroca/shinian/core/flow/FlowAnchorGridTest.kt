@@ -43,7 +43,8 @@ class FlowAnchorGridTest {
         val article = Article(
             "a", blocks = mapOf(b to block), logicalOrder = listOf(b),
             streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f, 1f), listOf(b))),
-            mediaPlacements = emptyMap(), flowRegions = listOf(r)
+            mediaPlacements = emptyMap(), flowRegions = listOf(r),
+            flowBlockRegions = mapOf(b to "r")
         )
         val cfg = StreamLayoutConfig(100f, 10f, 1f, 0f, simpleFlow = true)
         val s = EditorSession(article)

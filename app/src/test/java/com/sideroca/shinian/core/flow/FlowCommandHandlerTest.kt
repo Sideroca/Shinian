@@ -84,12 +84,15 @@ class FlowCommandHandlerTest {
             JSONObject().put("id", "r1").put("order", 1).put("referenceWidth", 80)
                 .put("points", rectPoints(0f, 0f, 80f, 90f)))
         assertTrue(created.toString(), created.optBoolean("ok"))
-        val revAfterCreate = created.getLong("revision")
+        // 新语义：画区不追溯吞并已有文字，需显式把块分配给区域后才进入 flow 网格
+        val assigned = FlowCommandHandler.execute(s, "flow.assign_block",
+            JSONObject().put("blockId", "b").put("regionId", "r1"))
+        assertTrue(assigned.toString(), assigned.optBoolean("ok"))
         s.layout(cfg, bigMeas)
         assertEquals(10f, s.currentRenderedPage()!!.baseLineHeight, 0.1f)
         val anchor = FlowCommandHandler.execute(s, "flow.create_anchor",
             JSONObject().put("regionId", "r1").put("rowIndex", 1).put("x", 0).put("order", 1)
-                .put("expectedRevision", revAfterCreate))
+                .put("expectedRevision", s.revision()))
         assertTrue(anchor.toString(), anchor.optBoolean("ok"))
         assertEquals(30f, anchor.getJSONObject("anchor").getDouble("y").toFloat(), 0.1f)
         val state = FlowCommandHandler.execute(s, "flow.state", JSONObject())
