@@ -67,6 +67,14 @@ class PaperAutoEditorTest {
             ops.add("text")
             super.drawText(text, x, y, paint)
         }
+
+        override fun drawText(text: String, start: Int, end: Int, x: Float, y: Float, paint: Paint) {
+            drawText(text.substring(start, end), x, y, paint)
+        }
+
+        override fun drawText(text: CharSequence, start: Int, end: Int, x: Float, y: Float, paint: Paint) {
+            drawText(text.subSequence(start, end).toString(), x, y, paint)
+        }
     }
 
     @Before

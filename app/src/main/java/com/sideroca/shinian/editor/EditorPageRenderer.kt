@@ -12,17 +12,17 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
 import com.sideroca.shinian.core.edit.ArticleSearchMatch
+import com.sideroca.shinian.core.edit.EditorPerfCounters
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionMath
 import com.sideroca.shinian.core.edit.SelectionHandle
 import com.sideroca.shinian.core.edit.SelectionHandles
 import com.sideroca.shinian.core.edit.SelectionHighlight
-import com.sideroca.shinian.core.edit.TextStyleOps
 import com.sideroca.shinian.core.flow.FlowCaret
 import com.sideroca.shinian.core.flow.FlowEditRules
 import com.sideroca.shinian.core.flow.FlowGlyphBox
 import com.sideroca.shinian.core.flow.FlowPageLayout
-import com.sideroca.shinian.core.layout.BlockTextIndex
+import com.sideroca.shinian.core.layout.TextBlockIndexCache
 import com.sideroca.shinian.core.layout.GlyphBox
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutResult
@@ -60,6 +60,8 @@ class EditorPageRenderer {
     private val selectionEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val objectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val quoteBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    /** 跨绘制复用：按 block 引用缓存样式二分索引（未改 block 不重建，改字只重建该 block）。 */
+    private val styleIndexCache = TextBlockIndexCache()
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val glyphCamera = Camera()
@@ -82,21 +84,22 @@ class EditorPageRenderer {
         searchHighlight: ArticleSearchMatch? = null,
         searchHighlightColor: Int = 0
     ) {
+        val perf = EditorPerfCounters.enabled
+        if (perf) EditorPerfCounters.drawCalls++
+        val perfT0 = if (perf) System.nanoTime() else 0L
         val d = theme.density
-        // 一次绘制内按文字块复用样式二分索引（避免逐字/逐行线性扫全部 spans）。
-        val styleCache = HashMap<BlockId, BlockTextIndex>()
         // 纸底先画：按自然段/连续行合并成整块 + 旧版三层羽化（不是逐字实色矩形）
-        drawPaperBackdrops(canvas, article, page, theme, styleCache)
+        drawPaperBackdrops(canvas, article, page, theme)
         // 选区背景先画（在文字下方）
         drawSelection(canvas, article, page, session, theme)
         // 搜索命中高亮（在文字下方；非默认字色的文字不覆盖，尊重用户字色）
-        if (searchHighlight != null) drawSearchHighlight(canvas, article, page, searchHighlight, searchHighlightColor, theme, styleCache)
+        if (searchHighlight != null) drawSearchHighlight(canvas, article, page, searchHighlight, searchHighlightColor, theme)
         // 引用竖条与文字（在静态媒体之下：统一媒体在上、文字在下）
         val flowPage = session.flowPageFor(page)
         for (stream in page.streams) {
-            drawQuoteBars(canvas, article, stream, theme, styleCache)
+            drawQuoteBars(canvas, article, stream, theme)
             for (line in stream.lines) {
-                drawLine(canvas, article, line, theme, inlineObjectBitmapProvider, inlineObjectFillProvider, flowPage, styleCache)
+                drawLine(canvas, article, line, theme, inlineObjectBitmapProvider, inlineObjectFillProvider, flowPage)
             }
         }
         // 静态媒体：与视频/GIF 统一属于媒体层，压在正文之上
@@ -107,6 +110,7 @@ class EditorPageRenderer {
             drawMedia(canvas, article, pm.blockId, pm.placement, theme, bmp)
         }
         if (drawAssist) drawAssistLayer(canvas, article, page, session, theme, composingText, caretVisible, isFocused)
+        if (perf) EditorPerfCounters.drawNanos += System.nanoTime() - perfT0
     }
 
     /** 编辑辅助层：永远画在所有媒体（静态图/视频/GIF）之上（由顶层 EditorChromeView 调用）。 */
@@ -336,20 +340,21 @@ class EditorPageRenderer {
      * 纸底：把同一流里连续、同色/同高度的纸底字符合并为一块，再用旧版 PaperBackdropPainter 的三层羽化圆角画出来。
      * 这样纸底是“笼罩整行/整段”的柔雾块，而不是压在字下面的逐字实色小方块。
      */
-    private fun styleOf(cache: MutableMap<BlockId, BlockTextIndex>, block: TextBlock, offset: Int): TextStyle =
-        cache.getOrPut(block.id) { BlockTextIndex(block) }.styleAt(offset)
+    private fun styleOf(block: TextBlock, offset: Int): TextStyle {
+        if (EditorPerfCounters.enabled) EditorPerfCounters.styleLookups++
+        return styleIndexCache.indexOf(block).styleAt(offset)
+    }
 
     private fun drawPaperBackdrops(
         canvas: Canvas,
         article: Article,
         page: PageLayoutResult,
-        theme: EditorRenderTheme,
-        styleCache: MutableMap<BlockId, BlockTextIndex>
+        theme: EditorRenderTheme
     ) {
         // 自动可读性纸底（可选、缓存；旧笔记默认关）：只画文字下方的羽化底，不改排版。
         val auto = theme.autoPaper
         if (auto != null && auto.profile.enabled) {
-            drawAutoPaperBackdrops(canvas, article, page, theme, auto, styleCache)
+            drawAutoPaperBackdrops(canvas, article, page, theme, auto)
         }
         data class Run(
             val color: Int, val pct: Int,
@@ -367,16 +372,18 @@ class EditorPageRenderer {
             for (line in stream.lines) {
                 val block = article.blocks[line.blockId] as? TextBlock ?: continue
                 val perKey = LinkedHashMap<Pair<Int, Int>, FloatArray>()
-                for (g in line.glyphs) {
-                    if (g.inlineObjectId != null) continue
-                    val st = styleOf(styleCache, block, g.from)
-                    val pc = st.paperColor ?: continue
-                    val key = pc to st.paperHeightPct.coerceIn(0, 100)
-                    val b = perKey[key]
-                    val l = g.x
-                    val r = g.x + g.width
-                    if (b == null) perKey[key] = floatArrayOf(l, r)
-                    else { if (l < b[0]) b[0] = l; if (r > b[1]) b[1] = r }
+                if (styleIndexCache.indexOf(block).hasManualPaper) {
+                    for (g in line.glyphs) {
+                        if (g.inlineObjectId != null) continue
+                        val st = styleOf(block, g.from)
+                        val pc = st.paperColor ?: continue
+                        val key = pc to st.paperHeightPct.coerceIn(0, 100)
+                        val b = perKey[key]
+                        val l = g.x
+                        val r = g.x + g.width
+                        if (b == null) perKey[key] = floatArrayOf(l, r)
+                        else { if (l < b[0]) b[0] = l; if (r > b[1]) b[1] = r }
+                    }
                 }
                 // 本行没有出现的 key：上一段纸底结束，立即画掉
                 val it = active.entries.iterator()
@@ -411,8 +418,7 @@ class EditorPageRenderer {
         article: Article,
         page: PageLayoutResult,
         theme: EditorRenderTheme,
-        auto: PaperAutoRenderSpec,
-        styleCache: MutableMap<BlockId, BlockTextIndex>
+        auto: PaperAutoRenderSpec
     ) {
         val profile = auto.profile
         if (!profile.enabled || profile.strength <= 0f) return
@@ -447,7 +453,7 @@ class EditorPageRenderer {
                     val line = lines[k]
                     for (g in line.glyphs) {
                         if (g.inlineObjectId != null) continue
-                        val st = styleOf(styleCache, block, g.from)
+                        val st = styleOf(block, g.from)
                         if (st.paperColor != null || st.paperAutoExclude) {
                             skip = true
                             break
@@ -527,8 +533,7 @@ class EditorPageRenderer {
         page: PageLayoutResult,
         match: ArticleSearchMatch,
         color: Int,
-        theme: EditorRenderTheme,
-        styleCache: MutableMap<BlockId, BlockTextIndex>
+        theme: EditorRenderTheme
     ) {
         if (match.end <= match.start) return
         searchPaint.color = color
@@ -541,7 +546,7 @@ class EditorPageRenderer {
                     val gs = maxOf(g.from, match.start)
                     val ge = minOf(g.to, match.end)
                     if (ge <= gs) continue
-                    val st = styleOf(styleCache, block, g.from)
+                    val st = styleOf(block, g.from)
                     if (st.color != null) continue
                     val denom = (g.to - g.from).coerceAtLeast(1).toFloat()
                     val l = g.x + g.width * (gs - g.from) / denom
@@ -603,14 +608,13 @@ class EditorPageRenderer {
         canvas: Canvas,
         article: Article,
         stream: StreamLayoutResult,
-        theme: EditorRenderTheme,
-        styleCache: MutableMap<BlockId, BlockTextIndex>
+        theme: EditorRenderTheme
     ) {
         val d = theme.density
         for (line in stream.lines) {
             val first = line.glyphs.firstOrNull() ?: continue
             val block = article.blocks[line.blockId] as? TextBlock ?: continue
-            val st = styleOf(styleCache, block, first.from)
+            val st = styleOf(block, first.from)
             if (st.quoteIndent <= 0f) continue
             quoteBarPaint.color = if (theme.quoteBarColor == 0) withAlpha(theme.accentColor, 150) else theme.quoteBarColor
             val left = max(0f, line.x0 - theme.quoteGapDp * d)
@@ -630,8 +634,7 @@ class EditorPageRenderer {
         theme: EditorRenderTheme,
         inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null,
         inlineObjectFillProvider: ((InlineObject) -> Bitmap?)? = null,
-        flowPage: FlowPageLayout? = null,
-        styleCache: MutableMap<BlockId, BlockTextIndex> = HashMap()
+        flowPage: FlowPageLayout? = null
     ) {
         val block = article.blocks[line.blockId] as? TextBlock ?: return
         val d = theme.density
@@ -729,7 +732,7 @@ class EditorPageRenderer {
             val textStart = g.from.coerceIn(0, block.text.length)
             val textEnd = g.to.coerceIn(textStart, block.text.length)
             if (textEnd <= textStart) continue
-            val st = styleOf(styleCache, block, g.from)
+            val st = styleOf(block, g.from)
             val glyphBase = line.baseline + g.baselineShiftY
             applyTextStyle(st, theme)
             if (st.quoteIndent > 0f && theme.quoteTextAlphaPct < 100) {

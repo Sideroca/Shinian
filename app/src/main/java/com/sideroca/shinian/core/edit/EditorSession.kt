@@ -255,6 +255,17 @@ class EditorSession(
         return true
     }
 
+    private inline fun <T> countedLayout(block: () -> T): T {
+        val perf = EditorPerfCounters.enabled
+        if (perf) EditorPerfCounters.layoutCalls++
+        val t0 = if (perf) System.nanoTime() else 0L
+        try {
+            return block()
+        } finally {
+            if (perf) EditorPerfCounters.layoutNanos += System.nanoTime() - t0
+        }
+    }
+
     fun layout(
         config: StreamLayoutConfig,
         measurer: TextMeasurer,
@@ -265,7 +276,7 @@ class EditorSession(
         lastMeasurer = layoutMeasurer
         lastFallback = fallback
         if (flowModeActive()) {
-            val fp = FlowPageAdapter.layout(article, pageIndex, config, layoutMeasurer)
+            val fp = countedLayout { FlowPageAdapter.layout(article, pageIndex, config, layoutMeasurer) }
             if (fp != null) {
                 lastFlowPage = fp
                 lastPage = fp.page
@@ -275,7 +286,7 @@ class EditorSession(
             }
         }
         lastFlowPage = null
-        val page = ArticleLayout.layout(article, pageIndex, config, layoutMeasurer, fallback)
+        val page = countedLayout { ArticleLayout.layout(article, pageIndex, config, layoutMeasurer, fallback) }
         // 首次排版时记下每条文字流的原区域 home（只补 null，不改已有 home）。
         // 新语义：home 只存列偏好 x0/x1 + 起始 y0；y1 仅兼容旧数据保存，布局不再用它截断。
         var homeChanged = false
@@ -318,7 +329,7 @@ class EditorSession(
         val cfg = lastLayoutConfig ?: return null
         val measurer = lastMeasurer ?: return null
         if (flowModeActive()) {
-            val fp = FlowPageAdapter.layout(article, pageIndex, cfg, measurer)
+            val fp = countedLayout { FlowPageAdapter.layout(article, pageIndex, cfg, measurer) }
             if (fp != null) {
                 lastFlowPage = fp
                 lastPage = fp.page
@@ -328,7 +339,7 @@ class EditorSession(
             }
         }
         lastFlowPage = null
-        val fresh = ArticleLayout.layout(article, pageIndex, cfg, measurer, lastFallback)
+        val fresh = countedLayout { ArticleLayout.layout(article, pageIndex, cfg, measurer, lastFallback) }
         lastPage = fresh
         lastPageArticle = article
         return fresh

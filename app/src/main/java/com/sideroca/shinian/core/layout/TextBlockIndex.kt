@@ -12,6 +12,8 @@ import com.sideroca.shinian.core.model.TextStyle
  */
 class BlockTextIndex(val block: TextBlock) {
     private val spans = block.spans
+    /** 该块是否存在任何手动纸底区间（渲染纸底前可先据此跳过逐字扫描）。 */
+    val hasManualPaper: Boolean = spans.any { it.style.paperColor != null }
     private val objects = block.objects
     private val canonicalSpans: Boolean
     private val canonicalObjects: Boolean
