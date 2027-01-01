@@ -207,10 +207,17 @@ class VideoCropActivity : AppCompatActivity() {
     }
 
     private fun decodeFirstFrame(path: String) {
+        var rawW = 0
+        var rawH = 0
+        var mmrRot = 0
+        var videoFrame = false
         var b: Bitmap? = try {
             val mmr = android.media.MediaMetadataRetriever()
             try {
                 mmr.setDataSource(path)
+                rawW = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                rawH = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                mmrRot = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
                 mmr.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             } finally {
                 try {
@@ -221,6 +228,7 @@ class VideoCropActivity : AppCompatActivity() {
         } catch (_: Throwable) {
             null
         }
+        if (b != null) videoFrame = true
         // GIF / 动态 WebP / APNG：没有视频轨道，取第一帧做取景预览（保存时只存 focus/zoom，原动画保留）
         if (b == null) {
             try {
@@ -248,6 +256,28 @@ class VideoCropActivity : AppCompatActivity() {
             Toast.makeText(this, "无法读取画面", Toast.LENGTH_SHORT).show()
             finish()
             return
+        }
+        // 视频 rotation metadata 归一：MMR 取帧有的机型已旋转、有的返回原始像素；
+        // 用 metadata 宽高与 bitmap 方向对比，确认未旋转时物理转正，保证预览与卡片播放同一朝向。
+        if (videoFrame) {
+            val rot = try {
+                val pr = com.sideroca.shinian.VideoNormalizer.probeRotation(path)
+                if (pr != 0) pr else ((mmrRot % 360) + 360) % 360
+            } catch (_: Throwable) { ((mmrRot % 360) + 360) % 360 }
+            if ((rot == 90 || rot == 270) && rawW > 0 && rawH > 0) {
+                val bmpLandscape = b.width > b.height
+                val rawLandscape = rawW > rawH
+                if (bmpLandscape == rawLandscape) {
+                    try {
+                        val rotated = Bitmap.createBitmap(b, 0, 0, b.width, b.height,
+                            Matrix().apply { postRotate(rot.toFloat()) }, true)
+                        if (rotated !== b) {
+                            b.recycle()
+                            b = rotated
+                        }
+                    } catch (_: Throwable) {}
+                }
+            }
         }
         bmp = b
         image?.setImageBitmap(b)

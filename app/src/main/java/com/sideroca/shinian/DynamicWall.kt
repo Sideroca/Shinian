@@ -227,6 +227,29 @@ object DynamicWall {
         return m
     }
 
+    /**
+     * ImageView(bitmap/GIF/AnimatedImageDrawable) 专用 centerCrop 取景矩阵。
+     * ImageView.imageMatrix 作用在源图像素坐标上，不能直接套 TextureView 的归一化矩阵
+     * （否则 scale=1 会按原图像素画，只露出左上角）。语义与 VideoCropActivity 预览完全一致：
+     * base=max(vw/sw, vh/sh); s=base*zoom; translate=(-extraX*focusX, -extraY*focusY)。
+     */
+    fun imageViewCropMatrix(
+        viewW: Int, viewH: Int, srcW: Int, srcH: Int,
+        zoom: Float, focusX: Float, focusY: Float
+    ): android.graphics.Matrix {
+        val m = android.graphics.Matrix()
+        if (viewW <= 0 || viewH <= 0 || srcW <= 0 || srcH <= 0) return m
+        val base = maxOf(viewW.toFloat() / srcW, viewH.toFloat() / srcH)
+        val s = base * zoom.coerceIn(1f, 3.5f)
+        val sw = srcW * s
+        val sh = srcH * s
+        val dx = (sw - viewW).coerceAtLeast(0f)
+        val dy = (sh - viewH).coerceAtLeast(0f)
+        m.setScale(s, s)
+        m.postTranslate(-dx * focusX.coerceIn(0f, 1f), -dy * focusY.coerceIn(0f, 1f))
+        return m
+    }
+
     /** 已归一化 rot0 视频的 centerCrop + 显式 0/90/180/270 旋转矩阵（页内视频）。 */
     fun videoMatrixRotated(
         viewW: Int, viewH: Int, rawW: Int, rawH: Int,

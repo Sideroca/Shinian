@@ -891,7 +891,7 @@ class MainActivity : AppCompatActivity() {
         val fit = VideoMatrixMath.fit(iv.width.toFloat(), iv.height.toFloat(), w.toFloat(), h.toFloat(), zoom, wallPanX, fy)
         wallExtraX = maxOf(0f, iv.width.toFloat() * (fit.sx - 1f))
         iv.scaleType = ImageView.ScaleType.MATRIX
-        iv.imageMatrix = DynamicWall.videoMatrix(iv.width, iv.height, w, h, zoom, wallPanX, fy)
+        iv.imageMatrix = DynamicWall.imageViewCropMatrix(iv.width, iv.height, w, h, zoom, wallPanX, fy)
         syncWallPanSlider()
         return true
     }
@@ -2616,11 +2616,18 @@ class MainActivity : AppCompatActivity() {
             }
             val out = File(filesDir, "wallnote_${noteId}.jpg")
             pendingImageCropNoteId = noteId
+            val cardView = noteViews.firstOrNull { it.tag == noteId }
+            val cardAspect = if (cardView != null && cardView.width > 0 && cardView.height > 0) {
+                cardView.width.toFloat() / cardView.height.toFloat()
+            } else HomeCardSpec.aspectFor(noteId)
             homeImageCropResult.launch(
                 Intent(this, CropActivity::class.java)
                     .putExtra("src", tmp.absolutePath)
                     .putExtra("target", "note")
                     .putExtra("shape", "rect")
+                    .putExtra("aspect", cardAspect)
+                    .putExtra("overlayShape", HomeCardSpec.shapeFor(noteId))
+                    .putExtra("radiusDp", HomeCardSpec.radiusDpFor(noteId))
                     .putExtra("outPath", out.absolutePath)
                     .putExtra("deleteSrc", false)
             )
@@ -5115,12 +5122,11 @@ class MainActivity : AppCompatActivity() {
         val vw = view.width
         val vh = view.height
         if (vw <= 0 || vh <= 0 || h.videoW <= 0 || h.videoH <= 0) return
-        val m = DynamicWall.videoMatrix(vw, vh, h.videoW, h.videoH, h.cropZ, h.cropX, h.cropY)
         if (tv != null) {
-            tv.setTransform(m)
+            tv.setTransform(DynamicWall.videoMatrix(vw, vh, h.videoW, h.videoH, h.cropZ, h.cropX, h.cropY))
         } else if (iv != null) {
             iv.scaleType = ImageView.ScaleType.MATRIX
-            iv.imageMatrix = m
+            iv.imageMatrix = DynamicWall.imageViewCropMatrix(vw, vh, h.videoW, h.videoH, h.cropZ, h.cropX, h.cropY)
         }
         h.matrixApplied = true
     }

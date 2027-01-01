@@ -16,6 +16,9 @@ class CropOverlayView @JvmOverloads constructor(
 
     var frame: RectF? = null
     var circle = false
+    /** 取景框形状：默认 rect；首页卡片取景传 roundrect/circle/...（与卡片本体同一套 ShapePaths） */
+    var shape: String = "rect"
+    var radiusDp: Float = 12f
 
     private val dim = Paint().apply { color = 0x99000000.toInt() }
     private val border = Paint().apply {
@@ -29,16 +32,21 @@ class CropOverlayView @JvmOverloads constructor(
         val f = frame ?: return
         val w = width.toFloat()
         val h = height.toFloat()
-        if (circle) {
-            // 先铺一层压暗，再把圆内“擦亮”：框外仍然暗，框内是最终效果
+        val useShape = circle || (shape.isNotBlank() && shape != "rect")
+        if (useShape) {
+            val effShape = if (circle && shape == "rect") "circle" else shape
+            val radiusPx = if (effShape == "roundrect") {
+                val scale = f.width() / (HomeCardSpec.WIDTH_DP * resources.displayMetrics.density).coerceAtLeast(1f)
+                radiusDp * resources.displayMetrics.density * scale
+            } else 0f
+            val path = ShapePaths.path(effShape, f, radiusPx)
             val layer = canvas.saveLayer(0f, 0f, w, h, null)
             canvas.drawColor(dim.color)
             val clear = Paint(Paint.ANTI_ALIAS_FLAG)
             clear.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-            val r = minOf(f.width(), f.height()) / 2f
-            canvas.drawCircle(f.centerX(), f.centerY(), r, clear)
+            canvas.drawPath(path, clear)
             canvas.restoreToCount(layer)
-            canvas.drawCircle(f.centerX(), f.centerY(), r, border)
+            canvas.drawPath(path, border)
         } else {
             canvas.drawRect(0f, 0f, w, f.top, dim)
             canvas.drawRect(0f, f.bottom, w, h, dim)

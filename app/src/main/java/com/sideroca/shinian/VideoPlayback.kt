@@ -31,6 +31,8 @@ object VideoPlayback {
         var listener: Listener? = null
         var videoW = 0
         var videoH = 0
+        /** 文件 rotation metadata（90/270 时报告尺寸要换成显示方向宽高，避免卡片取景矩阵用错宽高比） */
+        var rotationDeg = 0
         var prepared = false
         var preparing = false
         var desiredPlaying = false
@@ -81,10 +83,22 @@ object VideoPlayback {
         }
     }
 
+    private fun applyDisplaySize(s: Session, w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        if (((s.rotationDeg % 180) + 180) % 180 != 0) {
+            s.videoW = h
+            s.videoH = w
+        } else {
+            s.videoW = w
+            s.videoH = h
+        }
+    }
+
     private fun createSession(owner: String, path: String, sourceKey: String): Session? {
         var s: Session? = null
         try {
             val created = Session(owner, path, sourceKey)
+            created.rotationDeg = try { VideoNormalizer.probeRotation(path) } catch (_: Throwable) { 0 }
             s = created
             created.player.setAudioAttributes(
                 AudioAttributes.Builder()
@@ -96,18 +110,14 @@ object VideoPlayback {
             created.player.isLooping = true
             created.player.setVolume(0f, 0f)
             created.player.setOnVideoSizeChangedListener { _, w, h ->
-                if (!created.dead && w > 0 && h > 0) {
-                    created.videoW = w
-                    created.videoH = h
-                }
+                if (!created.dead) applyDisplaySize(created, w, h)
             }
             created.player.setOnPreparedListener { p ->
                 if (!created.dead) {
                     created.preparing = false
                     created.prepared = true
                     if (created.videoW <= 0 && p.videoWidth > 0) {
-                        created.videoW = p.videoWidth
-                        created.videoH = p.videoHeight
+                        applyDisplaySize(created, p.videoWidth, p.videoHeight)
                     }
                     applyVolumes()
                     created.listener?.onVideoReady(created.videoW, created.videoH)

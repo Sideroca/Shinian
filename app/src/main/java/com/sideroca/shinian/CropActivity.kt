@@ -35,6 +35,7 @@ class CropActivity : AppCompatActivity() {
     private var bmp: Bitmap? = null
     private var confirming = false
     private var target = "page"
+    private var targetAspect = 0f
     private var srcPath = ""
     /** rect = 现有矩形取景；circle = 1:1 + 圆形遮罩（黑洞自定义图片） */
     private var cropShape = "rect"
@@ -65,11 +66,14 @@ class CropActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_crop)
         target = intent.getStringExtra("target") ?: "page"
+        targetAspect = intent.getFloatExtra("aspect", 0f)
         srcPath = intent.getStringExtra("src") ?: ""
         cropShape = intent.getStringExtra("shape") ?: "rect"
         img = findViewById(R.id.cropImg)
         overlay = findViewById(R.id.cropOverlay)
         overlay.circle = cropShape == "circle"
+        overlay.shape = intent.getStringExtra("overlayShape") ?: cropShape
+        overlay.radiusDp = intent.getFloatExtra("radiusDp", 12f)
 
         val loaded = if (srcPath.isNotEmpty()) loadUpright(srcPath) else null
         if (loaded == null) {
@@ -156,6 +160,16 @@ class CropActivity : AppCompatActivity() {
             // 黑洞图片：1:1 取景，圆形遮罩
             fh = minOf(H * 0.78f, W * 0.78f)
             fw = fh
+        } else if (targetAspect > 0.01f) {
+            // 目标卡片形状比例：取景框必须按目标实际宽高比，而不是裁剪页 ImageView 的屏幕比例
+            val a = targetAspect.coerceIn(0.3f, 2.5f)
+            fh = H * 0.78f
+            fw = fh * a
+            if (fw > W * 0.92f) {
+                fw = W * 0.92f
+                fh = (fw / a).coerceAtMost(H * 0.92f)
+                fw = fh * a
+            }
         } else {
             fh = H * 0.78f
             fw = fh * (W / H)

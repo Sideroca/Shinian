@@ -1214,7 +1214,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val h = dr.intrinsicHeight
         if (bg.width <= 0 || bg.height <= 0 || w <= 0 || h <= 0) return
         bg.scaleType = ImageView.ScaleType.MATRIX
-        bg.imageMatrix = DynamicWall.videoMatrix(
+        bg.imageMatrix = DynamicWall.imageViewCropMatrix(
             bg.width, bg.height, w, h,
             Settings.noteGifCropZ(noteId),
             Settings.noteGifCropX(noteId),
