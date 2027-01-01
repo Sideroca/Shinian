@@ -1,25 +1,40 @@
 name: Android APK
+
 on:
   workflow_dispatch:
+  push:
+    branches: [ main ]
+
 jobs:
-  fast:
+  build:
     runs-on: ubuntu-latest
     steps:
+      - name: Runner hardware info
+        run: |
+          echo "CPU_CORES=$(nproc)"
+          lscpu | sed -n '1,20p' || true
+          free -h || true
+          df -h /workspace || true
+
       - uses: actions/checkout@v4
-      - name: Set up JDK 21
+
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Install Android SDK bits
+
+      - name: Accept Android licenses and install SDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" > /dev/null
-      - name: Prefetch Robolectric
+
+      - name: Pre-fetch Robolectric android-all (retry)
         run: |
           set -e
           for ver in 14-robolectric-10818077-i7 9-robolectric-4913185-2-i7; do
@@ -29,23 +44,25 @@ jobs:
               f="$dir/android-all-instrumented-$ver.$ext"
               if [ ! -s "$f" ]; then
                 path="org/robolectric/android-all-instrumented/$ver/android-all-instrumented-$ver.$ext"
-                timeout 90 curl -fL --retry 2 --retry-delay 2 --connect-timeout 10 --max-time 75 -o "$f" "https://repo.maven.apache.org/maven2/$path" || \
-                timeout 90 curl -fL --retry 2 --retry-delay 2 --connect-timeout 10 --max-time 75 -o "$f" "https://repo1.maven.org/maven2/$path" || true
+                timeout 120 curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 90 -o "$f" "https://repo.maven.apache.org/maven2/$path" || \
+                timeout 120 curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 90 -o "$f" "https://repo1.maven.org/maven2/$path" || true
               fi
             done
           done
-      - name: Compile and run selected editor tests
+
+      - name: Run core unit tests
         run: |
-          gradle :app:testDebugUnitTest --console=plain \
-            --tests "com.sideroca.shinian.editor.EditorPerformanceTest" \
-            --tests "com.sideroca.shinian.editor.EditorPageRendererStyleTest" \
-            --tests "com.sideroca.shinian.editor.PaperAutoEditorTest" \
-            --tests "com.sideroca.shinian.core.layout.TextStyleLookupPerfTest" \
-            --tests "com.sideroca.shinian.core.layout.VirtualCaretSizeTest" \
-            --tests "com.sideroca.shinian.core.edit.FoldInteractionTest" \
-            --tests "com.sideroca.shinian.core.edit.NarrowColumnRecoveryTest" || {
-            echo "===== failures ====="
-            grep -R -n "failure message" app/build/test-results/testDebugUnitTest 2>/dev/null | head -80 || true
-            grep -R -n -A 6 "<failure" app/build/test-results/testDebugUnitTest 2>/dev/null | head -200 || true
+          gradle :app:testDebugUnitTest --console=plain || {
+            echo "===== failing test reports ====="
+            grep -R -n -A 12 "<failure" app/build/test-results/testDebugUnitTest 2>/dev/null | head -200 || true
             exit 1
           }
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --console=plain --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: shinian-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
