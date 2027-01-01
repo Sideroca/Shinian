@@ -1043,6 +1043,11 @@ object Settings {
     fun flowToolOrder(): List<String> = sp.getString("flow_tool_order", "")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
     fun setFlowToolOrder(ids: List<String>) { sp.edit().putString("flow_tool_order", ids.joinToString(",")).apply() }
 
+    // ===== 手画文字区域轮廓显示 =====
+    /** 常驻隐藏手画区域轮廓（默认 false：非编辑时显示若隐若现的低透明度细线；编辑/确认预览时仍会显示可编辑轮廓）。 */
+    fun flowRegionOutlineHidden(): Boolean = sp.getBoolean("flow_region_outline_hidden", false)
+    fun setFlowRegionOutlineHidden(hidden: Boolean) { sp.edit().putBoolean("flow_region_outline_hidden", hidden).apply() }
+
     // ===== 正文视频右下角声音按钮 =====
     /** 视频声音按钮图标透明度 0..100（默认 85；0=完全隐形但方块仍可点击）。 */
     fun videoSoundButtonAlpha(): Int = sp.getInt("video_sound_btn_alpha", 85).coerceIn(0, 100)

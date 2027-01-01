@@ -119,6 +119,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var undoBtn: ImageView? = null
     private var redoBtn: ImageView? = null
     private var pageIndicator: TextView? = null
+    private var wordCountView: TextView? = null
+    private var flowConfirmBar: View? = null
+    private var wordCountArticle: Article? = null
+    private var wordCountPage: Int = -1
     private var bookPageBadge: TextView? = null
     private var panelController: EditorPanelController? = null
     private val uiPageActions = com.sideroca.shinian.core.ui.UiActionRegistry()
@@ -391,6 +395,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         loadArticle(n)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (::editor.isInitialized && editor.hasPendingFlowRegion) {
+                    editor.cancelPendingFlowRegion()
+                    return
+                }
                 val s = editor.currentSession()
                 if (s != null && (s.hasSelection() || s.selectedMedia != null)) {
                     editor.clearSelectionNow()
@@ -698,6 +706,16 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
         }
         topRow.addView(pageIndicator, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        wordCountView = TextView(this).apply {
+            text = "· 全篇 0 字"
+            textSize = 10.5f
+            setTextColor(withAlphaPct(themeSub, 175))
+            setPadding(dp(1f), dp(8f), dp(4f), dp(8f))
+            includeFontPadding = false
+            gravity = Gravity.CENTER_VERTICAL
+            isSingleLine = true
+        }
+        topRow.addView(wordCountView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         topRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
         val wallBtn = TextView(this).apply {
@@ -731,7 +749,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             background = null
             setPadding(dp(9f), dp(9f), dp(9f), dp(9f))
             setOnClickListener {
-                if (editor.undo()) updateUndoButtons()
+                performUndo()
             }
         }
         redoBtn = ImageView(this).apply {
@@ -741,7 +759,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             background = null
             setPadding(dp(9f), dp(9f), dp(9f), dp(9f))
             setOnClickListener {
-                if (editor.redo()) updateUndoButtons()
+                performRedo()
             }
         }
         topRow.addView(undoBtn, LinearLayout.LayoutParams(dp(44f), dp(44f)))
@@ -777,6 +795,56 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         } catch (_: Throwable) {}
         top.addView(titleEdit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // 画区确认条：画完矩形/多边形先进入待确认预览，点 ✔ 才写入 Article（一次撤销），✘ 丢弃。
+        // 放在屏幕顶部标题下，键盘弹出也不遮挡；隐藏时 GONE 不占布局。
+        val confirmBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(dp(14f), dp(2f), dp(14f), dp(8f))
+        }
+        fun confirmButton(text: String, filled: Boolean, onClick: () -> Unit): TextView =
+            TextView(this).apply {
+                this.text = text
+                textSize = 15f
+                gravity = Gravity.CENTER
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                includeFontPadding = false
+                minHeight = dp(44f)
+                minWidth = dp(96f)
+                setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+                isClickable = true
+                isFocusable = true
+                setTextColor(if (filled) themeBg else themeInk)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 22f * d
+                    if (filled) {
+                        setColor(themeAccent)
+                    } else {
+                        setColor(withAlphaPct(themeCard, 96))
+                        setStroke(dp(1f).coerceAtLeast(1), withAlphaPct(themeSub, 70))
+                    }
+                }
+                setOnClickListener { onClick() }
+                com.sideroca.shinian.Touch.press(this, 0.96f)
+            }
+        val confirmUse = confirmButton("✔ 使用", filled = true) {
+            if (!editor.confirmPendingFlowRegion()) {
+                android.widget.Toast.makeText(this, "没有待确认的手画区域", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            updateUndoButtons()
+            updatePageIndicator()
+        }
+        val confirmCancel = confirmButton("✘ 取消", filled = false) {
+            editor.cancelPendingFlowRegion()
+        }
+        UiControlTags.tag(confirmUse, "note.flow.confirm")
+        UiControlTags.tag(confirmCancel, "note.flow.cancel")
+        confirmBar.addView(confirmUse, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44f)))
+        confirmBar.addView(confirmCancel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44f)).apply { marginStart = dp(10f) })
+        flowConfirmBar = confirmBar
+        root.addView(confirmBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -837,6 +905,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             setPadding(dp(20f), dp(10f), dp(20f), dp(160f))
             setOnFocusChangeListener { _, _ -> updateEditingChrome(lastImeOpen) }
+            onFlowPendingConfirmationChanged = { pending ->
+                flowConfirmBar?.visibility = if (pending) View.VISIBLE else View.GONE
+            }
             onArticleChanged = {
                 ensureAudioStillReferenced()
                 scheduleSave()
@@ -1143,11 +1214,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 true
             }
             uiPageActions.register("note.undo") {
-                if (editor.undo()) updateUndoButtons()
+                performUndo()
                 true
             }
             uiPageActions.register("note.redo") {
-                if (editor.redo()) updateUndoButtons()
+                performRedo()
                 true
             }
             // 底部工具面板动作也登记到动作表：命中层/改绑动作时可执行（直接点击仍走原面板逻辑）
@@ -1613,6 +1684,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         box.addView(contourCheck)
         box.addView(EditorUiKit.hint(this, "文字每行按媒体真实轮廓（旋转/凹口/洞/多边形/圆形）逐行绕排；旧“按形状绕排”开关已并入统一轮廓，不再提供关闭回退。"))
+        val flowOutlineHidden = try { Settings.flowRegionOutlineHidden() } catch (_: Throwable) { false }
+        val flowOutlineCheck = CheckBox(this).apply {
+            text = "常驻隐藏手画区域轮廓"
+            textSize = 13f
+            setTextColor(themeInk)
+            isChecked = flowOutlineHidden
+            setPadding(0, dp(4f), 0, dp(2f))
+        }
+        flowOutlineCheck.setOnCheckedChangeListener { _, checked ->
+            try { Settings.setFlowRegionOutlineHidden(checked) } catch (_: Throwable) {}
+            try { if (::editor.isInitialized) editor.refreshFlowOutlineVisibility() } catch (_: Throwable) {}
+        }
+        box.addView(flowOutlineCheck)
+        box.addView(EditorUiKit.hint(this, "关闭时：非编辑状态显示若隐若现的低透明度细线，不抢正文；画区/编辑/待确认预览时仍显示轮廓。临时隐藏当前页可在长按「画区」菜单切换。"))
 
         box.addView(smallSection("自动可读性纸底"))
         val autoPaperOn = try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false }
@@ -2633,14 +2718,16 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         when (id) {
             "flow_region" -> {
                 val modes = arrayOf(
-                    "矩形画区（拖动）",
+                    "矩形画区（拖动；画完点 ✔ 使用 / ✘ 取消）",
                     "多边形画区 · 弱纠正 POLYGONIZE（连直线）",
                     "多边形画区 · 强纠正 FILL（格子涂满）",
                     "多边形画区 · 无纠正 RAW",
                     "在已有区域放流动锚点",
                     "切换本页最后一个区域的纠正档",
-                    "进入/退出区域编辑（拖顶点/锚点，长按删除）",
-                    "最后区域：顺序/删除/隐藏顶点"
+                    "进入/退出区域编辑（拖区域内部移动/拖顶点锚点，长按删除）",
+                    "最后区域：顺序/删除/隐藏顶点",
+                    "临时隐藏/显示当前页画区轮廓（本次打开）",
+                    "常驻隐藏/显示画区轮廓（持久化设置）"
                 )
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("手画文字区域")
@@ -2673,7 +2760,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                             6 -> {
                                 val on = editor.toggleFlowRegionEditMode()
                                 android.widget.Toast.makeText(this,
-                                    if (on) "编辑模式：拖顶点/锚点；长按顶点/锚点删除；再点此菜单退出" else "已退出区域编辑模式",
+                                    if (on) "编辑模式：拖区域内部整体移动；拖顶点/锚点；长按顶点/锚点删除；再点此菜单退出" else "已退出区域编辑模式",
+                                    android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            8 -> {
+                                val hidden = editor.toggleFlowRegionOutlineTempHidden()
+                                android.widget.Toast.makeText(this,
+                                    if (hidden) "本页画区轮廓已临时隐藏（本次打开有效）" else "本页画区轮廓已显示",
+                                    android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            9 -> {
+                                val hide = !try { Settings.flowRegionOutlineHidden() } catch (_: Throwable) { false }
+                                Settings.setFlowRegionOutlineHidden(hide)
+                                editor.refreshFlowOutlineVisibility()
+                                android.widget.Toast.makeText(this,
+                                    if (hide) "已常驻隐藏画区轮廓（可在「外观」或本菜单恢复）" else "已显示画区轮廓（常态若隐若现）",
                                     android.widget.Toast.LENGTH_SHORT).show()
                             }
                             5 -> {
@@ -3853,6 +3954,28 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 }
             }
         }
+        updateWordCount()
+    }
+
+    /** 实际字数显示（不写死画区容量；容量随字号/行高/字形宽度/样式由真实排版动态决定）。 */
+    private fun updateWordCount() {
+        val view = wordCountView ?: return
+        if (!::editor.isInitialized) return
+        val article = editor.currentArticle() ?: run {
+            view.text = "· 全篇 0 字"
+            return
+        }
+        val page = editor.currentPage()
+        if (wordCountArticle === article && wordCountPage == page) return
+        wordCountArticle = article
+        wordCountPage = page
+        val (pageChars, totalChars) = NoteWordCount.counts(article, page)
+        val totalPages = editor.pageCount()
+        view.text = if (totalPages <= 1) {
+            "· 全篇 $totalChars 字"
+        } else {
+            "· 本页 $pageChars / 全篇 $totalChars 字"
+        }
     }
 
     private fun refreshSelectionBar() {
@@ -3956,6 +4079,25 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         try { videoLayer?.sync() } catch (_: Throwable) {}
         try { gifLayer?.sync() } catch (_: Throwable) {}
         try { chromeLayer?.bringToFront() } catch (_: Throwable) {}
+    }
+
+    /** 顶部撤销/重做统一入口：文档刷新、按钮状态、字数/页码、选区/面板、媒体层一起刷新。 */
+    private fun performUndo(): Boolean {
+        val ok = editor.undo()
+        updateUndoButtons()
+        updatePageIndicator()
+        panelController?.refresh()
+        refreshSelectionBar()
+        return ok
+    }
+
+    private fun performRedo(): Boolean {
+        val ok = editor.redo()
+        updateUndoButtons()
+        updatePageIndicator()
+        panelController?.refresh()
+        refreshSelectionBar()
+        return ok
     }
 
     private fun updateUndoButtons() {
@@ -4242,8 +4384,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     updatePageIndicator()
                     return if (p != null) out.put("ok", true).put("page", p) else out.put("ok", false).put("error", "new_page_failed")
                 }
-                "undo" -> return out.put("ok", editor.undo())
-                "redo" -> return out.put("ok", editor.redo())
+                "undo" -> return out.put("ok", performUndo())
+                "redo" -> return out.put("ok", performRedo())
                 "save" -> { flushSave(); return out.put("ok", true) }
                 "set_glyph_adjust" -> {
                     val ok = if (args.optBoolean("clear", false)) {
@@ -4666,5 +4808,34 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         videoLayer?.release()
         videoLayer = null
         super.onDestroy()
+    }
+}
+
+/** 笔记实际字数统计（不设固定容量；画区容量随字号/行高/字形宽度/样式由真实排版决定）。 */
+object NoteWordCount {
+    /** 返回 (当前页字数, 全篇字数)；统计非空白 Unicode 字符（emoji 按 1 字）。 */
+    fun counts(article: Article, pageIndex: Int): Pair<Int, Int> {
+        val pageBlocks = HashSet<BlockId>()
+        for (st in article.streams) if (st.pageIndex == pageIndex) pageBlocks.addAll(st.blockIds)
+        var page = 0
+        var total = 0
+        for (id in article.logicalOrder) {
+            val tb = article.blocks[id] as? com.sideroca.shinian.core.model.TextBlock ?: continue
+            val n = countText(tb.text)
+            total += n
+            if (id in pageBlocks) page += n
+        }
+        return page to total
+    }
+
+    fun countText(text: String): Int {
+        var count = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = Character.codePointAt(text, i)
+            i += Character.charCount(cp)
+            if (!Character.isWhitespace(cp)) count++
+        }
+        return count
     }
 }
