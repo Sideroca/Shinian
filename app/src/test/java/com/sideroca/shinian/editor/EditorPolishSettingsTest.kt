@@ -28,14 +28,14 @@ class EditorPolishSettingsTest {
         val sp = context().getSharedPreferences("shinian", Context.MODE_PRIVATE)
         sp.edit().remove("shadow_alpha").remove("shadow_radius_dp")
             .remove("tool_usage_counts").remove("selection_quick_tools").remove("search_highlight_color")
-            .apply()
+            .commit()
     }
 
     @Test
     fun shadowDefaultsAreSlightlyStrongerButKeepSavedPreference() {
         val sp = context().getSharedPreferences("shinian", Context.MODE_PRIVATE)
-        sp.edit().remove("shadow_alpha").remove("shadow_radius_dp").apply()
-        assertEquals(60, Settings.shadowAlpha())
+        sp.edit().remove("shadow_alpha").remove("shadow_radius_dp").commit()
+        assertEquals("未保存偏好时应使用新默认 60（实际 ${Settings.shadowAlpha()}）", 60, Settings.shadowAlpha())
         assertEquals(5f, Settings.shadowRadiusDp(), 0.001f)
 
         // 用户显式保存过的偏好不被新默认覆盖
@@ -68,7 +68,7 @@ class EditorPolishSettingsTest {
     @Test
     fun searchHighlightColorHasDefaultAndCustomValue() {
         val sp = context().getSharedPreferences("shinian", Context.MODE_PRIVATE)
-        sp.edit().remove("search_highlight_color").apply()
+        sp.edit().remove("search_highlight_color").commit()
         assertEquals(0x66FFD54F, Settings.searchHighlightColor())
         Settings.setSearchHighlightColor(0x5533CCFF)
         assertEquals(0x5533CCFF, Settings.searchHighlightColor())

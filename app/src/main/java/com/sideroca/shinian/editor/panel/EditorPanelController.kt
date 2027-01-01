@@ -1004,15 +1004,15 @@ class EditorPanelController(
             true
         }
         actions.register("card.shadow.reset") {
-            radiusTenths = 40
+            radiusTenths = 50
             dxTenths = 0
             dyTenths = 20
-            alphaPct = 40
+            alphaPct = 60
             color = 0xFF000000.toInt()
-            Settings.setShadowRadiusDp(4f)
+            Settings.setShadowRadiusDp(5f)
             Settings.setShadowDxDp(0f)
             Settings.setShadowDyDp(2f)
-            Settings.setShadowAlpha(40)
+            Settings.setShadowAlpha(60)
             Settings.setShadowColor(color)
             updateAllViews()
             onDefaultsChanged()
