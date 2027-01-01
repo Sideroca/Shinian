@@ -152,7 +152,7 @@ object FlowLayoutEngine {
                 val firstBlock = article.blocks[firstPiece.blockId] as? TextBlock
                 if (firstBlock == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
                 if (off < firstPiece.start) off = firstPiece.start
-                val estH = estimateLineHeight(firstBlock, off, options, measurer)
+                val estH = estimateLineHeight(article, pieces, pi, off, options, measurer)
                 val spans = FlowRegionGeometry.spansAt(region, y + estH * 0.5f, sx)
                     .filter { it.x1 - it.x0 > 0.01f }
                 if (spans.isEmpty()) { y += estH; continue }
@@ -260,15 +260,38 @@ object FlowLayoutEngine {
         return result
     }
 
-    private fun estimateLineHeight(block: TextBlock, off: Int, options: Options, measurer: TextMeasurer): Float {
-        val at = off.coerceIn(0, (block.text.length - 1).coerceAtLeast(0))
-        val st = if (block.text.isEmpty()) TextStyle() else styleAt(block, at)
-        val fs = options.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
-        val m = if (block.text.isEmpty()) measurer.base(options.baseFontPx) else {
-            val cp = Character.codePointAt(block.text, at)
-            measurer.measure(cp, fs, st)
+    /**
+     * 行高采样不能只看行首字符：同一行后续大字/混排会让实际行高变大，
+     * 区域带如果按小字高度采样会把字排进/排错斜边。这里扫当前行可能会遇到的连续片段
+     * （直到换行/连续块结束，最多 256 码点），取最大字号上下界。
+     */
+    private fun estimateLineHeight(
+        article: Article, pieces: List<Piece>, startPi: Int, startOff: Int,
+        options: Options, measurer: TextMeasurer
+    ): Float {
+        var maxH = options.defaultLineHeight
+        var count = 0
+        var i = startPi
+        var off = startOff
+        while (i < pieces.size && count < 256) {
+            val piece = pieces[i]
+            val block = article.blocks[piece.blockId] as? TextBlock ?: break
+            var p = off.coerceAtLeast(piece.start)
+            while (p < piece.end && count < 256) {
+                val cp = Character.codePointAt(block.text, p)
+                val st = styleAt(block, p)
+                val fs = options.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
+                val m = measurer.measure(cp, fs, st)
+                val h = (m.descent - m.ascent) * options.lineSpacingMultiplier + options.lineSpacingExtra
+                if (h > maxH) maxH = h
+                p += Character.charCount(cp)
+                count++
+            }
+            if (piece.newlineAfter) break
+            i++
+            off = pieces.getOrNull(i)?.start ?: 0
         }
-        return max(options.defaultLineHeight, (m.descent - m.ascent) * options.lineSpacingMultiplier + options.lineSpacingExtra)
+        return maxH
     }
 
     private fun nextCodePointBoundary(block: TextBlock, off: Int): Int {
@@ -304,4 +327,39 @@ object FlowEditRules {
     fun insertedRunIndex(anchorRunIndex: Int, earlierRunHasRoom: Boolean): Int = anchorRunIndex
     fun backspaceDeletesPreviousLinearChar(runIndex: Int): Boolean = true
     fun recomputeRunIndexAfterEdit(staleRunIndex: Int, geometryChanged: Boolean): Boolean = geometryChanged || staleRunIndex < 0
+
+    /** 从最新排版结果按 blockId+offset(+偏好 runIndex/affinity) 重算光标槽；不持久化 runIndex。 */
+    fun resolveCaret(
+        result: FlowLayoutResult,
+        blockId: BlockId,
+        offset: Int,
+        preferredRunIndex: Int? = null,
+        affinity: CaretAffinity = CaretAffinity.DOWNSTREAM
+    ): FlowCaret? {
+        val candidates = result.carets.filter { it.blockId == blockId && it.offset == offset }
+        if (candidates.isEmpty()) return null
+        preferredRunIndex?.let { pr ->
+            candidates.firstOrNull { it.runIndex == pr && it.affinity == affinity }?.let { return it }
+            candidates.firstOrNull { it.runIndex == pr }?.let { return it }
+        }
+        return candidates.firstOrNull { it.affinity == affinity } ?: candidates.last()
+    }
+
+    /** 给定行内 run 的线性区间；用于退格/删除边界判断。 */
+    fun runAt(result: FlowLayoutResult, regionId: String, runIndex: Int): FlowLineRun? =
+        result.lines.asSequence().flatMap { it.runs.asSequence() }
+            .firstOrNull { it.regionId == regionId && it.runIndex == runIndex }
+
+    /** 输入位置归属：返回必须插入的 run；即使前一个 run 有空余，也不允许回流。 */
+    fun runForInsertion(
+        result: FlowLayoutResult,
+        blockId: BlockId,
+        offset: Int,
+        preferredRunIndex: Int?
+    ): Int? {
+        val caret = resolveCaret(result, blockId, offset, preferredRunIndex, CaretAffinity.UPSTREAM)
+            ?: resolveCaret(result, blockId, offset, preferredRunIndex, CaretAffinity.DOWNSTREAM)
+            ?: return null
+        return caret.runIndex
+    }
 }

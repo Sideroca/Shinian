@@ -1,6 +1,7 @@
 package com.sideroca.shinian.core.flow
 
 import com.sideroca.shinian.core.edit.EditorSession
+import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.TextMeasurer
 import com.sideroca.shinian.core.layout.TextMetrics
@@ -135,5 +136,58 @@ class FlowLayoutAndRuleTest {
         // 起止点只是流动语义元数据，不改变区域几何/顶点
         assertEquals(1, r.rings.size)
         assertEquals(r.rings, r.copy(start = null, end = null).rings)
+    }
+
+    @Test fun smallFontFirstBigFontLaterLineHeightUsesWholeLine() {
+        val b = BlockId("b")
+        val block = TextBlock(b, "aB", spans = listOf(TextSpan(1, 2, TextStyle(fontScale = 3f))))
+        val article = Article("a", blocks = mapOf(b to block), logicalOrder = listOf(b), streams = emptyList(), mediaPlacements = emptyMap())
+        val region = rect("r", 0f, 0f, 300f, 100f, 0)
+        val bigM = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(fontSizePx, -fontSizePx, fontSizePx * 0.3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..1), article, 300f, bigM, 10f, 13f)
+        val line = res.lines.first()
+        assertTrue("前小后大行高应按大字算，实际 ${line.height}", line.height > 20f)
+        assertTrue(line.runs.all { kotlin.math.abs(it.height - line.height) < 0.01f })
+    }
+
+    @Test fun glyphAdjustOffsetInSlantedRegionStaysVisibleAndInSpan() {
+        val b = BlockId("b")
+        val block = TextBlock(b, "字字", spans = listOf(TextSpan(0, 2, TextStyle(glyphAdjust = GlyphAdjust(offsetYEm = 1.5f)))))
+        val article = Article("a", blocks = mapOf(b to block), logicalOrder = listOf(b), streams = emptyList(), mediaPlacements = emptyMap())
+        // 斜边三角形区域：底部更窄；验证 glyph 仍落在可用 span 内且上下偏移保留，不因窄区域崩/丢字
+        val slanted = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(150f, 0f), FlowPoint(300f, 60f), FlowPoint(0f, 60f)
+        ))), 0, referenceWidth = 300f)
+        val res = FlowLayoutEngine.layoutSequence(listOf(slanted), listOf(b to 0..1), article, 300f, M(), 10f, 13f)
+        val glyphs = res.lines.flatMap { it.glyphs }
+        assertEquals(2, glyphs.size)
+        assertTrue(glyphs.all { it.baselineShiftY > 0f })
+        assertTrue(glyphs.all { it.x >= 0f && it.x <= 300f })
+        val spans = FlowRegionGeometry.spansAt(slanted, res.lines.first().y + res.lines.first().height * 0.5f)
+        assertTrue(spans.any { sp -> glyphs.all { it.x >= sp.x0 - 0.5f && it.x + it.width <= sp.x1 + 0.5f } })
+    }
+
+    @Test fun flowEditRulesResolveBoundaryRunWithoutFlowingBack() {
+        val outer = FlowRing(listOf(FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,40f), FlowPoint(0f,40f)))
+        val hole = FlowRing(listOf(FlowPoint(100f,0f), FlowPoint(200f,0f), FlowPoint(200f,40f), FlowPoint(100f,40f)))
+        val region = FlowRegion("r", 0, listOf(outer, hole), 0, referenceWidth = 300f)
+        val b = BlockId("b")
+        val text = "abcdefghijklmno"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b), streams = emptyList(), mediaPlacements = emptyMap())
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, 300f, M(), 10f, 13f)
+        val line = res.lines.first()
+        val run1 = line.runs.first { it.runIndex == 1 }
+        // 在 run 1 起点按 affinity=DOWNSTREAM 解析，仍留在 run 1；即使 run 0 还有空余也不回流
+        val atBoundary = FlowEditRules.resolveCaret(res, b, run1.startOffset, preferredRunIndex = 1, affinity = CaretAffinity.UPSTREAM)
+        assertNotNull(atBoundary)
+        assertEquals(1, atBoundary!!.runIndex)
+        val inserted = FlowEditRules.runForInsertion(res, b, run1.startOffset, preferredRunIndex = 1)
+        assertEquals(1, inserted)
+        assertTrue(FlowEditRules.insertedRunIndex(1, earlierRunHasRoom = true) == 1)
+        // 编辑后 runIndex 失效必须重算
+        assertTrue(FlowEditRules.recomputeRunIndexAfterEdit(1, geometryChanged = true))
     }
 }
