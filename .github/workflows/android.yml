@@ -41,6 +41,7 @@ jobs:
             --tests "com.sideroca.shinian.editor.EditorPageRendererStyleTest" \
             --tests "com.sideroca.shinian.editor.PaperAutoEditorTest" \
             --tests "com.sideroca.shinian.core.layout.TextStyleLookupPerfTest" \
+            --tests "com.sideroca.shinian.core.layout.VirtualCaretSizeTest" \
             --tests "com.sideroca.shinian.core.edit.FoldInteractionTest" \
             --tests "com.sideroca.shinian.core.edit.NarrowColumnRecoveryTest" || {
             echo "===== failures ====="
