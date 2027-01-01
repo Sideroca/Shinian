@@ -100,7 +100,7 @@ class EditorVideoLayer(
             if (container.scaleX != fit) container.scaleX = fit
             if (container.scaleY != fit) container.scaleY = fit
             updateSoundIcon()
-            val shapeKey = MediaShapeRender.shapeKey(pl) + "|" + pl.footprint
+            val shapeKey = MediaShapeRender.shapeKey(pl)
             if (appliedShapeKey != shapeKey) {
                 appliedShapeKey = shapeKey
                 // 不铺黑色底：首帧到来前让下面的静态帧可见，避免进入笔记时闪黑块。

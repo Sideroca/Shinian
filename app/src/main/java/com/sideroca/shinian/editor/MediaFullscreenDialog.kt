@@ -25,12 +25,18 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.sideroca.shinian.DynamicWall
 import com.sideroca.shinian.core.model.MediaBlock
 import com.sideroca.shinian.core.model.MediaKind
+import com.sideroca.shinian.core.model.MediaPlacement
 import java.io.File
 
 /** 全屏媒体查看：纯黑背景、单击关闭、双击 2.5×/复位、双指缩放 1–8×、单指平移、视频循环。 */
 object MediaFullscreenDialog {
 
-    fun show(activity: Activity, media: MediaBlock, onDismiss: () -> Unit = {}) {
+    fun show(
+        activity: Activity,
+        media: MediaBlock,
+        placement: MediaPlacement? = null,
+        onDismiss: () -> Unit = {}
+    ) {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) }
         // 注意：TextureView 在 Android N+ 上 setBackgroundColor/setBackgroundDrawable 会直接抛
@@ -44,16 +50,63 @@ object MediaFullscreenDialog {
         var releaseVideo: (() -> Unit)? = null
         var gifDrawable: Drawable? = null
 
+        // 传入 placement 时用与页内视频/GIF 相同的 MediaMaskedFrameLayout 按统一 footprint 裁切形状；
+        // 容器尺寸按媒体真实显示比例居中（contain），未传 placement 时保持旧的全屏行为不变。
+        val maskFrame: MediaMaskedFrameLayout? = placement?.let { pl ->
+            MediaMaskedFrameLayout(activity).apply {
+                setMaskPlacement(pl)
+            }.also { m ->
+                content.addView(m, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                ))
+            }
+        }
+        val mediaParent: FrameLayout = maskFrame ?: content
+        var mediaAspect: Float? = null
+        fun updateMaskSize() {
+            val m = maskFrame ?: return
+            val aspect = mediaAspect ?: return
+            val cw = content.width
+            val ch = content.height
+            if (cw <= 0 || ch <= 0 || aspect <= 0f) return
+            var w = cw
+            var h = (w / aspect).toInt().coerceAtLeast(1)
+            if (h > ch) {
+                h = ch
+                w = (h * aspect).toInt().coerceAtLeast(1)
+            }
+            val lp = m.layoutParams as? FrameLayout.LayoutParams ?: return
+            if (lp.width != w || lp.height != h) {
+                lp.width = w
+                lp.height = h
+                lp.gravity = Gravity.CENTER
+                m.layoutParams = lp
+            }
+        }
+        content.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) updateMaskSize()
+        }
+
         if (media.kind == MediaKind.VIDEO) {
             // 全屏也用 TextureView + MediaPlayer + 显式旋转矩阵（与页内视频层同一套数学）：
             // 不用 VideoView/SurfaceView.setRotation，避免旋转 SurfaceView 在部分 ROM 上变成黑屏只剩声音。
             val tv = TextureView(activity)
-            content.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            mediaParent.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                 gravity = Gravity.CENTER
             })
             val rot = VideoMediaNormalizer.totalRotation(media)
             var rawW = 0
             var rawH = 0
+            fun updateVideoAspect() {
+                if (rawW <= 0 || rawH <= 0) return
+                val swapped = ((rot % 180) + 180) % 180 != 0
+                val rw = if (swapped) rawH else rawW
+                val rh = if (swapped) rawW else rawH
+                mediaAspect = rw.toFloat() / rh.toFloat()
+                updateMaskSize()
+            }
             var player: MediaPlayer? = null
             var surface: Surface? = null
             fun applyMatrix() {
@@ -90,6 +143,7 @@ object MediaFullscreenDialog {
                                 rawW = w
                                 rawH = h
                             }
+                            updateVideoAspect()
                             applyMatrix()
                         }
                         mp.setOnPreparedListener { p ->
@@ -97,6 +151,7 @@ object MediaFullscreenDialog {
                                 rawW = p.videoWidth
                                 rawH = p.videoHeight
                             }
+                            updateVideoAspect()
                             applyMatrix()
                             tv.post { try { p.start() } catch (_: Throwable) {} }
                         }
@@ -143,15 +198,27 @@ object MediaFullscreenDialog {
                             dr.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                             dr.start()
                         }
+                        val iw = dr.intrinsicWidth
+                        val ih = dr.intrinsicHeight
+                        if (iw > 0 && ih > 0) {
+                            mediaAspect = iw.toFloat() / ih.toFloat()
+                            updateMaskSize()
+                        }
                     }
                 } else {
                     val bmp = BitmapFactory.decodeFile(media.source)
-                    if (bmp != null) iv.setImageBitmap(bmp)
+                    if (bmp != null) {
+                        iv.setImageBitmap(bmp)
+                        if (bmp.width > 0 && bmp.height > 0) {
+                            mediaAspect = bmp.width.toFloat() / bmp.height.toFloat()
+                            updateMaskSize()
+                        }
+                    }
                 }
             } catch (_: Throwable) {
             }
-            content.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                gravity = android.view.Gravity.CENTER
+            mediaParent.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = Gravity.CENTER
             })
         }
 
@@ -205,9 +272,14 @@ object MediaFullscreenDialog {
             if (!scaleDetector.isInProgress) gestureDetector.onTouchEvent(e)
             true
         }
+        fun bindTouch(view: android.view.View) {
+            view.setOnTouchListener(touchListener)
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) bindTouch(view.getChildAt(i))
+            }
+        }
         root.setOnTouchListener(touchListener)
-        content.setOnTouchListener(touchListener)
-        content.children().forEach { it.setOnTouchListener(touchListener) }
+        bindTouch(content)
 
         // 右下角全屏横/竖屏切换按钮：低透明度、可自定义图片/透明度（设置项）。
         var landscape = false

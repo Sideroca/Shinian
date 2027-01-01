@@ -52,7 +52,7 @@ class EditorGifLayer(
             val fit = MediaGeometry.visualRotationScale(pl)
             if (container.scaleX != fit) container.scaleX = fit
             if (container.scaleY != fit) container.scaleY = fit
-            val shapeKey = MediaShapeRender.shapeKey(pl) + "|" + pl.footprint
+            val shapeKey = MediaShapeRender.shapeKey(pl)
             if (appliedShapeKey != shapeKey) {
                 appliedShapeKey = shapeKey
                 container.background = null

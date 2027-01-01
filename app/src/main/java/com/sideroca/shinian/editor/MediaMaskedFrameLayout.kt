@@ -2,11 +2,10 @@ package com.sideroca.shinian.editor
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.util.AttributeSet
 import android.widget.FrameLayout
-import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaPlacement
-import com.sideroca.shinian.core.model.MediaPoint
 
 /**
  * 支持任意（含凹多边形/洞）轮廓裁切的媒体覆盖层容器。
@@ -39,29 +38,16 @@ class MediaMaskedFrameLayout @JvmOverloads constructor(
             super.dispatchDraw(canvas)
             return
         }
-        val fp = MediaGeometry.footprintOf(pl)
-        val save = canvas.save()
-        val path = android.graphics.Path().apply {
-            fillType = android.graphics.Path.FillType.EVEN_ODD
-            for (ring in fp.rings) {
-                val pts = ring.points
-                if (pts.size < 3) continue
-                for ((i, p) in pts.withIndex()) {
-                    val x = mapX(p) * width
-                    val y = p.y.coerceIn(0f, 1f) * height
-                    if (i == 0) moveTo(x, y) else lineTo(x, y)
-                }
-                close()
-            }
+        // 与静态渲染/命中/快照同一份 MediaFootprint 归一化 rings，路径构造复用 MediaShapeRender。
+        val path = MediaShapeRender.footprintLocalPath(pl, RectF(0f, 0f, width.toFloat(), height.toFloat()))
+        if (path.isEmpty) {
+            super.dispatchDraw(canvas)
+            return
         }
+        val save = canvas.save()
         canvas.clipPath(path)
         super.dispatchDraw(canvas)
         canvas.restoreToCount(save)
-    }
-
-    private fun mapX(p: MediaPoint): Float {
-        // 归一化轮廓始终相对显示框宽度；保留接口避免未来 crop 扩展时改布局。
-        return p.x.coerceIn(0f, 1f)
     }
 
     // 不消费触摸：返回 false，让事件落到下层 ShinianEditorView；命中由 core footprint 决定。

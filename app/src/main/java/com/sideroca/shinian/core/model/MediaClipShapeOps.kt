@@ -121,8 +121,11 @@ object MediaClipShapeOps {
     private fun normalize(p: MediaPoint, box: MediaBox) =
         MediaPoint(((p.x - box.left) / box.width).coerceIn(0f, 1f), ((p.y - box.top) / box.height).coerceIn(0f, 1f))
 
-    /** 凸矩形裁剪（Sutherland–Hodgman）；凹多边形也能正确裁到框内。 */
-    private fun clipRingToBox(points: List<MediaPoint>, box: MediaBox): List<MediaPoint> {
+    /**
+     * 凸矩形裁剪（Sutherland–Hodgman）；凹多边形也能正确裁到框内。
+     * 返回页面坐标的裁后环（不校验自交/退化；最终由 [MediaFootprint.sanitized] 统一拒绝）。
+     */
+    fun clipRingToBox(points: List<MediaPoint>, box: MediaBox): List<MediaPoint> {
         if (points.size < 3) return emptyList()
         var poly = points.filter { it.x.isFinite() && it.y.isFinite() }.map { MediaPoint(it.x, it.y) }
         if (poly.size < 3) return emptyList()

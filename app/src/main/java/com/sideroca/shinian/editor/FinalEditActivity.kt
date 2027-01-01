@@ -71,6 +71,8 @@ import com.sideroca.shinian.core.model.GlyphAdjust
 import com.sideroca.shinian.core.model.GlyphCategory
 import com.sideroca.shinian.core.model.GlyphDefaults
 import com.sideroca.shinian.core.model.MediaBlock
+import com.sideroca.shinian.core.model.MediaClipPreset
+import com.sideroca.shinian.core.model.MediaClipShapeBinder
 import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaKind
 import com.sideroca.shinian.core.model.MediaPlacement
@@ -3040,7 +3042,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val s = editor.currentSession() ?: return
         val media = s.article.blocks[blockId] as? MediaBlock ?: return
         videoLayer?.onPause()
-        MediaFullscreenDialog.show(this, media) { videoLayer?.onResume() }
+        val placement = s.article.mediaPlacements[blockId]
+        MediaFullscreenDialog.show(this, media, placement) { videoLayer?.onResume() }
     }
 
     /** 新横向区域“生长框”参数卡片（装饰效果，不参与排版/命中）。 */
@@ -3522,7 +3525,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
         fun syncPolygonEditorFromPlacement() {
             val pl = currentPl()
-            val pts = MediaPolygonGeometry.parseOrDefault(pl.customPolygonPoints, pl.width, pl.height)
+            // 统一从 MediaFootprint（显式 footprint 优先，否则旧 shape 派生）读取当前生效外环
+            val pts = com.sideroca.shinian.core.model.MediaClipShapeBinder.outerPolygonPoints(pl)
             polyEditor.setPoints(pts)
             polyEditor.aspectRatio = displayAspect(pl)
             updatePolygonButtons()
@@ -3536,15 +3540,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     preview { pl ->
                         when (shape) {
                             MediaShape.CUSTOM -> {
-                                val pts = MediaPolygonGeometry.parse(pl.customPolygonPoints, pl.width, pl.height)
-                                if (pts.size >= 3 || pl.customShapePath.isNotBlank()) pl.copy(shape = shape)
-                                else pl.copy(
-                                    shape = shape,
-                                    customPolygonPoints = MediaPolygonGeometry.serialize(MediaPolygonGeometry.defaultRect())
-                                )
+                                if (pl.footprint != null) pl.copy(shape = shape)
+                                else {
+                                    val pts = MediaPolygonGeometry.parse(pl.customPolygonPoints, pl.width, pl.height)
+                                    if (pts.size >= 3 || pl.customShapePath.isNotBlank()) pl.copy(shape = shape)
+                                    else MediaClipShapeBinder.applyPolygonPoints(pl, MediaPolygonGeometry.defaultRect())
+                                        ?.copy(shape = shape, customPolygonPoints = MediaPolygonGeometry.serialize(MediaPolygonGeometry.defaultRect()))
+                                        ?: pl.copy(shape = shape, customPolygonPoints = MediaPolygonGeometry.serialize(MediaPolygonGeometry.defaultRect()))
+                                }
                             }
-                            MediaShape.CIRCLE -> if (pl.shapeAspectRatio <= 0f) pl.copy(shape = shape, shapeAspectRatio = 1f) else pl.copy(shape = shape)
-                            else -> pl.copy(shape = shape)
+                            else -> {
+                                // 选内建形状时清掉显式 footprint，避免旧自定义轮廓继续覆盖新选择
+                                val base = MediaClipShapeBinder.clearFootprint(pl)
+                                if (shape == MediaShape.CIRCLE && base.shapeAspectRatio <= 0f) base.copy(shape = shape, shapeAspectRatio = 1f)
+                                else base.copy(shape = shape)
+                            }
                         }
                     }
                     syncFieldsFromCurrent()
@@ -3611,8 +3621,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
         polyEditor.onPolygonChanged = { pts ->
             val wasCustom = currentPl().shape == MediaShape.CUSTOM
-            preview {
-                it.copy(
+            preview { pl ->
+                val withFoot = MediaClipShapeBinder.applyPolygonPoints(pl, pts) ?: pl
+                withFoot.copy(
                     shape = MediaShape.CUSTOM,
                     customPolygonPoints = MediaPolygonGeometry.serialize(pts),
                     customShapePath = ""
@@ -3671,6 +3682,16 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
         pageShape.addView(EditorUiKit.sectionLabel(this, "显示形状"))
         pageShape.addView(shapeScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        presetRow.addView(EditorUiKit.chip(this, "三角预设") {
+            preview { pl -> MediaClipShapeBinder.applyPreset(pl, MediaClipPreset.TRIANGLE)?.copy(shape = MediaShape.CUSTOM) ?: pl }
+            syncFieldsFromCurrent(); syncPolygonEditorFromPlacement(); rebuildShapes()
+        })
+        presetRow.addView(EditorUiKit.chip(this, "清除显式轮廓") {
+            preview { pl -> MediaClipShapeBinder.clearFootprint(pl) }
+            syncFieldsFromCurrent(); syncPolygonEditorFromPlacement(); rebuildShapes()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        pageShape.addView(presetRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
         pageShape.addView(EditorUiKit.hint(this, "圆形预设会写宽高比 1 得正圆；旧笔记 CIRCLE 且宽高比 0 仍按旧椭圆渲染，点“圆形”可改成正圆。"))
 
         // 第三档降级：暂不开放“占位缩放/占位宽高/固定占位/显示框”双尺寸控件；
@@ -3698,7 +3719,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         polyBtnRow.addView(deletePointChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         polyBtnRow.addView(restorePolyChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         pageShape.addView(polyBtnRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4f) })
-        pageShape.addView(EditorUiKit.hint(this, "数据写归一化 customPolygonPoints；旧 customShapePath 仍兼容，但在本编辑器改动多边形会清空旧 Path 并以多边形为准。"))
+        pageShape.addView(EditorUiKit.hint(this, "手绘/预设写入统一 MediaFootprint（显示框归一化），旧 customPolygonPoints 同步保留兼容；渲染/命中/全屏/视频/GIF 共用同一轮廓。"))
 
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

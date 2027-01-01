@@ -1,58 +1,48 @@
 package com.sideroca.shinian.editor
 
 import android.graphics.Canvas
-import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 import android.view.ViewOutlineProvider
-import androidx.core.graphics.PathParser
+import com.sideroca.shinian.core.model.MediaBox
+import com.sideroca.shinian.core.model.MediaFootprint
 import com.sideroca.shinian.core.model.MediaGeometry
 import com.sideroca.shinian.core.model.MediaPlacement
-import com.sideroca.shinian.core.model.MediaPolygonGeometry
 import com.sideroca.shinian.core.model.MediaShape
 import kotlin.math.min
 
 /**
- * 媒体显示形状（矩形/圆角/圆/椭圆/胶囊/预留自定义 Path 或多边形）的 Android 绘制/裁切适配。
- * 纯几何在 core/model/MediaGeometry；这里只把同一个显示框裁成同一视觉形状，
- * 供静态绘制、视频/GIF 覆盖层、燃烧删除局部画面复用；占位/命中仍由 core 的占位框负责。
+ * 媒体显示形状（统一轮廓 [MediaFootprint]）的 Android 绘制/裁切适配。
+ * 纯几何在 core/model/MediaGeometry；这里只把同一份归一化 footprint rings 映射到目标矩形，
+ * 供静态绘制、视频/GIF 覆盖层、燃烧删除局部画面复用；占位/排版/面积仍由 core 的占位框负责。
+ *
+ * 兼容读取顺序由 [MediaGeometry.footprintOf] 统一决定：显式 footprint 优先，旧 shape/customPolygonPoints
+ * 只作为没有 footprint 时的派生来源（不再在这里另读一套旧字段）。
  */
 object MediaShapeRender {
 
-    /** 形状相关缓存 key（不含位置/尺寸）。 */
+    /** 形状相关缓存 key（含显式 footprint，形状/洞变化能刷新视频/GIF 容器遮罩）。 */
     fun shapeKey(pl: MediaPlacement): String =
-        "${pl.shape.name}|${pl.cornerRadius}|${pl.shapeAspectRatio}|${pl.customShapePath}|${pl.customPolygonPoints}"
+        "${pl.shape.name}|${pl.cornerRadius}|${pl.shapeAspectRatio}|${pl.customShapePath}|${pl.customPolygonPoints}|${pl.footprint}"
 
-    /** 显示框内的形状路径（rect 已是显示框坐标；CUSTOM 坐标按 rect 局部像素/归一化多边形解析）。 */
+    /**
+     * 把当前生效轮廓（显式 footprint 或旧字段派生）映射到目标矩形，返回 EVEN_ODD Path（支持洞/凹多边形）。
+     * 与 EditorPageRenderer/MediaMaskedFrameLayout/命中链使用同一份 MediaFootprint 数据。
+     */
     fun pathFor(pl: MediaPlacement, rect: RectF): Path {
         val path = Path()
         if (rect.width() <= 0f || rect.height() <= 0f) return path
-        when (pl.shape) {
-            MediaShape.RECT -> path.addRect(rect, Path.Direction.CW)
-            MediaShape.ROUND -> {
-                val r = MediaGeometry.effectiveCornerRadius(pl, com.sideroca.shinian.core.model.MediaBox(
-                    rect.left, rect.top, rect.right, rect.bottom
-                ))
-                path.addRoundRect(rect, r, r, Path.Direction.CW)
-            }
-            MediaShape.CIRCLE, MediaShape.OVAL -> path.addOval(rect, Path.Direction.CW)
-            MediaShape.CAPSULE -> {
-                val r = min(rect.width(), rect.height()) / 2f
-                path.addRoundRect(rect, r, r, Path.Direction.CW)
-            }
-            MediaShape.CUSTOM -> {
-                val custom = customPath(pl, rect)
-                if (custom != null) path.set(custom) else path.addRect(rect, Path.Direction.CW)
-            }
-        }
+        path.fillType = Path.FillType.EVEN_ODD
+        val fp = MediaGeometry.footprintOf(pl)
+        appendFootprint(path, fp, rect)
         return path
     }
 
-    /** 在已变换到显示框坐标的 Canvas 上按显示形状裁切（RECT 走 clipRect 快路径）。 */
+    /** 在已变换到显示框坐标的 Canvas 上按统一轮廓裁切（纯矩形走 clipRect 快路径）。 */
     fun clip(canvas: Canvas, pl: MediaPlacement, rect: RectF) {
-        if (pl.shape == MediaShape.RECT) {
+        if (pl.footprint == null && pl.shape == MediaShape.RECT) {
             canvas.clipRect(rect)
         } else {
             canvas.clipPath(pathFor(pl, rect))
@@ -77,10 +67,16 @@ object MediaShapeRender {
 
     /** 归一化轮廓映射到本地矩形（视频/GIF 容器本地裁剪用，随容器旋转/缩放）。 */
     fun footprintLocalPath(pl: MediaPlacement, rect: RectF): Path {
-        val fp = MediaGeometry.footprintOf(pl)
         val path = Path()
+        if (rect.width() <= 0f || rect.height() <= 0f) return path
         path.fillType = Path.FillType.EVEN_ODD
-        val w = rect.width(); val h = rect.height()
+        appendFootprint(path, MediaGeometry.footprintOf(pl), rect)
+        return path
+    }
+
+    private fun appendFootprint(path: Path, fp: MediaFootprint, rect: RectF) {
+        val w = rect.width()
+        val h = rect.height()
         for (ring in fp.rings) {
             val pts = ring.points
             if (pts.size < 3) continue
@@ -91,36 +87,49 @@ object MediaShapeRender {
             }
             path.close()
         }
-        return path
     }
 
-    /** 给视频/GIF 覆盖层容器设置与渲染器相同的形状裁切。 */
+    /** 给视频/GIF 覆盖层容器设置与渲染器相同的形状裁切（支持显式 footprint 优先）。 */
     fun applyViewClip(view: View, pl: MediaPlacement) {
-        val shape = pl.shape
-        view.clipToOutline = shape != MediaShape.RECT
+        if (pl.footprint == null && pl.shape == MediaShape.RECT) {
+            view.clipToOutline = false
+            view.invalidateOutline()
+            return
+        }
+        view.clipToOutline = true
         view.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, outline: Outline) {
                 val w = v.width
                 val h = v.height
                 if (w <= 0 || h <= 0) return
                 try {
-                    when (shape) {
-                        MediaShape.RECT -> outline.setRect(0, 0, w, h)
-                        MediaShape.ROUND -> {
-                            val r = MediaGeometry.effectiveCornerRadius(pl, com.sideroca.shinian.core.model.MediaBox(
-                                0f, 0f, w.toFloat(), h.toFloat()
-                            ))
-                            outline.setRoundRect(0, 0, w, h, r)
-                        }
-                        MediaShape.CIRCLE, MediaShape.OVAL -> outline.setOval(0, 0, w, h)
-                        MediaShape.CAPSULE -> outline.setRoundRect(0, 0, w, h, min(w, h) / 2f)
-                        MediaShape.CUSTOM -> {
-                            val path = pathFor(pl, RectF(0f, 0f, w.toFloat(), h.toFloat()))
-                            try {
-                                outline.setConvexPath(path)
-                            } catch (_: Throwable) {
-                                outline.setRect(0, 0, w, h)
+                    val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
+                    // 无显式 footprint 的旧形状仍用原生 outline（圆角/椭圆更精确）；
+                    // 有显式 footprint（可能含洞/凹口）时用同一路径，Outline 不支持非凸则回退矩形。
+                    if (pl.footprint == null) {
+                        when (pl.shape) {
+                            MediaShape.RECT -> outline.setRect(0, 0, w, h)
+                            MediaShape.ROUND -> {
+                                val r = MediaGeometry.effectiveCornerRadius(pl, MediaBox(0f, 0f, w.toFloat(), h.toFloat()))
+                                outline.setRoundRect(0, 0, w, h, r)
                             }
+                            MediaShape.CIRCLE, MediaShape.OVAL -> outline.setOval(0, 0, w, h)
+                            MediaShape.CAPSULE -> outline.setRoundRect(0, 0, w, h, min(w, h) / 2f)
+                            MediaShape.CUSTOM -> {
+                                val path = pathFor(pl, rect)
+                                try {
+                                    outline.setConvexPath(path)
+                                } catch (_: Throwable) {
+                                    outline.setRect(0, 0, w, h)
+                                }
+                            }
+                        }
+                    } else {
+                        val path = pathFor(pl, rect)
+                        try {
+                            outline.setConvexPath(path)
+                        } catch (_: Throwable) {
+                            outline.setRect(0, 0, w, h)
                         }
                     }
                 } catch (_: Throwable) {
@@ -129,37 +138,5 @@ object MediaShapeRender {
             }
         }
         view.invalidateOutline()
-    }
-
-    private fun customPath(pl: MediaPlacement, rect: RectF): Path? {
-        val rawPath = pl.customShapePath.trim()
-        if (rawPath.isNotEmpty()) {
-            try {
-                val parsed = PathParser.createPathFromPathData(rawPath) ?: return null
-                val m = Matrix()
-                m.setTranslate(rect.left, rect.top)
-                parsed.transform(m)
-                return parsed
-            } catch (_: Throwable) {
-                // 继续尝试多边形接口
-            }
-        }
-        return polygonPath(pl.customPolygonPoints, rect)
-    }
-
-    private fun polygonPath(raw: String, rect: RectF): Path? {
-        // 与多边形点编辑器共用 core 解析：0..1 归一化或旧数据局部像素（按显示框换算）。
-        val points = MediaPolygonGeometry.parse(raw, rect.width(), rect.height())
-        if (points.size < 3) return null
-        val w = rect.width()
-        val h = rect.height()
-        val path = Path()
-        points.forEachIndexed { i, p ->
-            val px = rect.left + p.x * w
-            val py = rect.top + p.y * h
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        path.close()
-        return path
     }
 }
