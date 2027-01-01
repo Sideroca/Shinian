@@ -125,6 +125,7 @@ class EditorPageRendererStyleTest {
 
     private fun record(article: Article, viewWidth: Int = 320): RecordingCanvas {
         val v = ShinianEditorView(ctx)
+        v.pictureCacheDisabled = true
         v.drawPaperBackground = false
         v.paperColor = Color.TRANSPARENT
         v.textColor = Color.BLACK

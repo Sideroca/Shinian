@@ -72,11 +72,14 @@ class EditorPerformanceTest {
     }
 
     private fun measureAndLayout(v: ShinianEditorView, width: Int = 360) {
-        v.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        // 与既有 UI 测试一致：首次 measure 时 View.width 还是 0，第二次按真实宽度重排并稳定高度
+        repeat(2) {
+            v.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        }
     }
 
     @Test

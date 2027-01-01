@@ -312,6 +312,8 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 当前搜索命中高亮（只影响绘制，不改 Article/光标）。 */
     private var searchHighlightMatch: ArticleSearchMatch? = null
     private var searchHighlightColor: Int = 0x66FFD54F.toInt()
+    /** 测试用：自定义 RecordingCanvas 拦截绘制指令时禁用 Picture 静态层缓存，保证能观察到真实 draw 调用。 */
+    internal var pictureCacheDisabled = false
     /** 正文静态层全分辨率矢量录制缓存（Picture；不降采样）。光标/选区/IME 辅助层与诊断/Hints 仍独立绘制。 */
     private var pageContentPicture: android.graphics.Picture? = null
     private var picturePage: PageLayoutResult? = null
@@ -2170,7 +2172,7 @@ class ShinianEditorView @JvmOverloads constructor(
             } else emptySet()
         }
         // 媒体拖动实时预览时直接绘制（避免每帧录制 Picture）；其余情况录制/复用全分辨率矢量静态层。
-        val canCachePicture = previewMediaId == null && width > 0 && height > 0
+        val canCachePicture = !pictureCacheDisabled && previewMediaId == null && width > 0 && height > 0
         if (canCachePicture) {
             val selKey: Any? = if (s.hasSelection()) {
                 Pair(s.selectionAnchor, s.caret)

@@ -141,6 +141,7 @@ class PaperAutoEditorTest {
         textColor: Int = Color.TRANSPARENT
     ): Pair<ShinianEditorView, RecordingCanvas> {
         val v = ShinianEditorView(app)
+        v.pictureCacheDisabled = true
         v.baseFontPx = 22f
         v.lineSpacingExtraPx = 0f
         v.textColor = textColor
