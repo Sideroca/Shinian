@@ -2211,6 +2211,13 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     }
                 }
             }
+            "flow_region" -> {
+                if (editor.startFlowRegionDrawMode()) {
+                    android.widget.Toast.makeText(this, "在正文上拖动画出文字区域", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    android.widget.Toast.makeText(this, "当前没有可编辑页面", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
             "cleanup" -> showCleanupDialog()
             "new_page" -> {
                 if (!Settings.bookPageMode()) {

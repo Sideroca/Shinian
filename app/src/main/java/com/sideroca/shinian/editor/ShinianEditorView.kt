@@ -210,6 +210,20 @@ class ShinianEditorView @JvmOverloads constructor(
     private val wordSegmenter = AndroidWordSegmenter
     private val previewMediaPlacements = HashMap<BlockId, MediaPlacement>()
     private var previewPage: PageLayoutResult? = null
+    /** 手画文字区域模式：拖一个矩形即建 FlowRegion，页面立刻切到 flow 排版。 */
+    var flowDrawModeActive: Boolean = false
+        private set
+    private var flowDrawStartX = 0f
+    private var flowDrawStartY = 0f
+    private var flowDrawCurX = 0f
+    private var flowDrawCurY = 0f
+    private val flowDrawStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * resources.displayMetrics.density
+    }
+    private val flowDrawFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
     private var previewLayoutAtMs = 0L
     private var previewReflowRunnable: Runnable? = null
 
@@ -415,6 +429,93 @@ class ShinianEditorView @JvmOverloads constructor(
 
     private fun contentWidthPx(): Float =
         (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
+
+    /** 进入手画区域模式：在正文上拖一个矩形区域，松手提交为 FlowRegion 并切入 flow 排版。 */
+    fun startFlowRegionDrawMode(): Boolean {
+        val s = editorSession ?: return false
+        if (composingText.isNotEmpty()) imeFinishComposing()
+        flowDrawModeActive = true
+        flowDrawStartX = -1f; flowDrawStartY = -1f; flowDrawCurX = -1f; flowDrawCurY = -1f
+        invalidate()
+        return true
+    }
+
+    fun cancelFlowRegionDrawMode() {
+        if (!flowDrawModeActive) return
+        flowDrawModeActive = false
+        invalidate()
+    }
+
+    private fun finishFlowRegionDraw() {
+        val s = editorSession ?: return
+        val x0 = minOf(flowDrawStartX, flowDrawCurX)
+        val x1 = maxOf(flowDrawStartX, flowDrawCurX)
+        val y0 = minOf(flowDrawStartY, flowDrawCurY).coerceAtLeast(0f)
+        val y1 = maxOf(flowDrawStartY, flowDrawCurY).coerceAtLeast(0f)
+        flowDrawModeActive = false
+        if (x1 - x0 < 24f * density || y1 - y0 < 16f * density) {
+            invalidate()
+            return
+        }
+        val cw = contentWidthPx()
+        val page = s.pageIndex
+        val nextOrder = (s.article.flowRegions.filter { it.pageIndex == page }.maxOfOrNull { it.order } ?: 0) + 1
+        val id = "flow_${System.currentTimeMillis().toString(36)}_${nextOrder}"
+        val region = com.sideroca.shinian.core.flow.FlowRegion(
+            id = id,
+            pageIndex = page,
+            rings = listOf(com.sideroca.shinian.core.flow.FlowRing(listOf(
+                com.sideroca.shinian.core.flow.FlowPoint(x0, y0),
+                com.sideroca.shinian.core.flow.FlowPoint(x1, y0),
+                com.sideroca.shinian.core.flow.FlowPoint(x1, y1),
+                com.sideroca.shinian.core.flow.FlowPoint(x0, y1)
+            ))),
+            order = nextOrder,
+            referenceWidth = cw
+        )
+        if (s.addFlowRegion(region)) {
+            invalidatePageCache()
+            requestLayout()
+            invalidate()
+            onArticleChanged?.invoke(s.article)
+            onCaretChanged?.invoke(s.caret)
+            onSelectionChanged?.invoke()
+            post { postLayoutChanged() }
+        }
+    }
+
+    private fun drawFlowDrawOverlay(canvas: Canvas) {
+        val s = editorSession ?: return
+        if (!flowDrawModeActive) return
+        val d = density
+        flowDrawStroke.color = accentColor
+        flowDrawFill.color = (accentColor and 0x00FFFFFF) or 0x22000000
+        canvas.save()
+        canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+        // 已存在区域淡描边
+        val sx = contentWidthPx() / 1f
+        for (r in s.article.flowRegions.filter { it.pageIndex == s.pageIndex }) {
+            val scale = contentWidthPx() / r.referenceWidth.coerceAtLeast(1f)
+            for (ring in r.rings) {
+                val path = android.graphics.Path()
+                ring.points.forEachIndexed { i, pt ->
+                    val px = pt.x * scale; val py = pt.y
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                flowDrawStroke.alpha = 130
+                canvas.drawPath(path, flowDrawStroke)
+            }
+        }
+        if (flowDrawStartX >= 0f) {
+            val l = minOf(flowDrawStartX, flowDrawCurX); val t = minOf(flowDrawStartY, flowDrawCurY)
+            val r = maxOf(flowDrawStartX, flowDrawCurX); val b = maxOf(flowDrawStartY, flowDrawCurY)
+            flowDrawFill.alpha = 50; flowDrawStroke.alpha = 255
+            canvas.drawRect(l, t, r, b, flowDrawFill)
+            canvas.drawRect(l, t, r, b, flowDrawStroke)
+        }
+        canvas.restore()
+    }
 
     /** 仅供 Robolectric/纯测试读取当前 View 实际排版结果（与绘制同一份）。 */
     internal fun debugPageForTest(): PageLayoutResult? = buildPageIfNeeded()
@@ -645,6 +746,7 @@ class ShinianEditorView @JvmOverloads constructor(
         )
         drawRegionHints(canvas)
         canvas.restore()
+        drawFlowDrawOverlay(canvas)
     }
 
     /** 区域框“应用”时立刻在当前页所有文字区域上播放一次预览（含媒体旁侧区域），不再等下一次新区域诞生。 */
@@ -1322,6 +1424,38 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (flowDrawModeActive) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    flowDrawStartX = localX(event.x); flowDrawStartY = localY(event.y)
+                    flowDrawCurX = flowDrawStartX; flowDrawCurY = flowDrawStartY
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (flowDrawStartX >= 0f) {
+                        flowDrawCurX = localX(event.x); flowDrawCurY = localY(event.y)
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (flowDrawStartX >= 0f) {
+                        flowDrawCurX = localX(event.x); flowDrawCurY = localY(event.y)
+                        finishFlowRegionDraw()
+                    }
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    flowDrawModeActive = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+                    return true
+                }
+            }
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y

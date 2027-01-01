@@ -47,7 +47,8 @@ object FlowRegionCodec {
         return try { decode(JSONArray(raw)) } catch (_: Throwable) { emptyList() }
     }
 
-    fun decode(arr: JSONArray): List<FlowRegion> {
+    fun decode(arr: JSONArray?): List<FlowRegion> {
+        if (arr == null) return emptyList()
         val out = ArrayList<FlowRegion>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue

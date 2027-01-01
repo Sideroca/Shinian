@@ -40,6 +40,7 @@ object EditorPanelSpecs {
         PanelToolSpec("indent", "缩进", secondary = true),
         PanelToolSpec("big_space", "大空格", secondary = true),
         PanelToolSpec("cleanup", "清理", secondary = true),
+        PanelToolSpec("flow_region", "画区", secondary = true),
         PanelToolSpec("new_page", "新页", secondary = true),
         PanelToolSpec("book_mode", "书页", secondary = true),
         PanelToolSpec("punct_hang", "回行", secondary = true),

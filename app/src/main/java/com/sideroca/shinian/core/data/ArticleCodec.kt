@@ -227,7 +227,7 @@ object ArticleCodec {
             }.orEmpty()
             Article(
                 id, title, blocks, order, streams, placements,
-                flowRegions = com.sideroca.shinian.core.flow.FlowRegionCodec.decode(root.optJSONArray("flowRegions")),
+                flowRegions = root.optJSONArray("flowRegions")?.let { com.sideroca.shinian.core.flow.FlowRegionCodec.decode(it) }.orEmpty(),
                 flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(rawBreaks, blocks)
             )
         } catch (_: Throwable) {

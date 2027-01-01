@@ -6,7 +6,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class FlowRegionModelTest {
     private fun region(id: String, pts: List<FlowPoint>, order: Int = 0, mode: FlowRegionMode = FlowRegionMode.INDEPENDENT) =
         FlowRegion(id, 0, listOf(FlowRing(pts)), order, mode, referenceWidth = 300f)
