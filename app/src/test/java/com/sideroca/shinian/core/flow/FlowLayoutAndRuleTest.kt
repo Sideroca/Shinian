@@ -76,4 +76,64 @@ class FlowLayoutAndRuleTest {
         assertTrue(s2.insertMedia(MediaBlock(m, MediaKind.VIDEO), MediaPlacement(0, 0f, 0f, 100f, 100f), 300f, 7f, 5f))
         assertTrue(s2.article.flowRegions == listOf(region))
     }
+
+    @Test fun mixedStyleGlyphAdjustHangInlineObjectKeptByReusedShaper() {
+        val b = BlockId("b"); val obj = BlockId("obj")
+        val block = TextBlock(
+            b, "A字\"",
+            spans = listOf(
+                TextSpan(0, 1, TextStyle(fontScale = 2f, bold = 1f, glyphAdjust = GlyphAdjust(spaceBeforeEm = 1f, offsetYEm = 0.5f, pitchDeg = 20f))),
+                TextSpan(1, 2, TextStyle(color = 0xFF112233.toInt())),
+                TextSpan(2, 3, TextStyle(glyphAdjust = GlyphAdjust(hangToPrevLine = true)))
+            ),
+            objects = listOf(InlineObject(obj, 1, 2, width = 20f, ascent = -12f, descent = 4f, kind = "fold", payload = emptyMap()))
+        )
+        val article = Article("a", blocks = mapOf(b to block), logicalOrder = listOf(b), streams = emptyList(), mediaPlacements = emptyMap())
+        val region = rect("r", 0f, 0f, 12f, 100f, 0) // 只够放下大字的 1 个行，后续回挂/换行
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..block.text.length - 1), article, 300f, M(), 10f, 13f)
+        val all = res.lines.flatMap { it.glyphs }
+        assertTrue(all.any { it.blockId == b && it.from == 0 && it.baselineShiftY > 0f && it.pitchDeg == 20f })
+        assertTrue(all.any { it.inlineObjectId == obj })
+        assertTrue(res.lines.first().height >= 13f)
+    }
+
+    @Test fun crossBlockCanShareOneLineAsTwoRuns() {
+        val b1 = BlockId("b1"); val b2 = BlockId("b2")
+        val article = Article("a", blocks = mapOf(
+            b1 to TextBlock(b1, "ab"), b2 to TextBlock(b2, "cd")
+        ), logicalOrder = listOf(b1, b2), streams = emptyList(), mediaPlacements = emptyMap())
+        val region = rect("r", 0f, 0f, 300f, 40f, 0)
+        val res = FlowLayoutEngine.layoutSequence(
+            listOf(region), listOf(b1 to 0..1, b2 to 0..1), article, 300f, M(), 10f, 13f
+        )
+        val line = res.lines.firstOrNull { it.glyphs.size == 4 }
+        assertNotNull(line)
+        assertTrue(line!!.runs.any { it.blockId == b1 } && line.runs.any { it.blockId == b2 })
+    }
+
+    @Test fun largeFontLineHeightDrivesRunAndLineAndRegionBand() {
+        val b = BlockId("b")
+        val block = TextBlock(b, "AB", spans = listOf(TextSpan(0, 2, TextStyle(fontScale = 3f))))
+        val article = Article("a", blocks = mapOf(b to block), logicalOrder = listOf(b), streams = emptyList(), mediaPlacements = emptyMap())
+        val region = rect("r", 0f, 0f, 300f, 100f, 0)
+        val bigM = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(fontSizePx, -fontSizePx, fontSizePx * 0.3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..1), article, 300f, bigM, 10f, 13f)
+        val line = res.lines.first()
+        assertTrue("大字号行高应大于默认 13，实际 ${line.height}", line.height > 13f)
+        assertTrue(line.runs.all { kotlin.math.abs(it.height - line.height) < 0.01f })
+    }
+
+    @Test fun startAndEndMarkersCoexistIndependently() {
+        val r = rect("r", 0f, 0f, 200f, 100f, 0).copy(
+            start = FlowPoint(10f, 20f), end = FlowPoint(180f, 90f)
+        )
+        assertNotNull(r.start); assertNotNull(r.end)
+        assertTrue(r.start != r.end)
+        // 起止点只是流动语义元数据，不改变区域几何/顶点
+        assertEquals(1, r.rings.size)
+        assertEquals(r.rings, r.copy(start = null, end = null).rings)
+    }
 }
