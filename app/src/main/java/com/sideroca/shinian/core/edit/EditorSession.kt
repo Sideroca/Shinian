@@ -299,9 +299,46 @@ class EditorSession(
     }
 
     fun removeFlowRegion(regionId: String): Boolean {
-        if (article.flowRegions.none { it.id == regionId }) return false
+        val removed = article.flowRegions.firstOrNull { it.id == regionId } ?: return false
         pushUndo()
-        article = article.copy(flowRegions = article.flowRegions.filterNot { it.id == regionId })
+        val syntheticId = StreamId("__flow_${removed.id}")
+        val synthetic = article.streams.firstOrNull { it.id == syntheticId && it.pageIndex == removed.pageIndex }
+        val movedBlocks = synthetic?.blockIds.orEmpty()
+        var newStreams = article.streams
+        if (synthetic != null) {
+            newStreams = article.streams.filterNot { it.id == synthetic.id }
+            if (movedBlocks.isNotEmpty()) {
+                // 把合成流里的文字迁回本页普通流；没有普通流就建一条，保证删区域后文字仍可读可编辑
+                val plain = newStreams.firstOrNull {
+                    it.pageIndex == removed.pageIndex && !it.id.value.startsWith("__flow_")
+                }
+                if (plain != null) {
+                    newStreams = newStreams.map {
+                        if (it.id == plain.id) it.copy(blockIds = (it.blockIds + movedBlocks).distinct()) else it
+                    }
+                } else {
+                    val b = removed.bounds
+                    val anchor = StreamAnchor((b?.left ?: 0f) + 1f, (b?.top ?: 0f) + 1f)
+                    newStreams = newStreams + TextStream(
+                        id = StreamId("__migrated_${removed.id}"),
+                        pageIndex = removed.pageIndex,
+                        anchor = anchor,
+                        blockIds = movedBlocks
+                    )
+                }
+            }
+        }
+        val remainingRegions = article.flowRegions.filterNot { it.id == regionId }
+        val pageStillFlow = remainingRegions.any { it.pageIndex == removed.pageIndex }
+        val pageBlockIds = newStreams.filter { it.pageIndex == removed.pageIndex }.flatMap { it.blockIds }.toSet()
+        val cleanedBreaks = article.flowBreaks.filterNot { fb ->
+            fb.blockId in movedBlocks || (!pageStillFlow && fb.blockId in pageBlockIds)
+        }
+        article = article.copy(
+            flowRegions = remainingRegions,
+            streams = newStreams,
+            flowBreaks = cleanedBreaks
+        )
         invalidateLayoutCache()
         return true
     }
@@ -822,14 +859,21 @@ class EditorSession(
             if (region != null && story != null) {
                 val lines = story.flow.lines.filter { it.regionId == region.id && it.glyphs.isNotEmpty() }
                 val last = lines.maxByOrNull { it.y + it.height }
-                if (last != null && pos.virtualY > last.y + 0.5f) {
-                    val top = region.bounds?.top ?: 0f
-                    val lh = last.height.coerceAtLeast(1f)
-                    val curRow = kotlin.math.round((last.y - top) / lh).toInt().coerceAtLeast(0)
+                val top = region.bounds?.top ?: 0f
+                val lh = (last?.height
+                    ?: story.flow.lines.firstOrNull { it.regionId == region.id }?.height
+                    ?: fp.page.baseLineHeight).coerceAtLeast(1f)
+                val newlines = if (last != null) {
+                    // 已有文字：按最后一行实际 y 到点击 y 的行差补换行；同排不补
+                    if (pos.virtualY > last.y + lh * 0.5f)
+                        kotlin.math.round((pos.virtualY - last.y) / lh).toInt().coerceIn(1, 256)
+                    else 0
+                } else {
+                    // 空区域：也尊重点击 y，首行落在点击所在行而非强行回到区域顶
                     val targetRow = kotlin.math.round((pos.virtualY - top) / lh).toInt().coerceAtLeast(0)
-                    val newlines = (targetRow - curRow).coerceIn(0, 32)
-                    if (newlines > 0) leading = "\n".repeat(newlines)
+                    targetRow.coerceIn(0, 256)
                 }
+                if (newlines > 0) leading = "\n".repeat(newlines)
             }
         }
         val blockText = leading + text

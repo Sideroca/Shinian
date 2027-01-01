@@ -1,6 +1,7 @@
 package com.sideroca.shinian.core.flow
 
 import com.sideroca.shinian.core.edit.EditorSession
+import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.LayoutMode
 import com.sideroca.shinian.core.layout.PageHit
 import com.sideroca.shinian.core.layout.StreamLayoutConfig
@@ -48,7 +49,7 @@ class FlowPageAdapterTest {
         val s = EditorSession(article)
         val page = s.layout(config(), meas)
         assertNotNull(s.flowPageFor(page))
-        val hit = s.placeCaretAt(page, 20f, 25f)
+        val hit = s.placeCaretAt(page, 20f, 5f)
         assertTrue("空区域应能点出光标: $hit", hit is PageHit.Caret)
         assertNull((hit as PageHit.Caret).position.blockId)
         assertTrue(s.insertText("Hi", page))
@@ -87,7 +88,7 @@ class FlowPageAdapterTest {
     @Test fun typedFlowTextBackspaceAndUndoKeepTextConsistent() {
         val s = EditorSession(Article("a", blocks = emptyMap(), logicalOrder = emptyList(), streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region())))
         val page = s.layout(config(), meas)
-        assertTrue(s.placeCaretAt(page, 20f, 25f) is PageHit.Caret)
+        assertTrue(s.placeCaretAt(page, 20f, 5f) is PageHit.Caret)
         assertTrue(s.insertText("abc", page))
         val page2 = s.layout(config(), meas)
         assertTrue(s.deleteBackward(1))
@@ -262,5 +263,74 @@ class FlowPageAdapterTest {
         assertTrue("媒体真实轮廓应优先于 flow 区域: $mHit", mHit is PageHit.Media)
         val cHit = FlowPageAdapter.hit(fp, 60f, 10f)
         assertTrue("媒体外仍应命中 flow 文字区域: $cHit", cHit is PageHit.Caret)
+    }
+
+    @Test fun emptyRegionClickLowerYThenTypeStartsNearClickedRow() {
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(80f,0f), FlowPoint(80f,60f), FlowPoint(0f,60f)
+        ))), 0, referenceWidth = 80f)
+        val article = Article("a", blocks = emptyMap(), logicalOrder = emptyList(),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val s = EditorSession(article)
+        val page = s.layout(config(80f), meas)
+        val hit = s.placeCaretAt(page, 25f, 25f) as PageHit.Caret
+        assertEquals(25f, hit.position.virtualY!!, 0.01f)
+        assertTrue(s.insertText("Z", page))
+        val page2 = s.layout(config(80f), meas)
+        val zLine = s.flowPageFor(page2)!!.stories.first().flow.lines
+            .firstOrNull { it.glyphs.any { g -> (s.article.blocks[g.blockId] as TextBlock).text.substring(g.from, g.to).contains("Z") } }
+        assertNotNull(zLine)
+        assertEquals("空区域点击 y=25 输入应落在附近行 y=26 而不是 y=0", 26f, zLine!!.y, 0.01f)
+    }
+
+    @Test fun removeFlowRegionCleansSyntheticStreamAndFlowBreaksAndReaddDoesNotReviveBreak() {
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(80f,0f), FlowPoint(80f,60f), FlowPoint(0f,60f)
+        ))), 0, referenceWidth = 80f)
+        val article = Article("a", blocks = emptyMap(), logicalOrder = emptyList(),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val s = EditorSession(article)
+        val page = s.layout(config(80f), meas)
+        assertTrue(s.placeCaretAt(page, 20f, 5f) is PageHit.Caret)
+        assertTrue(s.insertText("Hi", page))
+        val bid = s.article.blocks.keys.first()
+        assertTrue(s.removeFlowRegion("r"))
+        assertTrue("合成流应清理", s.article.streams.none { it.id.value == "__flow_r" })
+        assertTrue("文字块必须迁移保留", s.article.streams.any { bid in it.blockIds })
+        assertTrue("无 flow 页不应留旧断点", s.article.flowBreaks.isEmpty())
+        val legacy = s.layout(config(80f), meas)
+        assertNull(s.flowPageFor(legacy))
+        val all = legacy.streams.flatMap { it.lines }.flatMap { it.glyphs }.joinToString("") { g ->
+            (s.article.blocks[g.blockId] as TextBlock).text.substring(g.from, g.to)
+        }
+        assertTrue(all.contains("Hi"))
+        // 再画区域：旧断点不复活，文字仍排入
+        assertTrue(s.addFlowRegion(r.copy(id = "r2", order = 2)))
+        val flowPage = s.layout(config(80f), meas)
+        val fp = s.flowPageFor(flowPage)!!
+        assertTrue(fp.stories.first().flow.lines.flatMap { it.glyphs }.isNotEmpty())
+        assertTrue(s.article.flowBreaks.none { it.blockId == bid })
+    }
+
+    @Test fun flowPageSelectionDeleteAndUndoWorkWithSyntheticStreamCaret() {
+        val b = BlockId("b")
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcdef")), logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f,1f), listOf(b))),
+            mediaPlacements = emptyMap(), flowRegions = listOf(region()))
+        val s = EditorSession(article)
+        val page = s.layout(config(), meas)
+        val hit = s.placeCaretAt(page, 22f, 5f) as PageHit.Caret
+        val pos = hit.position
+        assertEquals(b, pos.blockId)
+        val a = pos.copy(offsetInBlock = 1, affinity = CaretAffinity.UPSTREAM)
+        val c = pos.copy(offsetInBlock = 4, affinity = CaretAffinity.DOWNSTREAM)
+        s.setSelection(a, c)
+        assertEquals("bcd", s.selectedTextForCopy())
+        assertTrue(s.deleteSelection())
+        assertEquals("aef", (s.article.blocks[b] as TextBlock).text)
+        val page2 = s.layout(config(), meas)
+        assertTrue(s.flowPageFor(page2)!!.stories.first().flow.lines.flatMap { it.glyphs }.size == 3)
+        assertTrue(s.undo())
+        assertEquals("abcdef", (s.article.blocks[b] as TextBlock).text)
     }
 }
