@@ -55,6 +55,23 @@ class FlowRegionUiInteractionTest {
         try { assertTrue(v.onTouchEvent(e)) } finally { e.recycle() }
     }
 
+
+    private fun tapAt(v: ShinianEditorView, x: Float, y: Float, time: Long) {
+        val t = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, v.paddingLeft + x, v.paddingTop + y, 0)
+        try { assertTrue(v.onTouchEvent(down)) } finally { down.recycle() }
+        val up = MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_UP, v.paddingLeft + x, v.paddingTop + y, 0)
+        try { assertTrue(v.onTouchEvent(up)) } finally { up.recycle() }
+    }
+
+    private fun createConfirmedRect(v: ShinianEditorView, x0: Float = 40f, y0: Float = 30f, x1: Float = 200f, y1: Float = 130f): String {
+        assertTrue(v.startFlowRegionDrawMode(SketchCorrectionMode.RAW))
+        dragRect(v, x0, y0, x1, y1)
+        assertTrue(v.confirmPendingFlowRegion())
+        measureAndLayout(v)
+        return v.session!!.article.flowRegions.last().id
+    }
+
     @Test
     fun drawRectEntersPendingPreviewAndOnlyConfirmCommitsOneUndo() {
         val v = ShinianEditorView(context())
@@ -220,5 +237,159 @@ class FlowRegionUiInteractionTest {
         ev(MotionEvent.ACTION_UP, 121f, 81f, t + 40)
         assertEquals(1, v.session!!.undoDepth)
         assertEquals(before, v.session!!.article.flowRegions.single())
+    }
+
+    @Test
+    fun scaleHandleDragScalesRingsAndCommitsOneUndoWithJitterGuard() {
+        val v = ShinianEditorView(context())
+        v.setArticle(emptyArticle())
+        measureAndLayout(v)
+        val rid = createConfirmedRect(v)
+        assertEquals(1, v.session!!.undoDepth)
+        assertTrue(v.toggleFlowRegionEditMode())
+        val t = SystemClock.uptimeMillis()
+        fun ev(action: Int, x: Float, y: Float, time: Long) {
+            val e = MotionEvent.obtain(t, time, action, v.paddingLeft + x, v.paddingTop + y, 0)
+            try { assertTrue(v.onTouchEvent(e)) } finally { e.recycle() }
+        }
+        // 手柄在 bounds(40..200, 30..130) 右下角外 16dp：216,146
+        // 微抖不产生假缩放 undo
+        ev(MotionEvent.ACTION_DOWN, 216f, 146f, t)
+        ev(MotionEvent.ACTION_MOVE, 217f, 147f, t + 10)
+        ev(MotionEvent.ACTION_UP, 217f, 147f, t + 20)
+        assertEquals(1, v.session!!.undoDepth)
+        // 向右 40 / 向下 20 → sx=1.25, sy=1.2（左上固定）
+        ev(MotionEvent.ACTION_DOWN, 216f, 146f, t + 100)
+        ev(MotionEvent.ACTION_MOVE, 256f, 166f, t + 120)
+        ev(MotionEvent.ACTION_UP, 256f, 166f, t + 140)
+        assertEquals(2, v.session!!.undoDepth)
+        val scaled = v.session!!.article.flowRegions.single()
+        val xs = scaled.rings.first().points.map { it.x }
+        val ys = scaled.rings.first().points.map { it.y }
+        assertEquals(40f, xs.min(), 0.6f)
+        assertEquals(240f, xs.max(), 0.6f)
+        assertEquals(30f, ys.min(), 0.6f)
+        assertEquals(150f, ys.max(), 0.6f)
+        assertTrue(v.undo())
+        val restored = v.session!!.article.flowRegions.single()
+        assertEquals(200f, restored.rings.first().points.map { it.x }.max(), 0.6f)
+        assertTrue(v.redo())
+        assertEquals(240f, v.session!!.article.flowRegions.single().rings.first().points.map { it.x }.max(), 0.6f)
+    }
+
+    @Test
+    fun addHoleByPolygonUsesEvenOddAndDeleteHoleUndo() {
+        val v = ShinianEditorView(context())
+        v.setArticle(emptyArticle())
+        measureAndLayout(v)
+        val rid = createConfirmedRect(v)
+        assertEquals(1, v.session!!.undoDepth)
+        assertTrue(v.startFlowHoleDraw(rid))
+        val t = 1000L
+        penDown(v, 80f, 50f, t)
+        penDown(v, 160f, 50f, t + 1000)
+        penDown(v, 160f, 110f, t + 2000)
+        penDown(v, 80f, 110f, t + 3000)
+        penDown(v, 80f, 50f, t + 4000) // 点回起点闭合
+        val withHole = v.session!!.article.flowRegions.single()
+        assertEquals(2, withHole.rings.size)
+        assertEquals(2, v.session!!.undoDepth)
+        val cw = v.contentWidthForMedia()
+        val scale = cw / withHole.referenceWidth.coerceAtLeast(1f)
+        assertTrue("外环内应可写", com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(withHole, 50f, 40f, scale))
+        assertFalse("洞中心 even-odd 不算区域", com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(withHole, 120f, 80f, scale))
+        assertTrue(v.removeFlowHole(rid, 0))
+        val noHole = v.session!!.article.flowRegions.single()
+        assertEquals(1, noHole.rings.size)
+        assertTrue(com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(noHole, 120f, 80f, scale))
+        assertEquals(3, v.session!!.undoDepth)
+        assertTrue(v.undo())
+        assertEquals(2, v.session!!.article.flowRegions.single().rings.size)
+    }
+
+    @Test
+    fun startEndAndMarkersSetClearPickAndUndo() {
+        val v = ShinianEditorView(context())
+        v.setArticle(emptyArticle())
+        measureAndLayout(v)
+        val rid = createConfirmedRect(v)
+        assertTrue(v.setFlowRegionStartAt(rid, 60f, 50f))
+        assertTrue(v.setFlowRegionEndAt(rid, 180f, 110f))
+        assertTrue(v.addFlowMarkerAt(rid, 100f, 60f))
+        assertTrue(v.addFlowMarkerAt(rid, 150f, 100f))
+        var r = v.session!!.article.flowRegions.single()
+        assertEquals(60f, r.start!!.x, 0.5f)
+        assertEquals(50f, r.start!!.y, 0.5f)
+        assertEquals(180f, r.end!!.x, 0.5f)
+        assertEquals(listOf(1, 2), r.markers.map { it.number })
+        // 拾取模式点区域内一点设置起点
+        assertTrue(v.startFlowStartPick(rid))
+        tapAt(v, 90f, 80f, 5000L)
+        r = v.session!!.article.flowRegions.single()
+        assertEquals(90f, r.start!!.x, 0.5f)
+        // 洞内/区域外拒绝
+        assertFalse(v.addFlowMarkerAt(rid, 5f, 5f))
+        assertTrue(v.removeLastFlowMarker(rid))
+        assertEquals(1, v.session!!.article.flowRegions.single().markers.size)
+        assertTrue(v.clearFlowMarkers(rid))
+        assertTrue(v.session!!.article.flowRegions.single().markers.isEmpty())
+        assertTrue(v.clearFlowRegionStart(rid))
+        assertTrue(v.clearFlowRegionEnd(rid))
+        r = v.session!!.article.flowRegions.single()
+        assertTrue(r.start == null && r.end == null)
+        assertTrue(v.undo())
+        assertTrue(v.session!!.article.flowRegions.single().end != null)
+    }
+
+    @Test
+    fun anchorPlaceReorderDeleteAndUndo() {
+        val v = ShinianEditorView(context())
+        v.setArticle(emptyArticle())
+        measureAndLayout(v)
+        val rid = createConfirmedRect(v)
+        val s = v.session!!
+        assertTrue(v.startFlowAnchorPlaceMode())
+        tapAt(v, 100f, 60f, 1000L)
+        assertTrue(v.startFlowAnchorPlaceMode())
+        tapAt(v, 150f, 100f, 2000L)
+        var r = s.article.flowRegions.single()
+        assertEquals(2, r.anchors.size)
+        val sorted = r.anchors.sortedBy { it.order }
+        val firstId = sorted[0].id
+        val secondId = sorted[1].id
+        val undoBefore = s.undoDepth
+        assertTrue(v.moveFlowAnchorOrder(rid, secondId, -1))
+        r = s.article.flowRegions.single()
+        assertEquals(sorted[1].order, r.anchors.first { it.id == firstId }.order)
+        assertEquals(sorted[0].order, r.anchors.first { it.id == secondId }.order)
+        assertEquals(undoBefore + 1, s.undoDepth)
+        assertTrue(v.deleteFlowAnchor(rid, secondId))
+        assertEquals(1, s.article.flowRegions.single().anchors.size)
+        assertTrue(v.undo())
+        assertEquals(2, s.article.flowRegions.single().anchors.size)
+    }
+
+    @Test
+    fun regionListOperationsOrderHiddenCorrectionDeleteUndo() {
+        val v = ShinianEditorView(context())
+        v.setArticle(emptyArticle())
+        measureAndLayout(v)
+        val r1 = createConfirmedRect(v, 40f, 20f, 160f, 90f)
+        val r2 = createConfirmedRect(v, 40f, 110f, 160f, 180f)
+        assertEquals(2, v.session!!.article.flowRegions.size)
+        val byId = v.session!!.article.flowRegions.associateBy { it.id }
+        assertTrue(byId.getValue(r2).order > byId.getValue(r1).order)
+        val undoBefore = v.session!!.undoDepth
+        assertTrue(v.moveFlowRegionOrder(r2, -1))
+        assertEquals(undoBefore + 1, v.session!!.undoDepth)
+        val afterSwap = v.session!!.article.flowRegions.associateBy { it.id }
+        assertTrue(afterSwap.getValue(r2).order < afterSwap.getValue(r1).order)
+        assertTrue(v.toggleFlowRegionHiddenVertices(r1))
+        assertTrue(v.session!!.article.flowRegions.first { it.id == r1 }.hiddenVertices)
+        assertTrue(v.switchFlowRegionCorrection(r1, SketchCorrectionMode.POLYGONIZE))
+        assertTrue(v.deleteFlowRegion(r2))
+        assertEquals(1, v.session!!.article.flowRegions.size)
+        assertTrue(v.undo())
+        assertEquals(2, v.session!!.article.flowRegions.size)
     }
 }

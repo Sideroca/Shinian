@@ -231,7 +231,7 @@ class ShinianEditorView @JvmOverloads constructor(
     var flowEditModeActive: Boolean = false
         private set
     private var flowEditRegionId: String? = null
-    private var flowEditKind = 0 // 1=顶点 2=锚点
+    private var flowEditKind = 0 // 1=顶点 2=锚点 3=整体移动 4=右下角缩放
     private var flowEditRingIdx = 0
     private var flowEditIndex = 0
     private var flowEditDownX = 0f
@@ -253,6 +253,13 @@ class ShinianEditorView @JvmOverloads constructor(
     private var pendingFlowRawPath: Path? = null
     private var pendingFlowPathWidth = -1f
     var onFlowPendingConfirmationChanged: ((Boolean) -> Unit)? = null
+    /** 添加洞：复用多边形点按画法，但结果作为目标 region 的内洞（rings[1..]）。 */
+    private var flowPolyHoleRegionId: String? = null
+    /** 单点拾取模式：1=起点 2=终点 3=数字 Marker。 */
+    private var flowPickRegionId: String? = null
+    private var flowPickKind = 0
+    private var flowHighlightRegionId: String? = null
+    private var flowHighlightAnchorId: String? = null
     /** 画区轮廓临时隐藏（按页，仅本次打开会话，不落盘）。 */
     private val flowOutlineTempHiddenPages = HashSet<Int>()
     private val flowDrawStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -294,6 +301,12 @@ class ShinianEditorView @JvmOverloads constructor(
         color = 0xFFD14343.toInt()
         textSize = 12f * resources.displayMetrics.scaledDensity
         typeface = Typeface.DEFAULT_BOLD
+    }
+    private val flowOverlayText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        textSize = 9.5f * resources.displayMetrics.scaledDensity
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
     }
     private var previewLayoutAtMs = 0L
     private var previewReflowRunnable: Runnable? = null
@@ -576,6 +589,11 @@ class ShinianEditorView @JvmOverloads constructor(
         flowEditRegionId = null
         flowEditKind = 0
         flowEditMoved = false
+        flowPolyHoleRegionId = null
+        flowPickRegionId = null
+        flowPickKind = 0
+        flowHighlightRegionId = null
+        flowHighlightAnchorId = null
         clearPendingFlowRegionState()
     }
 
@@ -688,6 +706,9 @@ class ShinianEditorView @JvmOverloads constructor(
         previewCorrectionKey = null
         previewCorrectionPath = null
         flowDrawStartX = -1f; flowDrawStartY = -1f; flowDrawCurX = -1f; flowDrawCurY = -1f
+        flowPolyHoleRegionId = null
+        flowPickRegionId = null
+        flowPickKind = 0
         clearPendingFlowRegionState()
         invalidate()
     }
@@ -700,8 +721,29 @@ class ShinianEditorView @JvmOverloads constructor(
         flowPolyPreviewPath = null
         previewCorrectionKey = null
         previewCorrectionPath = null
+        val holeRegionId = flowPolyHoleRegionId
+        flowPolyHoleRegionId = null
         if (pts.size < 3) { invalidate(); return }
         val cw = contentWidthPx()
+        if (holeRegionId != null) {
+            val region = flowRegionOnCurrentPage(holeRegionId)
+            if (region == null) {
+                invalidate()
+                return
+            }
+            val scale = cw / region.referenceWidth.coerceAtLeast(1f)
+            val inv = 1f / scale.coerceAtLeast(0.01f)
+            val holePts = pts.map { com.sideroca.shinian.core.flow.FlowPoint(it.x * inv, it.y) }
+            val candidate = region.copy(rings = region.rings + com.sideroca.shinian.core.flow.FlowRing(holePts))
+            val ok = commitFlowCandidate(s, region, candidate)
+            if (ok) {
+                try { android.widget.Toast.makeText(context, "已添加洞（可一次撤销）", android.widget.Toast.LENGTH_SHORT).show() } catch (_: Throwable) {}
+            } else {
+                try { android.widget.Toast.makeText(context, "洞无效：需完全在外轮廓内、不自交且面积足够", android.widget.Toast.LENGTH_SHORT).show() } catch (_: Throwable) {}
+                invalidate()
+            }
+            return
+        }
         val page = s.pageIndex
         val nextOrder = (s.article.flowRegions.filter { it.pageIndex == page }.maxOfOrNull { it.order } ?: 0) + 1
         val id = "flow_${System.currentTimeMillis().toString(36)}_${nextOrder}"
@@ -811,6 +853,300 @@ class ShinianEditorView @JvmOverloads constructor(
         return true
     }
 
+    private fun flowRegionOnCurrentPage(regionId: String): com.sideroca.shinian.core.flow.FlowRegion? {
+        val s = editorSession ?: return null
+        return s.article.flowRegions.firstOrNull { it.id == regionId && it.pageIndex == s.pageIndex }
+    }
+
+    /** 统一提交候选区域：sanitize/结构/锚点布局校验全部通过且确有变化才 replaceFlowRegion（一次 undo）。 */
+    private fun commitFlowCandidate(
+        s: EditorSession,
+        region: com.sideroca.shinian.core.flow.FlowRegion,
+        candidate: com.sideroca.shinian.core.flow.FlowRegion
+    ): Boolean {
+        if (candidate == region) return false
+        val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(candidate) ?: return false
+        if (clean == region) return false
+        if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return false
+        if (clean.anchors.isNotEmpty()) {
+            val grid = s.flowRegionGrid(region.id)
+            if (grid != null &&
+                com.sideroca.shinian.core.flow.FlowAnchorPlan.validate(clean, s.layoutContentWidth(), grid.validLineHeight).isNotEmpty()
+            ) return false
+        }
+        if (!s.replaceFlowRegion(clean)) return false
+        refreshAfterFlowRegionEdit(s)
+        return true
+    }
+
+    /** 进入"添加洞"：复用多边形点按画法，闭合后校验洞在外环内且不自交，直接一次 undo。 */
+    fun startFlowHoleDraw(regionId: String): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        if (region.rings.isEmpty()) return false
+        clearPendingFlowRegionState()
+        flowDrawModeActive = false
+        flowAnchorPlaceModeActive = false
+        flowEditModeActive = false
+        flowEditRegionId = null; flowEditKind = 0
+        flowPickRegionId = null; flowPickKind = 0
+        flowPolyCorrectionMode = com.sideroca.shinian.core.flow.SketchCorrectionMode.RAW
+        flowPolygonDrawModeActive = true
+        flowPolyHoleRegionId = region.id
+        flowPolyPoints.clear()
+        flowPolyPreviewPath = null
+        previewCorrectionKey = null; previewCorrectionPath = null
+        flowPolyLastTapMs = 0L
+        invalidate()
+        return true
+    }
+
+    /** 删除指定洞（holeIndex 从 0 起，对应 rings[holeIndex + 1]）；一次 undo。 */
+    fun removeFlowHole(regionId: String, holeIndex: Int): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        val holeCount = (region.rings.size - 1).coerceAtLeast(0)
+        if (holeIndex !in 0 until holeCount) return false
+        val newRings = region.rings.filterIndexed { i, _ -> i != holeIndex + 1 }
+        return commitFlowCandidate(s, region, region.copy(rings = newRings))
+    }
+
+    fun removeLastFlowHole(regionId: String): Boolean {
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        val holeCount = (region.rings.size - 1).coerceAtLeast(0)
+        if (holeCount <= 0) return false
+        return removeFlowHole(regionId, holeCount - 1)
+    }
+
+    private fun enterFlowPick(regionId: String, kind: Int): Boolean {
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        if (region.rings.isEmpty()) return false
+        clearPendingFlowRegionState()
+        flowDrawModeActive = false
+        flowPolygonDrawModeActive = false
+        flowAnchorPlaceModeActive = false
+        flowPolyPoints.clear()
+        flowPolyHoleRegionId = null
+        flowEditModeActive = false
+        flowEditRegionId = null; flowEditKind = 0
+        flowPickRegionId = region.id
+        flowPickKind = kind
+        invalidate()
+        return true
+    }
+
+    fun startFlowStartPick(regionId: String): Boolean = enterFlowPick(regionId, 1)
+    fun startFlowEndPick(regionId: String): Boolean = enterFlowPick(regionId, 2)
+    fun startFlowMarkerPick(regionId: String): Boolean = enterFlowPick(regionId, 3)
+
+    fun cancelFlowPickMode() {
+        if (flowPickRegionId == null && flowPickKind == 0) return
+        flowPickRegionId = null; flowPickKind = 0
+        invalidate()
+    }
+
+    private fun performFlowPickAt(lx: Float, ly: Float): Boolean {
+        val rid = flowPickRegionId ?: return false
+        val kind = flowPickKind
+        val s = editorSession ?: return false
+        val region = s.article.flowRegions.firstOrNull { it.id == rid } ?: run {
+            cancelFlowPickMode(); return false
+        }
+        val scale = contentWidthPx() / region.referenceWidth.coerceAtLeast(1f)
+        val ok = when (kind) {
+            1 -> setFlowRegionStartAt(rid, lx, ly)
+            2 -> setFlowRegionEndAt(rid, lx, ly)
+            3 -> addFlowMarkerAt(rid, lx, ly)
+            else -> false
+        }
+        if (ok) {
+            flowPickRegionId = null; flowPickKind = 0
+            invalidate()
+        } else {
+            try {
+                android.widget.Toast.makeText(context, "请点在区域内部（不能落在洞/区域外）", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {}
+        }
+        return ok
+    }
+
+    /** 页面内容坐标 → region 坐标并校验在区域内部（洞内不算）。 */
+    private fun toRegionPointInside(region: com.sideroca.shinian.core.flow.FlowRegion, pageX: Float, pageY: Float): com.sideroca.shinian.core.flow.FlowPoint? {
+        val cw = contentWidthPx()
+        val scale = cw / region.referenceWidth.coerceAtLeast(1f)
+        if (!com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(region, pageX, pageY, scale)) return null
+        return com.sideroca.shinian.core.flow.FlowPoint(pageX / scale.coerceAtLeast(0.01f), pageY)
+    }
+
+    /** 设置独立起点（pageX/pageY 为页面内容坐标；写入时转 region 坐标）；一次 undo。 */
+    fun setFlowRegionStartAt(regionId: String, pageX: Float, pageY: Float): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        val p = toRegionPointInside(region, pageX, pageY) ?: return false
+        return commitFlowCandidate(s, region, region.copy(start = p))
+    }
+
+    fun setFlowRegionEndAt(regionId: String, pageX: Float, pageY: Float): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        val p = toRegionPointInside(region, pageX, pageY) ?: return false
+        return commitFlowCandidate(s, region, region.copy(end = p))
+    }
+
+    fun clearFlowRegionStart(regionId: String): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        if (region.start == null) return false
+        return commitFlowCandidate(s, region, region.copy(start = null))
+    }
+
+    fun clearFlowRegionEnd(regionId: String): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        if (region.end == null) return false
+        return commitFlowCandidate(s, region, region.copy(end = null))
+    }
+
+    /** 在区域内部点一点添加数字 marker（number 自增，vertexIndex=-1）；一次 undo。 */
+    fun addFlowMarkerAt(regionId: String, pageX: Float, pageY: Float): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        val p = toRegionPointInside(region, pageX, pageY) ?: return false
+        val existing = region.markers.map { it.id }.toHashSet()
+        var number = (region.markers.maxOfOrNull { it.number } ?: 0) + 1
+        var id = "m_${region.id}_$number"
+        while (id in existing) {
+            number++
+            id = "m_${region.id}_$number"
+        }
+        val marker = com.sideroca.shinian.core.flow.FlowMarker(id, p.x, p.y, number, -1)
+        return commitFlowCandidate(s, region, region.copy(markers = region.markers + marker))
+    }
+
+    fun removeLastFlowMarker(regionId: String): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        if (region.markers.isEmpty()) return false
+        return commitFlowCandidate(s, region, region.copy(markers = region.markers.dropLast(1)))
+    }
+
+    fun clearFlowMarkers(regionId: String): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        if (region.markers.isEmpty()) return false
+        return commitFlowCandidate(s, region, region.copy(markers = emptyList()))
+    }
+
+    /** 锚点列表上移/下移（相邻交换 order 值；非法顺序不提交）；一次 undo。 */
+    fun moveFlowAnchorOrder(regionId: String, anchorId: String, delta: Int): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        val sorted = region.anchors.sortedWith(compareBy({ it.order }, { it.id }))
+        val idx = sorted.indexOfFirst { it.id == anchorId }
+        if (idx < 0) return false
+        val j = (idx + delta).coerceIn(0, sorted.lastIndex)
+        if (j == idx) return false
+        val a = sorted[idx]; val b = sorted[j]
+        if (a.order == b.order) return false
+        val newAnchors = region.anchors.map { anc ->
+            when (anc.id) {
+                a.id -> anc.copy(order = b.order)
+                b.id -> anc.copy(order = a.order)
+                else -> anc
+            }
+        }
+        return commitFlowCandidate(s, region, region.copy(anchors = newAnchors))
+    }
+
+    fun deleteFlowAnchor(regionId: String, anchorId: String): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        if (region.anchors.none { it.id == anchorId }) return false
+        return commitFlowCandidate(s, region, region.copy(anchors = region.anchors.filterNot { it.id == anchorId }))
+    }
+
+    /** 高亮某锚点（区域列表面板点选定位用）。 */
+    fun highlightFlowAnchor(regionId: String, anchorId: String): Boolean {
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        if (region.anchors.none { it.id == anchorId }) return false
+        flowHighlightRegionId = regionId
+        flowHighlightAnchorId = anchorId
+        invalidate()
+        return true
+    }
+
+    /** 在区域列表面板选中某区域：进入编辑模式并高亮该区域。 */
+    fun focusFlowRegion(regionId: String): Boolean {
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        clearPendingFlowRegionState()
+        flowDrawModeActive = false
+        flowPolygonDrawModeActive = false
+        flowAnchorPlaceModeActive = false
+        flowPolyPoints.clear()
+        flowPickRegionId = null; flowPickKind = 0
+        flowEditModeActive = true
+        flowHighlightRegionId = region.id
+        flowHighlightAnchorId = null
+        invalidate()
+        return true
+    }
+
+    /** 本页各 story 真实待排(pending)字数（来自真实排版结果，不写死容量）。 */
+    fun flowRegionPendingChars(): Map<String, Int> {
+        val p = buildPageIfNeeded() ?: return emptyMap()
+        val fp = editorSession?.flowPageFor(p) ?: return emptyMap()
+        val out = HashMap<String, Int>()
+        for (story in fp.stories) {
+            val chars = story.flow.pending.sumOf { (it.end - it.start).coerceAtLeast(0) }
+            if (chars > 0 || story.flow.overflow) {
+                for (r in story.regions) out[r.id] = chars
+            }
+        }
+        return out
+    }
+
+    /** 调整指定区域在本页顺序（与相邻区域交换 order，一次 setFlowRegionOrders 事务 undo）。 */
+    fun moveFlowRegionOrder(regionId: String, delta: Int): Boolean {
+        val s = editorSession ?: return false
+        val page = s.pageIndex
+        val sorted = s.article.flowRegions.filter { it.pageIndex == page }
+            .sortedWith(compareBy<com.sideroca.shinian.core.flow.FlowRegion>({ it.order }, { it.id }))
+        val idx = sorted.indexOfFirst { it.id == regionId }
+        if (idx < 0) return false
+        val j = (idx + delta).coerceIn(0, sorted.lastIndex)
+        if (j == idx) return false
+        val a = sorted[idx]; val b = sorted[j]
+        if (a.order == b.order) return false
+        val errs = s.setFlowRegionOrders(listOf(a.id to b.order, b.id to a.order))
+        if (errs.isNotEmpty()) return false
+        refreshAfterFlowRegionEdit(s)
+        return true
+    }
+
+    fun deleteFlowRegion(regionId: String): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        if (!s.removeFlowRegion(region.id)) return false
+        if (flowHighlightRegionId == regionId) { flowHighlightRegionId = null; flowHighlightAnchorId = null }
+        refreshAfterFlowRegionEdit(s)
+        return true
+    }
+
+    fun toggleFlowRegionHiddenVertices(regionId: String): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        return commitFlowCandidate(s, region, region.copy(hiddenVertices = !region.hiddenVertices))
+    }
+
+    /** 切换指定区域纠正档（sourceStroke 不变，一次 undo）。 */
+    fun switchFlowRegionCorrection(regionId: String, mode: com.sideroca.shinian.core.flow.SketchCorrectionMode): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        val res = com.sideroca.shinian.core.flow.FlowRegionCorrection.correct(region, mode) ?: return false
+        if (res.region == region) return false
+        return commitFlowCandidate(s, region, res.region)
+    }
+
     /** 进入/退出已有区域编辑模式；返回当前是否激活。 */
     fun toggleFlowRegionEditMode(): Boolean {
         val s = editorSession ?: return false
@@ -821,8 +1157,12 @@ class ShinianEditorView @JvmOverloads constructor(
         flowAnchorPlaceModeActive = false
         flowPolyPoints.clear()
         flowPolyPreviewPath = null
+        flowPolyHoleRegionId = null
+        flowPickRegionId = null
+        flowPickKind = 0
         flowEditModeActive = !flowEditModeActive
         flowEditRegionId = null
+        flowEditKind = 0
         invalidate()
         return flowEditModeActive
     }
@@ -842,6 +1182,20 @@ class ShinianEditorView @JvmOverloads constructor(
         val cw = contentWidthPx()
         val anchorR = 20f * density
         val vertexR = 18f * density
+        val scaleR = 20f * density
+        // 右下角缩放手柄优先（位于 bounds 右下角外侧，避免和角顶点抢触点）
+        for (r in fp.regions.asReversed()) {
+            val bb = com.sideroca.shinian.core.flow.FlowRegionGeometry.bounds(r) ?: continue
+            val scale = cw / r.referenceWidth.coerceAtLeast(1f)
+            val hx = bb.right * scale + 16f * density
+            val hy = bb.bottom + 16f * density
+            if (kotlin.math.hypot((hx - lx).toDouble(), (hy - ly).toDouble()) <= scaleR) {
+                flowEditRegionId = r.id; flowEditKind = 4
+                flowEditCurX = lx; flowEditCurY = ly
+                flowHighlightRegionId = r.id
+                return true
+            }
+        }
         // 锚点优先
         for (r in fp.regions.asReversed()) {
             val scale = cw / r.referenceWidth.coerceAtLeast(1f)
@@ -947,6 +1301,7 @@ class ShinianEditorView @JvmOverloads constructor(
                 rings = rings,
                 sourceStroke = region.sourceStroke?.map(::shift),
                 anchors = region.anchors.map { it.copy(x = it.x + dxRef, y = it.y + dyRef) },
+                markers = region.markers.map { it.copy(x = it.x + dxRef, y = it.y + dyRef) },
                 start = region.start?.let(::shift),
                 end = region.end?.let(::shift)
             )
@@ -954,7 +1309,64 @@ class ShinianEditorView @JvmOverloads constructor(
             if (clean == region) return
             if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return
             if (s.replaceFlowRegion(clean)) refreshAfterFlowRegionEdit(s)
+        } else if (flowEditKind == 4) {
+            if (!flowEditMoved) return
+            val dxLocal = flowEditCurX - flowEditDownX
+            val dyLocal = flowEditCurY - flowEditDownY
+            if (kotlin.math.hypot(dxLocal.toDouble(), dyLocal.toDouble()) < touchSlop) return
+            val (sx, sy) = flowScaleFactors(region, cw)
+            if (!sx.isFinite() || !sy.isFinite() || sx <= 0.05f || sy <= 0.05f) return
+            val scaled = scaleFlowRegionGeometry(region, sx, sy)
+            val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(scaled) ?: return
+            if (clean == region) return
+            if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return
+            if (clean.anchors.isNotEmpty()) {
+                val grid = s.flowRegionGrid(rid)
+                if (grid != null &&
+                    com.sideroca.shinian.core.flow.FlowAnchorPlan.validate(clean, s.layoutContentWidth(), grid.validLineHeight).isNotEmpty()
+                ) return
+            }
+            if (s.replaceFlowRegion(clean)) refreshAfterFlowRegionEdit(s)
         }
+    }
+
+    /** 右下角手柄拖动比例（以区域 bounds 左上为锚点，等比/非等比）。 */
+    private fun flowScaleFactors(
+        region: com.sideroca.shinian.core.flow.FlowRegion,
+        cw: Float
+    ): Pair<Float, Float> {
+        val bb = com.sideroca.shinian.core.flow.FlowRegionGeometry.bounds(region) ?: return 1f to 1f
+        val scale = cw / region.referenceWidth.coerceAtLeast(1f)
+        val inv = 1f / scale.coerceAtLeast(0.01f)
+        val dxRef = (flowEditCurX - flowEditDownX) * inv
+        val dyRef = flowEditCurY - flowEditDownY
+        val w = (bb.right - bb.left).coerceAtLeast(0.01f)
+        val h = (bb.bottom - bb.top).coerceAtLeast(0.01f)
+        return ((w + dxRef) / w) to ((h + dyRef) / h)
+    }
+
+    private fun scaleFlowRegionGeometry(
+        region: com.sideroca.shinian.core.flow.FlowRegion,
+        sx: Float,
+        sy: Float
+    ): com.sideroca.shinian.core.flow.FlowRegion {
+        val bb = com.sideroca.shinian.core.flow.FlowRegionGeometry.bounds(region) ?: return region
+        fun scalePoint(p: com.sideroca.shinian.core.flow.FlowPoint) = com.sideroca.shinian.core.flow.FlowPoint(
+            bb.left + (p.x - bb.left) * sx,
+            bb.top + (p.y - bb.top) * sy
+        )
+        return region.copy(
+            rings = region.rings.map { ring -> com.sideroca.shinian.core.flow.FlowRing(ring.points.map(::scalePoint)) },
+            sourceStroke = region.sourceStroke?.map(::scalePoint),
+            anchors = region.anchors.map {
+                it.copy(x = bb.left + (it.x - bb.left) * sx, y = bb.top + (it.y - bb.top) * sy)
+            },
+            markers = region.markers.map {
+                it.copy(x = bb.left + (it.x - bb.left) * sx, y = bb.top + (it.y - bb.top) * sy)
+            },
+            start = region.start?.let(::scalePoint),
+            end = region.end?.let(::scalePoint)
+        )
     }
 
     private fun pageBaseLineHeightSafe(): Float =
@@ -1101,7 +1513,7 @@ class ShinianEditorView @JvmOverloads constructor(
     private fun drawFlowDrawOverlay(canvas: Canvas) {
         val s = editorSession ?: return
         val interactive = flowDrawModeActive || flowPolygonDrawModeActive || flowAnchorPlaceModeActive ||
-            flowEditModeActive || pendingFlowRegion != null
+            flowEditModeActive || pendingFlowRegion != null || (flowPickRegionId != null && flowPickKind > 0)
         val showIdleOutlines = !interactive &&
             !flowOutlinePersistentHidden() && s.pageIndex !in flowOutlineTempHiddenPages
         if (!interactive && !showIdleOutlines) return
@@ -1117,6 +1529,16 @@ class ShinianEditorView @JvmOverloads constructor(
             paint.alpha = if (interactive) 130 else 56
             for (item in regions) {
                 if (!item.path.isEmpty) canvas.drawPath(item.path, paint)
+            }
+            val hi = flowHighlightRegionId
+            if (hi != null) {
+                regions.firstOrNull { it.region.id == hi }?.let { item ->
+                    if (!item.path.isEmpty) {
+                        flowDrawStroke.color = accentColor
+                        flowDrawStroke.alpha = 210
+                        canvas.drawPath(item.path, flowDrawStroke)
+                    }
+                }
             }
         }
         // 进行中的矩形拖动 + 纠正预览
@@ -1209,6 +1631,36 @@ class ShinianEditorView @JvmOverloads constructor(
                         canvas.drawPath(item.path, flowDrawStroke)
                         canvas.restore()
                     }
+                } else if (flowEditKind == 4 && flowEditRegionId != null) {
+                    val item = regions.firstOrNull { it.region.id == flowEditRegionId }
+                    val bb = item?.let { com.sideroca.shinian.core.flow.FlowRegionGeometry.bounds(it.region) }
+                    if (item != null && bb != null) {
+                        val (sx, sy) = flowScaleFactors(item.region, cw)
+                        if (sx.isFinite() && sy.isFinite() && sx > 0.02f && sy > 0.02f) {
+                            val scale = cw / item.region.referenceWidth.coerceAtLeast(1f)
+                            flowDrawStroke.color = accentColor
+                            flowDrawStroke.alpha = 255
+                            canvas.save()
+                            canvas.scale(sx, sy, bb.left * scale, bb.top)
+                            canvas.drawPath(item.path, flowDrawStroke)
+                            canvas.restore()
+                        }
+                    }
+                }
+                // 每个区域右下角缩放手柄（圆形 + ↘）
+                for (item in regions) {
+                    val bb = com.sideroca.shinian.core.flow.FlowRegionGeometry.bounds(item.region) ?: continue
+                    val scale = cw / item.region.referenceWidth.coerceAtLeast(1f)
+                    val hx = bb.right * scale + 16f * d
+                    val hy = bb.bottom + 16f * d
+                    flowDrawFill.color = accentColor
+                    flowDrawFill.alpha = 255
+                    flowDrawStroke.color = accentColor
+                    flowDrawStroke.alpha = 255
+                    canvas.drawCircle(hx, hy, 8f * d, flowDrawFill)
+                    canvas.drawCircle(hx, hy, 8f * d, flowDrawStroke)
+                    flowOverlayText.color = 0xFFFFFFFF.toInt()
+                    canvas.drawText("↘", hx, hy + 3.5f * d, flowOverlayText)
                 }
                 for (item in regions) {
                     val r = item.region
@@ -1224,7 +1676,7 @@ class ShinianEditorView @JvmOverloads constructor(
                         canvas.drawRect(px - 5f * d, py - 5f * d, px + 5f * d, py + 5f * d, flowDrawStroke)
                     }
                 }
-                if (flowEditRegionId != null && (flowEditKind == 1 || flowEditKind == 2)) {
+                if (flowEditRegionId != null && (flowEditKind == 1 || flowEditKind == 2 || flowEditKind == 4)) {
                     flowDrawFill.color = (accentColor and 0x00FFFFFF) or 0x22000000
                     flowDrawFill.alpha = 230
                     flowDrawStroke.color = accentColor
@@ -1234,21 +1686,76 @@ class ShinianEditorView @JvmOverloads constructor(
                 }
             }
         }
-        // 锚点编号（画区/锚点/编辑模式下显示；常态隐身轮廓不显示锚点，避免打扰正文）
-        if (flowDrawModeActive || flowPolygonDrawModeActive || flowAnchorPlaceModeActive || flowEditModeActive) {
+        // 起点/终点 + 数字 Markers（独立语义；与锚点用不同颜色/徽标区分）
+        if (interactive || showIdleOutlines) {
+            for (item in regions) {
+                val r = item.region
+                val scale = cw / r.referenceWidth.coerceAtLeast(1f)
+                r.start?.let { sp ->
+                    val sx = sp.x * scale; val sy = sp.y
+                    val oldColor = flowDrawFill.color
+                    flowDrawFill.color = 0xFF2E9D57.toInt(); flowDrawFill.alpha = 235
+                    flowDrawStroke.color = 0xFFFFFFFF.toInt(); flowDrawStroke.alpha = 255
+                    canvas.drawCircle(sx, sy, 9f * d, flowDrawFill)
+                    canvas.drawCircle(sx, sy, 9f * d, flowDrawStroke)
+                    flowOverlayText.color = 0xFFFFFFFF.toInt()
+                    canvas.drawText("起", sx, sy + 3.5f * d, flowOverlayText)
+                    flowDrawFill.color = oldColor
+                }
+                r.end?.let { ep ->
+                    val ex = ep.x * scale; val ey = ep.y
+                    flowDrawFill.color = 0xFFD14343.toInt(); flowDrawFill.alpha = 235
+                    flowDrawStroke.color = 0xFFFFFFFF.toInt(); flowDrawStroke.alpha = 255
+                    canvas.drawCircle(ex, ey, 9f * d, flowDrawFill)
+                    canvas.drawCircle(ex, ey, 9f * d, flowDrawStroke)
+                    flowOverlayText.color = 0xFFFFFFFF.toInt()
+                    canvas.drawText("终", ex, ey + 3.5f * d, flowOverlayText)
+                }
+                for (m in r.markers) {
+                    val mx = m.x * scale; val my = m.y
+                    flowDrawFill.color = 0xFF2B6FD6.toInt(); flowDrawFill.alpha = 235
+                    flowDrawStroke.color = 0xFFFFFFFF.toInt(); flowDrawStroke.alpha = 255
+                    canvas.drawCircle(mx, my, 8f * d, flowDrawFill)
+                    canvas.drawCircle(mx, my, 8f * d, flowDrawStroke)
+                    flowOverlayText.color = 0xFFFFFFFF.toInt()
+                    canvas.drawText(m.number.toString(), mx, my + 3.2f * d, flowOverlayText)
+                }
+            }
+        }
+        // 锚点编号（画区/锚点/编辑模式下显示；常态隐身轮廓只画高亮锚点，避免打扰正文）
+        val showAllAnchors = flowDrawModeActive || flowPolygonDrawModeActive || flowAnchorPlaceModeActive || flowEditModeActive
+        if (showAllAnchors || flowHighlightAnchorId != null) {
             for (item in regions) {
                 val r = item.region
                 val scale = cw / r.referenceWidth.coerceAtLeast(1f)
                 for (a in r.anchors) {
+                    val highlighted = r.id == flowHighlightRegionId && a.id == flowHighlightAnchorId
+                    if (!showAllAnchors && !highlighted) continue
                     val ax = a.x * scale; val ay = a.y
                     flowDrawFill.color = (accentColor and 0x00FFFFFF) or 0x22000000
                     flowDrawFill.alpha = 210
                     flowDrawStroke.color = accentColor
                     flowDrawStroke.alpha = 255
-                    canvas.drawCircle(ax, ay, 6f * d, flowDrawFill)
-                    canvas.drawCircle(ax, ay, 6f * d, flowDrawStroke)
+                    val radius = if (highlighted) 9f * d else 6f * d
+                    canvas.drawCircle(ax, ay, radius, flowDrawFill)
+                    canvas.drawCircle(ax, ay, radius, flowDrawStroke)
+                    if (highlighted) {
+                        flowDrawStroke.alpha = 140
+                        canvas.drawCircle(ax, ay, 14f * d, flowDrawStroke)
+                    }
                     flowDiagText.color = accentColor
                     canvas.drawText(a.order.toString(), ax + 8f * d, ay + 4f * d, flowDiagText)
+                }
+            }
+        }
+        // 单点拾取模式提示（起点/终点/marker）：高亮目标区域
+        val pickRid = flowPickRegionId
+        if (pickRid != null && flowPickKind > 0) {
+            regions.firstOrNull { it.region.id == pickRid }?.let { item ->
+                if (!item.path.isEmpty) {
+                    flowDrawStroke.color = accentColor
+                    flowDrawStroke.alpha = 230
+                    canvas.drawPath(item.path, flowDrawStroke)
                 }
             }
         }
@@ -2260,6 +2767,23 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (flowPickRegionId != null && flowPickKind > 0) {
+            val lx = localX(event.x); val ly = localY(event.y)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    flowEditDownX = lx; flowEditDownY = ly
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val moved = kotlin.math.hypot((lx - flowEditDownX).toDouble(), (ly - flowEditDownY).toDouble()) > touchSlop
+                    if (!moved) performFlowPickAt(lx, ly)
+                    else invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> { cancelFlowPickMode(); return true }
+            }
+            return true
+        }
         if (flowEditModeActive) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

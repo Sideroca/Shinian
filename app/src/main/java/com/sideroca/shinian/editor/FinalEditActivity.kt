@@ -2724,10 +2724,11 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                     "多边形画区 · 无纠正 RAW",
                     "在已有区域放流动锚点",
                     "切换本页最后一个区域的纠正档",
-                    "进入/退出区域编辑（拖区域内部移动/拖顶点锚点，长按删除）",
+                    "进入/退出区域编辑（拖内部移动/右下角↘缩放/拖顶点锚点，长按删除）",
                     "最后区域：顺序/删除/隐藏顶点",
                     "临时隐藏/显示当前页画区轮廓（本次打开）",
-                    "常驻隐藏/显示画区轮廓（持久化设置）"
+                    "常驻隐藏/显示画区轮廓（持久化设置）",
+                    "本页区域列表/编辑面板（缩放/洞/起终点/锚点/markers）"
                 )
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("手画文字区域")
@@ -2760,7 +2761,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                             6 -> {
                                 val on = editor.toggleFlowRegionEditMode()
                                 android.widget.Toast.makeText(this,
-                                    if (on) "编辑模式：拖区域内部整体移动；拖顶点/锚点；长按顶点/锚点删除；再点此菜单退出" else "已退出区域编辑模式",
+                                    if (on) "编辑模式：拖内部整体移动；拖右下角↘手柄缩放；拖顶点/锚点；长按删除；再点此菜单退出" else "已退出区域编辑模式",
                                     android.widget.Toast.LENGTH_SHORT).show()
                             }
                             8 -> {
@@ -2777,6 +2778,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                                     if (hide) "已常驻隐藏画区轮廓（可在「外观」或本菜单恢复）" else "已显示画区轮廓（常态若隐若现）",
                                     android.widget.Toast.LENGTH_SHORT).show()
                             }
+                            10 -> showFlowRegionListPanel()
                             5 -> {
                                 val sm = arrayOf(
                                     "弱纠正 POLYGONIZE", "强纠正 FILL（格子涂满）", "无纠正 RAW"
@@ -2842,6 +2844,281 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             }
             else -> handleCustomTool(id)
         }
+    }
+
+    private fun flowPanelToast(msg: String) {
+        try { android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show() } catch (_: Throwable) {}
+    }
+
+    /** 本页手画区域列表：order/mode/纠正/锚点/markers/洞/隐藏/面积 + 真实 pending；可上下移、删除、进入编辑面板。 */
+    private fun showFlowRegionListPanel() {
+        if (!::editor.isInitialized) return
+        val s = editor.currentSession() ?: return
+        val page = editor.currentPage()
+        val regions = s.article.flowRegions.filter { it.pageIndex == page }
+            .sortedWith(compareBy<com.sideroca.shinian.core.flow.FlowRegion>({ it.order }, { it.id }))
+        if (regions.isEmpty()) {
+            flowPanelToast("当前页还没有手画区域")
+            return
+        }
+        val pending = try { editor.flowRegionPendingChars() } catch (_: Throwable) { emptyMap() }
+        val cw = editor.contentWidthForMedia()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(6f), dp(14f), dp(8f))
+        }
+        box.addView(TextView(this).apply {
+            text = "本页 ${regions.size} 个区域（按 order 排序）"
+            textSize = 13f
+            setTextColor(themeInk)
+            setPadding(0, dp(2f), 0, dp(4f))
+        })
+        box.addView(TextView(this).apply {
+            text = "未排字数来自真实排版 pending；不写死区域容量。进入编辑后：拖内部移动、右下角↘缩放、拖顶点/锚点、长按删。"
+            textSize = 10.5f
+            setTextColor(withAlphaPct(themeSub, 180))
+            setPadding(0, 0, 0, dp(6f))
+        })
+        var dlgRef: AlertDialog? = null
+        fun reopenList() {
+            try { dlgRef?.dismiss() } catch (_: Throwable) {}
+            showFlowRegionListPanel()
+        }
+        fun chip(text: String, action: () -> Unit): TextView =
+            EditorUiKit.chip(this, text) { action() }.apply {
+                textSize = 12f
+                setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+            }
+        fun chipLp() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(5f); topMargin = dp(4f)
+        }
+        val outlineRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        outlineRow.addView(chip(if (editor.isFlowRegionOutlineTempHidden()) "显示本页轮廓" else "临时隐藏本页轮廓") {
+            editor.toggleFlowRegionOutlineTempHidden()
+            reopenList()
+        }, chipLp())
+        val persistentHidden = try { Settings.flowRegionOutlineHidden() } catch (_: Throwable) { false }
+        outlineRow.addView(chip(if (persistentHidden) "取消常驻隐藏轮廓" else "常驻隐藏轮廓") {
+            Settings.setFlowRegionOutlineHidden(!persistentHidden)
+            editor.refreshFlowOutlineVisibility()
+            reopenList()
+        }, chipLp())
+        box.addView(outlineRow)
+        for (r in regions) {
+            val area = try { com.sideroca.shinian.core.flow.FlowRegionCorrection.areaInContentWidth(r, cw).toInt() } catch (_: Throwable) { 0 }
+            val pend = pending[r.id]
+            val holeCount = (r.rings.size - 1).coerceAtLeast(0)
+            box.addView(TextView(this).apply {
+                text = "#${r.order} · ${r.id} · ${r.mode.name} · 纠正 ${r.correctionMode?.name ?: "未设"} · 锚点 ${r.anchors.size} · 标记 ${r.markers.size} · 洞 $holeCount · ${if (r.hiddenVertices) "隐藏顶点" else "显示顶点"} · 面积约 $area · ${if (pend != null) "未排 $pend 字" else "待排 0 字"}"
+                textSize = 11.5f
+                setTextColor(themeInk)
+                setPadding(0, dp(7f), 0, dp(1f))
+            })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(chip("编辑") {
+                try { dlgRef?.dismiss() } catch (_: Throwable) {}
+                if (editor.focusFlowRegion(r.id)) showFlowRegionEditPanel(r.id) else flowPanelToast("区域不存在")
+            }, chipLp())
+            row.addView(chip("上移") {
+                if (editor.moveFlowRegionOrder(r.id, -1)) reopenList() else flowPanelToast("已在最前或顺序非法")
+            }, chipLp())
+            row.addView(chip("下移") {
+                if (editor.moveFlowRegionOrder(r.id, 1)) reopenList() else flowPanelToast("已在最后或顺序非法")
+            }, chipLp())
+            row.addView(chip(if (r.hiddenVertices) "显示顶点" else "隐藏顶点") {
+                if (editor.toggleFlowRegionHiddenVertices(r.id)) reopenList() else flowPanelToast("操作失败")
+            }, chipLp())
+            row.addView(chip("删除") {
+                if (editor.deleteFlowRegion(r.id)) { flowPanelToast("已删除区域（可撤销）"); reopenList() }
+                else flowPanelToast("删除失败")
+            }, chipLp())
+            box.addView(row)
+        }
+        val scroll = ScrollView(this).apply { addView(box) }
+        dlgRef = AlertDialog.Builder(this)
+            .setTitle("本页手画区域")
+            .setView(scroll)
+            .setPositiveButton("关闭", null)
+            .show()
+    }
+
+    /** 单个区域编辑面板：起终点、洞、锚点列表/排序/删除、markers、缩放提示、纠正/隐顶点/删除。 */
+    private fun showFlowRegionEditPanel(regionId: String) {
+        val s = editor.currentSession() ?: return
+        val region = s.article.flowRegions.firstOrNull { it.id == regionId } ?: run {
+            showFlowRegionListPanel(); return
+        }
+        val cw = editor.contentWidthForMedia()
+        val area = try { com.sideroca.shinian.core.flow.FlowRegionCorrection.areaInContentWidth(region, cw).toInt() } catch (_: Throwable) { 0 }
+        val pending = try { editor.flowRegionPendingChars()[regionId] } catch (_: Throwable) { null }
+        val holes = region.rings.drop(1)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(6f), dp(14f), dp(8f))
+        }
+        box.addView(TextView(this).apply {
+            text = "区域 ${region.id} · order ${region.order} · ${region.mode.name} · 纠正 ${region.correctionMode?.name ?: "未设"}"
+            textSize = 13f
+            setTextColor(themeInk)
+        })
+        box.addView(TextView(this).apply {
+            text = "洞 ${holes.size} · 锚点 ${region.anchors.size} · 标记 ${region.markers.size} · ${if (region.hiddenVertices) "隐藏顶点" else "显示顶点"} · 面积约 $area · ${if (pending != null) "未排 $pending 字" else "待排 0 字"}"
+            textSize = 11f
+            setTextColor(withAlphaPct(themeSub, 190))
+            setPadding(0, dp(3f), 0, dp(4f))
+        })
+        var dlgRef: AlertDialog? = null
+        fun reopen() {
+            try { dlgRef?.dismiss() } catch (_: Throwable) {}
+            if (editor.currentSession()?.article?.flowRegions?.any { it.id == regionId } == true) showFlowRegionEditPanel(regionId)
+            else showFlowRegionListPanel()
+        }
+        fun dismissAndPick(action: () -> Boolean, hint: String) {
+            try { dlgRef?.dismiss() } catch (_: Throwable) {}
+            if (!action()) flowPanelToast("无法进入该模式")
+            else flowPanelToast(hint)
+        }
+        fun chip(text: String, action: () -> Unit): TextView =
+            EditorUiKit.chip(this, text) { action() }.apply {
+                textSize = 12f
+                setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+            }
+        fun chipLp() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(5f); topMargin = dp(4f)
+        }
+        fun section(title: String) {
+            box.addView(TextView(this).apply {
+                text = title
+                textSize = 11.5f
+                letterSpacing = 0.05f
+                setTextColor(withAlphaPct(themeSub, 170))
+                setPadding(dp(1f), dp(8f), 0, dp(2f))
+            })
+        }
+        fun addFlowRow(vararg views: android.view.View) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            for (v in views) row.addView(v, chipLp())
+            box.addView(row)
+        }
+
+        section("起点 / 终点（独立语义，不等同锚点）")
+        box.addView(TextView(this).apply {
+            text = "起点：${region.start?.let { "(${it.x.toInt()}, ${it.y.toInt()})" } ?: "未设置"} ｜ 终点：${region.end?.let { "(${it.x.toInt()}, ${it.y.toInt()})" } ?: "未设置"}"
+            textSize = 11.5f
+            setTextColor(themeInk)
+        })
+        addFlowRow(
+            chip("设置起点") { dismissAndPick({ editor.startFlowStartPick(regionId) }, "请点区域内一点设置起点") },
+            chip("设置终点") { dismissAndPick({ editor.startFlowEndPick(regionId) }, "请点区域内一点设置终点") },
+            chip("清除起点") { if (editor.clearFlowRegionStart(regionId)) reopen() else flowPanelToast("没有起点") },
+            chip("清除终点") { if (editor.clearFlowRegionEnd(regionId)) reopen() else flowPanelToast("没有终点") }
+        )
+
+        section("洞（even-odd；不改变外轮廓/文字）")
+        if (holes.isEmpty()) {
+            box.addView(TextView(this).apply { text = "暂无洞"; textSize = 11.5f; setTextColor(withAlphaPct(themeSub, 170)) })
+        } else {
+            for (i in holes.indices) {
+                addFlowRow(
+                    TextView(this).apply {
+                        text = "洞 #${i + 1}（${holes[i].points.size} 点）"
+                        textSize = 11.5f
+                        setTextColor(themeInk)
+                    },
+                    chip("删除洞 #${i + 1}") { if (editor.removeFlowHole(regionId, i)) reopen() else flowPanelToast("删除洞失败") }
+                )
+            }
+        }
+        addFlowRow(
+            chip("添加洞（点按多边形）") { dismissAndPick({ editor.startFlowHoleDraw(regionId) }, "依次点按画洞，双击/点回起点闭合；需在外轮廓内且不自交") },
+            chip("删除最后洞") { if (editor.removeLastFlowHole(regionId)) reopen() else flowPanelToast("没有可删的洞") }
+        )
+
+        section("数字 Marker（对应 AI flow.set_markers）")
+        if (region.markers.isEmpty()) {
+            box.addView(TextView(this).apply { text = "暂无数字标记"; textSize = 11.5f; setTextColor(withAlphaPct(themeSub, 170)) })
+        } else {
+            box.addView(TextView(this).apply {
+                text = region.markers.sortedBy { it.number }.joinToString("  ") { "M${it.number}(${it.x.toInt()},${it.y.toInt()})" }
+                textSize = 11.5f
+                setTextColor(themeInk)
+            })
+        }
+        addFlowRow(
+            chip("添加数字标记（点区域）") { dismissAndPick({ editor.startFlowMarkerPick(regionId) }, "请点区域内一点添加数字标记") },
+            chip("删除最后标记") { if (editor.removeLastFlowMarker(regionId)) reopen() else flowPanelToast("没有标记") },
+            chip("清空标记") { if (editor.clearFlowMarkers(regionId)) reopen() else flowPanelToast("没有标记") }
+        )
+
+        section("流动锚点（按 order 排序；可上移/下移/删除/高亮）")
+        val anchors = region.anchors.sortedWith(compareBy({ it.order }, { it.id }))
+        if (anchors.isEmpty()) {
+            box.addView(TextView(this).apply { text = "暂无锚点（点区域放置后显示）"; textSize = 11.5f; setTextColor(withAlphaPct(themeSub, 170)) })
+        } else {
+            for (a in anchors) {
+                addFlowRow(
+                    TextView(this).apply {
+                        text = "#${a.order} ${a.id} (${a.x.toInt()}, ${a.y.toInt()})"
+                        textSize = 11.5f
+                        setTextColor(themeInk)
+                    },
+                    chip("↑") {
+                        if (editor.moveFlowAnchorOrder(regionId, a.id, -1)) reopen() else flowPanelToast("已在最前或顺序非法")
+                    },
+                    chip("↓") {
+                        if (editor.moveFlowAnchorOrder(regionId, a.id, 1)) reopen() else flowPanelToast("已在最后或顺序非法")
+                    },
+                    chip("删除") {
+                        if (editor.deleteFlowAnchor(regionId, a.id)) reopen() else flowPanelToast("删除锚点失败")
+                    },
+                    chip("高亮") {
+                        try { dlgRef?.dismiss() } catch (_: Throwable) {}
+                        editor.focusFlowRegion(regionId)
+                        editor.highlightFlowAnchor(regionId, a.id)
+                        flowPanelToast("已高亮锚点 #${a.order}")
+                    }
+                )
+            }
+        }
+        addFlowRow(
+            chip("添加锚点（点区域）") { dismissAndPick({ editor.startFlowAnchorPlaceMode() }, "请在区域内部点一下放置流动锚点") },
+            chip("进入编辑模式") {
+                try { dlgRef?.dismiss() } catch (_: Throwable) {}
+                if (editor.focusFlowRegion(regionId)) {
+                    flowPanelToast("编辑模式：拖内部移动 / 右下角↘缩放 / 拖顶点锚点")
+                } else flowPanelToast("区域不存在")
+            }
+        )
+
+        section("其他")
+        addFlowRow(
+            chip("弱纠正 POLYGONIZE") { if (editor.switchFlowRegionCorrection(regionId, com.sideroca.shinian.core.flow.SketchCorrectionMode.POLYGONIZE)) reopen() else flowPanelToast("切换失败") },
+            chip("强纠正 FILL") { if (editor.switchFlowRegionCorrection(regionId, com.sideroca.shinian.core.flow.SketchCorrectionMode.FILL)) reopen() else flowPanelToast("切换失败") },
+            chip("无纠正 RAW") { if (editor.switchFlowRegionCorrection(regionId, com.sideroca.shinian.core.flow.SketchCorrectionMode.RAW)) reopen() else flowPanelToast("切换失败") }
+        )
+        addFlowRow(
+            chip(if (region.hiddenVertices) "显示顶点" else "隐藏顶点") {
+                if (editor.toggleFlowRegionHiddenVertices(regionId)) reopen() else flowPanelToast("操作失败")
+            },
+            chip("返回区域列表") {
+                try { dlgRef?.dismiss() } catch (_: Throwable) {}
+                showFlowRegionListPanel()
+            },
+            chip("删除区域") {
+                if (editor.deleteFlowRegion(regionId)) {
+                    try { dlgRef?.dismiss() } catch (_: Throwable) {}
+                    flowPanelToast("已删除区域（可撤销）")
+                    showFlowRegionListPanel()
+                } else flowPanelToast("删除失败")
+            }
+        )
+
+        val scroll = ScrollView(this).apply { addView(box) }
+        dlgRef = AlertDialog.Builder(this)
+            .setTitle("区域编辑面板")
+            .setView(scroll)
+            .setPositiveButton("关闭", null)
+            .show()
     }
 
     private fun deleteCurrentPage() {
