@@ -856,8 +856,8 @@ object Settings {
         if (c == 0) sp.edit().remove("strike_color").apply() else sp.edit().putInt("strike_color", c).apply()
     }
 
-    // 阴影
-    fun shadowRadiusDp(): Float = sp.getFloat("shadow_radius_dp", 4f).coerceIn(0f, 16f)
+    // 阴影（默认较旧版略增强：圆角 5dp / 浓度 60%，旧用户已保存的值继续沿用不覆盖）
+    fun shadowRadiusDp(): Float = sp.getFloat("shadow_radius_dp", 5f).coerceIn(0f, 16f)
     fun setShadowRadiusDp(v: Float) { sp.edit().putFloat("shadow_radius_dp", v.coerceIn(0f, 16f)).apply() }
     fun shadowDxDp(): Float = sp.getFloat("shadow_dx_dp", 0f).coerceIn(-10f, 10f)
     fun setShadowDxDp(v: Float) { sp.edit().putFloat("shadow_dx_dp", v.coerceIn(-10f, 10f)).apply() }
@@ -865,7 +865,7 @@ object Settings {
     fun setShadowDyDp(v: Float) { sp.edit().putFloat("shadow_dy_dp", v.coerceIn(-10f, 10f)).apply() }
     fun shadowColor(): Int = sp.getInt("shadow_color", 0xFF000000.toInt())
     fun setShadowColor(c: Int) { sp.edit().putInt("shadow_color", c or 0xFF000000.toInt()).apply() }
-    fun shadowAlpha(): Int = sp.getInt("shadow_alpha", 40).coerceIn(0, 100)
+    fun shadowAlpha(): Int = sp.getInt("shadow_alpha", 60).coerceIn(0, 100)
     fun setShadowAlpha(v: Int) { sp.edit().putInt("shadow_alpha", v.coerceIn(0, 100)).apply() }
 
     // ===== 音频条配色（底色/边框/播放钮/文字/进度；独立于 11 色槽）=====
@@ -1100,6 +1100,39 @@ object Settings {
     // ===== Flow 底部操作栏按钮顺序（逗号分隔 id；空=默认顺序） =====
     fun flowToolOrder(): List<String> = sp.getString("flow_tool_order", "")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
     fun setFlowToolOrder(ids: List<String>) { sp.edit().putString("flow_tool_order", ids.joinToString(",")).apply() }
+
+    // ===== 长按选区第一面板「常用三按钮」：使用频次 + 用户偏好（持久化） =====
+    fun toolUsageCounts(): Map<String, Int> =
+        com.sideroca.shinian.core.edit.SelectionQuickTools.parseUsage(sp.getString("tool_usage_counts", "") ?: "")
+
+    fun recordToolUsage(toolId: String) {
+        if (toolId.isBlank()) return
+        val m = LinkedHashMap(toolUsageCounts())
+        m[toolId] = ((m[toolId] ?: 0) + 1).coerceAtMost(999_999)
+        sp.edit().putString(
+            "tool_usage_counts",
+            com.sideroca.shinian.core.edit.SelectionQuickTools.encodeUsage(m)
+        ).apply()
+    }
+
+    fun selectionQuickToolsPreferred(): List<String> =
+        com.sideroca.shinian.core.edit.SelectionQuickTools.parsePreferred(sp.getString("selection_quick_tools", "") ?: "")
+
+    fun setSelectionQuickToolsPreferred(ids: List<String>) {
+        sp.edit().putString(
+            "selection_quick_tools",
+            com.sideroca.shinian.core.edit.SelectionQuickTools.encodePreferred(ids)
+        ).apply()
+    }
+
+    /** 重置常用三按钮：清空偏好与使用频次，回到默认。 */
+    fun resetSelectionQuickTools() {
+        sp.edit().remove("selection_quick_tools").remove("tool_usage_counts").apply()
+    }
+
+    // ===== 编辑器正文搜索高亮色（ARGB；默认半透明黄） =====
+    fun searchHighlightColor(): Int = sp.getInt("search_highlight_color", 0x66FFD54F.toInt())
+    fun setSearchHighlightColor(c: Int) { sp.edit().putInt("search_highlight_color", c).apply() }
 
     // ===== 手画文字区域轮廓显示 =====
     /** 常驻隐藏手画区域轮廓（默认 false：非编辑时显示若隐若现的低透明度细线；编辑/确认预览时仍会显示可编辑轮廓）。 */

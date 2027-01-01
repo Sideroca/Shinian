@@ -174,6 +174,12 @@ class EditorPageRendererStyleTest {
 
     @Test
     fun shadowColorAndAlphaChangeRenderedTextPaint() {
+        val oldRadius = Settings.shadowRadiusDp()
+        val oldDx = Settings.shadowDxDp()
+        val oldDy = Settings.shadowDyDp()
+        val oldColor = Settings.shadowColor()
+        val oldAlpha = Settings.shadowAlpha()
+        try {
         Settings.setShadowRadiusDp(2f)
         Settings.setShadowDxDp(3f)
         Settings.setShadowDyDp(4f)
@@ -194,6 +200,13 @@ class EditorPageRendererStyleTest {
         // 关闭 shadow 的普通文字不带阴影
         val plain = record(textArticle("口", TextStyle(shadow = false)))
         assertEquals(0, Color.alpha(plain.texts.first { it.text.isNotEmpty() }.shadowColor))
+        } finally {
+            Settings.setShadowRadiusDp(oldRadius)
+            Settings.setShadowDxDp(oldDx)
+            Settings.setShadowDyDp(oldDy)
+            Settings.setShadowColor(oldColor)
+            Settings.setShadowAlpha(oldAlpha)
+        }
     }
 
     @Test

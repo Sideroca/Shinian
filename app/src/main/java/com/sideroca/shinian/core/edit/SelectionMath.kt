@@ -14,6 +14,27 @@ data class TextSelectionRange(
     val end: Int
 )
 
+/** 选中范围内一种文字颜色（color=null 表示默认字色/跟随主题正文色）。 */
+data class SelectedTextColor(
+    val color: Int?,
+    val count: Int
+) {
+    val isDefault: Boolean get() = color == null
+}
+
+/** 选中范围文字颜色统计：按首次出现顺序去重，区分默认色与显式字色。 */
+data class SelectionColorStats(
+    val colors: List<SelectedTextColor>,
+    val totalChars: Int
+) {
+    val hasDefault: Boolean get() = colors.any { it.isDefault }
+    val customColors: List<Int> get() = colors.mapNotNull { it.color }
+    val hasCustom: Boolean get() = customColors.isNotEmpty()
+    val hasMultipleColors: Boolean get() = colors.size > 1
+    /** 两种及以上显式颜色，或默认色与显式色混用。 */
+    val isMixed: Boolean get() = colors.size > 1
+}
+
 /**
  * 跨文字流/跨媒体的选区计算：选区两端是完整 CaretPosition，但排版上可能属于不同流；
  * 逻辑顺序 Article.logicalOrder 决定复制/删除/格式化的真实先后。
@@ -173,6 +194,45 @@ object SelectionMath {
         }
         return null
     }
+
+    /**
+     * 选中范围内文字颜色统计（纯 JVM）：
+     * - 走与复制/删除同一份 [textRanges]，因此兼容 flow/legacy/多 block；
+     * - 行内对象占位字符按该字符样式计数（不拆对象内部，避免与选区范围不一致）；
+     * - 换行符不计入；颜色按首次出现顺序去重（RGB 归一为不透明，实际透明度由 TextStyle.alpha 另管）。
+     */
+    fun textColorStats(article: Article, anchor: CaretPosition, focus: CaretPosition): SelectionColorStats {
+        val ranges = textRanges(article, anchor, focus)
+        if (ranges.isEmpty()) return SelectionColorStats(emptyList(), 0)
+        val counts = LinkedHashMap<Int?, Int>()
+        var total = 0
+        for (r in ranges) {
+            val block = article.blocks[r.blockId] as? TextBlock ?: continue
+            val len = block.text.length
+            val s = r.start.coerceIn(0, len)
+            val e = r.end.coerceIn(s, len)
+            var i = s
+            while (i < e) {
+                val cp = Character.codePointAt(block.text, i)
+                val next = (i + Character.charCount(cp)).coerceAtMost(e)
+                if (cp != '\n'.code && cp != '\r'.code) {
+                    val st = TextStyleOps.styleAt(block, i)
+                    val key = st.color?.let { (it and 0x00FFFFFF) or (0xFF shl 24) }
+                    counts[key] = (counts[key] ?: 0) + 1
+                    total++
+                }
+                i = if (next > i) next else i + 1
+            }
+        }
+        return SelectionColorStats(
+            colors = counts.map { SelectedTextColor(it.key, it.value) },
+            totalChars = total
+        )
+    }
+
+    /** 选中文字颜色列表（按首次出现顺序去重；null=默认字色）。 */
+    fun selectedTextColors(article: Article, anchor: CaretPosition, focus: CaretPosition): List<Int?> =
+        textColorStats(article, anchor, focus).colors.map { it.color }
 
     private fun orderIndex(article: Article, id: BlockId): Int? =
         article.logicalOrder.indexOf(id).takeIf { it >= 0 }

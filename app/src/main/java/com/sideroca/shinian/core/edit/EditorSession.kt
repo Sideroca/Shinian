@@ -35,6 +35,13 @@ import com.sideroca.shinian.core.model.TextSpan
 import com.sideroca.shinian.core.model.TextStream
 import com.sideroca.shinian.core.model.TextStyle
 
+/** 显式数据体检结果：清掉无效 FlowBreak / 归属引用的条数。 */
+data class FlowSanitizeResult(
+    val removedBreaks: Int,
+    val removedOwners: Int,
+    val changed: Boolean
+)
+
 /**
  * 终局编辑会话（纯模型，不依赖 Android）：
  * - 唯一文档是 Article；
@@ -2816,6 +2823,139 @@ class EditorSession(
             rowHint = -1
         )
         selectionAnchor = if (caret?.streamId != null) null else selectionAnchor
+        return true
+    }
+
+    /**
+     * 只读读取折叠对象里的隐藏内容（供「展开内容」预览卡/搜索使用）：
+     * 不修改 Article、不移动光标、不进撤销；不是 fold 对象返回 null。
+     */
+    fun foldPreviewText(blockId: BlockId, objectId: BlockId): String? {
+        val block = article.blocks[blockId] as? TextBlock ?: return null
+        val obj = block.objects.firstOrNull { it.id == objectId && it.kind == "fold" } ?: return null
+        val snapshot = obj.payload["hiddenArticle"]
+        if (!snapshot.isNullOrBlank()) {
+            try {
+                val mini = com.sideroca.shinian.core.data.ArticleCodec.decode(snapshot)
+                if (mini != null) {
+                    val tb = mini.blocks.values.firstOrNull { it is TextBlock } as? TextBlock
+                    if (tb != null) return tb.text
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        val raw = obj.payload["hidden"] ?: ""
+        if (raw.trimStart().startsWith("{")) {
+            return try {
+                org.json.JSONObject(raw).optString("t", raw)
+            } catch (_: Throwable) {
+                raw
+            }
+        }
+        return raw
+    }
+
+    /**
+     * 明确删除折叠入口：移除折叠占位对象并把隐藏内容还原回正文（一次撤销）。
+     * 注意：仅供「删除」按钮/退格删除占位符使用；「展开内容」只调用 [foldPreviewText] 预览，绝不删折叠。
+     */
+    fun removeFoldRestoringContent(blockId: BlockId, objectId: BlockId): Boolean =
+        expandFold(blockId, objectId)
+
+    /** 只读：当前页疑似旧版误点产生的窄列（默认不自动合并，仅供显式恢复工具展示）。 */
+    fun narrowColumnCandidates(): List<NarrowColumnCandidate> {
+        val cw = lastLayoutConfig?.contentWidth ?: 300f
+        return NarrowColumnRecovery.candidates(article, pageIndex, cw)
+    }
+
+    /**
+     * 显式恢复旧多窄列（默认绝不自动调用）：把指定（或全部候选）窄列流并入同页最宽流，
+     * 按 logicalOrder 保持文字顺序、清目标流 home 恢复整行排版；一次 undo，可撤销。
+     */
+    fun recoverNarrowColumns(streamIds: List<StreamId>? = null): NarrowColumnRecoveryResult {
+        val cw = lastLayoutConfig?.contentWidth ?: 300f
+        val ids = streamIds ?: narrowColumnCandidates().map { it.streamId }
+        if (ids.isEmpty()) return NarrowColumnRecoveryResult(0, 0, false)
+        val plan = NarrowColumnRecovery.planMerge(article, pageIndex, ids, cw)
+            ?: return NarrowColumnRecoveryResult(0, 0, false)
+        val removeSet = plan.mergedStreamIds.toSet()
+        val moved = article.streams.filter { it.id in removeSet }.sumOf { it.blockIds.size }
+        pushUndo()
+        article = NarrowColumnRecovery.apply(article, plan)
+        fun remap(pos: CaretPosition?): CaretPosition? {
+            if (pos == null) return null
+            if (pos.streamId in removeSet) return pos.copy(streamId = plan.targetStreamId, rowHint = -1)
+            return pos
+        }
+        caret = remap(caret)
+        selectionAnchor = remap(selectionAnchor)
+        invalidateLayoutCache()
+        return NarrowColumnRecoveryResult(plan.mergedStreamIds.size, moved, true)
+    }
+
+    /**
+     * 显式清除 FlowBreak：blockId=null 清全部；否则只清该文字块。进撤销，返回清除条数。
+     * 用于 AI `flow.clear_breaks` / 恢复工具，不自动触发。
+     */
+    fun clearFlowBreaks(blockId: BlockId? = null): Int {
+        val before = article.flowBreaks
+        val after = if (blockId == null) emptyList() else before.filterNot { it.blockId == blockId }
+        if (after == before) return 0
+        pushUndo()
+        article = article.copy(flowBreaks = after)
+        invalidateLayoutCache()
+        return before.size - after.size
+    }
+
+    /**
+     * 显式数据体检（AI `flow.sanitize`）：清洗无效/重复 FlowBreak 与 flowBlockRegions 引用。
+     * 有变化才 pushUndo 一步撤销，无变化不改 Article。
+     */
+    fun sanitizeFlowData(): FlowSanitizeResult {
+        val oldBreaks = article.flowBreaks
+        val oldOwners = article.flowBlockRegions
+        val cleanBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(oldBreaks, article.blocks)
+        val regionIds = article.flowRegions.mapTo(HashSet()) { it.id }
+        val cleanOwners = FlowBlockRegionMaintenance.sanitize(oldOwners, article.blocks, regionIds)
+        val changed = cleanBreaks != oldBreaks || cleanOwners != oldOwners
+        if (changed) {
+            pushUndo()
+            article = article.copy(flowBreaks = cleanBreaks, flowBlockRegions = cleanOwners)
+            invalidateLayoutCache()
+        }
+        return FlowSanitizeResult(
+            removedBreaks = (oldBreaks.size - cleanBreaks.size).coerceAtLeast(0),
+            removedOwners = (oldOwners.size - cleanOwners.size).coerceAtLeast(0),
+            changed = changed
+        )
+    }
+
+    /** 搜索跳转/选区定位用：选中某个文字块的 [start,end) 并切到它所在页（不产生撤销）。 */
+    fun selectTextRange(blockId: BlockId, start: Int, end: Int): Boolean {
+        val block = article.blocks[blockId] as? TextBlock ?: return false
+        val stream = article.streams.firstOrNull { blockId in it.blockIds } ?: return false
+        val len = block.text.length
+        val s = start.coerceIn(0, len)
+        val e = end.coerceIn(s, len)
+        if (e <= s) return false
+        if (pageIndex != stream.pageIndex) pageIndex = stream.pageIndex
+        selectionAnchor = CaretPosition(
+            pageIndex = stream.pageIndex,
+            streamId = stream.id,
+            blockId = blockId,
+            offsetInBlock = s,
+            affinity = CaretAffinity.UPSTREAM,
+            rowHint = -1
+        )
+        caret = CaretPosition(
+            pageIndex = stream.pageIndex,
+            streamId = stream.id,
+            blockId = blockId,
+            offsetInBlock = e,
+            affinity = CaretAffinity.DOWNSTREAM,
+            rowHint = -1
+        )
+        selectedMedia = null
         return true
     }
 

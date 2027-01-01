@@ -14,7 +14,8 @@ object FlowCommandHandler {
         "flow.create_region", "flow.update_region", "flow.delete_region",
         "flow.set_order", "flow.set_anchors", "flow.create_anchor",
         "flow.assign_block", "flow.set_caret",
-        "flow.set_correction", "flow.set_markers", "flow.hidden_vertices"
+        "flow.set_correction", "flow.set_markers", "flow.hidden_vertices",
+        "flow.clear_breaks", "flow.sanitize"
     )
 
     fun execute(session: EditorSession, action: String, args: JSONObject): JSONObject {
@@ -36,6 +37,8 @@ object FlowCommandHandler {
                 "flow.set_correction" -> setCorrection(session, args)
                 "flow.set_markers" -> setMarkers(session, args)
                 "flow.hidden_vertices" -> hiddenVertices(session, args)
+                "flow.clear_breaks" -> clearBreaks(session, args)
+                "flow.sanitize" -> sanitizeData(session)
                 else -> JSONObject().put("ok", false).put("error", "unknown_action")
             }
         } catch (t: Throwable) {
@@ -489,6 +492,32 @@ object FlowCommandHandler {
         val candidate = old.copy(hiddenVertices = hidden)
         if (!session.replaceFlowRegion(candidate)) return err("hidden_vertices_failed")
         return JSONObject().put("ok", true).put("region", regionJson(candidate)).put("revision", session.revision())
+    }
+
+    /** flow.clear_breaks：清全部或指定块（block/blockId）的段内断点；返回删除条数与当前剩余数。 */
+    private fun clearBreaks(session: EditorSession, args: JSONObject): JSONObject {
+        val raw = args.optString("block", args.optString("blockId", "")).trim()
+        val bid = raw.takeIf { it.isNotEmpty() }?.let { BlockId(it) }
+        if (bid != null && session.article.blocks[bid] !is com.sideroca.shinian.core.model.TextBlock) {
+            return err("block_not_found")
+        }
+        val removed = session.clearFlowBreaks(bid)
+        return JSONObject()
+            .put("ok", true)
+            .put("removed", removed)
+            .put("breaks", session.article.flowBreaks.size)
+            .put("revision", session.revision())
+    }
+
+    /** flow.sanitize：清洗无效/重复 FlowBreak 与归属引用（有变化才一步 undo）。 */
+    private fun sanitizeData(session: EditorSession): JSONObject {
+        val res = session.sanitizeFlowData()
+        return JSONObject()
+            .put("ok", true)
+            .put("removedBreaks", res.removedBreaks)
+            .put("removedOwners", res.removedOwners)
+            .put("changed", res.changed)
+            .put("revision", session.revision())
     }
 
     private fun err(msg: String) = JSONObject().put("ok", false).put("error", msg)

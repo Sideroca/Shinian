@@ -30,11 +30,11 @@ data class EditorRenderTheme(
     /** 0 = 跟随文字颜色；否则为 ARGB/RGB 色值。 */
     val strikeColor: Int = 0,
     /** 阴影样式（来自 Settings.shadow*；默认值同 Settings 默认）。 */
-    val shadowRadiusDp: Float = 4f,
+    val shadowRadiusDp: Float = 5f,
     val shadowDxDp: Float = 0f,
     val shadowDyDp: Float = 2f,
     val shadowColor: Int = 0xFF000000.toInt(),
-    val shadowAlphaPct: Int = 40,
+    val shadowAlphaPct: Int = 60,
     /** 音频条配色；null=按 accent/paper/text 的旧默认（旧调用方零变化）。 */
     val audioBarColors: AudioBarColors? = null,
     /** 自动可读性纸底缓存（null=关闭/无壁纸/未加载；壁纸或主题变化才更新，不每帧重采样）。 */
