@@ -132,10 +132,11 @@ class ImeAutoPairViewTest {
         measureAndLayout(v)
         val ic = v.onCreateInputConnection(EditorInfo())!!
         ic.commitText("（", 1)
-        assertEquals(1, s.caret!!.offsetInBlock)
-        val created = s.article.blocks.values.filterIsInstance<TextBlock>().firstOrNull { it.text == "（）" }
-        assertNotNull("虚拟光标应物化出带括号的新块", created)
-        assertEquals(created!!.id, s.caret!!.blockId)
+        // #36 修复后：同行已有文字流的虚拟光标转行尾真实光标并复用原流，不再为空白点击另建窄列/新块
+        assertEquals(3, s.caret!!.offsetInBlock)
+        val b = s.article.blocks.values.filterIsInstance<TextBlock>().first()
+        assertEquals("ab（）", b.text)
+        assertEquals(b.id, s.caret!!.blockId)
     }
 
     @Test

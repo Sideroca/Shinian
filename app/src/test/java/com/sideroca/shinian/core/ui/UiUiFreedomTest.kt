@@ -468,7 +468,7 @@ class UiUiFreedomTest {
         assertEquals("粗细：1.1dp", UiPageNodeMath.sliderLabel("粗细", 11, "dp", 0.1f, 1))
 
         assertEquals("修改颜色（当前跟随文字）", UiCardSpecs.strikeColorLabel(0))
-        assertEquals("颜色：#12AB34", UiCardSpecs.strikeColorLabel(0xFF12AB34.toInt()))
+        assertEquals("修改颜色：#12AB34", UiCardSpecs.strikeColorLabel(0xFF12AB34.toInt()))
         assertEquals("阴影颜色：#000000", UiCardSpecs.shadowColorLabel(0xFF000000.toInt()))
         assertEquals("阴影颜色：#12AB34", UiCardSpecs.shadowColorLabel(0xFF12AB34.toInt()))
 
