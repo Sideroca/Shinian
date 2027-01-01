@@ -14,6 +14,7 @@ import com.sideroca.shinian.core.model.TextBlock
 import com.sideroca.shinian.core.model.TextStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -391,5 +392,129 @@ class FlowRegionUiInteractionTest {
         assertEquals(1, v.session!!.article.flowRegions.size)
         assertTrue(v.undo())
         assertEquals(2, v.session!!.article.flowRegions.size)
+    }
+
+    @Test
+    fun flowFramePresetSwitchVerticalAngledRibbonAndUndo() {
+        val v = ShinianEditorView(context())
+        v.setArticle(emptyArticle())
+        measureAndLayout(v)
+        val rid = createConfirmedRect(v)
+        val undoBase = v.session!!.undoDepth
+        assertTrue(v.setFlowRegionFrame(rid, com.sideroca.shinian.core.flow.FlowFrameSpec.verticalLtr()))
+        assertEquals(com.sideroca.shinian.core.flow.FlowFramePreset.VERTICAL_LTR, v.session!!.article.flowRegions.single().flowFrame!!.preset)
+        assertEquals(undoBase + 1, v.session!!.undoDepth)
+        measureAndLayout(v)
+        assertTrue(v.setFlowRegionFrame(rid, com.sideroca.shinian.core.flow.FlowFrameSpec.verticalRtl()))
+        assertEquals(com.sideroca.shinian.core.flow.FlowFramePreset.VERTICAL_RTL, v.session!!.article.flowRegions.single().flowFrame!!.preset)
+        assertTrue(v.setFlowRegionFrame(rid, com.sideroca.shinian.core.flow.FlowFrameSpec.angled(30f, shearDeg = 5f)))
+        val angled = v.session!!.article.flowRegions.single().flowFrame!!
+        assertEquals(com.sideroca.shinian.core.flow.FlowFramePreset.ANGLED, angled.preset)
+        assertEquals(30f, angled.angleDeg, 0.01f)
+        assertEquals(5f, angled.shearDeg, 0.01f)
+        assertTrue(v.setFlowRegionFrame(rid, com.sideroca.shinian.core.flow.FlowFrameSpec.ribbon(
+            listOf(com.sideroca.shinian.core.flow.FlowPoint(40f, 80f), com.sideroca.shinian.core.flow.FlowPoint(200f, 80f)),
+            width = 40f, glyphFollowPath = true
+        )))
+        val ribbon = v.session!!.article.flowRegions.single().flowFrame!!
+        assertEquals(com.sideroca.shinian.core.flow.FlowFramePreset.RIBBON, ribbon.preset)
+        assertTrue(ribbon.glyphFollowPath)
+        // 空/非法 Ribbon 中心线拒绝，不产生 undo
+        val undoBeforeBad = v.session!!.undoDepth
+        assertFalse(v.setFlowRegionFrame(rid, com.sideroca.shinian.core.flow.FlowFrameSpec.ribbon(emptyList(), 30f)))
+        assertEquals(undoBeforeBad, v.session!!.undoDepth)
+        // 恢复默认横排
+        assertTrue(v.setFlowRegionFrame(rid, null))
+        assertTrue(v.session!!.article.flowRegions.single().flowFrame == null)
+        assertTrue(v.undo())
+        assertEquals(com.sideroca.shinian.core.flow.FlowFramePreset.RIBBON, v.session!!.article.flowRegions.single().flowFrame!!.preset)
+        assertTrue(v.redo())
+        assertTrue(v.session!!.article.flowRegions.single().flowFrame == null)
+    }
+
+    @Test
+    fun verticalAnchorSnapUsesFrameGridAndMoveSyncsFlowFrame() {
+        val v = ShinianEditorView(context())
+        v.setArticle(emptyArticle())
+        measureAndLayout(v)
+        val rid = createConfirmedRect(v)
+        assertTrue(v.setFlowRegionFrame(rid, com.sideroca.shinian.core.flow.FlowFrameSpec.angled(20f)))
+        measureAndLayout(v)
+        val rBefore = v.session!!.article.flowRegions.single()
+        val cw = v.contentWidthForMedia()
+        val sx = cw / rBefore.referenceWidth.coerceAtLeast(1f)
+        assertTrue(v.startFlowAnchorPlaceMode())
+        tapAt(v, 100f, 80f, 1000L)
+        val withAnchor = v.session!!.article.flowRegions.single()
+        assertEquals(1, withAnchor.anchors.size)
+        val grid = v.session!!.flowRegionGrid(rid)
+        val lh = grid?.validLineHeight ?: 13f
+        val expected = com.sideroca.shinian.core.flow.FlowAnchorPlan.snapAnchorPoint(rBefore, cw, lh, 100f, 80f)!!
+        assertEquals(expected.x, withAnchor.anchors.single().x * sx, 0.6f)
+        assertEquals(expected.y, withAnchor.anchors.single().y, 0.6f)
+        // 拖动整体移动时同步平移 flowFrame origin（reference 坐标）
+        measureAndLayout(v)
+        assertTrue(v.toggleFlowRegionEditMode())
+        val t = SystemClock.uptimeMillis()
+        fun ev(action: Int, x: Float, y: Float, time: Long) {
+            val e = MotionEvent.obtain(t, time, action, v.paddingLeft + x, v.paddingTop + y, 0)
+            try { assertTrue(v.onTouchEvent(e)) } finally { e.recycle() }
+        }
+        val oldFrame = withAnchor.flowFrame!!
+        val oldOriginX = oldFrame.originX
+        val oldOriginY = oldFrame.originY
+        ev(MotionEvent.ACTION_DOWN, 130f, 60f, t)
+        ev(MotionEvent.ACTION_MOVE, 150f, 70f, t + 20)
+        ev(MotionEvent.ACTION_UP, 150f, 70f, t + 40)
+        val moved = v.session!!.article.flowRegions.single()
+        val movedFrame = moved.flowFrame ?: error("move 应保留 flowFrame")
+        assertEquals(oldOriginX + 20f / sx, movedFrame.originX, 0.6f)
+        assertEquals(oldOriginY + 10f, movedFrame.originY, 0.6f)
+    }
+
+    @Test
+    fun verticalFlowRegionLayoutsGloballyThroughViewHitAndDraw() {
+        val b = BlockId("vb")
+        val region = com.sideroca.shinian.core.flow.FlowRegion(
+            id = "vr", pageIndex = 0,
+            rings = listOf(com.sideroca.shinian.core.flow.FlowRing(listOf(
+                com.sideroca.shinian.core.flow.FlowPoint(40f, 30f),
+                com.sideroca.shinian.core.flow.FlowPoint(200f, 30f),
+                com.sideroca.shinian.core.flow.FlowPoint(200f, 130f),
+                com.sideroca.shinian.core.flow.FlowPoint(40f, 130f)
+            ))),
+            order = 1, referenceWidth = 320f,
+            flowFrame = com.sideroca.shinian.core.flow.FlowFrameSpec.verticalLtr()
+        )
+        val article = Article(
+            id = "v", blocks = mapOf(b to TextBlock(b, "ABCDEFGH")), logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f, 1f), listOf(b))),
+            mediaPlacements = emptyMap(),
+            flowRegions = listOf(region),
+            flowBlockRegions = mapOf(b to "vr")
+        )
+        val v = ShinianEditorView(context())
+        v.setArticle(article)
+        measureAndLayout(v)
+        val bmp = android.graphics.Bitmap.createBitmap(360, 600, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        v.draw(canvas)
+        val fp = v.session!!.currentFlowPage() ?: error("vertical flow page layout missing")
+        val lines = fp.stories.first().flow.lines
+        assertTrue(lines.isNotEmpty())
+        val glyphs = lines.flatMap { it.glyphs }
+        assertEquals(8, glyphs.size)
+        // 竖排同列内 pageY 递增；列 pageX 递增
+        val col0 = lines.first().glyphs
+        assertTrue(col0.map { it.pageY }.zipWithNext().all { (a, b2) -> b2 > a })
+        assertTrue(lines.map { it.pageStartX }.zipWithNext().all { (a, b2) -> b2 > a })
+        val hit = com.sideroca.shinian.core.flow.FlowPageAdapter.hit(fp, glyphs.first().pageCenterX, glyphs.first().pageCenterY)
+        assertTrue(hit is com.sideroca.shinian.core.layout.PageHit.Caret)
+        val caretPos = (hit as com.sideroca.shinian.core.layout.PageHit.Caret).position
+        assertEquals(b, caretPos.blockId)
+        // 真实 View onDraw（含页面 renderer 的 flowFrame 逐字绘制）不崩
+        v.session!!.setCaretPosition(caretPos)
+        v.draw(canvas)
+        bmp.recycle()
     }
 }

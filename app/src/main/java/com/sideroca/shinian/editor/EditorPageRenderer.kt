@@ -17,6 +17,11 @@ import com.sideroca.shinian.core.edit.SelectionHandle
 import com.sideroca.shinian.core.edit.SelectionHandles
 import com.sideroca.shinian.core.edit.SelectionHighlight
 import com.sideroca.shinian.core.edit.TextStyleOps
+import com.sideroca.shinian.core.flow.FlowCaret
+import com.sideroca.shinian.core.flow.FlowEditRules
+import com.sideroca.shinian.core.flow.FlowGlyphBox
+import com.sideroca.shinian.core.flow.FlowPageLayout
+import com.sideroca.shinian.core.layout.GlyphBox
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutResult
 import com.sideroca.shinian.core.layout.LineBox
@@ -78,9 +83,12 @@ class EditorPageRenderer {
         // 选区背景先画（在文字下方）
         drawSelection(canvas, article, page, session, theme)
         // 引用竖条与文字（在静态媒体之下：统一媒体在上、文字在下）
+        val flowPage = session.flowPageFor(page)
         for (stream in page.streams) {
             drawQuoteBars(canvas, article, stream, theme)
-            for (line in stream.lines) drawLine(canvas, article, line, theme, inlineObjectBitmapProvider, inlineObjectFillProvider)
+            for (line in stream.lines) {
+                drawLine(canvas, article, line, theme, inlineObjectBitmapProvider, inlineObjectFillProvider, flowPage)
+            }
         }
         // 静态媒体：与视频/GIF 统一属于媒体层，压在正文之上
         for (pm in page.media) {
@@ -120,8 +128,15 @@ class EditorPageRenderer {
         if (isFocused && !session.hasSelection()) {
             val caretPos = session.caret
             if (caretPos != null) {
+                val framedCaret = if (caretPos.blockId != null) resolveFramedFlowCaret(session, page, caretPos) else null
                 val geo = page.resolveCaret(caretPos)
-                if (geo != null) {
+                if (framedCaret != null) {
+                    if (composingText.isNotEmpty()) {
+                        drawComposing(canvas, composingText, framedCaret.pageX, framedCaret.pageY - theme.baseFontPx * 0.5f, theme)
+                    } else if (caretVisible) {
+                        drawFramedCaret(canvas, framedCaret, theme)
+                    }
+                } else if (geo != null) {
                     if (composingText.isNotEmpty()) {
                         drawComposing(canvas, composingText, geo.x, geo.top, theme)
                     } else if (caretVisible) {
@@ -163,6 +178,48 @@ class EditorPageRenderer {
                 drawSelectionHandle(canvas, h, theme)
             }
         }
+    }
+
+    /** 非默认流向的 flow 光标（页面坐标/角度）；默认横排/旧页返回 null 走原路径。 */
+    private fun resolveFramedFlowCaret(session: EditorSession, page: PageLayoutResult, pos: com.sideroca.shinian.core.layout.CaretPosition): FlowCaret? {
+        val fp = session.flowPageFor(page) ?: return null
+        val blockId = pos.blockId ?: return null
+        for (story in fp.stories) {
+            if (story.blockIds.none { it == blockId }) continue
+            val fc = FlowEditRules.resolveCaret(
+                story.flow, blockId, pos.offsetInBlock,
+                preferredRunIndex = pos.flowRunIndex.takeIf { it >= 0 },
+                affinity = pos.affinity,
+                preferredLineIndex = (pos.flowLineIndex.takeIf { it >= 0 } ?: pos.rowHint.takeIf { it >= 0 })
+            ) ?: continue
+            val space = story.flow.regionFrames[fc.regionId] ?: continue
+            if (space.isIdentity) return null
+            // resolveCaret 对任意字符间 offset 会新建 flow 空间 caret；统一再走 mapCaret 补齐页面坐标（幂等）。
+            return space.mapCaret(fc)
+        }
+        return null
+    }
+
+    /** 非默认流向光标：沿 pageAngleDeg 方向垂直基线画短柱（竖排为横向短柱/斜向随之倾斜）。 */
+    private fun drawFramedCaret(canvas: Canvas, fc: FlowCaret, theme: EditorRenderTheme) {
+        val d = theme.density
+        val len = (fc.bottom - fc.top).coerceAtLeast(10f * d)
+        canvas.save()
+        canvas.translate(fc.pageX, fc.pageY)
+        canvas.rotate(fc.pageAngleDeg)
+        val cd = theme.caretDrawable
+        if (cd != null && cd.intrinsicHeight > 0) {
+            val scale = len / cd.intrinsicHeight
+            val w = (cd.intrinsicWidth * scale).coerceAtLeast(1.2f * d)
+            val left = -w * theme.caretHotspot.coerceIn(0f, 1f)
+            cd.setBounds(left.toInt(), (-len / 2f).toInt(), (left + w).toInt(), (len / 2f).toInt())
+            cd.alpha = 235
+            cd.draw(canvas)
+        } else {
+            caretPaint.color = theme.caretColor
+            canvas.drawRect(-1.1f * d, -len / 2f, 1.1f * d, len / 2f, caretPaint)
+        }
+        canvas.restore()
     }
 
     private var selectionHandleBitmap: Bitmap? = null
@@ -478,13 +535,28 @@ class EditorPageRenderer {
         line: LineBox,
         theme: EditorRenderTheme,
         inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null,
-        inlineObjectFillProvider: ((InlineObject) -> Bitmap?)? = null
+        inlineObjectFillProvider: ((InlineObject) -> Bitmap?)? = null,
+        flowPage: FlowPageLayout? = null
     ) {
         val block = article.blocks[line.blockId] as? TextBlock ?: return
         val d = theme.density
-        for (g in line.glyphs) {
+        val regionId = line.regionKey?.removePrefix("flow:")
+        val framedSpace = if (regionId != null && flowPage != null) flowPage.regionFrames[regionId] else null
+        val framed = framedSpace != null && !framedSpace.isIdentity
+        val framedRunGlyphs: List<FlowGlyphBox>? = if (framed) {
+            val story = flowPage?.stories?.firstOrNull { st -> st.regions.any { it.id == regionId } }
+            val fl = story?.flow?.lines?.firstOrNull { it.regionId == regionId && it.lineIndex == line.rowIndex }
+            val run = fl?.runs?.firstOrNull { it.runIndex == line.spanIndex } ?: fl?.runs?.firstOrNull()
+            run?.glyphs
+        } else null
+        for ((glyphIndex, g) in line.glyphs.withIndex()) {
+            val fg: FlowGlyphBox? = if (framed) framedRunGlyphs?.getOrNull(glyphIndex) else null
             if (g.inlineObjectId != null) {
-                val r = RectF(g.x, line.baseline + g.ascent, g.x + g.width, line.baseline + g.descent)
+                val r = if (fg != null) {
+                    RectF(fg.pageX, fg.pageY, fg.pageX + fg.pageWidth, fg.pageY + fg.pageHeight)
+                } else {
+                    RectF(g.x, line.baseline + g.ascent, g.x + g.width, line.baseline + g.descent)
+                }
                 val obj = block.objects.firstOrNull { it.id == g.inlineObjectId }
                 // 音频/公式/分割线/折叠各自画自己的形状/底；通用 6dp 圆角底只在没有专用画法的对象上画，
                 // 否则会在音频胶囊四角露出楔形阴影（看起来像长方形）。
@@ -570,6 +642,11 @@ class EditorPageRenderer {
                 val a = (Color.alpha(textPaint.color) * theme.quoteTextAlphaPct / 100).coerceIn(0, 255)
                 textPaint.color = withAlpha(textPaint.color, a)
             }
+            if (fg != null) {
+                // 非默认流向（竖排/斜向/ribbon）：使用 FlowGlyphBox 页面中心/旋转角逐字定位，保持原字号/样式/画质。
+                drawFramedGlyph(canvas, text, g, fg, st, theme)
+                continue
+            }
             val pitch = g.pitchDeg
             val rotation = g.rotationDeg
             if (kotlin.math.abs(pitch) >= 0.01f || kotlin.math.abs(rotation) >= 0.01f) {
@@ -616,6 +693,60 @@ class EditorPageRenderer {
                 }
             }
         }
+    }
+
+    /** 非默认流向逐字绘制：以 FlowGlyphBox 页面中心定位，rotationDeg（含 frame 切线）绕字中心旋转。 */
+    private fun drawFramedGlyph(
+        canvas: Canvas,
+        text: String,
+        g: GlyphBox,
+        fg: FlowGlyphBox,
+        st: TextStyle,
+        theme: EditorRenderTheme
+    ) {
+        val d = theme.density
+        val cx = fg.pageCenterX
+        val cy = fg.pageCenterY + g.baselineShiftY
+        val fm = textPaint.fontMetrics
+        val baselineRel = -(fm.ascent + fm.descent) / 2f
+        val textW = textPaint.measureText(text)
+        val rotation = g.rotationDeg
+        val pitch = g.pitchDeg
+        canvas.save()
+        canvas.translate(cx, cy)
+        if (kotlin.math.abs(rotation) >= 0.01f) canvas.rotate(rotation)
+        if (kotlin.math.abs(pitch) >= 0.01f) {
+            glyphCamera.save()
+            glyphCamera.rotateX(pitch)
+            glyphCamera.getMatrix(glyphMatrix)
+            glyphCamera.restore()
+            canvas.concat(glyphMatrix)
+        }
+        canvas.drawText(text, -textW / 2f, baselineRel, textPaint)
+        if (st.underline || st.strike) {
+            if (st.underline) {
+                decorationPaint.color = st.underlineColor ?: textPaint.color
+                decorationPaint.strokeWidth = st.underlineWidthEm?.let {
+                    (textPaint.textSize * it).coerceIn(0.5f * d, textPaint.textSize * 0.5f)
+                } ?: max(1f * d, textPaint.textSize * 0.05f)
+                val gap = st.underlineOffsetEm?.let { textPaint.textSize * it } ?: (2f * d)
+                val y = baselineRel + gap + decorationPaint.strokeWidth / 2f
+                canvas.drawLine(-textW / 2f, y, textW / 2f, y, decorationPaint)
+            }
+            if (st.strike) {
+                decorationPaint.color = com.sideroca.shinian.core.model.TextDecorationMath.strikeColor(
+                    textPaint.color, theme.strikeColor
+                )
+                decorationPaint.strokeWidth = com.sideroca.shinian.core.model.TextDecorationMath.strikeWidthPx(
+                    theme.strikeWidthDp, d
+                )
+                val y = com.sideroca.shinian.core.model.TextDecorationMath.strikeY(
+                    baselineRel, textPaint.textSize, theme.strikePosPct
+                )
+                canvas.drawLine(-textW / 2f, y, textW / 2f, y, decorationPaint)
+            }
+        }
+        canvas.restore()
     }
 
     /**

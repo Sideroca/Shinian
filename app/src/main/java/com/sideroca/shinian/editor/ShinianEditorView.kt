@@ -776,12 +776,22 @@ class ShinianEditorView @JvmOverloads constructor(
             com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(r, x, y, sx)
         } ?: return false
         val sx = cw / region.referenceWidth.coerceAtLeast(1f)
-        val ax = x / sx.coerceAtLeast(0.01f)
-        // 锚点吸附统一走 EditorSession 行网格（与 FlowAnchorPlan.validate / AI 命令同源，不再用 baseLineHeight）
         val grid = s.flowRegionGrid(region.id)
             ?: com.sideroca.shinian.core.flow.FlowAnchorPlan.gridFor(region, page.baseLineHeight.coerceAtLeast(1f))
-        val ay = grid.snapY(y)
-        if (!com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(region, ax, ay, 1f)) return false
+        val lh = grid.validLineHeight
+        val ax: Float
+        val ay: Float
+        if (!region.effectiveFlowFrame.isDefaultHorizontal) {
+            // 非默认流向：按 frame 空间 v 网格吸附（竖排列/斜向行/ribbon 法向偏移）。
+            val snapped = com.sideroca.shinian.core.flow.FlowAnchorPlan.snapAnchorPoint(region, cw, lh, x, y) ?: return false
+            if (!com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(region, snapped.x, snapped.y, 1f)) return false
+            ax = snapped.x / sx.coerceAtLeast(0.01f)
+            ay = snapped.y
+        } else {
+            ax = x / sx.coerceAtLeast(0.01f)
+            ay = grid.snapY(y)
+            if (!com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(region, ax, ay, 1f)) return false
+        }
         val order = (region.anchors.maxOfOrNull { it.order } ?: 0) + 1
         val anchor = com.sideroca.shinian.core.flow.FlowAnchor(
             id = "a_${region.id}_$order", regionId = region.id, x = ax, y = ay, order = order
@@ -1147,6 +1157,31 @@ class ShinianEditorView @JvmOverloads constructor(
         return commitFlowCandidate(s, region, res.region)
     }
 
+    /** 设置/清除区域流向（FlowFrameSpec；null/默认横排会清空为 null）；一次 undo。 */
+    fun setFlowRegionFrame(regionId: String, frame: com.sideroca.shinian.core.flow.FlowFrameSpec?): Boolean {
+        val s = editorSession ?: return false
+        val region = flowRegionOnCurrentPage(regionId) ?: return false
+        val cleaned: com.sideroca.shinian.core.flow.FlowFrameSpec? = if (frame == null || frame.isDefaultHorizontal) null else frame
+        if (cleaned != null) {
+            if (!cleaned.angleDeg.isFinite() || !cleaned.shearDeg.isFinite() ||
+                !cleaned.originX.isFinite() || !cleaned.originY.isFinite() ||
+                !cleaned.ribbonWidth.isFinite()
+            ) return false
+            if (cleaned.preset == com.sideroca.shinian.core.flow.FlowFramePreset.RIBBON &&
+                cleaned.ribbonCenterline.size < 2
+            ) return false
+            if (cleaned.ribbonCenterline.any { !it.x.isFinite() || !it.y.isFinite() }) return false
+        }
+        val candidate = region.copy(flowFrame = cleaned)
+        if (candidate == region) return false
+        if (cleaned != null) {
+            val space = com.sideroca.shinian.core.flow.FlowFrameSpace.of(candidate, contentWidthPx())
+            // 非法/退化 frame 会被 core 安全回退为 identity；这里拒绝保存，避免 UI 显示与排版不一致。
+            if (space.isIdentity) return false
+        }
+        return commitFlowCandidate(s, region, candidate)
+    }
+
     /** 进入/退出已有区域编辑模式；返回当前是否激活。 */
     fun toggleFlowRegionEditMode(): Boolean {
         val s = editorSession ?: return false
@@ -1251,10 +1286,18 @@ class ShinianEditorView @JvmOverloads constructor(
                 val old = anchors[flowEditIndex]
                 val grid = s.flowRegionGrid(rid)
                 val lh = grid?.validLineHeight ?: pageBaseLineHeightSafe()
-                val rawY = flowEditCurY
-                val snapY = if (grid != null) grid.snapY(rawY) else com.sideroca.shinian.core.flow.FlowAnchorPlan.snapY(region, rawY, lh)
-                val ax = flowEditCurX * invScale
-                anchors[flowEditIndex] = old.copy(x = ax, y = snapY)
+                if (!region.effectiveFlowFrame.isDefaultHorizontal) {
+                    val snapped = com.sideroca.shinian.core.flow.FlowAnchorPlan.snapAnchorPoint(
+                        region, cw, lh, flowEditCurX, flowEditCurY
+                    ) ?: return
+                    if (!com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(region, snapped.x, snapped.y, 1f)) return
+                    anchors[flowEditIndex] = old.copy(x = snapped.x * invScale, y = snapped.y)
+                } else {
+                    val rawY = flowEditCurY
+                    val snapY = if (grid != null) grid.snapY(rawY) else com.sideroca.shinian.core.flow.FlowAnchorPlan.snapY(region, rawY, lh)
+                    val ax = flowEditCurX * invScale
+                    anchors[flowEditIndex] = old.copy(x = ax, y = snapY)
+                }
             }
             val candidate = region.copy(anchors = anchors)
             val structErr = com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(candidate)
@@ -1303,7 +1346,14 @@ class ShinianEditorView @JvmOverloads constructor(
                 anchors = region.anchors.map { it.copy(x = it.x + dxRef, y = it.y + dyRef) },
                 markers = region.markers.map { it.copy(x = it.x + dxRef, y = it.y + dyRef) },
                 start = region.start?.let(::shift),
-                end = region.end?.let(::shift)
+                end = region.end?.let(::shift),
+                flowFrame = region.flowFrame?.let { ff ->
+                    ff.copy(
+                        originX = ff.originX + dxRef,
+                        originY = ff.originY + dyRef,
+                        ribbonCenterline = ff.ribbonCenterline.map { com.sideroca.shinian.core.flow.FlowPoint(it.x + dxRef, it.y + dyRef) }
+                    )
+                }
             )
             val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(candidate) ?: return
             if (clean == region) return
@@ -1365,7 +1415,14 @@ class ShinianEditorView @JvmOverloads constructor(
                 it.copy(x = bb.left + (it.x - bb.left) * sx, y = bb.top + (it.y - bb.top) * sy)
             },
             start = region.start?.let(::scalePoint),
-            end = region.end?.let(::scalePoint)
+            end = region.end?.let(::scalePoint),
+            flowFrame = region.flowFrame?.let { ff ->
+                ff.copy(
+                    originX = bb.left + (ff.originX - bb.left) * sx,
+                    originY = bb.top + (ff.originY - bb.top) * sy,
+                    ribbonCenterline = ff.ribbonCenterline.map(::scalePoint)
+                )
+            }
         )
     }
 

@@ -79,6 +79,9 @@ import com.sideroca.shinian.core.model.MediaPlacement
 import com.sideroca.shinian.core.model.MediaPolygonGeometry
 import com.sideroca.shinian.core.model.MediaShape
 import com.sideroca.shinian.core.model.InlineObject
+import com.sideroca.shinian.core.flow.FlowFramePreset
+import com.sideroca.shinian.core.flow.FlowFrameSpec
+import com.sideroca.shinian.core.flow.FlowPoint
 import com.sideroca.shinian.core.paper.AutoPaperCache
 import com.sideroca.shinian.core.paper.PaperAutoContext
 import com.sideroca.shinian.core.paper.PaperReadability
@@ -2850,6 +2853,146 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         try { android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show() } catch (_: Throwable) {}
     }
 
+    private fun fmtFlowNum(v: Float): String =
+        String.format(java.util.Locale.US, "%.1f", v).trimEnd('0').trimEnd('.')
+
+    private fun flowFrameShortLabel(region: com.sideroca.shinian.core.flow.FlowRegion): String {
+        val ff = region.effectiveFlowFrame
+        return when (ff.preset) {
+            FlowFramePreset.HORIZONTAL_LTR -> if (ff.isDefaultHorizontal) "横排" else "横排(偏移)"
+            FlowFramePreset.VERTICAL_LTR -> "竖排左起"
+            FlowFramePreset.VERTICAL_RTL -> "古式竖排"
+            FlowFramePreset.ANGLED -> "斜向 ${fmtFlowNum(ff.angleDeg)}°" + if (kotlin.math.abs(ff.shearDeg) > 0.01f) "/剪切 ${fmtFlowNum(ff.shearDeg)}°" else ""
+            FlowFramePreset.RIBBON -> "Ribbon" + if (ff.glyphFollowPath) "(跟随切线)" else ""
+        }
+    }
+
+    private fun flowFrameLabel(region: com.sideroca.shinian.core.flow.FlowRegion): String {
+        val ff = region.effectiveFlowFrame
+        return when (ff.preset) {
+            FlowFramePreset.HORIZONTAL_LTR -> if (ff.isDefaultHorizontal) "横排（默认左上→右下）" else "横排（originX=${fmtFlowNum(ff.originX)}, originY=${fmtFlowNum(ff.originY)}）"
+            FlowFramePreset.VERTICAL_LTR -> "竖排左起（列上→下，列左→右）"
+            FlowFramePreset.VERTICAL_RTL -> "古式竖排（列上→下，列右→左）"
+            FlowFramePreset.ANGLED -> "斜向 ${fmtFlowNum(ff.angleDeg)}°" + if (kotlin.math.abs(ff.shearDeg) > 0.01f) " / 剪切 ${fmtFlowNum(ff.shearDeg)}°" else ""
+            FlowFramePreset.RIBBON -> "圆柱 Ribbon（宽 ${fmtFlowNum(ff.ribbonWidth)}，${if (ff.glyphFollowPath) "字形跟随切线" else "字形直立"}）"
+        }
+    }
+
+    private fun showFlowRegionAngledDialog(regionId: String) {
+        val s = editor.currentSession() ?: return
+        val region = s.article.flowRegions.firstOrNull { it.id == regionId } ?: return
+        val old = region.flowFrame?.takeIf { it.preset == FlowFramePreset.ANGLED }
+        val angleField = EditText(this).apply {
+            hint = "角度（度）"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            setText(fmtFlowNum(old?.angleDeg ?: 30f))
+        }
+        val shearField = EditText(this).apply {
+            hint = "剪切（度，可 0）"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+            setText(fmtFlowNum(old?.shearDeg ?: 0f))
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(8f), dp(16f), dp(4f))
+            addView(TextView(this@FinalEditActivity).apply {
+                text = "斜向流向：字沿指定角度前进；剪切为非正交换行方向（0=正交）"
+                textSize = 12f
+                setTextColor(themeSub)
+            })
+            addView(angleField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(shearField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(TextView(this@FinalEditActivity).apply {
+                text = "单位：度；默认 origin=(0,0)（与 AI flow.create/update 的 flowFrame 一致）"
+                textSize = 10.5f
+                setTextColor(withAlphaPct(themeSub, 170))
+            })
+        }
+        AlertDialog.Builder(this)
+            .setTitle("斜向流向")
+            .setView(col)
+            .setNegativeButton("取消") { _, _ -> showFlowRegionEditPanel(regionId) }
+            .setPositiveButton("应用") { _, _ ->
+                val angle = angleField.text?.toString()?.trim()?.toFloatOrNull()
+                val shear = shearField.text?.toString()?.trim()?.toFloatOrNull() ?: 0f
+                if (angle == null || !angle.isFinite() || !shear.isFinite()) {
+                    flowPanelToast("角度/剪切需为数字")
+                    showFlowRegionEditPanel(regionId)
+                    return@setPositiveButton
+                }
+                val ox = old?.originX ?: 0f
+                val oy = old?.originY ?: 0f
+                val ok = editor.setFlowRegionFrame(regionId, FlowFrameSpec.angled(angle, shear, FlowPoint(ox, oy)))
+                flowPanelToast(if (ok) "已设置斜向流向（可撤销）" else "设置失败（角度退化或锚点与新流向不兼容）")
+                showFlowRegionEditPanel(regionId)
+            }
+            .show()
+    }
+
+    private fun showFlowRegionRibbonDialog(regionId: String) {
+        val s = editor.currentSession() ?: return
+        val region = s.article.flowRegions.firstOrNull { it.id == regionId } ?: return
+        val old = region.flowFrame?.takeIf { it.preset == FlowFramePreset.RIBBON }
+        val b = region.bounds
+        if (b == null) { flowPanelToast("区域无几何"); return }
+        val rg = android.widget.RadioGroup(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val labels = arrayOf("水平中线（从左到右）", "对角线上斜（左上→右下）", "对角线下斜（左下→右上）", "竖直中线（从上到下）")
+        val ids = IntArray(labels.size) { 3100 + it }
+        for (i in labels.indices) {
+            val rb = android.widget.RadioButton(this).apply {
+                id = ids[i]
+                text = labels[i]
+                textSize = 12f
+                setTextColor(themeInk)
+            }
+            rg.addView(rb)
+        }
+        rg.check(ids[0])
+        val widthField = EditText(this).apply {
+            hint = "带状宽度元数据（像素）"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(fmtFlowNum(old?.ribbonWidth?.takeIf { it > 0f } ?: (minOf(b.right - b.left, b.bottom - b.top) * 0.6f).coerceAtLeast(8f)))
+        }
+        val followCheck = CheckBox(this).apply {
+            text = "字形跟随路径切线旋转（关闭=字形直立）"
+            textSize = 12f
+            setTextColor(themeInk)
+            isChecked = old?.glyphFollowPath ?: false
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(8f), dp(16f), dp(4f))
+            addView(TextView(this@FinalEditActivity).apply {
+                text = "圆柱/弯曲 Ribbon：选择中心线走向；实际裁切仍由区域 rings 决定，宽度仅作元数据保存。"
+                textSize = 12f
+                setTextColor(themeSub)
+            })
+            addView(rg)
+            addView(widthField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(followCheck)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("圆柱 Ribbon 流向")
+            .setView(col)
+            .setNegativeButton("取消") { _, _ -> showFlowRegionEditPanel(regionId) }
+            .setPositiveButton("应用") { _, _ ->
+                val centerline = when (ids.indexOfFirst { it == rg.checkedRadioButtonId }) {
+                    1 -> listOf(FlowPoint(b.left, b.top), FlowPoint(b.right, b.bottom))
+                    2 -> listOf(FlowPoint(b.left, b.bottom), FlowPoint(b.right, b.top))
+                    3 -> listOf(FlowPoint((b.left + b.right) / 2f, b.top), FlowPoint((b.left + b.right) / 2f, b.bottom))
+                    else -> listOf(FlowPoint(b.left, (b.top + b.bottom) / 2f), FlowPoint(b.right, (b.top + b.bottom) / 2f))
+                }
+                val width = widthField.text?.toString()?.trim()?.toFloatOrNull()?.coerceAtLeast(0f) ?: 0f
+                val frame = FlowFrameSpec.ribbon(centerline, width = width, glyphFollowPath = followCheck.isChecked)
+                val ok = editor.setFlowRegionFrame(regionId, frame)
+                flowPanelToast(if (ok) "已设置 Ribbon 流向（可撤销）" else "设置失败（中心线非法或锚点与新流向不兼容）")
+                showFlowRegionEditPanel(regionId)
+            }
+            .show()
+    }
+
     /** 本页手画区域列表：order/mode/纠正/锚点/markers/洞/隐藏/面积 + 真实 pending；可上下移、删除、进入编辑面板。 */
     private fun showFlowRegionListPanel() {
         if (!::editor.isInitialized) return
@@ -2909,7 +3052,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             val pend = pending[r.id]
             val holeCount = (r.rings.size - 1).coerceAtLeast(0)
             box.addView(TextView(this).apply {
-                text = "#${r.order} · ${r.id} · ${r.mode.name} · 纠正 ${r.correctionMode?.name ?: "未设"} · 锚点 ${r.anchors.size} · 标记 ${r.markers.size} · 洞 $holeCount · ${if (r.hiddenVertices) "隐藏顶点" else "显示顶点"} · 面积约 $area · ${if (pend != null) "未排 $pend 字" else "待排 0 字"}"
+                text = "#${r.order} · ${r.id} · ${r.mode.name} · 流向 ${flowFrameShortLabel(r)} · 纠正 ${r.correctionMode?.name ?: "未设"} · 锚点 ${r.anchors.size} · 标记 ${r.markers.size} · 洞 $holeCount · ${if (r.hiddenVertices) "隐藏顶点" else "显示顶点"} · 面积约 $area · ${if (pend != null) "未排 $pend 字" else "待排 0 字"}"
                 textSize = 11.5f
                 setTextColor(themeInk)
                 setPadding(0, dp(7f), 0, dp(1f))
@@ -3000,6 +3143,37 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             for (v in views) row.addView(v, chipLp())
             box.addView(row)
         }
+
+        section("流向（FlowFrame；默认横排不变）")
+        box.addView(TextView(this).apply {
+            text = "当前流向：${flowFrameLabel(region)}"
+            textSize = 12f
+            setTextColor(themeInk)
+        })
+        addFlowRow(
+            chip("默认横排") {
+                if (editor.setFlowRegionFrame(regionId, null)) { flowPanelToast("已恢复默认横排（可撤销）"); reopen() }
+                else flowPanelToast("已是默认横排或锚点与新流向不兼容")
+            },
+            chip("竖排左起") {
+                if (editor.setFlowRegionFrame(regionId, FlowFrameSpec.verticalLtr())) { flowPanelToast("已设置竖排左起（可撤销）"); reopen() }
+                else flowPanelToast("设置失败（锚点与新流向不兼容）")
+            },
+            chip("古式竖排") {
+                if (editor.setFlowRegionFrame(regionId, FlowFrameSpec.verticalRtl())) { flowPanelToast("已设置古式竖排（可撤销）"); reopen() }
+                else flowPanelToast("设置失败（锚点与新流向不兼容）")
+            }
+        )
+        addFlowRow(
+            chip("斜向…") {
+                try { dlgRef?.dismiss() } catch (_: Throwable) {}
+                showFlowRegionAngledDialog(regionId)
+            },
+            chip("圆柱 Ribbon…") {
+                try { dlgRef?.dismiss() } catch (_: Throwable) {}
+                showFlowRegionRibbonDialog(regionId)
+            }
+        )
 
         section("起点 / 终点（独立语义，不等同锚点）")
         box.addView(TextView(this).apply {
