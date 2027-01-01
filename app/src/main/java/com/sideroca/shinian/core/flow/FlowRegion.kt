@@ -23,6 +23,15 @@ data class FlowMarker(
 /** 显式段内跳段断点：保证 run N 开头输入的新字留在 run N，不因前一段有余宽回流；不是 runIndex 持久化。 */
 data class FlowBreak(val blockId: com.sideroca.shinian.core.model.BlockId, val offset: Int)
 
+/** 可选流动锚点：只在用户主动摆放时覆盖区域默认的“左上→右下”自然流。order 小先大后。 */
+data class FlowAnchor(
+    val id: String,
+    val regionId: String,
+    val x: Float,
+    val y: Float,
+    val order: Int
+)
+
 enum class FlowRegionMode { INDEPENDENT, CHAINED }
 
 /**
@@ -44,7 +53,9 @@ data class FlowRegion(
     /** UI 显示状态；只影响辅助层绘制，不参与几何/布局/缓存 key。 */
     val hiddenVertices: Boolean = false,
     /** 画图时的页面内容宽度，用于换宽/旋转时缩放 x。 */
-    val referenceWidth: Float = 300f
+    val referenceWidth: Float = 300f,
+    /** 可选流动锚点；为空=默认左上→右下、从上到下从左到右。 */
+    val anchors: List<FlowAnchor> = emptyList()
 ) {
     val outer: FlowRing? get() = rings.firstOrNull()
     val holes: List<FlowRing> get() = if (rings.size > 1) rings.drop(1) else emptyList()

@@ -26,6 +26,14 @@ object FlowRegionCodec {
             })
         })
         put("nextIds", JSONArray(r.nextIds))
+        if (r.anchors.isNotEmpty()) {
+            put("anchors", JSONArray().apply {
+                for (a in r.anchors) put(JSONObject().apply {
+                    put("id", a.id); put("regionId", a.regionId)
+                    put("x", a.x.toDouble()); put("y", a.y.toDouble()); put("order", a.order)
+                })
+            })
+        }
         put("markers", JSONArray().apply {
             for (m in r.markers) put(JSONObject().apply {
                 put("id", m.id); put("x", m.x.toDouble()); put("y", m.y.toDouble())
@@ -65,6 +73,19 @@ object FlowRegionCodec {
                     ))
                 }
             }
+            val anchors = ArrayList<FlowAnchor>()
+            o.optJSONArray("anchors")?.let { aa ->
+                for (ai in 0 until aa.length()) {
+                    val ao = aa.optJSONObject(ai) ?: continue
+                    anchors.add(FlowAnchor(
+                        id = ao.optString("id"),
+                        regionId = ao.optString("regionId", o.optString("id")),
+                        x = ao.optDouble("x", 0.0).toFloat(),
+                        y = ao.optDouble("y", 0.0).toFloat(),
+                        order = ao.optInt("order", 0)
+                    ))
+                }
+            }
             val region = FlowRegion(
                 id = o.optString("id"),
                 pageIndex = o.optInt("page", 0),
@@ -76,7 +97,8 @@ object FlowRegionCodec {
                 nextIds = o.optJSONArray("nextIds")?.let { na -> (0 until na.length()).map { na.optString(it) } }.orEmpty(),
                 markers = markers,
                 hiddenVertices = o.optBoolean("hiddenVertices", false),
-                referenceWidth = o.optDouble("referenceWidth", 300.0).toFloat().takeIf { it > 0.01f } ?: 300f
+                referenceWidth = o.optDouble("referenceWidth", 300.0).toFloat().takeIf { it > 0.01f } ?: 300f,
+                anchors = anchors
             )
             FlowRegionGeometry.sanitize(region)?.let { out.add(it) }
         }
