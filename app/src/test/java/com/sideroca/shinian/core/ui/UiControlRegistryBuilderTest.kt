@@ -2,13 +2,14 @@ package com.sideroca.shinian.core.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiControlRegistryBuilderTest {
     private fun d(id: String) = UiControlDescriptor(controlId = id, page = "look")
 
     @Test
-    fun explicitOverrideBeatsBatchAndUnknownOverrideDropped() {
+    fun explicitOverrideBeatsBatchAndUnknownOverrideKept() {
         val descriptors = listOf(d("look.a"), d("look.b"))
         val explicit = UiControlOverride(
             controlId = "look.a",
@@ -26,7 +27,8 @@ class UiControlRegistryBuilderTest {
         )
         assertEquals(0xFF112233.toInt(), reg.overrides["look.a"]!!.visual.fillColor)
         assertEquals("x.png", reg.overrides["look.b"]!!.visual.normalImage)
-        assertNull(reg.overrides["other.x"])
+        // 未登记控件覆盖不能丢：弹窗/动态发现控件在登记前也要能命中覆盖
+        assertTrue(reg.overrides.containsKey("other.x"))
     }
 
     @Test

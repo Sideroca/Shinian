@@ -140,6 +140,46 @@ object UiPackStore {
         savePack(storage, pack)
     }
 
+    /** 增量合并导入 plain pack.json（字段级合并 overrides；先备份；无变化不写历史）。 */
+    fun mergePackJson(storage: UiPackStorage, raw: String): Boolean {
+        return try {
+            val patch = UiPack.fromJson(JSONObject(raw))
+            val base = loadPack(storage)
+            val next = UiPackMutations.mergePack(base, patch)
+            if (next == base) return false
+            backupPack(storage)
+            savePack(storage, next)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * 补丁导入：带 patchVersion/remove* 的差分补丁走 UiPackPatch.applyTo（可删除条目/回滚）；
+     * 普通 pack.json 走字段级增量合并。应用前备份，可撤销。
+     */
+    fun applyPatchJson(storage: UiPackStorage, raw: String): Boolean {
+        return try {
+            val o = JSONObject(raw)
+            val base = loadPack(storage)
+            val next = if (UiPackPatch.looksLikePatch(o)) {
+                UiPackPatch.fromJson(o).applyTo(base)
+            } else {
+                UiPackMutations.mergePack(base, UiPack.fromJson(o))
+            }
+            if (next == base) return false
+            backupPack(storage)
+            savePack(storage, next)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun exportPatchJson(from: UiPack, to: UiPack): String =
+        UiPackDiff.diff(from, to).toJson().toString(2)
+
     fun clearOverrides(storage: UiPackStorage) {
         savePack(storage, UiPack())
     }

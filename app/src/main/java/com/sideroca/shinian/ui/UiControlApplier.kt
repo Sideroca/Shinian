@@ -33,6 +33,7 @@ object UiControlApplier {
         val textSnapshot: UiTextStyleApplier.Snapshot?,
         val childTextSnapshots: List<Pair<TextView, UiTextStyleApplier.Snapshot>>,
         val elevation: Float,
+        val translationZ: Float,
         val textShadowColor: Int,
         val textShadowRadius: Float,
         val textShadowDx: Float,
@@ -74,6 +75,7 @@ object UiControlApplier {
         v.translationX = base.translationX
         v.translationY = base.translationY
         v.elevation = base.elevation
+        v.translationZ = base.translationZ
         (v as? TextView)?.let { t ->
             base.textSnapshot?.let { UiTextStyleApplier.restore(t, it) }
             if (base.textColor != null) t.setTextColor(base.textColor)
@@ -113,6 +115,7 @@ object UiControlApplier {
             textSnapshot = (v as? TextView)?.let { UiTextStyleApplier.snapshot(it) },
             childTextSnapshots = if (v is ViewGroup) collectChildTextViews(v).map { it to UiTextStyleApplier.snapshot(it) } else emptyList(),
             elevation = v.elevation,
+            translationZ = v.translationZ,
             textShadowColor = (v as? TextView)?.shadowColor ?: 0,
             textShadowRadius = (v as? TextView)?.shadowRadius ?: 0f,
             textShadowDx = (v as? TextView)?.shadowDx ?: 0f,
@@ -133,18 +136,21 @@ object UiControlApplier {
     private fun applyOne(v: View, controlId: String, registry: UiControlRegistry, filesDir: File) {
         val base = baseStateFor(v)
         val ov = registry.overrides[controlId]
-        val visual: UiVisualSpec = ov?.visual ?: registry.descriptor(controlId)?.defaultVisual ?: return
-        // 无 override 且描述默认外观为空：不改这个 View，保留父容器 textStyle 等已应用的效果
-        if (ov == null && visual == UiVisualSpec()) return
-        if (ov != null) base.selfOverride = true
         if (ov?.removed == true) {
+            base.selfOverride = true
             v.visibility = View.GONE
             return
         }
         if (ov?.hidden == true) {
+            base.selfOverride = true
             v.visibility = View.INVISIBLE
             return
         }
+        // 合并默认基线 + 增量覆盖；只设点击音/动作的覆盖不再把默认外观清空
+        val visual: UiVisualSpec = registry.visual(controlId) ?: return
+        // 无 override 且描述默认外观为空：不改这个 View，保留父容器 textStyle 等已应用的效果
+        if (ov == null && visual == UiVisualSpec()) return
+        if (ov != null || visual != UiVisualSpec()) base.selfOverride = true
         if (!visual.visible) {
             v.visibility = View.GONE
             return
@@ -271,6 +277,9 @@ object UiControlApplier {
         v.rotation = base.rotation + visual.rotationDeg
         v.translationX = base.translationX + visual.offsetX
         v.translationY = base.translationY + visual.offsetY
+        // zIndex 真正参与绘制层叠（Android View Z 顺序，不改布局位置；elevation 会加到 z 上，因此用 translationZ 叠加）
+        val z = (ov?.zIndex ?: 0).toFloat()
+        v.translationZ = base.translationZ + z
     }
 
     /** visual.textStyle 既作用于 TextView 自身，也作用于 ActionRef/容器控件里的文字子视图。 */

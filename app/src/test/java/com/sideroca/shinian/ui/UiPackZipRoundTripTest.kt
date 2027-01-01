@@ -146,6 +146,9 @@ class UiPackZipRoundTripTest {
         assertFalse("旧包导出不应出现 audio", json.has("audio"))
         assertFalse("旧包导出不应出现 theme", json.has("theme"))
         assertEquals("old", json.getString("name"))
-        assertTrue(json.getJSONObject("overrides").getJSONObject("home.search").getJSONObject("visual").getString("normalImage").isEmpty())
+        // 新语义：旧包默认 visual/hit 不再写死，导出只保留增量补丁（空覆盖只剩 controlId）
+        val ovJson = json.getJSONObject("overrides").getJSONObject("home.search")
+        assertFalse("旧包默认 visual 快照不应再写死", ovJson.has("visual"))
+        assertFalse("旧包默认 hit 快照不应再写死", ovJson.has("hit"))
     }
 }
