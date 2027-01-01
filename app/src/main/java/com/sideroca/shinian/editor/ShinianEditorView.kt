@@ -721,9 +721,8 @@ class ShinianEditorView @JvmOverloads constructor(
             }
             if (s.replaceFlowRegion(candidate)) refreshAfterFlowRegionEdit(s)
         } else if (flowEditKind == 1) {
-            val rings = region.rings.map { FlowRing(it.points.toMutableList()) }.toMutableList()
-            val ring = rings.getOrNull(flowEditRingIdx) ?: return
-            val pts = ring.points
+            val ringLists = region.rings.map { it.points.toMutableList() }.toMutableList()
+            val pts = ringLists.getOrNull(flowEditRingIdx) ?: return
             if (deleteTarget) {
                 if (pts.size <= 3) return
                 pts.removeAt(flowEditIndex.coerceIn(pts.indices))
@@ -731,10 +730,11 @@ class ShinianEditorView @JvmOverloads constructor(
                 if (flowEditIndex !in pts.indices) return
                 pts[flowEditIndex] = com.sideroca.shinian.core.flow.FlowPoint(flowEditCurX * invScale, flowEditCurY)
             }
-            val newOuter = rings.firstOrNull()?.points ?: return
+            val newRings = ringLists.map { com.sideroca.shinian.core.flow.FlowRing(it.toList()) }
+            val newOuter = ringLists.firstOrNull()?.toList() ?: return
             val candidate = region.copy(
-                rings = rings,
-                sourceStroke = newOuter.toList(),
+                rings = newRings,
+                sourceStroke = newOuter,
                 correctionMode = com.sideroca.shinian.core.flow.SketchCorrectionMode.RAW
             )
             val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(candidate) ?: return
