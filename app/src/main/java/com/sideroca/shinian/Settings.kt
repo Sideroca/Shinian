@@ -29,6 +29,7 @@ import kotlin.math.max
 object Settings {
 
     private lateinit var sp: SharedPreferences
+    private var appCtx: Context? = null
 
     /** 新增项只往末尾加，保证旧版保存的墙纸索引不变 */
     val presetNames = listOf("无", "米白", "暖黄", "雾蓝", "暮金", "天水碧", "竹青", "汝窑", "龙泉", "冷白")
@@ -111,6 +112,7 @@ object Settings {
     }
 
     fun init(c: Context) {
+        if (appCtx == null) appCtx = c.applicationContext
         if (!::sp.isInitialized) {
             sp = c.applicationContext.getSharedPreferences("shinian", Context.MODE_PRIVATE)
         }
@@ -945,10 +947,61 @@ object Settings {
 
     // ===== 自定义外观：光标 / 删除音效 =====
     // 软件默认给火把；「default」是用户主动选择的系统样式。
-    fun cursorStyle(): String = sp.getString("cursor_style", "torch") ?: "torch"
+    /** 用户选择的原始光标样式：torch（默认）/ default / custom。 */
+    fun cursorStyleRaw(): String = sp.getString("cursor_style", "torch") ?: "torch"
 
     fun setCursorStyle(v: String) {
         sp.edit().putString("cursor_style", v).apply()
+    }
+
+    // ===== #2 火把光标 / 燃烧音效 / 燃烧特效：默认开启，可跟随系统 =====
+    // 策略值：on=始终开启（默认，保持旧行为）/ off=关闭 / system=跟随系统（动画缩放/系统音效开关）。
+    fun cursorPolicy(): String = sp.getString("cursor_policy", "on") ?: "on"
+    fun setCursorPolicy(v: String) { sp.edit().putString("cursor_policy", v).apply() }
+
+    /** 生效光标样式：off/system（系统关闭动画）时退回系统默认；否则用用户选择（默认火把）。 */
+    fun cursorStyle(): String = when (cursorPolicy()) {
+        "off" -> "default"
+        "system" -> if (systemAnimationsDisabled()) "default" else cursorStyleRaw()
+        else -> cursorStyleRaw()
+    }
+
+    fun burnSoundPolicy(): String = sp.getString("burn_sound_policy", "on") ?: "on"
+    fun setBurnSoundPolicy(v: String) { sp.edit().putString("burn_sound_policy", v).apply() }
+
+    /** 燃烧音效是否生效：默认开；system 跟随系统「触摸/提示音效」开关。 */
+    fun burnSoundEnabled(): Boolean = when (burnSoundPolicy()) {
+        "off" -> false
+        "system" -> systemSoundEffectsEnabled()
+        else -> true
+    }
+
+    fun burnEffectPolicy(): String = sp.getString("burn_effect_policy", "on") ?: "on"
+    fun setBurnEffectPolicy(v: String) { sp.edit().putString("burn_effect_policy", v).apply() }
+
+    /** 燃烧特效是否生效：默认开；system 跟随系统「动画时长缩放=0（移除动画）」设置。 */
+    fun burnEffectEnabled(): Boolean = when (burnEffectPolicy()) {
+        "off" -> false
+        "system" -> !systemAnimationsDisabled()
+        else -> true
+    }
+
+    private fun systemAnimationsDisabled(): Boolean = try {
+        val ctx = appCtx ?: return false
+        android.provider.Settings.Global.getFloat(
+            ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        ) <= 0.01f
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun systemSoundEffectsEnabled(): Boolean = try {
+        val ctx = appCtx ?: return true
+        android.provider.Settings.System.getInt(
+            ctx.contentResolver, android.provider.Settings.System.SOUND_EFFECTS_ENABLED, 1
+        ) != 0
+    } catch (_: Throwable) {
+        true
     }
 
     // ===== 选区手柄（长按选字后两端的手柄；可自定义形状/导入图片）=====

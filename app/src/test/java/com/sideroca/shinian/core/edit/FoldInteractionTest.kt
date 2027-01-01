@@ -15,8 +15,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** 折叠交互核心：展开预览不删折叠、显式删除还原内容且一次 undo、返回不改变文档由 UI 层保证。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class FoldInteractionTest {
     private val red = 0xFFFF0000.toInt()
 

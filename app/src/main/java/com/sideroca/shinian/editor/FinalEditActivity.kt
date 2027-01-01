@@ -2581,6 +2581,23 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 popup?.dismiss()
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
         }
+        // 旧多窄列显式恢复入口（默认绝不自动合并；只有用户点这里才按逻辑顺序并回最宽流，可撤销）。
+        val narrowCands = try { editor.currentSession()?.narrowColumnCandidates().orEmpty() } catch (_: Throwable) { emptyList() }
+        if (narrowCands.isNotEmpty()) {
+            box.addView(EditorUiKit.sectionLabel(this, "旧版窄列恢复"))
+            box.addView(EditorUiKit.hint(this, "发现 ${narrowCands.size} 个疑似旧版误点产生的窄列；默认不自动合并，点下面按钮才会显式并回同页最宽文字流（不丢字、一次撤销）。"))
+            box.addView(EditorUiKit.actionButton(this, "合并旧窄列（${narrowCands.size} 个；显式恢复，可撤销）") {
+                val s = editor.currentSession()
+                val res = s?.recoverNarrowColumns()
+                if (res?.changed == true) {
+                    editor.notifyDocumentMutated()
+                    Toast.makeText(this, "已合并 ${res.mergedStreams} 条旧窄列（可撤销）", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "没有需要合并的旧窄列", Toast.LENGTH_SHORT).show()
+                }
+                popup?.dismiss()
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
+        }
         popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, panelView ?: editor, "card.cleanup", box)
     }
 

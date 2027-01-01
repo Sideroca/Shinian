@@ -138,7 +138,7 @@ class EditorPageRenderer {
                 val geo = page.resolveCaret(caretPos)
                 if (framedCaret != null) {
                     if (composingText.isNotEmpty()) {
-                        drawComposing(canvas, composingText, framedCaret.pageX, framedCaret.pageY - theme.baseFontPx * 0.5f, theme)
+                        drawFramedComposing(canvas, composingText, framedCaret, theme)
                     } else if (caretVisible) {
                         drawFramedCaret(canvas, framedCaret, theme)
                     }
@@ -204,6 +204,38 @@ class EditorPageRenderer {
             return space.mapCaret(fc)
         }
         return null
+    }
+
+    /**
+     * 非默认流向（竖排/斜向/ribbon）的输入法组字视觉盒：
+     * 以同一 FlowCaret 的页面插入点 (pageX,pageY) 与切线角 pageAngleDeg 摆放，
+     * 沿流向基线绘制组字文本并在下方画组字下划线；盒子与光标/排版共用 FlowFrame 坐标。
+     */
+    private fun drawFramedComposing(canvas: Canvas, composingText: String, fc: FlowCaret, theme: EditorRenderTheme) {
+        val d = theme.density
+        textPaint.typeface = theme.baseTypeface
+        textPaint.textSize = theme.baseFontPx
+        textPaint.textSkewX = 0f
+        textPaint.style = Paint.Style.FILL
+        textPaint.strokeWidth = 0f
+        textPaint.clearShadowLayer()
+        textPaint.color = theme.accentColor
+        val fm = textPaint.fontMetrics
+        val w = textPaint.measureText(composingText)
+        val baselineRel = -(fm.ascent + fm.descent) / 2f
+        canvas.save()
+        canvas.translate(fc.pageX, fc.pageY)
+        if (kotlin.math.abs(fc.pageAngleDeg) >= 0.01f) canvas.rotate(fc.pageAngleDeg)
+        // 组字底：轻微浅底让竖排/斜向/ribbon 上的组字也有明确的视觉盒边界（不改正文颜色）。
+        objectPaint.color = withAlpha(theme.paperColor, 150)
+        canvas.drawRoundRect(
+            RectF(-2f * d, baselineRel + fm.ascent - 1.5f * d, w + 4f * d, baselineRel + fm.descent + 3f * d),
+            3f * d, 3f * d, objectPaint
+        )
+        canvas.drawText(composingText, 0f, baselineRel, textPaint)
+        caretPaint.color = theme.caretColor
+        canvas.drawRect(0f, baselineRel + fm.descent + 0.5f * d, w, baselineRel + fm.descent + 1.8f * d, caretPaint)
+        canvas.restore()
     }
 
     /** 非默认流向光标：沿 pageAngleDeg 方向垂直基线画短柱（竖排为横向短柱/斜向随之倾斜）。 */

@@ -35,6 +35,13 @@ import com.sideroca.shinian.core.model.TextSpan
 import com.sideroca.shinian.core.model.TextStream
 import com.sideroca.shinian.core.model.TextStyle
 
+/** 显式数据体检结果：清掉无效 FlowBreak / 归属引用的条数。 */
+data class FlowSanitizeResult(
+    val removedBreaks: Int,
+    val removedOwners: Int,
+    val changed: Boolean
+)
+
 /**
  * 终局编辑会话（纯模型，不依赖 Android）：
  * - 唯一文档是 Article；
@@ -2854,6 +2861,74 @@ class EditorSession(
      */
     fun removeFoldRestoringContent(blockId: BlockId, objectId: BlockId): Boolean =
         expandFold(blockId, objectId)
+
+    /** 只读：当前页疑似旧版误点产生的窄列（默认不自动合并，仅供显式恢复工具展示）。 */
+    fun narrowColumnCandidates(): List<NarrowColumnCandidate> {
+        val cw = lastLayoutConfig?.contentWidth ?: 300f
+        return NarrowColumnRecovery.candidates(article, pageIndex, cw)
+    }
+
+    /**
+     * 显式恢复旧多窄列（默认绝不自动调用）：把指定（或全部候选）窄列流并入同页最宽流，
+     * 按 logicalOrder 保持文字顺序、清目标流 home 恢复整行排版；一次 undo，可撤销。
+     */
+    fun recoverNarrowColumns(streamIds: List<StreamId>? = null): NarrowColumnRecoveryResult {
+        val cw = lastLayoutConfig?.contentWidth ?: 300f
+        val ids = streamIds ?: narrowColumnCandidates().map { it.streamId }
+        if (ids.isEmpty()) return NarrowColumnRecoveryResult(0, 0, false)
+        val plan = NarrowColumnRecovery.planMerge(article, pageIndex, ids, cw)
+            ?: return NarrowColumnRecoveryResult(0, 0, false)
+        val removeSet = plan.mergedStreamIds.toSet()
+        val moved = article.streams.filter { it.id in removeSet }.sumOf { it.blockIds.size }
+        pushUndo()
+        article = NarrowColumnRecovery.apply(article, plan)
+        fun remap(pos: CaretPosition?): CaretPosition? {
+            if (pos == null) return null
+            if (pos.streamId in removeSet) return pos.copy(streamId = plan.targetStreamId, rowHint = -1)
+            return pos
+        }
+        caret = remap(caret)
+        selectionAnchor = remap(selectionAnchor)
+        invalidateLayoutCache()
+        return NarrowColumnRecoveryResult(plan.mergedStreamIds.size, moved, true)
+    }
+
+    /**
+     * 显式清除 FlowBreak：blockId=null 清全部；否则只清该文字块。进撤销，返回清除条数。
+     * 用于 AI `flow.clear_breaks` / 恢复工具，不自动触发。
+     */
+    fun clearFlowBreaks(blockId: BlockId? = null): Int {
+        val before = article.flowBreaks
+        val after = if (blockId == null) emptyList() else before.filterNot { it.blockId == blockId }
+        if (after == before) return 0
+        pushUndo()
+        article = article.copy(flowBreaks = after)
+        invalidateLayoutCache()
+        return before.size - after.size
+    }
+
+    /**
+     * 显式数据体检（AI `flow.sanitize`）：清洗无效/重复 FlowBreak 与 flowBlockRegions 引用。
+     * 有变化才 pushUndo 一步撤销，无变化不改 Article。
+     */
+    fun sanitizeFlowData(): FlowSanitizeResult {
+        val oldBreaks = article.flowBreaks
+        val oldOwners = article.flowBlockRegions
+        val cleanBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(oldBreaks, article.blocks)
+        val regionIds = article.flowRegions.mapTo(HashSet()) { it.id }
+        val cleanOwners = FlowBlockRegionMaintenance.sanitize(oldOwners, article.blocks, regionIds)
+        val changed = cleanBreaks != oldBreaks || cleanOwners != oldOwners
+        if (changed) {
+            pushUndo()
+            article = article.copy(flowBreaks = cleanBreaks, flowBlockRegions = cleanOwners)
+            invalidateLayoutCache()
+        }
+        return FlowSanitizeResult(
+            removedBreaks = (oldBreaks.size - cleanBreaks.size).coerceAtLeast(0),
+            removedOwners = (oldOwners.size - cleanOwners.size).coerceAtLeast(0),
+            changed = changed
+        )
+    }
 
     /** 搜索跳转/选区定位用：选中某个文字块的 [start,end) 并切到它所在页（不产生撤销）。 */
     fun selectTextRange(blockId: BlockId, start: Int, end: Int): Boolean {
