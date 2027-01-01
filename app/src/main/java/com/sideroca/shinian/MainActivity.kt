@@ -293,6 +293,11 @@ class MainActivity : AppCompatActivity() {
     private var wallAudioAnim: android.graphics.drawable.Drawable? = null
     private var wallPanHideRunnable: Runnable? = null
     private var wallSliderDragging = false
+    /** #37 滑条显示期间被临时隐身/降透明的首页 UI 视图及其原始状态 */
+    private val wallSliderUiSaved = java.util.IdentityHashMap<android.view.View, Pair<Int, Float>>()
+    private var wallSliderUiApplied = false
+    /** 滑条存在期间点击屏幕：本次手势只负责收起滑条，吞掉后续 MOVE/UP 防止误触 */
+    private var wallSliderDismissSwallow = false
     private var updatingWallSlider = false
     private var audioLinkOverlay: AudioLinkOverlay? = null
     private var audioBtnGestureActive = false
@@ -714,6 +719,7 @@ class MainActivity : AppCompatActivity() {
         wallPanSliderWrap?.visibility = View.GONE
         wallAudioBtn?.animate()?.cancel()
         wallAudioBtn?.visibility = View.GONE
+        setWallSliderUiActive(false)
         stopWallPan()
         if (dragGhost != null) endDrag(0f, 0f, true)
         getSharedPreferences("canvas", MODE_PRIVATE).edit()
@@ -833,6 +839,21 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_CANCEL -> finishAudioButtonGesture(ev.rawX, ev.rawY, cancelled = true)
                 else -> {}
             }
+            return true
+        }
+        // #37 滑条显示期间：把 UI/笔记卡片临时隐身或降透明；点屏幕先收起滑条、这一下不误触
+        if (wallSliderDismissSwallow) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                wallSliderDismissSwallow = false
+            }
+            return true
+        }
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN &&
+            wallPanSliderWrap?.visibility == View.VISIBLE &&
+            !hitsWallPanSlider(ev.rawX, ev.rawY)
+        ) {
+            hideWallPanSlider(immediate = true)
+            wallSliderDismissSwallow = true
             return true
         }
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -1517,7 +1538,43 @@ class MainActivity : AppCompatActivity() {
             wrap.visibility = View.VISIBLE
             wrap.alpha = 0f
         }
+        setWallSliderUiActive(true)
         wrap.animate().alpha(0.72f).setDuration(180).start()
+    }
+
+    /** 首页 UI/卡片候选视图（滑条显示期间统一隐身或降透明；滑条/喇叭按钮在独立层不受影响）。 */
+    private fun wallSliderUiTargets(): List<android.view.View> {
+        val out = ArrayList<android.view.View>(3)
+        findViewById<android.view.View>(R.id.mainContent)?.let { out.add(it) }
+        findViewById<android.view.View>(R.id.pageBar)?.let { out.add(it) }
+        findViewById<android.view.View>(R.id.bottomBar)?.let { out.add(it) }
+        return out
+    }
+
+    private fun setWallSliderUiActive(active: Boolean) {
+        if (active == wallSliderUiApplied) return
+        wallSliderUiApplied = active
+        if (active) {
+            wallSliderUiSaved.clear()
+            val mode = try { Settings.wallPanSliderUiMode() } catch (_: Throwable) { "hide" }
+            for (v in wallSliderUiTargets()) {
+                v.animate().cancel()
+                wallSliderUiSaved[v] = v.visibility to v.alpha
+                if (mode == "dim") {
+                    v.animate().alpha(0.12f).setDuration(140).start()
+                } else {
+                    v.alpha = 0f
+                    v.visibility = View.INVISIBLE
+                }
+            }
+        } else {
+            for ((v, saved) in wallSliderUiSaved) {
+                v.animate().cancel()
+                v.visibility = saved.first
+                v.alpha = saved.second
+            }
+            wallSliderUiSaved.clear()
+        }
     }
 
     private fun syncWallPanSlider() {
@@ -1545,19 +1602,24 @@ class MainActivity : AppCompatActivity() {
         wallPanHideRunnable = null
     }
 
-    private fun hideWallPanSlider() {
+    private fun hideWallPanSlider(immediate: Boolean = false) {
         cancelWallSliderHide()
+        val dur = if (immediate) 60L else 220L
+        wallSliderDismissSwallow = false
         val wrap = wallPanSliderWrap
         if (wrap != null && wrap.visibility == View.VISIBLE) {
             wrap.animate().cancel()
-            wrap.animate().alpha(0f).setDuration(220).withEndAction {
+            wrap.animate().alpha(0f).setDuration(dur).withEndAction {
                 wrap.visibility = View.GONE
+                setWallSliderUiActive(false)
             }.start()
+        } else {
+            setWallSliderUiActive(false)
         }
         val ab = wallAudioBtn
         if (ab != null && ab.visibility == View.VISIBLE) {
             ab.animate().cancel()
-            ab.animate().alpha(0f).setDuration(220).withEndAction {
+            ab.animate().alpha(0f).setDuration(dur).withEndAction {
                 ab.visibility = View.GONE
             }.start()
         }

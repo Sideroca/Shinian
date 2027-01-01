@@ -182,6 +182,23 @@ class UiEngineFoundationViewTest {
     }
 
     @Test
+    fun wallPanSliderUiModeSettingAndDialogChoice() {
+        assertEquals("hide", Settings.wallPanSliderUiMode())
+        Settings.setWallPanSliderUiMode("dim")
+        assertEquals("dim", Settings.wallPanSliderUiMode())
+        Settings.setWallPanSliderUiMode("weird")
+        assertEquals("hide", Settings.wallPanSliderUiMode())
+        val spec = DialogPageSpecs.panSpeed("dialog.look.pan_speed", 20, 40, 18, uiMode = "dim")
+        val root = spec.root as UiNode.Column
+        val choice = root.children.filterIsInstance<UiNode.ChoiceList>()
+            .first { it.controlId == "dialog.look.pan_speed.ui_mode" }
+        assertEquals(1, choice.selectedIndex)
+        assertEquals("dialog.look.pan_speed.ui_mode", choice.actionId)
+        assertEquals(2, choice.items.size)
+        Settings.setWallPanSliderUiMode("hide")
+    }
+
+    @Test
     fun surfaceRendererAppliesFillAndVisibility() {
         val v = View(activity)
         UiSurfaceRenderer.apply(v, UiSurfaceSpec(source = "theme", fillColor = 0xFF123456.toInt()), app.filesDir)

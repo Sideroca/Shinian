@@ -220,7 +220,10 @@ object DialogPageSpecs {
     }
 
     /** 壁纸边缘平移手感弹窗：3 个 Slider + 预览槽 + 停留时间输入槽。动作 id 为 `.speed/.edge/.hold/.cancel/.confirm`。 */
-    fun panSpeed(pageId: String, speed: Int, edgeDp: Int, holdTenths: Int, sliderMs: Int = 1000): UiPageSpec {
+    fun panSpeed(
+        pageId: String, speed: Int, edgeDp: Int, holdTenths: Int,
+        sliderMs: Int = 1000, uiMode: String = "hide"
+    ): UiPageSpec {
         fun secText(ms: Int): String {
             val v = ms / 1000.0
             return if (kotlin.math.abs(v - v.toLong()) < 0.0001) v.toLong().toString()
@@ -256,6 +259,14 @@ object DialogPageSpecs {
             id = "$pageId.ms_hint",
             text = "没有 6 秒上限：可输入 0.1 秒，也可输入 100 秒以上；填 0 表示立即消失。",
             style = "hint"
+        ))
+        children.add(UiNode.ChoiceList(
+            id = "$pageId.ui_mode",
+            label = "滑条显示期间：首页 UI / 笔记卡片",
+            items = listOf("全部隐身（默认）", "临时提高透明度（半透明）"),
+            selectedIndex = if (uiMode == "dim") 1 else 0,
+            actionId = "$pageId.ui_mode",
+            controlId = "$pageId.ui_mode"
         ))
         children.add(UiNode.Text(
             id = "$pageId.hint",
