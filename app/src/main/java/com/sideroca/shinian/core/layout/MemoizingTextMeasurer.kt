@@ -1,5 +1,6 @@
 package com.sideroca.shinian.core.layout
 
+import com.sideroca.shinian.core.edit.EditorPerfCounters
 import com.sideroca.shinian.core.model.TextStyle
 
 /**
@@ -26,11 +27,30 @@ class MemoizingTextMeasurer(
 
     override fun base(fontSizePx: Float): TextMetrics {
         val key = BaseKey(fontSizePx.toRawBits())
-        return baseCache.getOrPut(key) { delegate.base(fontSizePx) }
+        val cached = baseCache[key]
+        if (cached != null) {
+            if (EditorPerfCounters.enabled) EditorPerfCounters.baseMeasureHits++
+            return cached
+        }
+        if (EditorPerfCounters.enabled) EditorPerfCounters.baseMeasureMisses++
+        val fresh = delegate.base(fontSizePx)
+        baseCache[key] = fresh
+        return fresh
     }
 
     override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle): TextMetrics {
         val key = MeasureKey(codePoint, fontSizePx.toRawBits(), style)
-        return measureCache.getOrPut(key) { delegate.measure(codePoint, fontSizePx, style) }
+        val cached = measureCache[key]
+        if (cached != null) {
+            if (EditorPerfCounters.enabled) EditorPerfCounters.measureHits++
+            return cached
+        }
+        if (EditorPerfCounters.enabled) {
+            EditorPerfCounters.measureCalls++
+            EditorPerfCounters.measureMisses++
+        }
+        val fresh = delegate.measure(codePoint, fontSizePx, style)
+        measureCache[key] = fresh
+        return fresh
     }
 }

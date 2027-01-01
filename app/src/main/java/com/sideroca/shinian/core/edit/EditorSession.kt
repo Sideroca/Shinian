@@ -255,6 +255,17 @@ class EditorSession(
         return true
     }
 
+    private inline fun <T> countedLayout(block: () -> T): T {
+        val perf = EditorPerfCounters.enabled
+        if (perf) EditorPerfCounters.layoutCalls++
+        val t0 = if (perf) System.nanoTime() else 0L
+        try {
+            return block()
+        } finally {
+            if (perf) EditorPerfCounters.layoutNanos += System.nanoTime() - t0
+        }
+    }
+
     fun layout(
         config: StreamLayoutConfig,
         measurer: TextMeasurer,
@@ -265,7 +276,7 @@ class EditorSession(
         lastMeasurer = layoutMeasurer
         lastFallback = fallback
         if (flowModeActive()) {
-            val fp = FlowPageAdapter.layout(article, pageIndex, config, layoutMeasurer)
+            val fp = countedLayout { FlowPageAdapter.layout(article, pageIndex, config, layoutMeasurer) }
             if (fp != null) {
                 lastFlowPage = fp
                 lastPage = fp.page
@@ -275,7 +286,7 @@ class EditorSession(
             }
         }
         lastFlowPage = null
-        val page = ArticleLayout.layout(article, pageIndex, config, layoutMeasurer, fallback)
+        val page = countedLayout { ArticleLayout.layout(article, pageIndex, config, layoutMeasurer, fallback) }
         // 首次排版时记下每条文字流的原区域 home（只补 null，不改已有 home）。
         // 新语义：home 只存列偏好 x0/x1 + 起始 y0；y1 仅兼容旧数据保存，布局不再用它截断。
         var homeChanged = false
@@ -318,7 +329,7 @@ class EditorSession(
         val cfg = lastLayoutConfig ?: return null
         val measurer = lastMeasurer ?: return null
         if (flowModeActive()) {
-            val fp = FlowPageAdapter.layout(article, pageIndex, cfg, measurer)
+            val fp = countedLayout { FlowPageAdapter.layout(article, pageIndex, cfg, measurer) }
             if (fp != null) {
                 lastFlowPage = fp
                 lastPage = fp.page
@@ -328,7 +339,7 @@ class EditorSession(
             }
         }
         lastFlowPage = null
-        val fresh = ArticleLayout.layout(article, pageIndex, cfg, measurer, lastFallback)
+        val fresh = countedLayout { ArticleLayout.layout(article, pageIndex, cfg, measurer, lastFallback) }
         lastPage = fresh
         lastPageArticle = article
         return fresh
@@ -916,6 +927,20 @@ class EditorSession(
     /** 删除当前选区（文字与中间媒体）；可跨文字流/跨媒体，撤销一次恢复。 */
     fun deleteSelection(): Boolean {
         if (!hasSelection()) return false
+        // 选区恰好只选中一个折叠占位符：还原隐藏内容而不是删掉折叠（一次撤销）。
+        val selectedRanges = selectedTextRanges()
+        if (selectedRanges.size == 1) {
+            val r = selectedRanges.single()
+            val b = article.blocks[r.blockId] as? TextBlock
+            val fold = b?.objects?.firstOrNull { it.kind == "fold" && it.start == r.start && it.end == r.end }
+            if (fold != null) {
+                val ok = expandFold(r.blockId, fold.id)
+                if (ok) {
+                    selectionAnchor = null
+                    return true
+                }
+            }
+        }
         pushUndo()
         val ok = deleteSelectionInternal()
         if (!ok) {
@@ -1666,6 +1691,10 @@ class EditorSession(
             }
             val start = moveBackCodePoints(block.text, at, count.coerceAtLeast(1))
             if (start == at) return false
+            // 折叠占位符退格：按“删除占位符还原隐藏内容”展开折叠，绝不丢弃隐藏文字（一次撤销）。
+            block.objects.firstOrNull { it.kind == "fold" && it.start == start && it.end == at }?.let { fold ->
+                return expandFold(bid, fold.id)
+            }
             val removed = at - start
             val newText = block.text.removeRange(start, at)
             val newBlock = block.copy(
@@ -1772,6 +1801,9 @@ class EditorSession(
         val at = pos.offsetInBlock.coerceIn(0, block.text.length)
         if (at < block.text.length) {
             val end = moveForwardCodePoints(block.text, at, count.coerceAtLeast(1))
+            block.objects.firstOrNull { it.kind == "fold" && it.start == at && it.end == end }?.let { fold ->
+                return expandFold(bid, fold.id)
+            }
             val newText = block.text.removeRange(at, end)
             val newBlock = block.copy(
                 text = newText,

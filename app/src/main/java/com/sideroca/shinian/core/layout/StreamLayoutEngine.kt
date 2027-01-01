@@ -55,7 +55,8 @@ internal object StreamLayoutEngine {
             return StreamLayoutResult(streamId, region, emptyList())
         }
         val base = measurer.base(cfg.baseFontPx)
-        val shaper = StreamLineShaper(cfg, measurer)
+        val indexCache = TextBlockIndexCache()
+        val shaper = StreamLineShaper(cfg, measurer, indexCache)
         val baseHeight = ((base.descent - base.ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
             .coerceAtLeast(1f)
         var y = max(region.y0, initialMinY ?: region.y0)
@@ -153,7 +154,7 @@ internal object StreamLayoutEngine {
                     break
                 }
                 val lineStart = off
-                val style0 = styleAt(block, off)
+                val style0 = indexCache.indexOf(block).styleAt(off)
                 val left = max(region.x0, style0.quoteIndent)
                 val shaped = shaper.shapeLine(block, frag, lineStart, left, region)
                 val glyphs = shaped.glyphs
@@ -162,7 +163,7 @@ internal object StreamLayoutEngine {
                 val descent = shaped.descent
                 // 段距挂在每段最后一条视觉行的行尾（样式来自本行末尾字符），负值不能压过字形本身高度。
                 val paraGap = if (off >= frag.end && off > lineStart) {
-                    styleAt(block, (off - 1).coerceAtLeast(lineStart)).paragraphGapPx
+                    indexCache.indexOf(block).styleAt((off - 1).coerceAtLeast(lineStart)).paragraphGapPx
                 } else 0f
                 val natural = (descent - ascent).coerceAtLeast(1f)
                 val h = ((descent - ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra + paraGap)
@@ -237,7 +238,8 @@ internal object StreamLayoutEngine {
             return StreamLayoutResult(streamId, region, emptyList())
         }
         val base = measurer.base(cfg.baseFontPx)
-        val shaper = StreamLineShaper(cfg, measurer)
+        val indexCache = TextBlockIndexCache()
+        val shaper = StreamLineShaper(cfg, measurer, indexCache)
         val baseHeight = ((base.descent - base.ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
             .coerceAtLeast(1f)
         var y = max(region.y0, initialMinY ?: region.y0)
@@ -307,7 +309,7 @@ internal object StreamLayoutEngine {
             lineStart: Int
         ): Float {
             val paraGap = if (off >= frag.end && off > lineStart) {
-                styleAt(block, (off - 1).coerceAtLeast(lineStart)).paragraphGapPx
+                indexCache.indexOf(block).styleAt((off - 1).coerceAtLeast(lineStart)).paragraphGapPx
             } else 0f
             val natural = (shapedDescent - shapedAscent).coerceAtLeast(1f)
             return ((shapedDescent - shapedAscent) * cfg.lineSpacingMultiplier +
@@ -360,7 +362,7 @@ internal object StreamLayoutEngine {
                     }
                 }
                 // 空行按该处样式字号算行高（同带不同字号时不被基准行高钉死）。
-                val st = styleAt(block, (frag.start - 1).coerceAtLeast(0).coerceAtMost(block.text.length))
+                val st = indexCache.indexOf(block).styleAt((frag.start - 1).coerceAtLeast(0).coerceAtMost(block.text.length))
                 val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
                 val em = if (fs == cfg.baseFontPx) base else measurer.base(fs)
                 val natural = (em.descent - em.ascent).coerceAtLeast(1f)
@@ -410,7 +412,7 @@ internal object StreamLayoutEngine {
                     break
                 }
                 val lineStart = off
-                val style0 = styleAt(block, off)
+                val style0 = indexCache.indexOf(block).styleAt(off)
                 var span: XSpan? = spanFor(y, baseHeight)
                 var advanceTries = 0
                 while (span == null && advanceTries++ < 64) {
@@ -511,12 +513,4 @@ internal object StreamLayoutEngine {
         )
     }
 
-    private fun styleAt(block: TextBlock, off: Int): TextStyle {
-        var result = TextStyle()
-        // 多 span 可重叠（旧笔记里粗体+字号+颜色是分开的条目）；按字段合并。
-        for (span in block.spans) {
-            if (off >= span.start && off < span.end) result = result.merged(span.style)
-        }
-        return result
-    }
 }

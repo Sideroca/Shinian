@@ -96,6 +96,45 @@ class FoldInteractionTest {
     }
 
     @Test
+    fun backspaceForwardAndSelectionDeleteOnFoldPlaceholderRestoreContent() {
+        // 退格删占位符：还原隐藏内容，不丢字
+        val s1 = sessionWithText()
+        val b = BlockId("b")
+        // foldSelection 后光标在占位符右侧（offset=7）
+        assertTrue(s1.deleteBackward())
+        val restored = s1.article.blocks[b] as TextBlock
+        assertEquals("hello world", restored.text)
+        assertTrue(restored.objects.isEmpty())
+        // 一次撤销回到折叠
+        assertTrue(s1.undo())
+        val folded = s1.article.blocks[b] as TextBlock
+        assertEquals("hello \uE000", folded.text)
+        val foldObj = folded.objects.single()
+        assertEquals("world", s1.foldPreviewText(b, foldObj.id))
+
+        // Delete 键在占位符左侧：同样还原
+        val s2 = sessionWithText()
+        s2.setCaretPosition(com.sideroca.shinian.core.layout.CaretPosition(
+            0, StreamId("main"), b, 6, com.sideroca.shinian.core.layout.CaretAffinity.UPSTREAM
+        ))
+        assertTrue(s2.deleteForward())
+        assertEquals("hello world", (s2.article.blocks[b] as TextBlock).text)
+        assertTrue((s2.article.blocks[b] as TextBlock).objects.isEmpty())
+        assertTrue(s2.undo())
+        assertEquals("hello \uE000", (s2.article.blocks[b] as TextBlock).text)
+
+        // 选区恰好只选中折叠占位符按删除：同样还原隐藏内容而不是删丢
+        val s3 = sessionWithText()
+        assertTrue(s3.selectTextRange(b, 6, 7))
+        assertTrue(s3.deleteSelection())
+        assertEquals("hello world", (s3.article.blocks[b] as TextBlock).text)
+        assertTrue((s3.article.blocks[b] as TextBlock).objects.isEmpty())
+        assertTrue(s3.undo())
+        assertEquals("hello \uE000", (s3.article.blocks[b] as TextBlock).text)
+        assertTrue((s3.article.blocks[b] as TextBlock).objects.any { it.kind == "fold" })
+    }
+
+    @Test
     fun previewOfLegacyHiddenPayloadFallback() {
         val b = BlockId("b")
         val foldId = BlockId("f")

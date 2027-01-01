@@ -90,6 +90,14 @@ class EditorPageRendererStyleTest {
                 sp.shadowRadius, sp.shadowDx, sp.shadowDy, sp.shadowColor
             ))
         }
+
+        override fun drawText(text: String, start: Int, end: Int, x: Float, y: Float, paint: Paint) {
+            drawText(text.substring(start, end), x, y, paint)
+        }
+
+        override fun drawText(text: CharSequence, start: Int, end: Int, x: Float, y: Float, paint: Paint) {
+            drawText(text.subSequence(start, end).toString(), x, y, paint)
+        }
     }
 
     @Before
@@ -117,6 +125,7 @@ class EditorPageRendererStyleTest {
 
     private fun record(article: Article, viewWidth: Int = 320): RecordingCanvas {
         val v = ShinianEditorView(ctx)
+        v.pictureCacheDisabled = true
         v.drawPaperBackground = false
         v.paperColor = Color.TRANSPARENT
         v.textColor = Color.BLACK

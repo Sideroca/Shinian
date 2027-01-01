@@ -24,6 +24,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.ScrollView
 import com.sideroca.shinian.core.edit.ArticleSearchMatch
+import com.sideroca.shinian.core.edit.EditorPerfCounters
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionHandles
 import com.sideroca.shinian.core.edit.SelectionMath
@@ -134,6 +135,21 @@ class ShinianEditorView @JvmOverloads constructor(
     override fun postInvalidateOnAnimation() {
         super.postInvalidateOnAnimation()
         chromeOverlay?.postInvalidateOnAnimation()
+    }
+    /** 只刷新顶层编辑辅助层（光标闪烁/选区手柄等），不重绘正文静态层。 */
+    fun invalidateAssistOnly() {
+        val c = chromeOverlay
+        if (c != null) {
+            if (EditorPerfCounters.enabled) EditorPerfCounters.chromeOnlyInvalidates++
+            c.invalidate()
+        } else {
+            invalidate()
+        }
+    }
+
+    override fun requestLayout() {
+        if (EditorPerfCounters.enabled) EditorPerfCounters.requestLayoutCalls++
+        super.requestLayout()
     }
     /** 顶层编辑辅助层绘制：光标/拼音/选区手柄/媒体选择框，永远在视频/GIF 之上。 */
     internal fun drawChromeOverlay(canvas: Canvas) {
@@ -296,6 +312,19 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 当前搜索命中高亮（只影响绘制，不改 Article/光标）。 */
     private var searchHighlightMatch: ArticleSearchMatch? = null
     private var searchHighlightColor: Int = 0x66FFD54F.toInt()
+    /** 测试用：自定义 RecordingCanvas 拦截绘制指令时禁用 Picture 静态层缓存，保证能观察到真实 draw 调用。 */
+    internal var pictureCacheDisabled = false
+    /** 正文静态层全分辨率矢量录制缓存（Picture；不降采样）。光标/选区/IME 辅助层与诊断/Hints 仍独立绘制。 */
+    private var pageContentPicture: android.graphics.Picture? = null
+    private var picturePage: PageLayoutResult? = null
+    private var pictureArticle: Article? = null
+    private var pictureTheme: EditorRenderTheme? = null
+    private var pictureSelectionKey: Any? = null
+    private var pictureSearchMatch: ArticleSearchMatch? = null
+    private var pictureSearchColor: Int = 0
+    private var pictureSkipMediaIds: Set<BlockId> = emptySet()
+    private var pictureWidth: Int = -1
+    private var pictureHeight: Int = -1
     private val flowDiagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * resources.displayMetrics.density
@@ -319,7 +348,7 @@ class ShinianEditorView @JvmOverloads constructor(
         override fun run() {
             if (!isFocused) return
             caretVisible = !caretVisible
-            invalidate()
+            invalidateAssistOnly()
             postDelayed(this, 520L)
         }
     }
@@ -529,6 +558,15 @@ class ShinianEditorView @JvmOverloads constructor(
         page = null
         layoutWidth = -1
         layoutArticle = null
+        pageContentPicture = null
+        picturePage = null
+        pictureArticle = null
+        pictureTheme = null
+        pictureSelectionKey = null
+        pictureSearchMatch = null
+        pictureSkipMediaIds = emptySet()
+        pictureWidth = -1
+        pictureHeight = -1
     }
 
     private fun configFor(width: Float): StreamLayoutConfig {
@@ -2125,34 +2163,94 @@ class ShinianEditorView @JvmOverloads constructor(
                 appearStartMs = 0L
             }
         }
-        canvas.save()
-        canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
-        pageRenderer.draw(
-            canvas = canvas,
-            article = s.article,
-            page = p,
-            session = s,
-            theme = theme(),
-            composingText = composingText,
-            caretVisible = caretVisible,
-            isFocused = isFocused,
-            mediaBitmapProvider = mediaBitmapProvider,
-            inlineObjectBitmapProvider = inlineObjectBitmapProvider,
-            inlineObjectFillProvider = inlineObjectFillProvider,
-            skipMediaIds = run {
-                val id = previewMediaId
-                if (id != null) {
-                    val blk = s.article.blocks[id]
-                    if (blk is MediaBlock && (blk.kind == MediaKind.VIDEO || blk.kind == MediaKind.GIF)) setOf(id) else emptySet()
-                } else emptySet()
-            },
-            drawAssist = false,
-            searchHighlight = searchHighlightMatch,
-            searchHighlightColor = searchHighlightColor
-        )
-        drawRegionHints(canvas)
-        drawFlowDiagnostics(canvas, p)
-        canvas.restore()
+        val th = theme()
+        val skipIds = run {
+            val id = previewMediaId
+            if (id != null) {
+                val blk = s.article.blocks[id]
+                if (blk is MediaBlock && (blk.kind == MediaKind.VIDEO || blk.kind == MediaKind.GIF)) setOf(id) else emptySet()
+            } else emptySet()
+        }
+        // 媒体拖动实时预览时直接绘制（避免每帧录制 Picture）；其余情况录制/复用全分辨率矢量静态层。
+        val canCachePicture = !pictureCacheDisabled && previewMediaId == null && width > 0 && height > 0
+        if (canCachePicture) {
+            val selKey: Any? = if (s.hasSelection()) {
+                Pair(s.selectionAnchor, s.caret)
+            } else null
+            val hit = pageContentPicture != null &&
+                picturePage === p && pictureArticle === s.article &&
+                pictureTheme == th && pictureSelectionKey == selKey &&
+                pictureSearchMatch == searchHighlightMatch && pictureSearchColor == searchHighlightColor &&
+                pictureSkipMediaIds == skipIds &&
+                pictureWidth == width && pictureHeight == height
+            if (!hit) {
+                val pic = pageContentPicture ?: android.graphics.Picture()
+                val rec = pic.beginRecording(width, height)
+                rec.save()
+                rec.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+                pageRenderer.draw(
+                    canvas = rec,
+                    article = s.article,
+                    page = p,
+                    session = s,
+                    theme = th,
+                    composingText = "",
+                    caretVisible = false,
+                    isFocused = false,
+                    mediaBitmapProvider = mediaBitmapProvider,
+                    inlineObjectBitmapProvider = inlineObjectBitmapProvider,
+                    inlineObjectFillProvider = inlineObjectFillProvider,
+                    skipMediaIds = skipIds,
+                    drawAssist = false,
+                    searchHighlight = searchHighlightMatch,
+                    searchHighlightColor = searchHighlightColor
+                )
+                rec.restore()
+                pic.endRecording()
+                pageContentPicture = pic
+                picturePage = p
+                pictureArticle = s.article
+                pictureTheme = th
+                pictureSelectionKey = selKey
+                pictureSearchMatch = searchHighlightMatch
+                pictureSearchColor = searchHighlightColor
+                pictureSkipMediaIds = skipIds
+                pictureWidth = width
+                pictureHeight = height
+                if (EditorPerfCounters.enabled) EditorPerfCounters.pictureCacheMisses++
+            } else if (EditorPerfCounters.enabled) {
+                EditorPerfCounters.pictureCacheHits++
+            }
+            canvas.drawPicture(pageContentPicture!!)
+            canvas.save()
+            canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+            drawRegionHints(canvas)
+            drawFlowDiagnostics(canvas, p)
+            canvas.restore()
+        } else {
+            canvas.save()
+            canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
+            pageRenderer.draw(
+                canvas = canvas,
+                article = s.article,
+                page = p,
+                session = s,
+                theme = th,
+                composingText = composingText,
+                caretVisible = caretVisible,
+                isFocused = isFocused,
+                mediaBitmapProvider = mediaBitmapProvider,
+                inlineObjectBitmapProvider = inlineObjectBitmapProvider,
+                inlineObjectFillProvider = inlineObjectFillProvider,
+                skipMediaIds = skipIds,
+                drawAssist = false,
+                searchHighlight = searchHighlightMatch,
+                searchHighlightColor = searchHighlightColor
+            )
+            drawRegionHints(canvas)
+            drawFlowDiagnostics(canvas, p)
+            canvas.restore()
+        }
         drawFlowDrawOverlay(canvas)
     }
 
@@ -3741,7 +3839,18 @@ class ShinianEditorView @JvmOverloads constructor(
         // （旧的自动跨页会把内容随手切到新页，还会多出一层撤销；先恢复“写超一屏继续往下滚”的行为。）
         invalidatePageCache()
         resetBlink()
-        requestLayout()
+        // 页面高度未变（常见：同一行内输入/删字）不 requestLayout，避免每次按键整页 measure/layout。
+        val p = buildPageIfNeeded()
+        val needLayout = if (p != null && width > 0) {
+            val desired = (paddingTop + paddingBottom + pageContentHeight(p) + 0.5f).toInt()
+                .coerceAtLeast(minimumHeight).coerceAtLeast(1)
+            desired != measuredHeight
+        } else true
+        if (needLayout) {
+            requestLayout()
+        } else if (EditorPerfCounters.enabled) {
+            EditorPerfCounters.requestLayoutSkipped++
+        }
         invalidate()
         notifyImeSelection()
         onArticleChanged?.invoke(s.article)

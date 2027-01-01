@@ -12,16 +12,17 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
 import com.sideroca.shinian.core.edit.ArticleSearchMatch
+import com.sideroca.shinian.core.edit.EditorPerfCounters
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionMath
 import com.sideroca.shinian.core.edit.SelectionHandle
 import com.sideroca.shinian.core.edit.SelectionHandles
 import com.sideroca.shinian.core.edit.SelectionHighlight
-import com.sideroca.shinian.core.edit.TextStyleOps
 import com.sideroca.shinian.core.flow.FlowCaret
 import com.sideroca.shinian.core.flow.FlowEditRules
 import com.sideroca.shinian.core.flow.FlowGlyphBox
 import com.sideroca.shinian.core.flow.FlowPageLayout
+import com.sideroca.shinian.core.layout.TextBlockIndexCache
 import com.sideroca.shinian.core.layout.GlyphBox
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutResult
@@ -59,6 +60,8 @@ class EditorPageRenderer {
     private val selectionEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val objectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val quoteBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    /** 跨绘制复用：按 block 引用缓存样式二分索引（未改 block 不重建，改字只重建该 block）。 */
+    private val styleIndexCache = TextBlockIndexCache()
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val glyphCamera = Camera()
@@ -81,6 +84,9 @@ class EditorPageRenderer {
         searchHighlight: ArticleSearchMatch? = null,
         searchHighlightColor: Int = 0
     ) {
+        val perf = EditorPerfCounters.enabled
+        if (perf) EditorPerfCounters.drawCalls++
+        val perfT0 = if (perf) System.nanoTime() else 0L
         val d = theme.density
         // 纸底先画：按自然段/连续行合并成整块 + 旧版三层羽化（不是逐字实色矩形）
         drawPaperBackdrops(canvas, article, page, theme)
@@ -104,6 +110,7 @@ class EditorPageRenderer {
             drawMedia(canvas, article, pm.blockId, pm.placement, theme, bmp)
         }
         if (drawAssist) drawAssistLayer(canvas, article, page, session, theme, composingText, caretVisible, isFocused)
+        if (perf) EditorPerfCounters.drawNanos += System.nanoTime() - perfT0
     }
 
     /** 编辑辅助层：永远画在所有媒体（静态图/视频/GIF）之上（由顶层 EditorChromeView 调用）。 */
@@ -333,6 +340,11 @@ class EditorPageRenderer {
      * 纸底：把同一流里连续、同色/同高度的纸底字符合并为一块，再用旧版 PaperBackdropPainter 的三层羽化圆角画出来。
      * 这样纸底是“笼罩整行/整段”的柔雾块，而不是压在字下面的逐字实色小方块。
      */
+    private fun styleOf(block: TextBlock, offset: Int): TextStyle {
+        if (EditorPerfCounters.enabled) EditorPerfCounters.styleLookups++
+        return styleIndexCache.indexOf(block).styleAt(offset)
+    }
+
     private fun drawPaperBackdrops(
         canvas: Canvas,
         article: Article,
@@ -360,16 +372,18 @@ class EditorPageRenderer {
             for (line in stream.lines) {
                 val block = article.blocks[line.blockId] as? TextBlock ?: continue
                 val perKey = LinkedHashMap<Pair<Int, Int>, FloatArray>()
-                for (g in line.glyphs) {
-                    if (g.inlineObjectId != null) continue
-                    val st = TextStyleOps.styleAt(block, g.from)
-                    val pc = st.paperColor ?: continue
-                    val key = pc to st.paperHeightPct.coerceIn(0, 100)
-                    val b = perKey[key]
-                    val l = g.x
-                    val r = g.x + g.width
-                    if (b == null) perKey[key] = floatArrayOf(l, r)
-                    else { if (l < b[0]) b[0] = l; if (r > b[1]) b[1] = r }
+                if (styleIndexCache.indexOf(block).hasManualPaper) {
+                    for (g in line.glyphs) {
+                        if (g.inlineObjectId != null) continue
+                        val st = styleOf(block, g.from)
+                        val pc = st.paperColor ?: continue
+                        val key = pc to st.paperHeightPct.coerceIn(0, 100)
+                        val b = perKey[key]
+                        val l = g.x
+                        val r = g.x + g.width
+                        if (b == null) perKey[key] = floatArrayOf(l, r)
+                        else { if (l < b[0]) b[0] = l; if (r > b[1]) b[1] = r }
+                    }
                 }
                 // 本行没有出现的 key：上一段纸底结束，立即画掉
                 val it = active.entries.iterator()
@@ -439,7 +453,7 @@ class EditorPageRenderer {
                     val line = lines[k]
                     for (g in line.glyphs) {
                         if (g.inlineObjectId != null) continue
-                        val st = TextStyleOps.styleAt(block, g.from)
+                        val st = styleOf(block, g.from)
                         if (st.paperColor != null || st.paperAutoExclude) {
                             skip = true
                             break
@@ -532,7 +546,7 @@ class EditorPageRenderer {
                     val gs = maxOf(g.from, match.start)
                     val ge = minOf(g.to, match.end)
                     if (ge <= gs) continue
-                    val st = TextStyleOps.styleAt(block, g.from)
+                    val st = styleOf(block, g.from)
                     if (st.color != null) continue
                     val denom = (g.to - g.from).coerceAtLeast(1).toFloat()
                     val l = g.x + g.width * (gs - g.from) / denom
@@ -590,12 +604,17 @@ class EditorPageRenderer {
         }
     }
 
-    private fun drawQuoteBars(canvas: Canvas, article: Article, stream: StreamLayoutResult, theme: EditorRenderTheme) {
+    private fun drawQuoteBars(
+        canvas: Canvas,
+        article: Article,
+        stream: StreamLayoutResult,
+        theme: EditorRenderTheme
+    ) {
         val d = theme.density
         for (line in stream.lines) {
             val first = line.glyphs.firstOrNull() ?: continue
             val block = article.blocks[line.blockId] as? TextBlock ?: continue
-            val st = TextStyleOps.styleAt(block, first.from)
+            val st = styleOf(block, first.from)
             if (st.quoteIndent <= 0f) continue
             quoteBarPaint.color = if (theme.quoteBarColor == 0) withAlpha(theme.accentColor, 150) else theme.quoteBarColor
             val left = max(0f, line.x0 - theme.quoteGapDp * d)
@@ -710,9 +729,10 @@ class EditorPageRenderer {
                 }
                 continue
             }
-            val text = block.text.substring(g.from.coerceIn(0, block.text.length), g.to.coerceIn(g.from, block.text.length))
-            if (text.isEmpty()) continue
-            val st = TextStyleOps.styleAt(block, g.from)
+            val textStart = g.from.coerceIn(0, block.text.length)
+            val textEnd = g.to.coerceIn(textStart, block.text.length)
+            if (textEnd <= textStart) continue
+            val st = styleOf(block, g.from)
             val glyphBase = line.baseline + g.baselineShiftY
             applyTextStyle(st, theme)
             if (st.quoteIndent > 0f && theme.quoteTextAlphaPct < 100) {
@@ -721,7 +741,7 @@ class EditorPageRenderer {
             }
             if (fg != null) {
                 // 非默认流向（竖排/斜向/ribbon）：使用 FlowGlyphBox 页面中心/旋转角逐字定位，保持原字号/样式/画质。
-                drawFramedGlyph(canvas, text, g, fg, st, theme)
+                drawFramedGlyph(canvas, block.text, textStart, textEnd, g, fg, st, theme)
                 continue
             }
             val pitch = g.pitchDeg
@@ -740,10 +760,10 @@ class EditorPageRenderer {
                     glyphCamera.restore()
                     canvas.concat(glyphMatrix)
                 }
-                canvas.drawText(text, g.x - cx, glyphBase - cy, textPaint)
+                canvas.drawText(block.text, textStart, textEnd, g.x - cx, glyphBase - cy, textPaint)
                 canvas.restore()
             } else {
-                canvas.drawText(text, g.x, glyphBase, textPaint)
+                canvas.drawText(block.text, textStart, textEnd, g.x, glyphBase, textPaint)
             }
             if (st.underline || st.strike) {
                 val right = g.x + g.width
@@ -775,7 +795,9 @@ class EditorPageRenderer {
     /** 非默认流向逐字绘制：以 FlowGlyphBox 页面中心定位，rotationDeg（含 frame 切线）绕字中心旋转。 */
     private fun drawFramedGlyph(
         canvas: Canvas,
-        text: String,
+        srcText: String,
+        textStart: Int,
+        textEnd: Int,
         g: GlyphBox,
         fg: FlowGlyphBox,
         st: TextStyle,
@@ -786,7 +808,7 @@ class EditorPageRenderer {
         val cy = fg.pageCenterY + g.baselineShiftY
         val fm = textPaint.fontMetrics
         val baselineRel = -(fm.ascent + fm.descent) / 2f
-        val textW = textPaint.measureText(text)
+        val textW = textPaint.measureText(srcText, textStart, textEnd)
         val rotation = g.rotationDeg
         val pitch = g.pitchDeg
         canvas.save()
@@ -799,7 +821,7 @@ class EditorPageRenderer {
             glyphCamera.restore()
             canvas.concat(glyphMatrix)
         }
-        canvas.drawText(text, -textW / 2f, baselineRel, textPaint)
+        canvas.drawText(srcText, textStart, textEnd, -textW / 2f, baselineRel, textPaint)
         if (st.underline || st.strike) {
             if (st.underline) {
                 decorationPaint.color = st.underlineColor ?: textPaint.color
