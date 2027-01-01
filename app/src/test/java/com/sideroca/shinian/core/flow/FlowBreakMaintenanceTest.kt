@@ -176,8 +176,9 @@ class FlowBreakMaintenanceTest {
             override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
             override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
         }
-        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, 300f, meas, 10f, 13f)
-        assertTrue("区域写不下应 overflow", res.overflow)
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article,
+            FlowLayoutEngine.Options(300f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = false), meas)
+        assertTrue("固定区域写不下应 overflow", res.overflow)
         assertTrue(res.pending.isNotEmpty())
         // 守恒：每个非换行字符恰好出现在 glyphs 或 pending 一次
         val fromGlyphs = res.lines.flatMap { it.glyphs }.filter { it.inlineObjectId == null }.map { it.from }.sorted()
@@ -198,9 +199,54 @@ class FlowBreakMaintenanceTest {
             override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
             override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
         }
-        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..3), article, 300f, meas, 10f, 13f)
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..3), article,
+            FlowLayoutEngine.Options(300f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = false), meas)
         assertTrue(res.overflow)
         assertEquals(listOf(FlowTextFragment(b, 0, 4)), res.pending)
         assertTrue(res.lines.flatMap { it.glyphs }.isEmpty())
+    }
+
+    @Test fun pendingKeepsParagraphNewlineAndCanContinueInNextRegion() {
+        val b = BlockId("b")
+        val text = "aaa\nbbb\nccc"
+        val block = TextBlock(b, text)
+        val article = Article("a", blocks = mapOf(b to block), logicalOrder = listOf(b), streams = emptyList(), mediaPlacements = emptyMap())
+        val r1 = FlowRegion("r1", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,18f), FlowPoint(0f,18f)
+        ))), 0, referenceWidth = 300f)
+        val r2 = FlowRegion("r2", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,100f), FlowPoint(300f,100f), FlowPoint(300f,200f), FlowPoint(0f,200f)
+        ))), 1, FlowRegionMode.CHAINED, referenceWidth = 300f)
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val opt = FlowLayoutEngine.Options(300f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = false)
+        val p1 = FlowLayoutEngine.layoutSequence(listOf(r1), listOf(b to 0..(text.length - 1)), article, opt, meas)
+        assertTrue(p1.overflow)
+        assertTrue("pending 必须保留段落换行信息: ${p1.pending}", p1.pending.any { it.newlineAfter })
+        // 把 pending 交给下一区域：按原段落边界单独成行，不粘成一行
+        val p2 = FlowLayoutEngine.layoutFromPending(listOf(r2), p1.pending, article, opt, meas)
+        assertFalse(p2.overflow)
+        val texts = p2.lines.filter { it.glyphs.isNotEmpty() }.map { ln -> ln.glyphs.joinToString("") { g -> text.substring(g.from, g.to) } }
+        assertTrue("段落不能被粘成一行: $texts", texts.any { it == "bbb" } && texts.any { it == "ccc" })
+    }
+
+    @Test fun autoGrowLastRegionMakesOverflowTextVisibleAndEditableNoPending() {
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,20f), FlowPoint(0f,20f)
+        ))), 0, referenceWidth = 300f)
+        val text = "abcdefghijklmnopqrstuvwxyz0123456789"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, 300f, meas, 10f, 13f)
+        assertFalse("默认 AUTO_GROW 不应留不可见 pending", res.overflow)
+        assertEquals(text.length, res.lines.flatMap { it.glyphs }.size)
+        assertNotNull(res.autoExtendedBottom)
+        assertTrue(res.autoExtendedBottom!! > 20f)
     }
 }

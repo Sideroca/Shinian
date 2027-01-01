@@ -6,6 +6,7 @@ import com.sideroca.shinian.core.layout.StreamLayoutConfig
 import com.sideroca.shinian.core.layout.StreamLineShaper
 import com.sideroca.shinian.core.layout.TextFragment
 import com.sideroca.shinian.core.layout.TextMeasurer
+import com.sideroca.shinian.core.layout.XSpan
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.TextBlock
@@ -69,14 +70,20 @@ data class FlowCaret(
     val lineIndex: Int = 0
 )
 
-data class FlowTextFragment(val blockId: BlockId, val start: Int, val end: Int)
+data class FlowTextFragment(
+    val blockId: BlockId, val start: Int, val end: Int,
+    /** 该片段后是否原本有换行（pending 交给下一区域时必须保留段落结构）。 */
+    val newlineAfter: Boolean = false
+)
 
 /** pending：区域写不下/全部 span 太窄时未排出的文字（不跳过任何非换行字符）；overflow=true 表示需要扩展区域或接下一区域。 */
 data class FlowLayoutResult(
     val lines: List<FlowLine>,
     val carets: List<FlowCaret>,
     val pending: List<FlowTextFragment> = emptyList(),
-    val overflow: Boolean = false
+    val overflow: Boolean = false,
+    /** AUTO_GROW 策略下最后区域实际向下延长到的底部；null=未延长。 */
+    val autoExtendedBottom: Float? = null
 )
 
 /**
@@ -93,7 +100,10 @@ object FlowLayoutEngine {
         val baseFontPx: Float = 10f,
         val lineSpacingMultiplier: Float = 1f,
         val lineSpacingExtra: Float = 0f,
-        val defaultLineHeight: Float = 13f
+        val defaultLineHeight: Float = 13f,
+        /** 用户交互策略：默认允许最后一块区域向下延长以排完文字（文字可见可编辑，不悄悄 pending）；
+         *  设为 false 则严格按区域边界返回 pending/overflow。 */
+        val autoGrowLastRegion: Boolean = true
     )
 
     private data class Piece(val blockId: BlockId, val start: Int, val end: Int, val newlineAfter: Boolean)
@@ -111,12 +121,47 @@ object FlowLayoutEngine {
         Options(contentWidth = contentWidth, baseFontPx = baseFontPx, defaultLineHeight = lineHeight), measurer
     )
 
+    fun layoutFromPending(
+        sequence: List<FlowRegion>,
+        fragments: List<FlowTextFragment>,
+        article: Article,
+        options: Options,
+        measurer: TextMeasurer
+    ): FlowLayoutResult {
+        val res = layoutInternal(sequence, fragments.map { Triple(it.blockId, it.start, it.end) to it.newlineAfter }, article, options, measurer, fromPending = true)
+        return res
+    }
+
     fun layoutSequence(
         sequence: List<FlowRegion>,
         fragments: List<Pair<BlockId, IntRange>>,
         article: Article,
         options: Options,
         measurer: TextMeasurer
+    ): FlowLayoutResult {
+        // 走旧 Pair 入口：按原文换行拆 pieces（保持既有行为）
+        return layoutFromRanges(sequence, fragments, article, options, measurer)
+    }
+
+    private fun layoutFromRanges(
+        sequence: List<FlowRegion>,
+        fragments: List<Pair<BlockId, IntRange>>,
+        article: Article,
+        options: Options,
+        measurer: TextMeasurer
+    ): FlowLayoutResult = layoutInternal(
+        sequence,
+        fragments.map { (bid, r) -> Triple(bid, r.first, r.last + 1) to null },
+        article, options, measurer, fromPending = false
+    )
+
+    private fun layoutInternal(
+        sequence: List<FlowRegion>,
+        fragments: List<Pair<Triple<BlockId, Int, Int>, Boolean?>>,
+        article: Article,
+        options: Options,
+        measurer: TextMeasurer,
+        fromPending: Boolean
     ): FlowLayoutResult {
         val lines = ArrayList<FlowLine>()
         val carets = ArrayList<FlowCaret>()
@@ -133,10 +178,16 @@ object FlowLayoutEngine {
         )
         val shaper = StreamLineShaper(cfg, measurer)
         val pieces = ArrayList<Piece>()
-        for ((bid, range) in fragments) {
+        for ((triple, newlineHint) in fragments) {
+            val (bid, sRaw, eRaw) = triple
             val block = article.blocks[bid] as? TextBlock ?: continue
-            val s = range.first.coerceIn(0, block.text.length)
-            val e = (range.last + 1).coerceIn(s, block.text.length)
+            val s = sRaw.coerceIn(0, block.text.length)
+            val e = eRaw.coerceIn(s, block.text.length)
+            if (newlineHint != null) {
+                // pending 片段已按换行拆好：保留它的 paragraph 边界，不再从文本猜换行
+                pieces.add(Piece(bid, s, e, newlineHint && e < block.text.length || (newlineHint && e == block.text.length)))
+                continue
+            }
             var p = s
             if (s == e) {
                 pieces.add(Piece(bid, s, e, false))
@@ -163,16 +214,26 @@ object FlowLayoutEngine {
             val sx = options.contentWidth / region.referenceWidth.coerceAtLeast(1f)
             var y = b.top
             var guard = 0
-            while (pi < pieces.size && y < b.bottom + 0.01f && guard++ < 100_000) {
+            var lastSpans: List<XSpan> = emptyList()
+            var extendedBottom: Float = b.bottom
+            val isLastRegion = region === sequence.lastOrNull()
+            while (pi < pieces.size && guard++ < 100_000) {
                 val firstPiece = pieces[pi]
                 val firstBlock = article.blocks[firstPiece.blockId] as? TextBlock
                 if (firstBlock == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
                 if (off < firstPiece.start) off = firstPiece.start
                 val estH = estimateLineHeight(article, pieces, pi, off, options, measurer)
-                if (y + estH > b.bottom + 0.5f) break // 区域剩余高度放不下本行：停止，剩余进 pending
-                val spans = FlowRegionGeometry.spansAt(region, y + estH * 0.5f, sx)
-                    .filter { it.x1 - it.x0 > 0.01f }
-                if (spans.isEmpty()) { y += estH; continue }
+                val wouldExceed = y + estH > b.bottom + 0.5f
+                val allowGrow = wouldExceed && isLastRegion && options.autoGrowLastRegion && lastSpans.isNotEmpty()
+                if (wouldExceed && !allowGrow) break // 固定区域：剩余进 pending；AUTO_GROW：用最后一行 span 向下延长
+                val rawSpans = if (allowGrow) lastSpans else FlowRegionGeometry.spansAt(region, y + estH * 0.5f, sx)
+                val spans = rawSpans.filter { it.x1 - it.x0 > 0.01f }
+                if (spans.isEmpty()) {
+                    if (allowGrow) break
+                    y += estH; continue
+                }
+                lastSpans = spans
+                if (allowGrow) extendedBottom = maxOf(extendedBottom, y + estH)
                 // 空段落：生成一个无 run 的空行占位
                 if (off >= firstPiece.end) {
                     lines.add(FlowLine(y, estH, emptyList(), emptyList(), firstPiece.blockId, firstPiece.start, firstPiece.end, region.id, region.order, globalLineIndex, spans.first().x0))
@@ -296,13 +357,17 @@ object FlowLayoutEngine {
         if (pi < pieces.size) {
             val p = pieces[pi]
             val s = off.coerceIn(p.start, p.end)
-            if (s < p.end) pendingOut.add(FlowTextFragment(p.blockId, s, p.end))
+            if (s < p.end) pendingOut.add(FlowTextFragment(p.blockId, s, p.end, p.newlineAfter))
             for (j in pi + 1 until pieces.size) {
                 val q = pieces[j]
-                if (q.end > q.start) pendingOut.add(FlowTextFragment(q.blockId, q.start, q.end))
+                if (q.end > q.start) pendingOut.add(FlowTextFragment(q.blockId, q.start, q.end, q.newlineAfter))
             }
         }
-        return FlowLayoutResult(lines, carets, pendingOut, pendingOut.isNotEmpty())
+        val grew = lines.any { it.regionId == (sequence.lastOrNull()?.id ?: "") && it.y + it.height > (sequence.lastOrNull()?.bounds?.bottom ?: Float.MAX_VALUE) + 0.5f }
+        return FlowLayoutResult(
+            lines, carets, pendingOut, pendingOut.isNotEmpty(),
+            if (grew) lines.filter { it.regionId == sequence.lastOrNull()?.id }.maxOfOrNull { it.y + it.height } else null
+        )
     }
 
     private fun styleAt(block: TextBlock, off: Int): TextStyle {
