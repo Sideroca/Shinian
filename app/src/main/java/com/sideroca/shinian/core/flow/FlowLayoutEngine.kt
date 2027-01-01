@@ -241,7 +241,12 @@ object FlowLayoutEngine {
             for (region in sequence) {
                 if (region.anchors.isNotEmpty()) {
                     val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
-                    if (!plan.ok) { anchorErrors.addAll(plan.errors); continue }
+                    if (!plan.ok) {
+                        anchorErrors.addAll(plan.errors.map { "${region.id}: $it" })
+                        val (gl, gc) = ghostLineFor(region, options, li) ?: continue
+                        lines.add(gl); carets.add(gc); li++
+                        continue
+                    }
                     val ch = plan.chunks.firstOrNull { it.claimedByAnchor } ?: plan.chunks.firstOrNull() ?: continue
                     val sp = ch.spans.firstOrNull() ?: continue
                     val line = FlowLine(ch.y, options.defaultLineHeight, emptyList(), emptyList(), null, 0, 0,
@@ -301,10 +306,14 @@ object FlowLayoutEngine {
         val consumedBreaks = HashSet<Pair<BlockId, Int>>()
         for (region in sequence) {
             if (region.anchors.isNotEmpty()) {
-                val planLh = estimateLineHeight(article, pieces, pi, off, options, measurer)
+                val planLh = estimateRegionMaxLineHeight(article, pieces, pi, off, options, measurer)
                 val plan = FlowAnchorPlan.plan(region, options.contentWidth, planLh)
                 if (!plan.ok) {
-                    anchorErrors.addAll(plan.errors)
+                    anchorErrors.addAll(plan.errors.map { "${region.id}: $it" })
+                    // 非法锚点区域不能从页面消失：保留 ghost 轮廓/光标供 UI 标红，文字留 pending/下一区，绝不静默丢区
+                    ghostLineFor(region, options, globalLineIndex)?.let { (line, caret) ->
+                        lines.add(line); carets.add(caret); globalLineIndex++
+                    }
                     continue
                 }
                 val isLast = region === sequence.lastOrNull()
@@ -387,7 +396,12 @@ object FlowLayoutEngine {
             if (region.id in existingRegionIds) continue
             if (region.anchors.isNotEmpty()) {
                 val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
-                if (!plan.ok) { anchorErrors.addAll(plan.errors); continue }
+                if (!plan.ok) {
+                    anchorErrors.addAll(plan.errors.map { "${region.id}: $it" })
+                    val (gl, gc) = ghostLineFor(region, options, ghostLineIndex) ?: continue
+                    lines.add(gl); carets.add(gc); ghostLineIndex++
+                    continue
+                }
                 val ch = plan.chunks.firstOrNull { it.claimedByAnchor } ?: plan.chunks.firstOrNull() ?: continue
                 val sp = ch.spans.firstOrNull() ?: continue
                 val line = FlowLine(ch.y, options.defaultLineHeight, emptyList(), emptyList(), null, 0, 0,
@@ -624,7 +638,7 @@ object FlowLayoutEngine {
                 pieces, pi, off, article, options, shaper, breaks, consumedBreaks
             )
             pi = shaped.pi; off = shaped.off
-            val line = makeLine(region, chunk.y, chunk.lineHeight, spans, shaped, firstPiece, off, li, options)
+            val line = makeLine(region, chunk.y, options.defaultLineHeight, spans, shaped, firstPiece, off, li, options)
             lines.add(line)
             carets.addAll(buildCarets(line))
             lastLineBottom = maxOf(lastLineBottom, line.y + line.height)
@@ -633,6 +647,11 @@ object FlowLayoutEngine {
         // 锚点区域也遵守 AUTO_GROW：chunks 排完后仍有文字，最后区域向下延长，不把文字变成不可见 pending
         val b = region.bounds
         if (pi < pieces.size && isLastRegion && options.autoGrowLastRegion && lastUsedSpans.isNotEmpty() && b != null) {
+            // 延长行复制区域底部整行可用 span（不是最后一个锚点的小区间）；底部取不到才回退最后 chunk spans
+            val sx = options.contentWidth / region.referenceWidth.coerceAtLeast(1f)
+            val probeY = (b.bottom - minOf(1f, b.height * 0.5f)).coerceAtLeast(b.top)
+            val bottomSpans = FlowRegionGeometry.spansAt(region, probeY, sx).filter { it.x1 - it.x0 > 0.01f }
+            val extSpans = bottomSpans.ifEmpty { lastUsedSpans }
             var y = maxOf(b.bottom, lastLineBottom)
             var extendedBottom = y
             var guard = 0
@@ -649,24 +668,24 @@ object FlowLayoutEngine {
                 if (off >= firstPiece.end) {
                     lines.add(FlowLine(y, estH, emptyList(), emptyList(), firstPiece.blockId,
                         firstPiece.start, firstPiece.end, region.id, region.order, li,
-                        lastUsedSpans.first().x0, lastUsedSpans.first().x1))
+                        extSpans.first().x0, extSpans.first().x1))
                     carets.add(FlowCaret(region.id, region.order, 0, firstPiece.blockId, firstPiece.end,
-                        lastUsedSpans.first().x0, y, y + estH, CaretAffinity.DOWNSTREAM, li))
+                        extSpans.first().x0, y, y + estH, CaretAffinity.DOWNSTREAM, li))
                     li++; y += estH; extendedBottom = maxOf(extendedBottom, y)
-                    extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, lastUsedSpans)
+                    extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, extSpans)
                     pi++; off = pieces.getOrNull(pi)?.start ?: 0
                     continue
                 }
-                val shaped = shapeSpans(region, lastUsedSpans, y, estH, li, pieces, pi, off, article, options, shaper, breaks, consumedBreaks)
+                val shaped = shapeSpans(region, extSpans, y, estH, li, pieces, pi, off, article, options, shaper, breaks, consumedBreaks)
                 val beforePi = pi; val beforeOff = off
                 pi = shaped.pi; off = shaped.off
-                val line = makeLine(region, y, estH, lastUsedSpans, shaped, firstPiece, off, li, options)
+                val line = makeLine(region, y, estH, extSpans, shaped, firstPiece, off, li, options)
                 lines.add(line)
                 carets.addAll(buildCarets(line))
                 li++
                 y += line.height
                 extendedBottom = maxOf(extendedBottom, y)
-                extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, lastUsedSpans)
+                extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, extSpans)
                 if (!shaped.consumed && pi == beforePi && off == beforeOff) break
             }
         }
@@ -707,6 +726,35 @@ object FlowLayoutEngine {
                 count++
             }
             if (piece.newlineAfter) break
+            i++
+            off = pieces.getOrNull(i)?.start ?: 0
+        }
+        return maxH
+    }
+
+    /** 锚点区域网格行高取该区域将排到的所有文字最大行高（不能只按首行估算）。 */
+    private fun estimateRegionMaxLineHeight(
+        article: Article, pieces: List<Piece>, startPi: Int, startOff: Int,
+        options: Options, measurer: TextMeasurer
+    ): Float {
+        var maxH = options.defaultLineHeight
+        var count = 0
+        var i = startPi
+        var off = startOff
+        while (i < pieces.size && count < 4096) {
+            val piece = pieces[i]
+            val block = article.blocks[piece.blockId] as? TextBlock ?: break
+            var p = off.coerceAtLeast(piece.start)
+            while (p < piece.end && count < 4096) {
+                val cp = Character.codePointAt(block.text, p)
+                val st = styleAt(block, p)
+                val fs = options.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
+                val m = measurer.measure(cp, fs, st)
+                val h = (m.descent - m.ascent) * options.lineSpacingMultiplier + options.lineSpacingExtra
+                if (h > maxH) maxH = h
+                p += Character.charCount(cp)
+                count++
+            }
             i++
             off = pieces.getOrNull(i)?.start ?: 0
         }

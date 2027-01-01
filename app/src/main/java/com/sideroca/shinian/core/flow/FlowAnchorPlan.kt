@@ -106,6 +106,37 @@ object FlowAnchorPlan {
     fun chunks(region: FlowRegion, contentWidth: Float): List<FlowChunk> =
         plan(region, contentWidth, 13f).chunks
 
+    /** 加载/存档用结构校验：不依赖 contentWidth/lineHeight；布局行带校验仍走 validate/plan。 */
+    fun validateStructure(region: FlowRegion): List<String> {
+        val errors = ArrayList<String>()
+        if (region.anchors.isEmpty()) return errors
+        val ids = HashSet<String>()
+        val orders = HashSet<Int>()
+        for (a in region.anchors) {
+            if (a.id.isBlank()) errors.add("锚点 id 为空")
+            if (!ids.add(a.id)) errors.add("重复锚点 id: ${a.id}")
+            if (!orders.add(a.order)) errors.add("重复锚点 order: ${a.order}")
+            if (a.regionId != region.id) errors.add("锚点 ${a.id} regionId 不匹配")
+            if (!a.x.isFinite() || !a.y.isFinite()) errors.add("锚点 ${a.id} 坐标非有限值")
+            else if (!FlowRegionGeometry.contains(region, a.x, a.y, 1f)) errors.add("锚点 ${a.id} 在区域外/洞内")
+        }
+        return errors
+    }
+
+    /** UI/AI 放置锚点时吸附到当前行网格（与 validate 的 b.top + n*lineHeight 规则一致）。 */
+    fun rowIndexForY(region: FlowRegion, y: Float, lineHeight: Float): Int {
+        val b = region.bounds ?: return 0
+        if (lineHeight <= 0.01f) return 0
+        return kotlin.math.round((y - b.top) / lineHeight).toInt().coerceAtLeast(0)
+    }
+
+    fun snapY(region: FlowRegion, y: Float, lineHeight: Float): Float {
+        val b = region.bounds ?: return y
+        if (lineHeight <= 0.01f) return y
+        val idx = rowIndexForY(region, y, lineHeight)
+        return b.top + idx * lineHeight
+    }
+
     fun validate(region: FlowRegion, contentWidth: Float, lineHeight: Float = 13f): List<String> {
         val errors = ArrayList<String>()
         if (region.anchors.isEmpty()) return errors

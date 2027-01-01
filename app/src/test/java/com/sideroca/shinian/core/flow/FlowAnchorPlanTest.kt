@@ -238,4 +238,97 @@ class FlowAnchorPlanTest {
         assertTrue(leftHit!!.offset < 4)
         assertNotEquals(leftHit.lineIndex, rightHit.lineIndex)
     }
+
+    @Test fun firstLineSmallLaterBigUsesRegionMaxLineHeightForGrid() {
+        val b = BlockId("b")
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(100f,0f), FlowPoint(100f,60f), FlowPoint(0f,60f)
+        ))), 0, referenceWidth = 100f, anchors = listOf(
+            FlowAnchor("row1", "r", 0f, 0f, 1),
+            FlowAnchor("row2", "r", 0f, 30f, 2)
+        ))
+        val text = "a\nbcdef"
+        val block = TextBlock(b, text, spans = listOf(
+            TextSpan(0, 1, TextStyle(fontScale = 1f)),
+            TextSpan(2, 7, TextStyle(fontScale = 3f))
+        ))
+        val article = Article("a", blocks = mapOf(b to block), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, 0f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) =
+                TextMetrics(10f, -fontSizePx, 0f)
+        }
+        val opt = FlowLayoutEngine.Options(100f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = false)
+        val res = FlowLayoutEngine.layoutSequence(listOf(r), listOf(b to 0..6), article, opt, meas)
+        assertTrue("区域最大行高30应让 y=30 锚点合法: ${res.anchorErrors}", res.anchorErrors.isEmpty())
+        val nonEmpty = res.lines.filter { it.glyphs.isNotEmpty() }
+        assertEquals(listOf(0f, 30f), nonEmpty.map { it.y })
+        assertEquals(13f, nonEmpty[0].height, 0.01f)
+        assertEquals(30f, nonEmpty[1].height, 0.01f)
+    }
+
+    @Test fun anchoredAutoGrowCopiesBottomFullSpanNotLastAnchorInterval() {
+        val b = BlockId("b")
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(60f,0f), FlowPoint(60f,13f), FlowPoint(0f,13f)
+        ))), 0, referenceWidth = 60f, anchors = listOf(
+            FlowAnchor("right", "r", 40f, 0f, 1),
+            FlowAnchor("left", "r", 0f, 0f, 2)
+        ))
+        val text = "abcdefghijkl"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val opt = FlowLayoutEngine.Options(60f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = true)
+        val res = FlowLayoutEngine.layoutSequence(listOf(r), listOf(b to 0..11), article, opt, meas)
+        assertTrue(res.anchorErrors.toString(), res.anchorErrors.isEmpty())
+        val ext = res.extensions["r"]
+        assertNotNull(ext)
+        val tail = ext!!.tailSpans.first()
+        assertEquals(0f, tail.x0, 0.01f)
+        assertEquals(60f, tail.x1, 0.01f)
+        val grown = res.lines.firstOrNull { it.y >= 13f - 0.01f && it.glyphs.isNotEmpty() }
+        assertNotNull(grown)
+        assertEquals(6, grown!!.glyphs.size)
+    }
+
+    @Test fun invalidAnchorRegionStillHasGhostAndErrors() {
+        val b = BlockId("b")
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(100f,0f), FlowPoint(100f,40f), FlowPoint(0f,40f)
+        ))), 0, referenceWidth = 100f, anchors = listOf(
+            FlowAnchor("bad", "r", 0f, 10f, 1)
+        ))
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcdef")), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val opt = FlowLayoutEngine.Options(100f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = false)
+        val res = FlowLayoutEngine.layoutSequence(listOf(r), listOf(b to 0..5), article, opt, meas)
+        assertTrue(res.anchorErrors.any { it.contains("r") })
+        assertTrue("非法锚点区域仍应有 ghost line 不消失", res.lines.any { it.regionId == "r" && it.glyphs.isEmpty() })
+        assertEquals(6, res.pending.sumOf { it.end - it.start })
+    }
+
+    @Test fun structuralValidationAndSnapHelpers() {
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(100f,0f), FlowPoint(100f,40f), FlowPoint(0f,40f)
+        ))), 0, referenceWidth = 100f, anchors = listOf(
+            FlowAnchor("a", "r", 30f, 26f, 1),
+            FlowAnchor("a", "r", 30f, 26f, 1),
+            FlowAnchor("out", "r", 200f, 10f, 2)
+        ))
+        val errs = FlowAnchorPlan.validateStructure(r)
+        assertTrue(errs.any { it.contains("重复") })
+        assertTrue(errs.any { it.contains("out") })
+        val clean = r.copy(anchors = listOf(FlowAnchor("a", "r", 30f, 25f, 1)))
+        assertEquals(26f, FlowAnchorPlan.snapY(clean, 25f, 13f), 0.01f)
+        assertEquals(2, FlowAnchorPlan.rowIndexForY(clean, 25f, 13f))
+    }
 }
