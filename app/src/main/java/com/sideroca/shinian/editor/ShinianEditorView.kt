@@ -847,6 +847,7 @@ class ShinianEditorView @JvmOverloads constructor(
         val p = buildPageIfNeeded() ?: return null
         val s = editorSession ?: return null
         val caret = s.caret ?: return null
+        if (s.flowModeActive() && s.isCaretBetweenCharsInParagraph(caret.blockId?.let { s.article.blocks[it] as? com.sideroca.shinian.core.model.TextBlock }, caret.offsetInBlock)) return null
         val gap = 3f * density
         if (p.config.simpleFlow) {
             val solved = com.sideroca.shinian.core.media.SimpleMediaAreaSolver.solve(

@@ -15,6 +15,12 @@ object MediaInsertionRule {
 
     fun allowsMediaInsert(hasSelection: Boolean): Boolean = allowsInsert(hasSelection, isMedia = true)
 
+    /**
+     * 新手画区域模式：媒体不再挤压文字，段内两字之间不允许插入媒体（不弹提示、不产生任何反应）。
+     */
+    fun allowsMediaInsertInFlow(hasSelection: Boolean, caretBetweenCharsInParagraph: Boolean): Boolean =
+        allowsInsert(hasSelection, isMedia = true) && !caretBetweenCharsInParagraph
+
     fun allowsInlineInsert(hasSelection: Boolean, kind: String): Boolean =
         allowsInsert(hasSelection, isMedia = isMediaInlineKind(kind))
 }

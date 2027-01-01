@@ -1381,6 +1381,20 @@ class EditorSession(
      * 前段留在当前流，后段按媒体几何放进右侧或媒体下方的新文字流；
      * 光标若在空区域虚拟位置，则媒体直接加入文章（不凭空造文字）。
      */
+    /** 新模型：该页有手画 FlowRegion 时启用新规则（媒体不挤压文字、段中不插媒体）。 */
+    fun flowModeActive(pageIndex: Int = this.pageIndex): Boolean =
+        article.flowRegions.any { it.pageIndex == pageIndex }
+
+    /** 光标是否夹在同一自然段的两个字之间（不含换行/段落边界/空块）。 */
+    fun isCaretBetweenCharsInParagraph(block: TextBlock?, offset: Int): Boolean {
+        if (block == null) return false
+        val at = offset.coerceIn(0, block.text.length)
+        if (at <= 0 || at >= block.text.length) return false
+        val prev = block.text[at - 1]
+        val next = block.text[at]
+        return prev != '\n' && next != '\n'
+    }
+
     fun insertMedia(
         media: com.sideroca.shinian.core.model.MediaBlock,
         placement: com.sideroca.shinian.core.model.MediaPlacement,
@@ -1389,14 +1403,19 @@ class EditorSession(
         mediaGap: Float
     ): Boolean {
         // 选中文字时禁止插入媒体；必须在任何状态变更（pushUndo/选区删除）之前拒绝，选区原样保留。
-        if (!MediaInsertionRule.allowsMediaInsert(hasSelection())) return false
+        val flowMode = flowModeActive()
+        val pos0 = caret
+        val block0 = pos0?.blockId?.let { article.blocks[it] as? TextBlock }
+        val midParagraph = flowMode && block0 != null && pos0.blockId != null &&
+            isCaretBetweenCharsInParagraph(block0, pos0.offsetInBlock)
+        if (!MediaInsertionRule.allowsMediaInsertInFlow(hasSelection(), midParagraph)) return false
         if (article.blocks.containsKey(media.id)) return false
         if (placement.width <= 0f || placement.height <= 0f) return false
         if (placement.occupancyWidth <= 0f || placement.occupancyHeight <= 0f) return false
         pushUndo()
-        val pos = caret
+        val pos = pos0
         val bid = pos?.blockId
-        val block = bid?.let { article.blocks[it] as? TextBlock }
+        val block = block0
         if (simpleFlowNow() && pos != null && block != null) {
             // 收敛模式：插入媒体只新增媒体块+位置，不剪开 TextBlock、不新建 TextStream。
             // 文字绕到右侧/下方由 simpleFlow 排版按媒体障碍几何计算；删除媒体时正文不再需要合并。
@@ -2302,7 +2321,7 @@ class EditorSession(
         val guarded = guardMediaPlacementEdit(blockId, old, next) ?: return false
         pushUndo()
         article = article.copy(mediaPlacements = guarded)
-        rebalanceStreamsForMedia(lastLayoutConfig)
+        if (!flowModeActive()) rebalanceStreamsForMedia(lastLayoutConfig)
         return true
     }
 
