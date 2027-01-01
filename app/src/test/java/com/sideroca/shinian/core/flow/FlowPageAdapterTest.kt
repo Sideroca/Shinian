@@ -29,7 +29,8 @@ class FlowPageAdapterTest {
         val article = Article(
             "a", blocks = mapOf(b to TextBlock(b, "abcdefgh")), logicalOrder = listOf(b),
             streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f, 1f), listOf(b))),
-            mediaPlacements = emptyMap(), flowRegions = listOf(region())
+            mediaPlacements = emptyMap(), flowRegions = listOf(region()),
+            flowBlockRegions = mapOf(b to "r")
         )
         val s = EditorSession(article)
         val page = s.layout(config(), meas)
@@ -115,7 +116,8 @@ class FlowPageAdapterTest {
                 TextStream(StreamId("s1"), 0, StreamAnchor(1f, 1f), listOf(b1)),
                 TextStream(StreamId("s2"), 0, StreamAnchor(1f, 61f), listOf(b2))
             ),
-            mediaPlacements = emptyMap(), flowRegions = listOf(r1, r2))
+            mediaPlacements = emptyMap(), flowRegions = listOf(r1, r2),
+            flowBlockRegions = mapOf(b1 to "r1", b2 to "r2"))
         val s = EditorSession(article)
         val page = s.layout(config(), meas)
         val fp = s.flowPageFor(page)!!
@@ -159,7 +161,8 @@ class FlowPageAdapterTest {
         val b = BlockId("b")
         val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcd")), logicalOrder = listOf(b),
             streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f, 1f), listOf(b))),
-            mediaPlacements = emptyMap(), flowRegions = listOf(region()))
+            mediaPlacements = emptyMap(), flowRegions = listOf(region()),
+            flowBlockRegions = mapOf(b to "r"))
         val s = EditorSession(article)
         val page = s.layout(config(), meas)
         val hit = s.placeCaretAt(page, 12f, 5f)
@@ -304,19 +307,25 @@ class FlowPageAdapterTest {
             (s.article.blocks[g.blockId] as TextBlock).text.substring(g.from, g.to)
         }
         assertTrue(all.contains("Hi"))
-        // 再画区域：旧断点不复活，文字仍排入
+        // 再画区域：旧文字不会被追溯吞进新区域（新语义：区域只影响之后输入），旧断点不复活
         assertTrue(s.addFlowRegion(r.copy(id = "r2", order = 2)))
         val flowPage = s.layout(config(80f), meas)
         val fp = s.flowPageFor(flowPage)!!
-        assertTrue(fp.stories.first().flow.lines.flatMap { it.glyphs }.isNotEmpty())
+        assertTrue("新区域不应自动吞走旧文字", fp.stories.first().flow.lines.flatMap { it.glyphs }.isEmpty())
+        assertTrue(flowPage.streams.flatMap { it.lines }.flatMap { it.glyphs }.isNotEmpty())
         assertTrue(s.article.flowBreaks.none { it.blockId == bid })
+        // 显式把旧块分配给新区域后才进入 flow
+        assertTrue(s.assignFlowBlockRegion(bid, "r2"))
+        val assigned = s.layout(config(80f), meas)
+        assertTrue(s.flowPageFor(assigned)!!.stories.first().flow.lines.flatMap { it.glyphs }.isNotEmpty())
     }
 
     @Test fun flowPageSelectionDeleteAndUndoWorkWithSyntheticStreamCaret() {
         val b = BlockId("b")
         val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcdef")), logicalOrder = listOf(b),
             streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f,1f), listOf(b))),
-            mediaPlacements = emptyMap(), flowRegions = listOf(region()))
+            mediaPlacements = emptyMap(), flowRegions = listOf(region()),
+            flowBlockRegions = mapOf(b to "r"))
         val s = EditorSession(article)
         val page = s.layout(config(), meas)
         val hit = s.placeCaretAt(page, 22f, 5f) as PageHit.Caret
@@ -371,7 +380,8 @@ class FlowPageAdapterTest {
         val r = FlowRegion("r", 0, listOf(outer, hole), 0, referenceWidth = 90f)
         val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcdefgh")), logicalOrder = listOf(b),
             streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f,1f), listOf(b))),
-            mediaPlacements = emptyMap(), flowRegions = listOf(r))
+            mediaPlacements = emptyMap(), flowRegions = listOf(r),
+            flowBlockRegions = mapOf(b to "r"))
         val s = EditorSession(article)
         val page = s.layout(config(90f), meas)
         val fp = s.flowPageFor(page)!!
@@ -390,5 +400,48 @@ class FlowPageAdapterTest {
         s.setSelection(p0, p1)
         val rects = com.sideroca.shinian.core.edit.SelectionHighlight.rects(s.article, page, s.selectedTextRanges())
         assertTrue("跨 run 选区应有至少两段高亮: $rects", rects.size >= 2)
+    }
+
+    @Test fun drawingNewRegionDoesNotTeleportExistingTextAndOnlyNewTypingFlows() {
+        val b = BlockId("b")
+        val m = BlockId("m")
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f, 120f), FlowPoint(80f, 120f), FlowPoint(80f, 180f), FlowPoint(0f, 180f)
+        ))), 0, referenceWidth = 80f)
+        val article = Article("a",
+            blocks = mapOf(
+                b to TextBlock(b, "oldtext"),
+                m to MediaBlock(m, MediaKind.IMAGE, "/tmp/x.png")
+            ),
+            logicalOrder = listOf(b, m),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f, 1f), listOf(b))),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 0f, 0f, 40f, 40f)),
+            flowRegions = listOf(r))
+        val s = EditorSession(article)
+        // 首次排版：旧文字仍在旧布局原位（y=0 附近），不会被吞进 y=120 的新区域
+        val page = s.layout(config(80f), meas)
+        val fp = s.flowPageFor(page)!!
+        val oldLine = page.streams.flatMap { it.lines }.firstOrNull { ln ->
+            ln.glyphs.any { it.blockId == b }
+        }
+        assertNotNull("旧文字应仍在页面旧排版中显示", oldLine)
+        assertTrue("旧文字不能瞬移到区域 y=120", oldLine!!.y < 60f)
+        assertTrue("旧块未被自动归属", s.article.flowBlockRegions[b] == null)
+        assertTrue("flow 区域初始没有旧文字", fp.stories.first().flow.lines.flatMap { it.glyphs }.isEmpty())
+        // 点击区域空白输入：新块归属到 r，旧文字保持原位
+        val hit = s.placeCaretAt(page, 20f, 130f) as PageHit.Caret
+        assertNull(hit.position.blockId)
+        assertTrue(s.insertText("NEW", page))
+        val newBlock = s.article.blocks.values.filterIsInstance<TextBlock>().firstOrNull { it.text == "NEW" }
+        assertNotNull(newBlock)
+        assertEquals("r", s.article.flowBlockRegions[newBlock!!.id])
+        val page2 = s.layout(config(80f), meas)
+        val fp2 = s.flowPageFor(page2)!!
+        val newGlyphs = fp2.stories.first().flow.lines.flatMap { it.glyphs }
+        assertEquals(listOf("N","E","W"), newGlyphs.map { (s.article.blocks[it.blockId] as TextBlock).text.substring(it.from, it.to) })
+        // 旧文字仍在旧布局，不消失也不被搬进区域
+        val oldLine2 = page2.streams.flatMap { it.lines }.firstOrNull { ln -> ln.glyphs.any { it.blockId == b } }
+        assertNotNull(oldLine2)
+        assertEquals(oldLine.y, oldLine2!!.y, 0.01f)
     }
 }

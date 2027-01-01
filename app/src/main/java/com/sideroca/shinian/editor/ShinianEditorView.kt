@@ -687,6 +687,15 @@ class ShinianEditorView @JvmOverloads constructor(
                 }
             }
         }
+        // 点/拖区域内部（非顶点/锚点）：整体移动整个手画区域
+        for (r in fp.regions.asReversed()) {
+            val scale = cw / r.referenceWidth.coerceAtLeast(1f)
+            if (com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(r, lx, ly, scale)) {
+                flowEditRegionId = r.id; flowEditKind = 3
+                flowEditCurX = lx; flowEditCurY = ly
+                return true
+            }
+        }
         return false
     }
 
@@ -736,6 +745,25 @@ class ShinianEditorView @JvmOverloads constructor(
                 rings = newRings,
                 sourceStroke = newOuter,
                 correctionMode = com.sideroca.shinian.core.flow.SketchCorrectionMode.RAW
+            )
+            val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(candidate) ?: return
+            if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return
+            if (s.replaceFlowRegion(clean)) refreshAfterFlowRegionEdit(s)
+        } else if (flowEditKind == 3) {
+            val dxLocal = flowEditCurX - flowEditDownX
+            val dyLocal = flowEditCurY - flowEditDownY
+            if (kotlin.math.hypot(dxLocal.toDouble(), dyLocal.toDouble()) < 0.5) return
+            val dxRef = dxLocal * invScale
+            val dyRef = dyLocal
+            fun shift(p: com.sideroca.shinian.core.flow.FlowPoint) =
+                com.sideroca.shinian.core.flow.FlowPoint(p.x + dxRef, p.y + dyRef)
+            val rings = region.rings.map { com.sideroca.shinian.core.flow.FlowRing(it.points.map(::shift)) }
+            val candidate = region.copy(
+                rings = rings,
+                sourceStroke = region.sourceStroke?.map(::shift),
+                anchors = region.anchors.map { it.copy(x = it.x + dxRef, y = it.y + dyRef) },
+                start = region.start?.let(::shift),
+                end = region.end?.let(::shift)
             )
             val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(candidate) ?: return
             if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return
@@ -859,6 +887,23 @@ class ShinianEditorView @JvmOverloads constructor(
             val fp = s.currentFlowPage()
             if (fp != null) {
                 val cw = contentWidthPx()
+                if (flowEditKind == 3 && flowEditRegionId != null) {
+                    val r = fp.regions.firstOrNull { it.id == flowEditRegionId }
+                    if (r != null) {
+                        val scale = cw / r.referenceWidth.coerceAtLeast(1f)
+                        val dx = flowEditCurX - flowEditDownX; val dy = flowEditCurY - flowEditDownY
+                        for (ring in r.rings) {
+                            val path = android.graphics.Path()
+                            ring.points.forEachIndexed { i, pt ->
+                                val px = pt.x * scale + dx; val py = pt.y + dy
+                                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                            }
+                            path.close()
+                            flowDrawStroke.alpha = 255
+                            canvas.drawPath(path, flowDrawStroke)
+                        }
+                    }
+                }
                 for (r in fp.regions) {
                     if (r.hiddenVertices) continue
                     val scale = cw / r.referenceWidth.coerceAtLeast(1f)
@@ -889,7 +934,8 @@ class ShinianEditorView @JvmOverloads constructor(
         val fp = editorSession?.flowPageFor(p) ?: return
         val errors = fp.flow.anchorErrors
         val hasPending = fp.flow.pending.isNotEmpty() || fp.flow.overflow
-        if (errors.isEmpty() && !hasPending) return
+        val conflicts = fp.mediaConflicts
+        if (errors.isEmpty() && !hasPending && conflicts.isEmpty()) return
         val cw = contentWidthPx()
         // 锚点错误区域红框
         val errIds = errors.mapNotNull { msg ->
@@ -909,11 +955,20 @@ class ShinianEditorView @JvmOverloads constructor(
                 drawPathOn(canvas, path)
             }
         }
+        for (c in conflicts) {
+            val pm = p.media.firstOrNull { it.blockId == c.blockId } ?: continue
+            val occ = MediaGeometry.occupancyBox(pm.placement)
+            canvas.drawRect(occ.left - 1f, occ.top - 1f, occ.right + 1f, occ.bottom + 1f, flowDiagPaint)
+        }
         val msg = buildString {
             if (errors.isNotEmpty()) append(errors.first())
             if (hasPending) {
                 if (isNotEmpty()) append("；")
                 append("有文字未排入手画区域（${fp.flow.pending.sumOf { it.end - it.start }} 字）")
+            }
+            if (conflicts.isNotEmpty()) {
+                if (isNotEmpty()) append("；")
+                append("媒体与手画区域重叠（${conflicts.size} 处，文字不自动移动）")
             }
         }
         val top = fp.regions.minOfOrNull { it.bounds?.top ?: Float.MAX_VALUE }?.takeIf { it < Float.MAX_VALUE } ?: 0f
@@ -1017,7 +1072,7 @@ class ShinianEditorView @JvmOverloads constructor(
             }
         }
         editorSession?.flowPageFor(p)?.let { fp ->
-            if (fp.flow.anchorErrors.isNotEmpty() || fp.flow.pending.isNotEmpty()) bottom += 22f * density
+            if (fp.flow.anchorErrors.isNotEmpty() || fp.flow.pending.isNotEmpty() || fp.mediaConflicts.isNotEmpty()) bottom += 22f * density
         }
         return max(bottom, p.baseLineHeight)
     }
@@ -1863,8 +1918,8 @@ class ShinianEditorView @JvmOverloads constructor(
                         val held = event.eventTime - flowEditDownMs
                         val movedFar = kotlin.math.hypot((lx - flowEditDownX).toDouble(), (ly - flowEditDownY).toDouble()) > touchSlop
                         flowEditCurX = lx; flowEditCurY = ly
-                        if (held >= 480L && !movedFar) finishFlowEditGesture(deleteTarget = true)
-                        else if (flowEditMoved || movedFar) finishFlowEditGesture(deleteTarget = false)
+                        if (held >= 480L && !movedFar && (flowEditKind == 1 || flowEditKind == 2)) finishFlowEditGesture(deleteTarget = true)
+                        else if (flowEditMoved || movedFar || flowEditKind == 3) finishFlowEditGesture(deleteTarget = false)
                     }
                     flowEditRegionId = null; flowEditKind = 0
                     parent?.requestDisallowInterceptTouchEvent(false)

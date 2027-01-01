@@ -72,8 +72,12 @@ internal class StreamLineShaper(
             if (obj != null) {
                 val objEnd = min(obj.end, frag.end).coerceAtLeast(off + 1).coerceAtMost(frag.end)
                 if (objEnd <= off) break
-                val w = obj.width.coerceAtLeast(0f)
-                if (overfull || (glyphs.isNotEmpty() && wrapX + w > right + 0.01f)) break
+                val rawW = obj.width.coerceAtLeast(0f)
+                if (overfull || (glyphs.isNotEmpty() && wrapX + rawW > right + 0.01f)) break
+                // 行内对象（音频/折叠/公式等）在空行/窄区域/右缘都不超出可用行宽/屏幕：
+                // 用当前视觉 x 到右缘的剩余宽度夹住绘制宽度（对象原 width 数据不动，glyph/命中/光标按实际盒）。
+                val availAtX = (right - x).coerceAtLeast(0f)
+                val w = if (rawW > availAtX) availAtX else rawW
                 glyphs.add(
                     GlyphBox(
                         blockId = block.id,

@@ -1825,6 +1825,30 @@ class EditorSession(
         val pos = pos0
         val bid = pos?.blockId
         val block = block0
+        if (flowMode) {
+            // 手画区域 flow 页：插入媒体只新增媒体块+位置，不剪开 TextBlock、不新建/改文字流、
+            // 不写 StreamHome、不移动文字/光标（媒体不挤压文字；重叠只由 FlowMediaConflict 报告）。
+            val newBlocks = LinkedHashMap(article.blocks)
+            newBlocks[media.id] = media
+            val newPlacements = LinkedHashMap(article.mediaPlacements)
+            newPlacements[media.id] = placement
+            val order = article.logicalOrder.toMutableList()
+            if (block != null && pos != null) {
+                val ai = order.indexOf(block.id)
+                if (ai < 0) {
+                    undoStack.removeLastOrNull()
+                    return false
+                }
+                order.add(ai + 1, media.id)
+            } else {
+                order.add(media.id)
+            }
+            article = article.copy(blocks = newBlocks, mediaPlacements = newPlacements, logicalOrder = order)
+            selectionAnchor = null
+            selectedMedia = media.id
+            invalidateLayoutCache()
+            return true
+        }
         if (simpleFlowNow() && pos != null && block != null) {
             // 收敛模式：插入媒体只新增媒体块+位置，不剪开 TextBlock、不新建 TextStream。
             // 文字绕到右侧/下方由 simpleFlow 排版按媒体障碍几何计算；删除媒体时正文不再需要合并。
@@ -2945,7 +2969,7 @@ class EditorSession(
         val prevBlock = prevId?.let { article.blocks[it] as? TextBlock }
         val nextBlock = nextId?.let { article.blocks[it] as? TextBlock }
         // simpleFlow：删媒体暂不自动合并前后文字块（文字不丢，可能多一个段落间隔）
-        val merge = !simpleFlowNow() && prevBlock != null && nextBlock != null
+        val merge = !flowModeActive() && !simpleFlowNow() && prevBlock != null && nextBlock != null
         val keepOldLen = prevBlock?.text?.length ?: 0
         val mergedLen = if (merge) keepOldLen + (nextBlock?.text?.length ?: 0) else 0
         // 虚拟光标贴在媒体右侧/左侧槽时删媒体：删后要回到被删媒体原本的文字插入点，

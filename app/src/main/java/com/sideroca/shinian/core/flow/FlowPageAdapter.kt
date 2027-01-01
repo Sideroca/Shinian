@@ -1,5 +1,6 @@
 package com.sideroca.shinian.core.flow
 
+import com.sideroca.shinian.core.layout.ArticleLayout
 import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.GlyphBox
@@ -45,7 +46,11 @@ data class FlowPageLayout(
     val streamRegionIds: Map<StreamId, String>,
     val fragments: List<Pair<BlockId, IntRange>>,
     /** 每个 region 当前有效锚点行网格（与 FlowAnchorPlan.validate 同源）。 */
-    val regionGrids: Map<String, FlowRegionLineGrid> = emptyMap()
+    val regionGrids: Map<String, FlowRegionLineGrid> = emptyMap(),
+    /** 媒体与手画区域重叠冲突（只报告，不挪媒体/不重排文字）。 */
+    val mediaConflicts: List<FlowMediaConflict.Hit> = emptyList(),
+    /** 未归属任何手画区域的原有文字仍走旧排版；命中兜底/调试用。 */
+    val legacyPage: PageLayoutResult? = null
 ) {
     fun gridFor(regionId: String): FlowRegionLineGrid? = regionGrids[regionId]
 }
@@ -69,46 +74,54 @@ object FlowPageAdapter {
         val defaultLh = ((baseMetrics.descent - baseMetrics.ascent) * config.lineSpacingMultiplier + config.lineSpacingExtra)
             .coerceAtLeast(1f)
 
-        // 归属规则：每个 FlowGraph sequence 独立布局。
-        // 已有普通 TextStream 按顺序分给 sequences；新空白区输入产生的 __flow_<regionId> 流按区域所属 sequence 绑定。
+        // 归属规则（用户 2027-01-02 确认）：手画区域只决定“之后输入的文字写在哪”，
+        // 不会追溯把页面上已有文字吞进区域。只有显式 flowBlockRegions 归属（或空白区输入产生的
+        // __flow_<region> 流）进入 flow；未归属的原有文字/媒体仍按旧排版留在原位。
         val pageStreams = article.streams.filter { it.pageIndex == pageIndex }
-        val pageBlockSet = LinkedHashSet<BlockId>()
-        for (st in pageStreams) for (id in st.blockIds) if (article.blocks[id] is TextBlock) pageBlockSet.add(id)
-        if (pageBlockSet.isEmpty()) {
-            val ownedElsewhere = article.streams.filter { it.pageIndex != pageIndex }.flatMap { it.blockIds }.toSet()
-            for (id in article.logicalOrder) {
-                if (article.blocks[id] is TextBlock && id !in ownedElsewhere) pageBlockSet.add(id)
-            }
-        }
-        val orderedBlocks = ArrayList<BlockId>()
-        for (id in article.logicalOrder) if (id in pageBlockSet) orderedBlocks.add(id)
-        for (id in pageBlockSet) if (id !in orderedBlocks) orderedBlocks.add(id)
         val seqIndexByRegion = HashMap<String, Int>()
         sequences.forEachIndexed { si, seq -> for (r in seq) seqIndexByRegion[r.id] = si }
+        val pageRegionIds = orderedRegions.mapTo(HashSet()) { it.id }
+        val ownedRegionByBlock = LinkedHashMap<BlockId, String>()
+        for ((bid, rid) in article.flowBlockRegions) {
+            if (rid in pageRegionIds && article.blocks[bid] is TextBlock) ownedRegionByBlock[bid] = rid
+        }
+        for (st in pageStreams) {
+            if (!st.id.value.startsWith("__flow_")) continue
+            val rid = st.id.value.removePrefix("__flow_")
+            if (rid !in pageRegionIds) continue
+            for (bid in st.blockIds) if (article.blocks[bid] is TextBlock && bid !in ownedRegionByBlock) {
+                ownedRegionByBlock[bid] = rid
+            }
+        }
+        val ownedSet = ownedRegionByBlock.keys
+        val orderedBlocks = ArrayList<BlockId>()
+        for (id in article.logicalOrder) if (id in ownedSet) orderedBlocks.add(id)
+        for (id in ownedSet) if (id !in orderedBlocks) orderedBlocks.add(id)
         val seqIndexByBlock = HashMap<BlockId, Int>()
-        // 1) 显式 block → region 归属表优先（块归该区域所属 story）
         for (id in orderedBlocks) {
-            val rid = article.flowBlockRegions[id] ?: continue
+            val rid = ownedRegionByBlock[id] ?: continue
             val si = seqIndexByRegion[rid] ?: continue
             seqIndexByBlock[id] = si
         }
-        // 2) 未显式归属的块回退：__flow_ 流按区域归属 story；普通流按顺序分配
-        var nextPlainSeq = 0
-        for (st in pageStreams) {
-            val seqIdx = if (st.id.value.startsWith("__flow_")) {
-                val rid = st.id.value.removePrefix("__flow_")
-                seqIndexByRegion[rid] ?: 0
-            } else {
-                val idx = minOf(nextPlainSeq, sequences.size - 1)
-                nextPlainSeq++
-                idx
-            }
-            for (id in st.blockIds) if (article.blocks[id] is TextBlock && id !in seqIndexByBlock) {
-                seqIndexByBlock[id] = seqIdx
-            }
-        }
         val blocksPerStory = List(sequences.size) { ArrayList<BlockId>() }
         for (id in orderedBlocks) blocksPerStory[seqIndexByBlock[id] ?: 0].add(id)
+
+        // 未归属的原有文字块交给旧排版（从 streams/logicalOrder/blocks 过滤掉 flow-owned 块），
+        // 保证“画区前已有文字/媒体原地不动”，媒体仍由旧排版按原规则共存；
+        // media 不参与 FlowLayoutEngine 的 flow 文字排版。
+        val legacyStreams = article.streams.mapNotNull { st ->
+            val remaining = st.blockIds.filter { it !in ownedSet }
+            if (st.blockIds.isNotEmpty() && remaining.isEmpty()) null else st.copy(blockIds = remaining)
+        }
+        val legacyArticle = article.copy(
+            blocks = article.blocks.filterKeys { it !in ownedSet },
+            logicalOrder = article.logicalOrder.filter { it !in ownedSet },
+            streams = legacyStreams,
+            flowRegions = emptyList(),
+            flowBreaks = emptyList(),
+            flowBlockRegions = emptyMap()
+        )
+        val legacyPage = ArticleLayout.layout(legacyArticle, pageIndex, config, measurer)
 
         val options = FlowLayoutEngine.Options(
             contentWidth = config.contentWidth,
@@ -249,21 +262,23 @@ object FlowPageAdapter {
             val sid = regionStreamIds.getValue(r.id)
             streams.add(StreamLayoutResult(sid, tr, linesByRegion[r.id] ?: emptyList()))
         }
-        val media = article.mediaPlacements.entries
-            .filter { it.value.pageIndex == pageIndex }
-            .map { PageMedia(it.key, it.value) }
+        // 媒体不挤压文字：只报告媒体与手画区域重叠冲突，绝不回写文字/区域/媒体位置
+        val conflicts = FlowMediaConflict.find(orderedRegions, article.mediaPlacements, config.contentWidth)
+            .filter { it.pageIndex == pageIndex }
+        val issues = legacyPage.issues + resolved.errors + flow.anchorErrors +
+            conflicts.map { "媒体 ${it.blockId.value} 与区域 ${it.regionId} 重叠" }
         val page = PageLayoutResult(
             pageIndex = pageIndex,
             config = config,
-            regions = textRegions,
-            streams = streams,
-            media = media,
-            issues = resolved.errors + flow.anchorErrors,
-            baseMetrics = baseMetrics
+            regions = legacyPage.regions + textRegions,
+            streams = legacyPage.streams + streams,
+            media = legacyPage.media,
+            issues = issues,
+            baseMetrics = legacyPage.baseMetrics
         )
         return FlowPageLayout(
             page, flow, stories, orderedRegions, regionStreamIds, streamRegionIdsAll, allFragments,
-            regionGrids = mergedGrids
+            regionGrids = mergedGrids, mediaConflicts = conflicts, legacyPage = legacyPage
         )
     }
 
@@ -323,6 +338,8 @@ object FlowPageAdapter {
                 )
             }
         }
+        // 未归属手画区域的原有文字/媒体命中兜底：仍走旧排版，不在 flow 里被吞掉
+        fp.legacyPage?.hitTest(x, y)?.let { if (it !is PageHit.None) return it }
         return PageHit.None
     }
 

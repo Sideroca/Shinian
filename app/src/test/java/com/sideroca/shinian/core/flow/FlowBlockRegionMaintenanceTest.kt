@@ -178,9 +178,10 @@ class FlowBlockRegionMaintenanceTest {
         s.layout(cfg, meas)
         assertTrue(s.insertMedia(MediaBlock(m, MediaKind.IMAGE, "/tmp/x.png"),
             MediaPlacement(0, 0f, 0f, 20f, 20f), 100f, 7f, 5f))
+        // flow 页新语义：媒体不挤压/不拆分文字块；只新增媒体并保持原块归属
         val suffix = s.article.blocks.values.filterIsInstance<TextBlock>().firstOrNull { it.text == "cd" }
-        assertNotNull(suffix)
-        assertEquals("r1", s.article.flowBlockRegions[suffix!!.id])
+        assertNull("flow 页插媒体不得剪开文字块", suffix)
+        assertEquals("ab\ncd", (s.article.blocks[b1] as TextBlock).text)
         assertEquals("r1", s.article.flowBlockRegions[b1])
     }
 
