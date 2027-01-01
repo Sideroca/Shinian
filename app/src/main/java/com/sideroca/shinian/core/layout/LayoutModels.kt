@@ -704,14 +704,24 @@ class PageLayoutResult(
         return dx * dx + dy * dy
     }
 
-    /** 新几何虚拟光标的实际行高：取最近已有行，否则退回基准行高。 */
+    /**
+     * 新几何虚拟光标高度：与真实光标同一口径——使用字形的自然上下界高度（不含行距额外量/段距），
+     * 没有字形时用基准字高；避免空白处光标比第一行真实光标高出一个行距（空笔记首行 vs 右下角空白）。
+     */
     private fun virtualLineHeight(stream: StreamLayoutResult, top: Float): Float {
+        fun naturalHeight(line: LineBox?): Float {
+            val gs = line?.glyphs.orEmpty()
+            if (gs.isEmpty()) return (baseMetrics.descent - baseMetrics.ascent).coerceAtLeast(1f)
+            val asc = gs.minOfOrNull { it.ascent } ?: baseMetrics.ascent
+            val desc = gs.maxOfOrNull { it.descent } ?: baseMetrics.descent
+            return (desc - asc).coerceAtLeast(1f)
+        }
         val lines = stream.lines
-        if (lines.isEmpty()) return baseLineHeight
+        if (lines.isEmpty()) return naturalHeight(null)
         val above = lines.lastOrNull { it.bottom <= top + 0.5f }
-        if (above != null) return above.height.coerceAtLeast(1f)
+        if (above != null) return naturalHeight(above)
         val below = lines.firstOrNull { it.y >= top - 0.5f }
-        if (below != null) return below.height.coerceAtLeast(1f)
-        return lines.last().height.coerceAtLeast(1f)
+        if (below != null) return naturalHeight(below)
+        return naturalHeight(lines.last())
     }
 }
