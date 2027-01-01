@@ -547,7 +547,7 @@ object EditorUiKit {
             columns = 8
             cellPx = dp(activity, 34f).toFloat()
             gapPx = dp(activity, 5f).toFloat()
-            onPick = { c -> setChosenColor((c and 0x00FFFFFF) or (0xFF shl 24)) }
+            this.onPick = { c -> setChosenColor((c and 0x00FFFFFF) or (0xFF shl 24)) }
         }
         val swatchScroll = android.widget.ScrollView(activity).apply {
             addView(swatchGrid, android.widget.FrameLayout.LayoutParams(
