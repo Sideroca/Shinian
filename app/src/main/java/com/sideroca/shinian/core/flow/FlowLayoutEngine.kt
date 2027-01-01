@@ -54,7 +54,8 @@ data class FlowLine(
     val order: Int,
     val lineIndex: Int = 0,
     /** 空行/空区域光标兜底 x（使用该行第一个可用 span 的 x0，而不是页面 0）。 */
-    val fallbackX: Float = 0f
+    val fallbackX: Float = 0f,
+    val fallbackRight: Float = fallbackX
 )
 
 data class FlowCaret(
@@ -107,9 +108,11 @@ data class FlowLayoutResult(
         val line = lines.filter { it.regionId == regionId && y >= it.y - 0.5f && y <= it.y + it.height + 0.5f }
             .minByOrNull { kotlin.math.abs(y - (it.y + it.height / 2f)) } ?: return null
         if (line.runs.isEmpty()) {
-            val fx = line.fallbackX.coerceIn(0f, contentWidth.coerceAtLeast(1f))
-            return if (kotlin.math.abs(x - fx) <= contentWidth + 1f)
-                FlowCaret(line.regionId, line.order, 0, line.blockId, line.startOffset, line.fallbackX, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
+            // 空行/空区域只允许在自身 span 横向范围内命中；区域外不能靠 contentWidth 被吸进来
+            val lx = line.fallbackX
+            val rx = if (line.fallbackRight > lx + 0.01f) line.fallbackRight else lx
+            return if (x >= lx - 0.5f && x <= rx + 0.5f)
+                FlowCaret(line.regionId, line.order, 0, line.blockId, line.startOffset, lx, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
             else null
         }
         // 先确认点击落在本行某个 run 的横向范围（延长段/区域外不得被 nearest 吸过来）
@@ -135,7 +138,7 @@ data class FlowLayoutResult(
                         g.x, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex)
                 } else {
                     FlowCaret(line.regionId, line.order, hitRun.runIndex, g.blockId, g.to,
-                        right, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex)
+                        right, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
                 }
             }
         }
@@ -224,7 +227,25 @@ object FlowLayoutEngine {
     ): FlowLayoutResult {
         val lines = ArrayList<FlowLine>()
         val carets = ArrayList<FlowCaret>()
-        if (sequence.isEmpty() || fragments.isEmpty()) return FlowLayoutResult(lines, carets)
+        if (sequence.isEmpty()) return FlowLayoutResult(lines, carets)
+        if (fragments.isEmpty()) {
+            // 空区域也必须可点击落光标：为每个区域合成一条 ghost FlowLine + FlowCaret
+            var li = 0
+            for (region in sequence) {
+                val b = region.bounds ?: continue
+                val sx = options.contentWidth / region.referenceWidth.coerceAtLeast(1f)
+                val spans = FlowRegionGeometry.spansAt(region, b.top + options.defaultLineHeight * 0.5f, sx)
+                val lx = spans.firstOrNull()?.x0 ?: b.left
+                val rx = spans.firstOrNull()?.x1 ?: b.right
+                val line = FlowLine(b.top, options.defaultLineHeight, emptyList(), emptyList(), null, 0, 0,
+                    region.id, region.order, li, lx, rx)
+                lines.add(line)
+                carets.add(FlowCaret(region.id, region.order, 0, null, 0, lx, b.top, b.top + options.defaultLineHeight,
+                    CaretAffinity.DOWNSTREAM, li))
+                li++
+            }
+            return FlowLayoutResult(lines, carets)
+        }
         val cfg = StreamLayoutConfig(
             contentWidth = options.contentWidth,
             baseFontPx = options.baseFontPx,
@@ -305,7 +326,7 @@ object FlowLayoutEngine {
                 }
                 // 空段落：生成一个无 run 的空行占位
                 if (off >= firstPiece.end) {
-                    lines.add(FlowLine(y, estH, emptyList(), emptyList(), firstPiece.blockId, firstPiece.start, firstPiece.end, region.id, region.order, globalLineIndex, spans.first().x0))
+                    lines.add(FlowLine(y, estH, emptyList(), emptyList(), firstPiece.blockId, firstPiece.start, firstPiece.end, region.id, region.order, globalLineIndex, spans.first().x0, spans.first().x1))
                     carets.add(FlowCaret(region.id, region.order, 0, firstPiece.blockId, firstPiece.end, spans.first().x0, y, y + estH, CaretAffinity.DOWNSTREAM, globalLineIndex))
                     y += estH
                     pi++
@@ -408,7 +429,8 @@ object FlowLayoutEngine {
                     runs.lastOrNull()?.endOffset ?: off,
                     region.id, region.order,
                     globalLineIndex,
-                    spans.first().x0
+                    spans.first().x0,
+                    spans.first().x1
                 )
                 lines.add(line)
                 carets.addAll(buildCarets(line))

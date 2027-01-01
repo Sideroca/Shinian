@@ -352,4 +352,42 @@ class FlowBreakMaintenanceTest {
         val lastLine = res.lines.last { it.regionId == "r" }
         assertTrue("extension bottom 应覆盖最后一行实际底部", ext!!.extendedBottom >= lastLine.y + lastLine.height - 0.01f)
     }
+
+    @Test fun emptyRegionGhostLineClickableInsideRejectsOutside() {
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(100f,0f), FlowPoint(220f,0f), FlowPoint(220f,60f), FlowPoint(100f,60f)
+        ))), 0, referenceWidth = 300f)
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val article = Article("a", blocks = emptyMap(), logicalOrder = emptyList(), streams = emptyList(), mediaPlacements = emptyMap())
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), emptyList(), article, 300f, meas, 10f, 13f)
+        assertTrue(res.lines.isNotEmpty())
+        val inside = res.hitCaretAt("r", 150f, 5f, 300f)
+        assertNotNull("空区域内部应能点出光标", inside)
+        assertEquals(100f, inside!!.x, 0.5f)
+        assertEquals(0, inside.offset)
+        assertNull("区域右侧外部不能被 contentWidth 吸进来", res.hitCaretAt("r", 350f, 5f, 300f))
+    }
+
+    @Test fun glyphRightHalfAffinityIsDownstream() {
+        val b = BlockId("b")
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,40f), FlowPoint(0f,40f)
+        ))), 0, referenceWidth = 300f)
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcd")), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..3), article, 300f, meas, 10f, 13f)
+        val rightHalf = res.hitCaretAt("r", 17f, 5f, 300f)!!
+        assertEquals(2, rightHalf.offset)
+        assertEquals(CaretAffinity.DOWNSTREAM, rightHalf.affinity)
+        val leftHalf = res.hitCaretAt("r", 11f, 5f, 300f)!!
+        assertEquals(1, leftHalf.offset)
+        assertEquals(CaretAffinity.UPSTREAM, leftHalf.affinity)
+    }
 }
