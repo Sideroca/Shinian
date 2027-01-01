@@ -106,8 +106,14 @@ data class FlowLayoutResult(
 
     /** 含 AUTO_GROW 延长段的点命中→精确字符间光标槽；区域/行外返回 null。 */
     fun hitCaretAt(regionId: String, x: Float, y: Float, contentWidth: Float): FlowCaret? {
-        val line = lines.filter { it.regionId == regionId && y >= it.y - 0.5f && y <= it.y + it.height + 0.5f }
-            .minByOrNull { kotlin.math.abs(y - (it.y + it.height / 2f)) } ?: return null
+        val yCandidates = lines.filter { it.regionId == regionId && y >= it.y - 0.5f && y <= it.y + it.height + 0.5f }
+        if (yCandidates.isEmpty()) return null
+        // 同一 region 同一行 y 可能有多个锚点 chunk（不同 x 区间）：优先选 x 真正落在 run/空行 span 内的那条线。
+        fun containsX(ln: FlowLine): Boolean =
+            if (ln.runs.isNotEmpty()) ln.runs.any { x >= minOf(it.x0, it.glyphs.firstOrNull()?.x ?: it.x0) - 0.5f && x <= maxOf(it.x1, it.glyphs.lastOrNull()?.let { g -> g.x + g.width } ?: it.x1) + 0.5f }
+            else x >= ln.fallbackX - 0.5f && x <= maxOf(ln.fallbackRight, ln.fallbackX) + 0.5f
+        val line = yCandidates.firstOrNull { containsX(it) }
+            ?: yCandidates.minByOrNull { kotlin.math.abs(y - (it.y + it.height / 2f)) } ?: return null
         if (line.runs.isEmpty()) {
             // 空行/空区域只允许在自身 span 横向范围内命中；区域外不能靠 contentWidth 被吸进来
             val lx = line.fallbackX
@@ -295,12 +301,17 @@ object FlowLayoutEngine {
         val consumedBreaks = HashSet<Pair<BlockId, Int>>()
         for (region in sequence) {
             if (region.anchors.isNotEmpty()) {
-                val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
+                val planLh = estimateLineHeight(article, pieces, pi, off, options, measurer)
+                val plan = FlowAnchorPlan.plan(region, options.contentWidth, planLh)
                 if (!plan.ok) {
                     anchorErrors.addAll(plan.errors)
                     continue
                 }
-                val c = layoutAnchoredRegion(region, plan.chunks, pieces, pi, off, article, options, measurer, shaper, lines, carets, globalLineIndex)
+                val isLast = region === sequence.lastOrNull()
+                val c = layoutAnchoredRegion(
+                    region, plan.chunks, pieces, pi, off, article, options, measurer, shaper,
+                    lines, carets, globalLineIndex, breaks, consumedBreaks, extensions, isLast
+                )
                 pi = c.pi; off = c.off; globalLineIndex = c.lineIndex
                 if (pi >= pieces.size) break
                 continue
@@ -348,115 +359,22 @@ object FlowLayoutEngine {
                     off = pieces.getOrNull(pi)?.start ?: 0
                     continue
                 }
-                val runsRaw = ArrayList<FlowLineRun>()
-                val glyphsAll = ArrayList<FlowGlyphBox>()
-                var runIndex = 0
-                var lineAscent = Float.MAX_VALUE
-                var lineDescent = -Float.MAX_VALUE
-                var newlineHit = false
-                var consumed = false
-                for ((spanIdx, span) in spans.withIndex()) {
-                    if (pi >= pieces.size || newlineHit) break
-                    val hasNextSpan = spanIdx < spans.lastIndex
-                    var curLeft = span.x0
-                    var spanStarted = false
-                    while (pi < pieces.size && !newlineHit) {
-                        val piece = pieces[pi]
-                        val block = article.blocks[piece.blockId] as? TextBlock
-                        if (block == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
-                        if (off < piece.start) off = piece.start
-                        // 显式跳段断点：本 span 已出过字 → 跳到下一个 span；新 span 开头则消费断点后允许落字。
-                        val bp = piece.blockId to off
-                        if (breaks.contains(bp) && !consumedBreaks.contains(bp) && off < piece.end) {
-                            consumedBreaks.add(bp)
-                            // 只有本行后面还有另一个 span 时才跳段；区域改单 span 后旧断点不应强制换行。
-                            if (hasNextSpan && spanStarted && runsRaw.isNotEmpty()) break
-                        }
-                        // 无下一个 span 时不把断点传给 shaper，旧断点被忽略（不产生幽灵空行/多 run）
-                        val stopBefore = if (!hasNextSpan) null else breaks.asSequence()
-                            .filter { it.first == piece.blockId && it.second >= off && it.second < piece.end }
-                            .map { it.second }.minOrNull()
-                        if (off >= piece.end) {
-                            if (piece.newlineAfter) {
-                                newlineHit = true; pi++; off = pieces.getOrNull(pi)?.start ?: 0; break
-                            } else {
-                                pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue
-                            }
-                        }
-                        val res = shaper.shapeLine(
-                            block, TextFragment(piece.blockId, off, piece.end), off,
-                            curLeft, span.x1,
-                            contentRightEdge = span.x1 >= options.contentWidth - 0.5f,
-                            stopBeforeOffset = stopBefore
-                        )
-                        val firstG = res.glyphs.firstOrNull()
-                        if (firstG != null && !spanStarted && firstG.width > (span.x1 - span.x0) + 0.5f) {
-                            // shaper 病态兜底会硬塞一个超宽字：区域 span 放不下时不能吞掉它，留给 pending/下一区域
-                            break
-                        }
-                        if (res.glyphs.isNotEmpty()) {
-                            val rgs = res.glyphs.map { g ->
-                                FlowGlyphBox(
-                                    blockId = g.blockId, from = g.from, to = g.to, x = g.x, width = g.width,
-                                    ascent = g.ascent, descent = g.descent, runIndex = runIndex, regionId = region.id,
-                                    inlineObjectId = g.inlineObjectId, baselineShiftY = g.baselineShiftY,
-                                    pitchDeg = g.pitchDeg, rotationDeg = g.rotationDeg, hang = g.hang
-                                )
-                            }
-                            val gEnd = rgs.maxOfOrNull { it.x + it.width } ?: curLeft
-                            runsRaw.add(FlowLineRun(
-                                region.id, region.order, runIndex, curLeft, span.x1, y, estH,
-                                blockId = piece.blockId, startOffset = off, endOffset = res.off, glyphs = rgs,
-                                lineIndex = globalLineIndex
-                            ))
-                            glyphsAll.addAll(rgs)
-                            lineAscent = minOf(lineAscent, res.ascent)
-                            lineDescent = maxOf(lineDescent, res.descent)
-                            consumed = true
-                            off = res.off
-                            curLeft = maxOf(curLeft, gEnd)
-                            spanStarted = true
-                            runIndex++
-                        }
-                        if (off >= piece.end) {
-                            if (piece.newlineAfter) {
-                                newlineHit = true; pi++; off = pieces.getOrNull(pi)?.start ?: 0; break
-                            } else {
-                                pi++; off = pieces.getOrNull(pi)?.start ?: 0
-                                // 同一行跨块：继续用当前 span 的剩余宽度给下一块
-                                if (curLeft >= span.x1 - 0.01f) break
-                                continue
-                            }
-                        }
-                        // 本 span 放不下下一个字符：交给本行下一个 span（runIndex 增加）
-                        break
-                    }
-                }
-                val lh = if (runsRaw.isEmpty()) options.defaultLineHeight else max(
-                    options.defaultLineHeight,
-                    (lineDescent - lineAscent) * options.lineSpacingMultiplier + options.lineSpacingExtra
+                                val shaped = shapeSpans(
+                    region, spans, y, estH, globalLineIndex,
+                    pieces, pi, off, article, options, shaper, breaks, consumedBreaks
                 )
-                val runs = runsRaw.map { it.copy(height = lh) }
-                val line = FlowLine(
-                    y, lh, runs, glyphsAll,
-                    runs.firstOrNull()?.blockId ?: firstPiece.blockId,
-                    runs.firstOrNull()?.startOffset ?: off,
-                    runs.lastOrNull()?.endOffset ?: off,
-                    region.id, region.order,
-                    globalLineIndex,
-                    spans.first().x0,
-                    spans.first().x1
-                )
+                pi = shaped.pi; off = shaped.off
+                val line = makeLine(region, y, estH, spans, shaped, firstPiece, off, globalLineIndex, options)
                 lines.add(line)
                 carets.addAll(buildCarets(line))
                 globalLineIndex++
-                y += lh
+                y += line.height
                 if (grewThisLine) {
                     extendedBottom = maxOf(extendedBottom, y)
                     extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, lastSpans)
                 }
-                if (newlineHit) continue
-                if (!consumed && off == firstPiece.start) {
+                if (shaped.newlineHit) continue
+                if (!shaped.consumed && off == firstPiece.start) {
                     // 所有 span 都放不下一个字符：绝不跳过该字符；结束当前区域，交给下一区域或 pending。
                     break
                 }
@@ -525,78 +443,232 @@ object FlowLayoutEngine {
         return line to caret
     }
 
+    private data class SpanShapeResult(
+        val runs: List<FlowLineRun>,
+        val glyphs: List<FlowGlyphBox>,
+        val pi: Int,
+        val off: Int,
+        val consumed: Boolean,
+        val newlineHit: Boolean,
+        val lineAscent: Float,
+        val lineDescent: Float
+    )
+
+    /** 普通/锚点共用的逐 span 排字：FlowBreak、跨块、多 span、标点/样式全走这一份，禁止两套排版逻辑。 */
+    private fun shapeSpans(
+        region: FlowRegion,
+        spans: List<XSpan>,
+        y: Float,
+        lineHeight: Float,
+        lineIndex: Int,
+        pieces: List<Piece>,
+        startPi: Int,
+        startOff: Int,
+        article: Article,
+        options: Options,
+        shaper: StreamLineShaper,
+        breaks: Set<Pair<BlockId, Int>>,
+        consumedBreaks: MutableSet<Pair<BlockId, Int>>
+    ): SpanShapeResult {
+        var pi = startPi
+        var off = startOff
+        val runsRaw = ArrayList<FlowLineRun>()
+        val glyphsAll = ArrayList<FlowGlyphBox>()
+        var runIndex = 0
+        var lineAscent = Float.MAX_VALUE
+        var lineDescent = -Float.MAX_VALUE
+        var newlineHit = false
+        var consumed = false
+        for ((spanIdx, span) in spans.withIndex()) {
+            if (pi >= pieces.size || newlineHit) break
+            val hasNextSpan = spanIdx < spans.lastIndex
+            var curLeft = span.x0
+            var spanStarted = false
+            while (pi < pieces.size && !newlineHit) {
+                val piece = pieces[pi]
+                val block = article.blocks[piece.blockId] as? TextBlock
+                if (block == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
+                if (off < piece.start) off = piece.start
+                // 显式跳段断点：本 span 已出过字 → 跳到下一个 span；新 span 开头则消费断点后允许落字。
+                val bp = piece.blockId to off
+                if (breaks.contains(bp) && !consumedBreaks.contains(bp) && off < piece.end) {
+                    consumedBreaks.add(bp)
+                    // 只有本行后面还有另一个 span 时才跳段；区域改单 span 后旧断点不应强制换行。
+                    if (hasNextSpan && spanStarted && runsRaw.isNotEmpty()) break
+                }
+                // 无下一个 span 时不把断点传给 shaper，旧断点被忽略（不产生幽灵空行/多 run）
+                val stopBefore = if (!hasNextSpan) null else breaks.asSequence()
+                    .filter { it.first == piece.blockId && it.second >= off && it.second < piece.end }
+                    .map { it.second }.minOrNull()
+                if (off >= piece.end) {
+                    if (piece.newlineAfter) {
+                        newlineHit = true; pi++; off = pieces.getOrNull(pi)?.start ?: 0; break
+                    } else {
+                        pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue
+                    }
+                }
+                val res = shaper.shapeLine(
+                    block, TextFragment(piece.blockId, off, piece.end), off,
+                    curLeft, span.x1,
+                    contentRightEdge = span.x1 >= options.contentWidth - 0.5f,
+                    stopBeforeOffset = stopBefore
+                )
+                val firstG = res.glyphs.firstOrNull()
+                if (firstG != null && !spanStarted && firstG.width > (span.x1 - span.x0) + 0.5f) {
+                    // shaper 病态兜底会硬塞一个超宽字：区域 span 放不下时不能吞掉它，留给 pending/下一区域
+                    break
+                }
+                if (res.glyphs.isNotEmpty()) {
+                    val rgs = res.glyphs.map { g ->
+                        FlowGlyphBox(
+                            blockId = g.blockId, from = g.from, to = g.to, x = g.x, width = g.width,
+                            ascent = g.ascent, descent = g.descent, runIndex = runIndex, regionId = region.id,
+                            inlineObjectId = g.inlineObjectId, baselineShiftY = g.baselineShiftY,
+                            pitchDeg = g.pitchDeg, rotationDeg = g.rotationDeg, hang = g.hang
+                        )
+                    }
+                    val gEnd = rgs.maxOfOrNull { it.x + it.width } ?: curLeft
+                    runsRaw.add(FlowLineRun(
+                        region.id, region.order, runIndex, curLeft, span.x1, y, lineHeight,
+                        blockId = piece.blockId, startOffset = off, endOffset = res.off, glyphs = rgs,
+                        lineIndex = lineIndex
+                    ))
+                    glyphsAll.addAll(rgs)
+                    lineAscent = minOf(lineAscent, res.ascent)
+                    lineDescent = maxOf(lineDescent, res.descent)
+                    consumed = true
+                    off = res.off
+                    curLeft = maxOf(curLeft, gEnd)
+                    spanStarted = true
+                    runIndex++
+                }
+                if (off >= piece.end) {
+                    if (piece.newlineAfter) {
+                        newlineHit = true; pi++; off = pieces.getOrNull(pi)?.start ?: 0; break
+                    } else {
+                        pi++; off = pieces.getOrNull(pi)?.start ?: 0
+                        // 同一行跨块：继续用当前 span 的剩余宽度给下一块
+                        if (curLeft >= span.x1 - 0.01f) break
+                        continue
+                    }
+                }
+                // 本 span 放不下下一个字符：交给本行下一个 span（runIndex 增加）
+                break
+            }
+        }
+        return SpanShapeResult(runsRaw, glyphsAll, pi, off, consumed, newlineHit, lineAscent, lineDescent)
+    }
+
+    private fun makeLine(
+        region: FlowRegion, y: Float, minHeight: Float, spans: List<XSpan>,
+        shaped: SpanShapeResult, firstPiece: Piece?, offAfter: Int, lineIndex: Int,
+        options: Options
+    ): FlowLine {
+        val lh = if (shaped.runs.isEmpty()) minHeight else max(
+            minHeight,
+            (shaped.lineDescent - shaped.lineAscent) * options.lineSpacingMultiplier + options.lineSpacingExtra
+        )
+        val runs = shaped.runs.map { it.copy(height = lh) }
+        return FlowLine(
+            y, lh, runs, shaped.glyphs,
+            runs.firstOrNull()?.blockId ?: firstPiece?.blockId,
+            runs.firstOrNull()?.startOffset ?: offAfter,
+            runs.lastOrNull()?.endOffset ?: offAfter,
+            region.id, region.order, lineIndex,
+            spans.first().x0, spans.first().x1
+        )
+    }
+
     private data class AnchorCursor(val pi: Int, val off: Int, val lineIndex: Int)
 
-    /** 有锚点区域：严格按 FlowAnchorPlan chunks（锚点优先 + 未认领自然流尾部）逐行排字。 */
+    /** 有锚点区域：严格按 FlowAnchorPlan chunks（锚点优先 + 未认领自然流尾部）+ 共享 shapeSpans；接 FlowBreak/AUTO_GROW/实际行高。 */
     private fun layoutAnchoredRegion(
         region: FlowRegion, chunks: List<FlowChunk>,
         pieces: List<Piece>, startPi: Int, startOff: Int, article: Article,
         options: Options, measurer: TextMeasurer, shaper: StreamLineShaper,
-        lines: MutableList<FlowLine>, carets: MutableList<FlowCaret>, startLineIndex: Int
+        lines: MutableList<FlowLine>, carets: MutableList<FlowCaret>, startLineIndex: Int,
+        breaks: Set<Pair<BlockId, Int>>, consumedBreaks: MutableSet<Pair<BlockId, Int>>,
+        extensions: MutableMap<String, FlowRegionExtension>, isLastRegion: Boolean
     ): AnchorCursor {
         var pi = startPi
         var off = startOff
         var li = startLineIndex
+        var lastUsedSpans: List<XSpan> = emptyList()
+        var lastLineBottom = region.bounds?.bottom ?: 0f
         for (chunk in chunks) {
             if (pi >= pieces.size) break
             val spans = chunk.spans.filter { it.x1 - it.x0 > 0.01f }
             if (spans.isEmpty()) continue
-            val runsRaw = ArrayList<FlowLineRun>()
-            val glyphsAll = ArrayList<FlowGlyphBox>()
-            var runIndex = 0
-            var lineAscent = Float.MAX_VALUE
-            var lineDescent = -Float.MAX_VALUE
-            var newlineHit = false
-            for (span in spans) {
-                if (pi >= pieces.size || newlineHit) break
-                var curLeft = span.x0
-                while (pi < pieces.size && !newlineHit) {
-                    val piece = pieces[pi]
-                    val block = article.blocks[piece.blockId] as? TextBlock
-                    if (block == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
-                    if (off < piece.start) off = piece.start
-                    if (off >= piece.end) {
-                        if (piece.newlineAfter) { newlineHit = true; pi++; off = pieces.getOrNull(pi)?.start ?: 0; break }
-                        pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue
-                    }
-                    val res = shaper.shapeLine(
-                        block, TextFragment(piece.blockId, off, piece.end), off,
-                        curLeft, span.x1, contentRightEdge = false
-                    )
-                    if (res.glyphs.isNotEmpty()) {
-                        val rgs = res.glyphs.map { g ->
-                            FlowGlyphBox(g.blockId, g.from, g.to, g.x, g.width, g.ascent, g.descent,
-                                runIndex, region.id, g.inlineObjectId, g.baselineShiftY, g.pitchDeg, g.rotationDeg, g.hang)
-                        }
-                        runsRaw.add(FlowLineRun(region.id, region.order, runIndex, curLeft, span.x1, chunk.y, chunk.lineHeight,
-                            blockId = piece.blockId, startOffset = off, endOffset = res.off, glyphs = rgs, lineIndex = li))
-                        glyphsAll.addAll(rgs)
-                        lineAscent = minOf(lineAscent, res.ascent)
-                        lineDescent = maxOf(lineDescent, res.descent)
-                        off = res.off
-                        curLeft = maxOf(curLeft, rgs.maxOfOrNull { it.x + it.width } ?: curLeft)
-                        runIndex++
-                    }
-                    if (off >= piece.end) {
-                        if (piece.newlineAfter) { newlineHit = true; pi++; off = pieces.getOrNull(pi)?.start ?: 0; break }
-                        pi++; off = pieces.getOrNull(pi)?.start ?: 0
-                        if (curLeft >= span.x1 - 0.01f) break
-                        continue
-                    }
-                    break
-                }
+            lastUsedSpans = spans
+            val firstPiece = pieces[pi]
+            val firstBlock = article.blocks[firstPiece.blockId] as? TextBlock
+            if (firstBlock == null) {
+                pi++; off = pieces.getOrNull(pi)?.start ?: 0
+                continue
             }
-            val lh = if (runsRaw.isEmpty()) chunk.lineHeight else maxOf(chunk.lineHeight,
-                (lineDescent - lineAscent) * options.lineSpacingMultiplier + options.lineSpacingExtra)
-            val runs = runsRaw.map { it.copy(height = lh) }
-            val line = FlowLine(chunk.y, lh, runs, glyphsAll,
-                runs.firstOrNull()?.blockId, runs.firstOrNull()?.startOffset ?: off,
-                runs.lastOrNull()?.endOffset ?: off, region.id, region.order, li,
-                spans.first().x0, spans.first().x1)
+            if (off < firstPiece.start) off = firstPiece.start
+            if (off >= firstPiece.end) {
+                // 空段落：生成无 run 空行占位，保持段落结构
+                lines.add(FlowLine(chunk.y, chunk.lineHeight, emptyList(), emptyList(),
+                    firstPiece.blockId, firstPiece.start, firstPiece.end, region.id, region.order, li,
+                    spans.first().x0, spans.first().x1))
+                carets.add(FlowCaret(region.id, region.order, 0, firstPiece.blockId, firstPiece.end,
+                    spans.first().x0, chunk.y, chunk.y + chunk.lineHeight, CaretAffinity.DOWNSTREAM, li))
+                li++
+                lastLineBottom = maxOf(lastLineBottom, chunk.y + chunk.lineHeight)
+                pi++; off = pieces.getOrNull(pi)?.start ?: 0
+                continue
+            }
+            val shaped = shapeSpans(
+                region, spans, chunk.y, chunk.lineHeight, li,
+                pieces, pi, off, article, options, shaper, breaks, consumedBreaks
+            )
+            pi = shaped.pi; off = shaped.off
+            val line = makeLine(region, chunk.y, chunk.lineHeight, spans, shaped, firstPiece, off, li, options)
             lines.add(line)
             carets.addAll(buildCarets(line))
+            lastLineBottom = maxOf(lastLineBottom, line.y + line.height)
             li++
-            if (newlineHit) continue
+        }
+        // 锚点区域也遵守 AUTO_GROW：chunks 排完后仍有文字，最后区域向下延长，不把文字变成不可见 pending
+        val b = region.bounds
+        if (pi < pieces.size && isLastRegion && options.autoGrowLastRegion && lastUsedSpans.isNotEmpty() && b != null) {
+            var y = maxOf(b.bottom, lastLineBottom)
+            var extendedBottom = y
+            var guard = 0
+            while (pi < pieces.size && guard++ < 100_000) {
+                val firstPiece = pieces[pi]
+                val block = article.blocks[firstPiece.blockId] as? TextBlock
+                if (block == null) {
+                    pi++; off = pieces.getOrNull(pi)?.start ?: 0
+                    if (pi >= pieces.size) break
+                    continue
+                }
+                if (off < firstPiece.start) off = firstPiece.start
+                val estH = estimateLineHeight(article, pieces, pi, off, options, measurer)
+                if (off >= firstPiece.end) {
+                    lines.add(FlowLine(y, estH, emptyList(), emptyList(), firstPiece.blockId,
+                        firstPiece.start, firstPiece.end, region.id, region.order, li,
+                        lastUsedSpans.first().x0, lastUsedSpans.first().x1))
+                    carets.add(FlowCaret(region.id, region.order, 0, firstPiece.blockId, firstPiece.end,
+                        lastUsedSpans.first().x0, y, y + estH, CaretAffinity.DOWNSTREAM, li))
+                    li++; y += estH; extendedBottom = maxOf(extendedBottom, y)
+                    extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, lastUsedSpans)
+                    pi++; off = pieces.getOrNull(pi)?.start ?: 0
+                    continue
+                }
+                val shaped = shapeSpans(region, lastUsedSpans, y, estH, li, pieces, pi, off, article, options, shaper, breaks, consumedBreaks)
+                val beforePi = pi; val beforeOff = off
+                pi = shaped.pi; off = shaped.off
+                val line = makeLine(region, y, estH, lastUsedSpans, shaped, firstPiece, off, li, options)
+                lines.add(line)
+                carets.addAll(buildCarets(line))
+                li++
+                y += line.height
+                extendedBottom = maxOf(extendedBottom, y)
+                extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, lastUsedSpans)
+                if (!shaped.consumed && pi == beforePi && off == beforeOff) break
+            }
         }
         return AnchorCursor(pi, off, li)
     }

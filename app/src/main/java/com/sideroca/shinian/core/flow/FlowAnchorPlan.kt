@@ -122,15 +122,21 @@ object FlowAnchorPlan {
                 errors.add("锚点 ${a.id} 行带超出区域上下边界")
                 continue
             }
+            // 锚点行必须落在统一自然行网格 b.top + n*lineHeight 上，避免与自然流行带纵向错位重叠
+            val gridPos = (a.y - b.top) / lineHeight
+            if (abs(gridPos - kotlin.math.round(gridPos)) > 0.05f) {
+                errors.add("锚点 ${a.id} 未对齐行网格（y 应为区域顶+整数倍行高）")
+            }
             val band = bandSpans(region, a.y, lineHeight, sx)
             val ax = a.x * sx
             if (band.none { ax >= it.x0 - 0.5f && ax <= it.x1 - 0.01f }) {
                 errors.add("锚点 ${a.id} 不在整行可写 span 内（洞/区域外/贴右缘）")
             }
         }
-        // 同一行 x 不能重复（同 x 无法切分区间）
+        // 同一行 x 不能重复（同 x 无法切分区间）；不同锚点行带不能纵向重叠
         val byY = region.anchors.sortedBy { it.y }
         var i = 0
+        var prevRowY: Float? = null
         while (i < byY.size) {
             var j = i + 1
             while (j < byY.size && abs(byY[j].y - byY[i].y) <= 1f) j++
@@ -138,6 +144,13 @@ object FlowAnchorPlan {
             for (k in 1 until row.size) {
                 if (abs(row[k].x - row[k - 1].x) <= 0.01f) errors.add("同行锚点 ${row[k - 1].id}/${row[k].id} x 重复")
             }
+            val rowY = row.map { it.y }.average().toFloat()
+            prevRowY?.let { py ->
+                if (py + lineHeight > rowY + 0.01f) {
+                    errors.add("锚点行带纵向重叠: y=${py} 与 y=${rowY}（行高 $lineHeight）")
+                }
+            }
+            prevRowY = rowY
             i = j
         }
         return errors
@@ -148,8 +161,24 @@ object FlowAnchorPlan {
         val y0 = yTop.coerceIn(b.top, b.bottom)
         val y1 = (yTop + lineHeight).coerceIn(b.top, b.bottom)
         if (y1 <= y0 + 0.01f) return emptyList()
-        val eps = ((y1 - y0) * 0.05f).coerceAtLeast(0.001f)
-        val samples = listOf(y0 + eps, (y0 + y1) / 2f, (y1 - eps).coerceAtLeast(y0 + eps))
+        val eps = ((y1 - y0) * 0.02f).coerceAtLeast(0.001f)
+        // 收集整行带内所有多边形顶点 y（外环+洞）与边界/分段中点：线性边的宽度变化极值在顶点 y 处，
+        // 比只采 3 条线更不容易漏掉窄洞/斜边收窄。
+        val keyYs = sortedSetOf<Float>()
+        keyYs.add((y0 + eps).coerceAtMost(y1 - 0.0005f))
+        keyYs.add(((y0 + y1) / 2f).coerceIn(y0, y1))
+        keyYs.add((y1 - eps).coerceAtLeast(y0 + 0.0005f))
+        for (ring in region.rings) {
+            for (pt in ring.points) {
+                if (pt.y > y0 + 0.0001f && pt.y < y1 - 0.0001f) keyYs.add(pt.y)
+            }
+        }
+        val base = keyYs.toList()
+        for (i in 0 until base.size - 1) {
+            val a = base[i]; val b = base[i + 1]
+            if (b - a > 0.002f) keyYs.add((a + b) * 0.5f)
+        }
+        val samples = keyYs.toList()
         var acc: List<XSpan>? = null
         for (sy in samples) {
             val sp = FlowRegionGeometry.spansAt(region, sy, sx)

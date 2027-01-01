@@ -18,14 +18,14 @@ class FlowAnchorPlanTest {
     }
 
     @Test fun anchorsOverrideOrderAcrossRowsAndSameRow() {
-        // 形状 6 行(示意 5/7/7/7/7/5 宽度，用不同行高表示行); 锚点: #1 第2行左, #2 第1行左, #3 第3行左
+        // 形状 6 行(示意 5/7/7/7/7/5 宽度，用不同行高表示行); 锚点: #1 第2行左, #2 第1行左, #3 第3行左（对齐 13f 行网格）
         val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
             FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,60f), FlowPoint(0f,60f)
         ))), 0, referenceWidth = 300f, anchors = listOf(
-            FlowAnchor("a2", "r", 0f, 10f, 2),
-            FlowAnchor("a1", "r", 0f, 20f, 1),
-            FlowAnchor("a3", "r", 0f, 30f, 3),
-            FlowAnchor("a4", "r", 100f, 20f, 4) // 同行第二锚点
+            FlowAnchor("a2", "r", 0f, 13f, 2),
+            FlowAnchor("a1", "r", 0f, 26f, 1),
+            FlowAnchor("a3", "r", 0f, 39f, 3),
+            FlowAnchor("a4", "r", 100f, 26f, 4) // 同行第二锚点
         ))
         val chunks = FlowAnchorPlan.plan(r, 300f, 13f).chunks.filter { it.claimedByAnchor }
         assertEquals(listOf("a1", "a2", "a3", "a4"), chunks.map { it.anchorId })
@@ -39,9 +39,9 @@ class FlowAnchorPlanTest {
         val outer = FlowRing(listOf(FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,60f), FlowPoint(0f,60f)))
         val hole = FlowRing(listOf(FlowPoint(100f,0f), FlowPoint(200f,0f), FlowPoint(200f,60f), FlowPoint(100f,60f)))
         val r = FlowRegion("r", 0, listOf(outer, hole), 0, referenceWidth = 300f, anchors = listOf(
-            FlowAnchor("inHole", "r", 150f, 20f, 1),
-            FlowAnchor("outside", "r", 350f, 20f, 2),
-            FlowAnchor("ok", "r", 20f, 20f, 3)
+            FlowAnchor("inHole", "r", 150f, 26f, 1),
+            FlowAnchor("outside", "r", 350f, 26f, 2),
+            FlowAnchor("ok", "r", 20f, 26f, 3)
         ))
         val errors = FlowAnchorPlan.validate(r, 300f)
         assertTrue(errors.any { it.contains("inHole") })
@@ -57,7 +57,7 @@ class FlowAnchorPlanTest {
             FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,60f), FlowPoint(0f,60f)
         ))), 0, referenceWidth = 300f,
             start = FlowPoint(1f, 1f), end = FlowPoint(299f, 59f),
-            anchors = listOf(FlowAnchor("a", "r", 50f, 20f, 1)))
+            anchors = listOf(FlowAnchor("a", "r", 50f, 26f, 1)))
         assertEquals(FlowPoint(1f, 1f), r.start)
         assertEquals(FlowPoint(299f, 59f), r.end)
         assertEquals(1, r.anchors.size)
@@ -132,5 +132,110 @@ class FlowAnchorPlanTest {
         // 空区域 ghost 落在首锚点 y=13
         val empty = FlowLayoutEngine.layoutSequence(listOf(r), emptyList(), article, opt, meas)
         assertEquals(13f, empty.lines.first().y, 0.01f)
+    }
+
+    @Test fun unalignedOrVerticallyOverlappingAnchorsRejected() {
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,60f), FlowPoint(0f,60f)
+        ))), 0, referenceWidth = 300f, anchors = listOf(
+            FlowAnchor("x", "r", 0f, 10f, 1),
+            FlowAnchor("y", "r", 0f, 20f, 2)
+        ))
+        val errors = FlowAnchorPlan.validate(r, 300f, 13f)
+        assertTrue("未对齐/纵向重叠应报错: $errors", errors.any { it.contains("未对齐") })
+        assertTrue("纵向重叠应报错: $errors", errors.any { it.contains("纵向重叠") })
+        val plan = FlowAnchorPlan.plan(r, 300f, 13f)
+        assertTrue(plan.errors.isNotEmpty())
+        assertTrue(plan.chunks.isEmpty())
+    }
+
+    @Test fun narrowHoleInBandRejectedByVertexSampling() {
+        // 上下边界 y=0/26，洞是菱形：上下尖点 y=0/26，中间最宽 y=13；行带 0..26 在顶点 y 处最窄
+        val outer = FlowRing(listOf(FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,26f), FlowPoint(0f,26f)))
+        val hole = FlowRing(listOf(FlowPoint(150f,0f), FlowPoint(200f,13f), FlowPoint(150f,26f), FlowPoint(100f,13f)))
+        val r = FlowRegion("r", 0, listOf(outer, hole), 0, referenceWidth = 300f)
+        // 在 y=13 时 x=110 在洞外；但 y=26-ε 的洞收缩后 x=110 仍在洞内？整体行带要求所有采样点可写
+        val band = FlowAnchorPlan.plan(FlowRegion("r2", 0, listOf(outer, hole), 0, referenceWidth = 300f,
+            anchors = listOf(FlowAnchor("a", "r2", 110f, 0f, 1))), 300f, 13f)
+        assertTrue("菱形洞顶点采样应发现 110f 处不是整行带可写", band.errors.isNotEmpty())
+    }
+
+    @Test fun anchoredRegionAutoGrowsAndConsumesOverflowText() {
+        val b = BlockId("b")
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(30f,0f), FlowPoint(30f,39f), FlowPoint(0f,39f)
+        ))), 0, referenceWidth = 30f, anchors = listOf(
+            FlowAnchor("a1", "r", 0f, 13f, 1),
+            FlowAnchor("a2", "r", 0f, 0f, 2)
+        ))
+        val text = "123456789ABC"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val opt = FlowLayoutEngine.Options(30f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = true)
+        val res = FlowLayoutEngine.layoutSequence(listOf(r), listOf(b to 0..11), article, opt, meas)
+        assertTrue(res.pending.isEmpty())
+        assertFalse(res.overflow)
+        val all = res.lines.flatMap { it.glyphs }.joinToString("") { g -> text.substring(g.from, g.to) }
+        assertEquals(text, all)
+        assertNotNull(res.extensions["r"])
+        val lastBottom = res.lines.maxOf { it.y + it.height }
+        assertTrue(res.extensions["r"]!!.extendedBottom >= lastBottom - 0.01f)
+        assertTrue(res.lines.any { it.y >= 39f - 0.01f && it.glyphs.isNotEmpty() })
+    }
+
+    @Test fun anchoredMultiSpanNaturalTailUsesSharedFlowBreak() {
+        val b = BlockId("b")
+        val outer = FlowRing(listOf(FlowPoint(0f,0f), FlowPoint(90f,0f), FlowPoint(90f,26f), FlowPoint(0f,26f)))
+        val hole = FlowRing(listOf(FlowPoint(25f,0f), FlowPoint(70f,0f), FlowPoint(70f,26f), FlowPoint(25f,26f)))
+        val r = FlowRegion("r", 0, listOf(outer, hole), 0, referenceWidth = 90f,
+            anchors = listOf(FlowAnchor("a", "r", 0f, 0f, 1)))
+        val text = "abcdefghijkl"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r),
+            flowBreaks = listOf(FlowBreak(b, 5)))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val opt = FlowLayoutEngine.Options(90f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = true)
+        val res = FlowLayoutEngine.layoutSequence(listOf(r), listOf(b to 0..11), article, opt, meas)
+        assertTrue(res.anchorErrors.toString(), res.anchorErrors.isEmpty())
+        assertEquals(text, res.lines.flatMap { it.glyphs }.joinToString("") { g -> text.substring(g.from, g.to) })
+        assertTrue(res.pending.isEmpty())
+        val y13 = res.lines.first { it.y == 13f && it.glyphs.isNotEmpty() }
+        assertEquals(2, y13.runs.size)
+        // 第一段因 FlowBreak(5) 只写到 offset 5，第二段从 5 开始
+        assertEquals(5, y13.runs[0].endOffset)
+        assertEquals(5, y13.runs[1].startOffset)
+    }
+
+    @Test fun hitCaretAtSameRowAnchorsPicksByXRange() {
+        val b = BlockId("b")
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(80f,0f), FlowPoint(80f,13f), FlowPoint(0f,13f)
+        ))), 0, referenceWidth = 80f, anchors = listOf(
+            FlowAnchor("left", "r", 0f, 0f, 1),
+            FlowAnchor("right", "r", 40f, 0f, 2)
+        ))
+        val text = "abcdef"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val opt = FlowLayoutEngine.Options(80f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = false)
+        val res = FlowLayoutEngine.layoutSequence(listOf(r), listOf(b to 0..5), article, opt, meas)
+        val rightHit = res.hitCaretAt("r", 42f, 5f, 80f)
+        assertNotNull(rightHit)
+        assertEquals(4, rightHit!!.offset)
+        val leftHit = res.hitCaretAt("r", 5f, 5f, 80f)
+        assertNotNull(leftHit)
+        assertTrue(leftHit!!.offset < 4)
+        assertNotEquals(leftHit.lineIndex, rightHit.lineIndex)
     }
 }
