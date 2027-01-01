@@ -219,4 +219,35 @@ class FlowLayoutAndRuleTest {
         assertNotNull(caret)
         assertEquals(100f, caret!!.x, 0.5f)
     }
+
+    @Test fun realEditorInsertAtRunStartStaysInRunNotFlowsBackToPreviousLeftoverSpan() {
+        // run0 宽 102，普通字宽 10 → 10 字占 100 还剩 2px；run1 从 x=200 开始
+        val outer = FlowRing(listOf(FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,40f), FlowPoint(0f,40f)))
+        val hole = FlowRing(listOf(FlowPoint(102f,0f), FlowPoint(200f,0f), FlowPoint(200f,40f), FlowPoint(102f,40f)))
+        val region = FlowRegion("r", 0, listOf(outer, hole), 0, referenceWidth = 300f)
+        val b = BlockId("b")
+        val text = "abcdefghijkl"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f,1f), listOf(b))),
+            mediaPlacements = emptyMap(), flowRegions = listOf(region))
+        val narrowM = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) =
+                TextMetrics(if (codePoint == 'x'.code) 2f else 10f, -10f, 3f)
+        }
+        val before = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, 300f, narrowM, 10f, 13f)
+        val line = before.lines.first()
+        val run1 = line.runs.first { it.runIndex == 1 }
+        assertEquals(10, run1.startOffset)
+        // 用真实 EditorSession 在 run1 开头输入窄字符 x（2px，会塞得进 run0 的 2px 余量）
+        val caret = CaretPosition(0, StreamId("s"), b, run1.startOffset,
+            flowLineIndex = line.lineIndex, flowRunIndex = 1, flowRunStartOffset = run1.startOffset)
+        val session = EditorSession(article, caret)
+        assertTrue(session.insertText("x"))
+        assertTrue(session.article.flowBreaks.any { it.blockId == b && it.offset == run1.startOffset })
+        val after = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(session.article.blocks[b] as TextBlock).text.length - 1), session.article, 300f, narrowM, 10f, 13f)
+        val xGlyph = after.lines.flatMap { it.glyphs }.first { it.blockId == b && it.from == run1.startOffset }
+        assertEquals("新字必须留在 run 1，不回流到 run 0 剩余 2px", 1, xGlyph.runIndex)
+        assertTrue("新字 x 应在洞右侧 run1 区间，实际 ${xGlyph.x}", xGlyph.x >= 200f - 0.5f)
+    }
 }

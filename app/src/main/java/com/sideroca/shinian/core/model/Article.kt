@@ -304,7 +304,9 @@ data class Article(
     val streams: List<TextStream>,
     val mediaPlacements: Map<BlockId, MediaPlacement>,
     /** 手画文字流动区域（新模型；旧笔记为空 = 继续走 legacy 排版）。 */
-    val flowRegions: List<com.sideroca.shinian.core.flow.FlowRegion> = emptyList()
+    val flowRegions: List<com.sideroca.shinian.core.flow.FlowRegion> = emptyList(),
+    /** 显式段内跳段断点（插入时若归属后一个 run 则在插入点建立，保证不回流）。 */
+    val flowBreaks: List<com.sideroca.shinian.core.flow.FlowBreak> = emptyList()
 ) {
     /**
      * 结构自检：给编辑命令/迁移器使用。返回空列表才算结构完整。

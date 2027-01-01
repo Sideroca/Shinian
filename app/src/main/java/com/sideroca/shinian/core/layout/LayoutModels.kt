@@ -145,7 +145,12 @@ data class CaretPosition(
     val virtualY: Float? = null,
     val virtualRowIndex: Int = -1,
     /** 虚拟光标的明确视觉 x（如插媒体后右侧槽）；null 时沿用旧的区域左缘/几何回退。 */
-    val virtualX: Float? = null
+    val virtualX: Float? = null,
+    /** 手画区域排版派生的光标提示：不落盘；编辑/换行/改字号后重算，失效安全回退 -1。 */
+    val flowLineIndex: Int = -1,
+    val flowRunIndex: Int = -1,
+    /** 若光标在本 run 开头，记录该偏移；输入时据此建立显式 FlowBreak，防止新字回流前一 run。 */
+    val flowRunStartOffset: Int = -1
 ) {
     val isVirtual: Boolean get() = blockId == null && virtualY != null
 }

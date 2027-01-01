@@ -20,6 +20,9 @@ data class FlowMarker(
     val vertexIndex: Int = -1
 )
 
+/** 显式段内跳段断点：保证 run N 开头输入的新字留在 run N，不因前一段有余宽回流；不是 runIndex 持久化。 */
+data class FlowBreak(val blockId: com.sideroca.shinian.core.model.BlockId, val offset: Int)
+
 enum class FlowRegionMode { INDEPENDENT, CHAINED }
 
 /**

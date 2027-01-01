@@ -943,12 +943,27 @@ class EditorSession(
         if (push) pushUndo()
         replaceBlock(newBlock)
         adjustMediaAnchorsForBlockEdit(block.id, at, at, text.length)
+        if (flowModeActive()) {
+            // 显式跳段断点：在 run N 开头输入 → 该插入点建立 FlowBreak，排版强制留在 run N，不回流前一段。
+            val addBreak = pos.flowRunIndex > 0 && pos.flowRunStartOffset == at
+            // 先把已有断点（本来 >= at）后移，再插入新断点
+            val fixed = article.flowBreaks.map { br ->
+                if (br.blockId == block.id && br.offset >= at) br.copy(offset = br.offset + text.length) else br
+            }.toMutableList()
+            if (addBreak && fixed.none { it.blockId == block.id && it.offset == at }) {
+                fixed.add(com.sideroca.shinian.core.flow.FlowBreak(block.id, at))
+            }
+            article = article.copy(flowBreaks = fixed)
+        }
         caret = pos.copy(
             offsetInBlock = at + text.length,
             affinity = CaretAffinity.DOWNSTREAM,
             rowHint = editRow,
             virtualY = null,
-            virtualRowIndex = -1
+            virtualRowIndex = -1,
+            flowLineIndex = -1,
+            flowRunIndex = -1,
+            flowRunStartOffset = -1
         )
         selectedMedia = null
         selectionAnchor = null

@@ -147,6 +147,8 @@ object FlowLayoutEngine {
         var pi = 0
         var off = pieces[0].start
         var globalLineIndex = 0
+        val breaks = article.flowBreaks.map { it.blockId to it.offset }.toHashSet()
+        val consumedBreaks = HashSet<Pair<BlockId, Int>>()
         for (region in sequence) {
             if (pi >= pieces.size) break
             val b = region.bounds ?: continue
@@ -181,11 +183,21 @@ object FlowLayoutEngine {
                 for (span in spans) {
                     if (pi >= pieces.size || newlineHit) break
                     var curLeft = span.x0
+                    var spanStarted = false
                     while (pi < pieces.size && !newlineHit) {
                         val piece = pieces[pi]
                         val block = article.blocks[piece.blockId] as? TextBlock
                         if (block == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
                         if (off < piece.start) off = piece.start
+                        // 显式跳段断点：本 span 已出过字 → 跳到下一个 span；新 span 开头则消费断点后允许落字。
+                        val bp = piece.blockId to off
+                        if (breaks.contains(bp) && !consumedBreaks.contains(bp) && off < piece.end) {
+                            consumedBreaks.add(bp)
+                            if (spanStarted && runsRaw.isNotEmpty()) break
+                        }
+                        val stopBefore = breaks.asSequence()
+                            .filter { it.first == piece.blockId && it.second >= off && it.second < piece.end }
+                            .map { it.second }.minOrNull()
                         if (off >= piece.end) {
                             if (piece.newlineAfter) {
                                 newlineHit = true; pi++; off = pieces.getOrNull(pi)?.start ?: 0; break
@@ -196,7 +208,8 @@ object FlowLayoutEngine {
                         val res = shaper.shapeLine(
                             block, TextFragment(piece.blockId, off, piece.end), off,
                             curLeft, span.x1,
-                            contentRightEdge = span.x1 >= options.contentWidth - 0.5f
+                            contentRightEdge = span.x1 >= options.contentWidth - 0.5f,
+                            stopBeforeOffset = stopBefore
                         )
                         if (res.glyphs.isNotEmpty()) {
                             val rgs = res.glyphs.map { g ->
@@ -219,6 +232,7 @@ object FlowLayoutEngine {
                             consumed = true
                             off = res.off
                             curLeft = maxOf(curLeft, gEnd)
+                            spanStarted = true
                             runIndex++
                         }
                         if (off >= piece.end) {

@@ -43,7 +43,9 @@ internal class StreamLineShaper(
         lineStart: Int,
         left: Float,
         right: Float,
-        contentRightEdge: Boolean
+        contentRightEdge: Boolean,
+        /** 遇到该偏移必须停下（显式跳段断点），不把该偏移及之后的字继续塞进当前 run。 */
+        stopBeforeOffset: Int? = null
     ): Result {
         var off = lineStart
         var wrapX = left
@@ -65,6 +67,7 @@ internal class StreamLineShaper(
         }
 
         while (off < frag.end) {
+            if (stopBeforeOffset != null && off >= stopBeforeOffset && glyphs.isNotEmpty()) break
             val obj = block.objects.firstOrNull { off >= it.start && off < it.end }
             if (obj != null) {
                 val objEnd = min(obj.end, frag.end).coerceAtLeast(off + 1).coerceAtMost(frag.end)
