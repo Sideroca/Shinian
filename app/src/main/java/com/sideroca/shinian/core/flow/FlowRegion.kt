@@ -55,7 +55,11 @@ data class FlowRegion(
     /** 画图时的页面内容宽度，用于换宽/旋转时缩放 x。 */
     val referenceWidth: Float = 300f,
     /** 可选流动锚点；为空=默认左上→右下、从上到下从左到右。 */
-    val anchors: List<FlowAnchor> = emptyList()
+    val anchors: List<FlowAnchor> = emptyList(),
+    /** 手绘原始 stroke（永不改）；为 null=旧数据/直接几何，纠正模式不可从 source 重建。 */
+    val sourceStroke: List<FlowPoint>? = null,
+    /** 生效纠正档（FILL/POLYGONIZE/RAW）；rings 始终是当前 effectiveRings，唯一布局真相。 */
+    val correctionMode: SketchCorrectionMode? = null
 ) {
     val outer: FlowRing? get() = rings.firstOrNull()
     val holes: List<FlowRing> get() = if (rings.size > 1) rings.drop(1) else emptyList()

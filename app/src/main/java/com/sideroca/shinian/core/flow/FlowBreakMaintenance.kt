@@ -72,6 +72,38 @@ object FlowBreakMaintenance {
         return out.values.toList()
     }
 
+    /**
+     * 块在 splitAt 处拆成 source(前缀) + newBlockId(后缀) 时迁移 FlowBreak：
+     * - offset < splitAt：留在 source 原 offset；
+     * - offset > splitAt：迁到 newBlockId，offset = offset - splitAt；
+     * - offset == splitAt：丢弃（前半末尾/新块开头 offset 0 都无意义）。
+     * 保持顺序并按 (blockId, offset) 去重；最终由调用方用 sanitize 过滤边界/换行/对象内部/越界。
+     */
+    fun remapOnSplit(
+        breaks: List<FlowBreak>,
+        sourceBlockId: BlockId,
+        newBlockId: BlockId,
+        splitAt: Int
+    ): List<FlowBreak> {
+        val out = LinkedHashMap<Pair<BlockId, Int>, FlowBreak>()
+        for (b in breaks) {
+            if (b.blockId != sourceBlockId) {
+                out[b.blockId to b.offset] = b
+                continue
+            }
+            val off = b.offset
+            when {
+                off < splitAt -> out[sourceBlockId to off] = b
+                off > splitAt -> {
+                    val no = off - splitAt
+                    out[newBlockId to no] = b.copy(blockId = newBlockId, offset = no)
+                }
+                else -> {} // off == splitAt：交界处无意义断点丢弃
+            }
+        }
+        return out.values.toList()
+    }
+
     /** 真正 sanitize：删不存在/非文字块、越界 clamp、去重；调用方传 article.blocks。 */
     fun sanitize(breaks: List<FlowBreak>, blocks: Map<BlockId, ContentBlock>): List<FlowBreak> {
         val out = LinkedHashMap<Pair<BlockId, Int>, FlowBreak>()

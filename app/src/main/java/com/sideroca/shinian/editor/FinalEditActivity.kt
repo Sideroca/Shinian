@@ -2630,14 +2630,68 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun handleCustomLongTool(id: String) {
         when (id) {
             "flow_region" -> {
-                val modes = arrayOf("矩形画区（拖动）", "多边形画区（点按加点，双击/点首点闭合）", "在已有区域放流动锚点")
+                val modes = arrayOf(
+                    "矩形画区（拖动）",
+                    "多边形画区 · 弱纠正 POLYGONIZE（连直线）",
+                    "多边形画区 · 强纠正 FILL（格子涂满）",
+                    "多边形画区 · 无纠正 RAW",
+                    "在已有区域放流动锚点",
+                    "切换本页最后一个区域的纠正档",
+                    "进入/退出区域编辑（拖顶点/锚点，长按删除）",
+                    "最后区域：顺序/删除/隐藏顶点"
+                )
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("手画文字区域")
                     .setItems(modes) { _, which ->
                         when (which) {
                             0 -> if (editor.startFlowRegionDrawMode()) android.widget.Toast.makeText(this, "在正文上拖动画出文字区域", android.widget.Toast.LENGTH_SHORT).show()
-                            1 -> if (editor.startFlowPolygonDrawMode()) android.widget.Toast.makeText(this, "依次点按加点；双击最后一点或点回起点闭合", android.widget.Toast.LENGTH_SHORT).show()
-                            2 -> if (editor.startFlowAnchorPlaceMode()) android.widget.Toast.makeText(this, "在已有区域里点一下放置流动锚点", android.widget.Toast.LENGTH_SHORT).show()
+                            1 -> if (editor.startFlowPolygonDrawMode(com.sideroca.shinian.core.flow.SketchCorrectionMode.POLYGONIZE))
+                                android.widget.Toast.makeText(this, "依次点按加点；双击最后一点或点回起点闭合（只连直线）", android.widget.Toast.LENGTH_SHORT).show()
+                            2 -> if (editor.startFlowPolygonDrawMode(com.sideroca.shinian.core.flow.SketchCorrectionMode.FILL))
+                                android.widget.Toast.makeText(this, "强纠正：每条线经过的格子都会涂满（点按加点，双击/点首点闭合）", android.widget.Toast.LENGTH_SHORT).show()
+                            3 -> if (editor.startFlowPolygonDrawMode(com.sideroca.shinian.core.flow.SketchCorrectionMode.RAW))
+                                android.widget.Toast.makeText(this, "无纠正：原样保留手绘点（点按加点，双击/点首点闭合）", android.widget.Toast.LENGTH_SHORT).show()
+                            4 -> if (editor.startFlowAnchorPlaceMode()) android.widget.Toast.makeText(this, "在已有区域里点一下放置流动锚点", android.widget.Toast.LENGTH_SHORT).show()
+                            7 -> {
+                                val acts = arrayOf("前移一位", "后移一位", "删除最后区域", "隐藏/显示顶点")
+                                androidx.appcompat.app.AlertDialog.Builder(this)
+                                    .setTitle("最后手画区域")
+                                    .setItems(acts) { _, idx ->
+                                        val ok = when (idx) {
+                                            0 -> editor.moveLastFlowRegionOrder(-1)
+                                            1 -> editor.moveLastFlowRegionOrder(1)
+                                            2 -> editor.deleteLastFlowRegion()
+                                            else -> editor.toggleLastFlowRegionHiddenVertices()
+                                        }
+                                        android.widget.Toast.makeText(this,
+                                            if (ok) "已完成（可撤销）" else "操作失败（无区域/已到边界）",
+                                            android.widget.Toast.LENGTH_SHORT).show()
+                                    }.show()
+                            }
+                            6 -> {
+                                val on = editor.toggleFlowRegionEditMode()
+                                android.widget.Toast.makeText(this,
+                                    if (on) "编辑模式：拖顶点/锚点；长按顶点/锚点删除；再点此菜单退出" else "已退出区域编辑模式",
+                                    android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            5 -> {
+                                val sm = arrayOf(
+                                    "弱纠正 POLYGONIZE", "强纠正 FILL（格子涂满）", "无纠正 RAW"
+                                )
+                                androidx.appcompat.app.AlertDialog.Builder(this)
+                                    .setTitle("切换最后一个区域纠正档")
+                                    .setItems(sm) { _, idx ->
+                                        val mode = when (idx) {
+                                            0 -> com.sideroca.shinian.core.flow.SketchCorrectionMode.POLYGONIZE
+                                            1 -> com.sideroca.shinian.core.flow.SketchCorrectionMode.FILL
+                                            else -> com.sideroca.shinian.core.flow.SketchCorrectionMode.RAW
+                                        }
+                                        val ok = editor.switchLastFlowRegionCorrection(mode)
+                                        android.widget.Toast.makeText(this,
+                                            if (ok) "已切换为 ${mode.name}（可撤销）" else "切换失败（无区域或自交非法）",
+                                            android.widget.Toast.LENGTH_SHORT).show()
+                                    }.show()
+                            }
                         }
                     }
                     .show()

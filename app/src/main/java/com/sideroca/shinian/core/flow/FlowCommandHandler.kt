@@ -13,7 +13,8 @@ object FlowCommandHandler {
     private val WRITE_ACTIONS = setOf(
         "flow.create_region", "flow.update_region", "flow.delete_region",
         "flow.set_order", "flow.set_anchors", "flow.create_anchor",
-        "flow.assign_block", "flow.set_caret"
+        "flow.assign_block", "flow.set_caret",
+        "flow.set_correction", "flow.set_markers", "flow.hidden_vertices"
     )
 
     fun execute(session: EditorSession, action: String, args: JSONObject): JSONObject {
@@ -32,6 +33,9 @@ object FlowCommandHandler {
                 "flow.create_anchor" -> createAnchor(session, args)
                 "flow.assign_block" -> assignBlock(session, args)
                 "flow.set_caret" -> setCaret(session, args)
+                "flow.set_correction" -> setCorrection(session, args)
+                "flow.set_markers" -> setMarkers(session, args)
+                "flow.hidden_vertices" -> hiddenVertices(session, args)
                 else -> JSONObject().put("ok", false).put("error", "unknown_action")
             }
         } catch (t: Throwable) {
@@ -136,17 +140,36 @@ object FlowCommandHandler {
 
     private fun createRegion(session: EditorSession, args: JSONObject): JSONObject {
         val page = args.optInt("page", args.optInt("pageIndex", session.pageIndex))
-        val rings = parseRings(args) ?: return err("bad_rings")
         val id = args.optString("id", "").ifBlank { "flow_${System.currentTimeMillis().toString(36)}_${session.article.flowRegions.size + 1}" }
         if (session.article.flowRegions.any { it.id == id }) return err("duplicate_region_id")
         val order = if (args.has("order")) args.optInt("order") else
             ((session.article.flowRegions.filter { it.pageIndex == page }.maxOfOrNull { it.order } ?: 0) + 1)
         val mode = if (args.optString("mode").equals("chained", true)) FlowRegionMode.CHAINED else FlowRegionMode.INDEPENDENT
         val refW = args.optDouble("referenceWidth", session.layoutContentWidth().toDouble()).toFloat().takeIf { it > 0.01f } ?: 300f
-        val base = FlowRegion(id, page, rings, order, mode,
-            start = parsePoint(args.optJSONObject("start")), end = parsePoint(args.optJSONObject("end")),
-            nextIds = parseStringArray(args.optJSONArray("nextIds")),
-            referenceWidth = refW)
+        val corrMode = parseCorrectionMode(args.optString("correctionMode", ""))
+        val sourceArr = args.optJSONArray("sourceStroke")
+        val base: FlowRegion = if (corrMode != null || sourceArr != null) {
+            val sourcePts = sourceArr?.let { parsePointArray(it) }
+                ?: parseRings(args)?.firstOrNull()?.points
+                ?: return err("bad_source_stroke")
+            val cm = corrMode ?: SketchCorrectionMode.RAW
+            val res = FlowRegionCorrection.createFromStroke(
+                id = id, pageIndex = page, order = order, sourceStroke = sourcePts,
+                mode = cm, options = parseCorrectionOptions(args), regionMode = mode,
+                referenceWidth = refW, closed = args.optBoolean("closed", true)
+            ) ?: return err("invalid_correction_geometry")
+            res.region.copy(
+                start = parsePoint(args.optJSONObject("start")),
+                end = parsePoint(args.optJSONObject("end")),
+                nextIds = parseStringArray(args.optJSONArray("nextIds"))
+            )
+        } else {
+            val rings = parseRings(args) ?: return err("bad_rings")
+            FlowRegion(id, page, rings, order, mode,
+                start = parsePoint(args.optJSONObject("start")), end = parsePoint(args.optJSONObject("end")),
+                nextIds = parseStringArray(args.optJSONArray("nextIds")),
+                referenceWidth = refW)
+        }
         val geometryClean = FlowRegionGeometry.sanitize(base) ?: return err("invalid_region_geometry")
         val grid = session.flowRegionGridForCandidate(geometryClean)
         val anchors = parseAnchors(args.optJSONArray("anchors"), id, grid)
@@ -366,6 +389,97 @@ object FlowCommandHandler {
             .put("lineIndex", fc.lineIndex).put("runIndex", fc.runIndex))
     }
 
+    private fun parseCorrectionMode(raw: String): SketchCorrectionMode? {
+        if (raw.isBlank()) return null
+        return when (raw.trim().uppercase()) {
+            "FILL", "STRONG", "STRONG_FILL" -> SketchCorrectionMode.FILL
+            "POLYGONIZE", "WEAK", "POLYGON" -> SketchCorrectionMode.POLYGONIZE
+            "RAW", "NONE", "OFF" -> SketchCorrectionMode.RAW
+            else -> null
+        }
+    }
+
+    private fun parseCorrectionOptions(args: JSONObject): SketchCorrectionOptions {
+        val opt = args.optJSONObject("correctionOptions") ?: args
+        return SketchCorrectionOptions(
+            cellSize = opt.optDouble("cellSize", 8.0).toFloat().takeIf { it > 0.01f } ?: 8f,
+            originX = opt.optDouble("originX", 0.0).toFloat(),
+            originY = opt.optDouble("originY", 0.0).toFloat(),
+            polygonEpsilon = opt.optDouble("polygonEpsilon", 1.5).toFloat().coerceAtLeast(0.01f)
+        )
+    }
+
+    private fun setCorrection(session: EditorSession, args: JSONObject): JSONObject {
+        val id = args.optString("regionId", args.optString("id", ""))
+        val old = session.article.flowRegions.firstOrNull { it.id == id } ?: return err("region_not_found")
+        val cm = parseCorrectionMode(args.optString("correctionMode", args.optString("mode", "")))
+            ?: return err("missing_correction_mode")
+        val source = args.optJSONArray("sourceStroke")?.let { parsePointArray(it) }
+            ?: old.sourceStroke ?: old.outer?.points ?: return err("no_source_stroke")
+        val base = old.copy(sourceStroke = source, correctionMode = cm)
+        val res = FlowRegionCorrection.correct(base, cm, parseCorrectionOptions(args),
+            args.optBoolean("closed", true)) ?: return err("invalid_correction_geometry")
+        var candidate = res.region
+        val grid = session.flowRegionGridForCandidate(candidate)
+        val structErr = FlowAnchorPlan.validateStructure(candidate).toMutableList()
+        val layoutErr = if (candidate.anchors.isNotEmpty())
+            FlowAnchorPlan.validate(candidate, session.layoutContentWidth(), grid.validLineHeight).toMutableList()
+        else mutableListOf()
+        val errors = (structErr + layoutErr).distinct()
+        val dropped = ArrayList<String>()
+        if (errors.isNotEmpty()) {
+            val drop = args.optBoolean("dropInvalidAnchors", false) ||
+                args.optString("anchorPolicy", "").equals("drop_invalid", true)
+            if (!drop) return errorWithErrors("anchors_invalid_after_shape_change", errors, session)
+            val kept = ArrayList<FlowAnchor>()
+            for (a in candidate.anchors) {
+                val test = candidate.copy(anchors = kept + a)
+                val te = FlowAnchorPlan.validateStructure(test) +
+                    if (test.anchors.isEmpty()) emptyList() else FlowAnchorPlan.validate(test, session.layoutContentWidth(), grid.validLineHeight)
+                if (te.isEmpty()) kept.add(a) else dropped.add(a.id)
+            }
+            candidate = candidate.copy(anchors = kept)
+            if (FlowAnchorPlan.validateStructure(candidate).isNotEmpty()) return err("invalid_anchors")
+        }
+        if (!session.replaceFlowRegion(candidate)) return err("set_correction_failed")
+        val out = JSONObject().put("ok", true).put("region", regionJson(candidate))
+            .put("correctionMode", candidate.correctionMode?.name).put("area", FlowRegionCorrection.area(candidate).toDouble())
+            .put("revision", session.revision())
+        if (dropped.isNotEmpty()) out.put("droppedAnchors", JSONArray(dropped))
+        return out
+    }
+
+    private fun setMarkers(session: EditorSession, args: JSONObject): JSONObject {
+        val id = args.optString("regionId", args.optString("id", ""))
+        val old = session.article.flowRegions.firstOrNull { it.id == id } ?: return err("region_not_found")
+        val arr = args.optJSONArray("markers") ?: return err("missing_markers")
+        val markers = ArrayList<FlowMarker>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val x = o.optDouble("x", Double.NaN).toFloat()
+            val y = o.optDouble("y", Double.NaN).toFloat()
+            if (!x.isFinite() || !y.isFinite()) continue
+            markers.add(FlowMarker(
+                id = o.optString("id", "m_${id}_${i + 1}"),
+                x = x, y = y,
+                number = o.optInt("number", i + 1),
+                vertexIndex = o.optInt("vertexIndex", -1)
+            ))
+        }
+        val candidate = old.copy(markers = markers)
+        if (!session.replaceFlowRegion(candidate)) return err("set_markers_failed")
+        return JSONObject().put("ok", true).put("region", regionJson(candidate)).put("revision", session.revision())
+    }
+
+    private fun hiddenVertices(session: EditorSession, args: JSONObject): JSONObject {
+        val id = args.optString("regionId", args.optString("id", ""))
+        val old = session.article.flowRegions.firstOrNull { it.id == id } ?: return err("region_not_found")
+        val hidden = if (args.has("hidden")) args.optBoolean("hidden") else true
+        val candidate = old.copy(hiddenVertices = hidden)
+        if (!session.replaceFlowRegion(candidate)) return err("hidden_vertices_failed")
+        return JSONObject().put("ok", true).put("region", regionJson(candidate)).put("revision", session.revision())
+    }
+
     private fun err(msg: String) = JSONObject().put("ok", false).put("error", msg)
 
     private fun regionJson(r: FlowRegion): JSONObject = JSONObject().apply {
@@ -377,6 +491,13 @@ object FlowCommandHandler {
             for (p in ring.points) put(JSONObject().put("x", p.x.toDouble()).put("y", p.y.toDouble()))
         }) })
         put("anchors", JSONArray().apply { for (a in r.anchors) put(anchorJson(a)) })
+        r.correctionMode?.let { put("correctionMode", it.name) }
+        r.sourceStroke?.let { stroke ->
+            put("sourceStroke", JSONArray().apply {
+                for (p in stroke) put(JSONObject().put("x", p.x.toDouble()).put("y", p.y.toDouble()))
+            })
+        }
+        put("area", FlowRegionCorrection.area(r).toDouble())
     }
 
     private fun anchorJson(a: FlowAnchor) = JSONObject()

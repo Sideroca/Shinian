@@ -26,6 +26,12 @@ object FlowRegionCodec {
             })
         })
         put("nextIds", JSONArray(r.nextIds))
+        r.correctionMode?.let { put("correctionMode", it.name) }
+        r.sourceStroke?.let { stroke ->
+            put("sourceStroke", JSONArray().apply {
+                for (p in stroke) put(pointJson(p))
+            })
+        }
         if (r.anchors.isNotEmpty()) {
             put("anchors", JSONArray().apply {
                 for (a in r.anchors) put(JSONObject().apply {
@@ -87,6 +93,17 @@ object FlowRegionCodec {
                     ))
                 }
             }
+            val sourceStroke = o.optJSONArray("sourceStroke")?.let { sa ->
+                val pts = ArrayList<FlowPoint>()
+                for (si in 0 until sa.length()) {
+                    val po = sa.optJSONObject(si) ?: continue
+                    pts.add(FlowPoint(po.optDouble("x", 0.0).toFloat(), po.optDouble("y", 0.0).toFloat()))
+                }
+                if (pts.size >= 2) pts else null
+            }
+            val correctionMode = o.optString("correctionMode", "").takeIf { it.isNotEmpty() }?.let { raw ->
+                runCatching { SketchCorrectionMode.valueOf(raw.uppercase()) }.getOrNull()
+            }
             val region = FlowRegion(
                 id = o.optString("id"),
                 pageIndex = o.optInt("page", 0),
@@ -99,7 +116,9 @@ object FlowRegionCodec {
                 markers = markers,
                 hiddenVertices = o.optBoolean("hiddenVertices", false),
                 referenceWidth = o.optDouble("referenceWidth", 300.0).toFloat().takeIf { it > 0.01f } ?: 300f,
-                anchors = anchors
+                anchors = anchors,
+                sourceStroke = sourceStroke,
+                correctionMode = correctionMode
             )
             FlowRegionGeometry.sanitize(region)?.let { out.add(it) }
         }

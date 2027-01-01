@@ -194,18 +194,32 @@ class EditorSession(
         if (index == 0 && newOrder.firstOrNull()?.let { article.blocks[it] is com.sideroca.shinian.core.model.PageBreakBlock } == true) {
             newOrder = newOrder.drop(1)
         }
+        val newRegions = article.flowRegions
+            .filter { it.pageIndex != index }
+            .map { if (it.pageIndex > index) it.copy(pageIndex = it.pageIndex - 1) else it }
         val cleanedOwners = FlowBlockRegionMaintenance.sanitize(
-            article.flowBlockRegions, newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
+            article.flowBlockRegions, newBlocks, newRegions.mapTo(HashSet()) { it.id }
+        )
+        val cleanedBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(
+            article.flowBreaks.filterNot { it.blockId in removeIds }, newBlocks
         )
         article = article.copy(
             blocks = newBlocks,
             logicalOrder = newOrder,
             streams = newStreams,
             mediaPlacements = newPlacements,
+            flowRegions = newRegions,
+            flowBreaks = cleanedBreaks,
             flowBlockRegions = cleanedOwners
         )
         val pages = pageCount()
-        pageIndex = index.coerceAtMost(pages - 1).coerceAtLeast(0)
+        val oldCurrent = pageIndex
+        val targetPage = when {
+            oldCurrent > index -> oldCurrent - 1
+            oldCurrent < index -> oldCurrent
+            else -> index
+        }
+        pageIndex = targetPage.coerceIn(0, (pages - 1).coerceAtLeast(0))
         val stream = newStreams.firstOrNull { it.pageIndex == pageIndex }
         caret = if (stream != null) {
             val first = stream.blockIds.firstOrNull()
@@ -2329,9 +2343,19 @@ class EditorSession(
         val newOwners = FlowBlockRegionMaintenance.sanitize(
             ownersRaw, newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
         )
+        val splitIdForBreaks = splitNewId
+        val newBreaks = if (splitIdForBreaks != null) {
+            com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(
+                com.sideroca.shinian.core.flow.FlowBreakMaintenance.remapOnSplit(
+                    article.flowBreaks, block.id, splitIdForBreaks, at
+                ),
+                newBlocks
+            )
+        } else article.flowBreaks
         article = article.copy(
             blocks = newBlocks, logicalOrder = newOrder, streams = newStreams,
-            flowBlockRegions = newOwners
+            flowBlockRegions = newOwners,
+            flowBreaks = newBreaks
         )
         if (at > 0 && at < block.text.length && article.mediaPlacements.isNotEmpty()) {
             val placements = LinkedHashMap(article.mediaPlacements)
