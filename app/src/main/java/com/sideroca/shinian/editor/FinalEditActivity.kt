@@ -2633,6 +2633,14 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 showBigSpaceCard()
                 return
             }
+            "char_font" -> {
+                showFontCard()
+                return
+            }
+            "char_spacing" -> {
+                showCharSpacingCard()
+                return
+            }
             "audio" -> {
                 // 长按音频按钮只打开音频卡片（录音按钮、计时、停止都在卡片里）；不直接开始录音。
                 showAudioCard()
@@ -3051,10 +3059,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun showFontCard() {
         val s = editor.currentSession() ?: return
         val ranges = s.selectedTextRanges()
-        if (ranges.isEmpty()) {
-            Toast.makeText(this, "请先选择要改字体的文字", Toast.LENGTH_SHORT).show()
-            return
-        }
+        val hasSelection = ranges.isNotEmpty()
         val cur = s.styleAtSelectionStart().fontFamily
         val count = ranges.sumOf { (it.end - it.start).coerceAtLeast(0) }
         val options = listOf<Pair<String?, String?>>(
@@ -3069,7 +3074,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         )
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "字体"))
-        box.addView(EditorUiKit.hint(this, "批量应用到选中的 $count 个字；选中哪一段就改哪一段；默认=跟随整篇正文字体。"))
+        box.addView(EditorUiKit.hint(this, if (hasSelection) "批量应用到选中的 $count 个字；选中哪一段就改哪一段；默认=跟随整篇正文字体。" else "当前没有选区：选择的字体将作为下一次输入文字的字体；长按/拖选文字后再打开可批量改选中段。"))
         var popup: android.widget.PopupWindow? = null
         for ((key, label) in options) {
             val text = label + if (cur == key) "（当前）" else ""
@@ -3090,8 +3095,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun showCharSpacingCard() {
         val s = editor.currentSession() ?: return
         val ranges = s.selectedTextRanges()
-        if (ranges.isEmpty()) return
-        val firstCp = s.selectedTextRanges().firstNotNullOfOrNull { r ->
+        val hasSelection = ranges.isNotEmpty()
+        val firstCp = ranges.firstNotNullOfOrNull { r ->
             val b = s.article.blocks[r.blockId] as? com.sideroca.shinian.core.model.TextBlock
             if (b != null && r.start in b.text.indices) Character.codePointAt(b.text, r.start) else null
         } ?: '字'.code
@@ -3116,14 +3121,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             rotationDeg = rotation.toFloat()
         ).normalized()
         fun previewNow() {
+            if (!hasSelection) return
             s.previewGlyphAdjust(currentAdjust())
             editor.previewGlyphSpacingChanged()
         }
         val box = EditorUiKit.box(this)
         box.addView(EditorUiKit.title(this, "字符间距"))
-        box.addView(EditorUiKit.hint(this, "批量作用于当前选中的 $count 个字：左/右间隔（相邻两字之间 = 左字的右间距 + 右字的左间距，会叠加）只改变视觉位置，不影响换行判定；偏移/朝向/旋转也不撑行高。拖动滑条实时预览。"))
+        box.addView(EditorUiKit.hint(this, if (hasSelection) "批量作用于当前选中的 $count 个字：左/右间隔（相邻两字之间 = 左字的右间距 + 右字的左间距，会叠加）只改变视觉位置，不影响换行判定；偏移/朝向/旋转也不撑行高。拖动滑条实时预览。" else "当前没有选区：调整的字距/偏移/旋转将作为下一次输入文字的样式；长按/拖选文字后再打开可批量应用并实时预览。"))
         var popup: android.widget.PopupWindow? = null
-        fun dragStart() = EditorUiKit.setPopupAlpha(popup, 0.62f)
+        fun dragStart() = EditorUiKit.setPopupAlpha(popup, 0.28f)
         fun dragStop() = EditorUiKit.setPopupAlpha(popup, 1f)
         box.addView(EditorUiKit.sliderRowWithTracking(this, "左间距（字前）", -100, 100, before, { String.format("%.2f em", it / 100f) }, { dragStart() }, { dragStop() }) { before = it; previewNow() })
         box.addView(EditorUiKit.sliderRowWithTracking(this, "右间距（字后）", -100, 100, after, { String.format("%.2f em", it / 100f) }, { dragStart() }, { dragStop() }) { after = it; previewNow() })
@@ -3140,12 +3146,19 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         row.addView(EditorUiKit.chip(this, "取消") { dismissCancel() })
         row.addView(EditorUiKit.chip(this, "恢复默认") {
-            s.previewGlyphAdjust(null)
-            if (s.commitGlyphAdjustPreview()) {
-                editor.notifyDocumentMutated()
-                Toast.makeText(this, "已恢复选区字符间距", Toast.LENGTH_SHORT).show()
+            if (hasSelection) {
+                s.previewGlyphAdjust(null)
+                if (s.commitGlyphAdjustPreview()) {
+                    editor.notifyDocumentMutated()
+                    Toast.makeText(this, "已恢复选区字符间距", Toast.LENGTH_SHORT).show()
+                } else {
+                    editor.previewGlyphSpacingChanged()
+                }
             } else {
-                editor.previewGlyphSpacingChanged()
+                if (s.applyOrStoreStyle { it.copy(glyphAdjust = null) }) {
+                    editor.notifyDocumentMutated()
+                    Toast.makeText(this, "已清除下次输入字距", Toast.LENGTH_SHORT).show()
+                }
             }
             committed = true
             popup?.dismiss()
@@ -3164,14 +3177,21 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             gravity = Gravity.END
             setPadding(0, EditorUiKit.dp(this@FinalEditActivity, 6f), 0, 0)
         }
-        row2.addView(EditorUiKit.chip(this, "应用到选中的 $count 个字", selected = true) {
-            s.beginGlyphAdjustPreview()
-            s.previewGlyphAdjust(currentAdjust())
-            if (s.commitGlyphAdjustPreview()) {
-                editor.notifyDocumentMutated()
-                Toast.makeText(this, "已应用到选中的 $count 个字", Toast.LENGTH_SHORT).show()
+        row2.addView(EditorUiKit.chip(this, if (hasSelection) "应用到选中的 $count 个字" else "设为下次输入字距", selected = true) {
+            if (hasSelection) {
+                s.beginGlyphAdjustPreview()
+                s.previewGlyphAdjust(currentAdjust())
+                if (s.commitGlyphAdjustPreview()) {
+                    editor.notifyDocumentMutated()
+                    Toast.makeText(this, "已应用到选中的 $count 个字", Toast.LENGTH_SHORT).show()
+                } else {
+                    editor.previewGlyphSpacingChanged()
+                }
             } else {
-                editor.previewGlyphSpacingChanged()
+                if (s.applyOrStoreStyle { it.copy(glyphAdjust = currentAdjust()) }) {
+                    editor.notifyDocumentMutated()
+                    Toast.makeText(this, "已设置为下次输入字距", Toast.LENGTH_SHORT).show()
+                }
             }
             committed = true
             popup?.dismiss()
@@ -3684,7 +3704,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             "占位框宽度（内容宽%）",
             minPct, maxPct, startPct,
             { "$it%" },
-            onStartTracking = { EditorUiKit.setPopupAlpha(popup, 0.62f) },
+            onStartTracking = { EditorUiKit.setPopupAlpha(popup, 0.28f) },
             onStopTracking = { EditorUiKit.setPopupAlpha(popup, 1f) }
         ) { v ->
             if (finalized) return@sliderRowWithTracking

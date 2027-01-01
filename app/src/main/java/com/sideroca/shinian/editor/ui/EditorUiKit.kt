@@ -178,7 +178,7 @@ object EditorUiKit {
             },
             onStartTracking = {
                 // 调控滑条时自动降低所在卡片透明度，尽量不遮住预览；只影响浮层卡片，不动整页设置页。
-                cardRoot()?.alpha = 0.62f
+                cardRoot()?.alpha = 0.28f
                 onStartTracking?.invoke()
             }
         )

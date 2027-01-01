@@ -208,14 +208,18 @@ class PageLayoutResult(
             } else {
                 fun hangSlotX(g: GlyphBox): Float =
                     g.x.coerceIn(line.x0, line.x1.coerceAtLeast(line.x0))
+                // 同一行内光标高度统一使用整行的字形上下界，不随光标停在标点/Emoji/末字时忽大忽小。
+                val lineAscent = glyphs.minOfOrNull { it.ascent } ?: baseMetrics.ascent
+                val lineDescent = glyphs.maxOfOrNull { it.descent } ?: baseMetrics.descent
+                val lineMetrics = TextMetrics(0f, lineAscent, lineDescent)
                 var found = false
                 val lastGlyph = glyphs.last()
                 x = if (lastGlyph.hang) hangSlotX(lastGlyph) else lastGlyph.x + lastGlyph.width
-                m = TextMetrics(0f, lastGlyph.ascent, lastGlyph.descent)
+                m = if (config.simpleFlow) lineMetrics else TextMetrics(0f, lastGlyph.ascent, lastGlyph.descent)
                 for (g in glyphs) {
                     if (offset < g.from) {
                         x = if (g.hang) hangSlotX(g) else g.x
-                        m = TextMetrics(0f, g.ascent, g.descent)
+                        if (!config.simpleFlow) m = TextMetrics(0f, g.ascent, g.descent)
                         found = true
                         break
                     }
@@ -227,7 +231,7 @@ class PageLayoutResult(
                             g.to - g.from <= 1 -> if (offset == g.from) g.x else g.x + g.width
                             else -> g.x + g.width * (offset - g.from) / (g.to - g.from).toFloat()
                         }
-                        m = TextMetrics(0f, g.ascent, g.descent)
+                        if (!config.simpleFlow) m = TextMetrics(0f, g.ascent, g.descent)
                         found = true
                         break
                     }
@@ -235,7 +239,7 @@ class PageLayoutResult(
                 if (!found) {
                     val last = glyphs.last()
                     x = if (last.hang) hangSlotX(last) else last.x + last.width
-                    m = TextMetrics(0f, last.ascent, last.descent)
+                    if (!config.simpleFlow) m = TextMetrics(0f, last.ascent, last.descent)
                 }
             }
             var top = line.baseline + m.ascent
