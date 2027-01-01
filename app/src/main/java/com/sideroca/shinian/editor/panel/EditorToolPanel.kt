@@ -534,10 +534,11 @@ class EditorToolPanel @JvmOverloads constructor(
                 }
                 "I" -> {
                     setTypeface(typeface, Typeface.ITALIC)
-                    paint.textSkewX = -0.05f
+                    paint.textSkewX = -0.22f
+                    textSize = 18f
                 }
                 "U" -> paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
-                "阴影" -> setShadowLayer(dp(2.5f).toFloat(), 0f, dp(1.5f).toFloat(), 0x77000000)
+                "阴影" -> setShadowLayer(dp(1.1f).toFloat(), 0f, dp(0.6f).toFloat(), 0x66000000)
             }
         }
         attachTouchHandler(b, spec, allowDownSwipeDetail = !grid)
@@ -606,7 +607,7 @@ class EditorToolPanel @JvmOverloads constructor(
                                 view.parent?.requestDisallowInterceptTouchEvent(true)
                                 view.alpha = 0.72f
                                 view.translationZ = dp(10f).toFloat()
-                                try { view.animate().scaleX(1.08f).scaleY(1.08f).setDuration(80).start() } catch (_: Throwable) {}
+                                try { view.animate().scaleX(1.12f).scaleY(1.12f).setDuration(80).start() } catch (_: Throwable) {}
                                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                             }
                         }
@@ -650,7 +651,7 @@ class EditorToolPanel @JvmOverloads constructor(
                                     targetView = hit.second
                                     // 挤压动画：目标按钮被拖拽按钮压到时轻微缩小+变淡，离开回弹
                                     hit.second.animate().cancel()
-                                    hit.second.animate().scaleX(0.90f).scaleY(0.90f).alpha(0.50f)
+                                    hit.second.animate().scaleX(0.86f).scaleY(0.86f).alpha(0.45f)
                                         .setDuration(90).start()
                                 }
                             }

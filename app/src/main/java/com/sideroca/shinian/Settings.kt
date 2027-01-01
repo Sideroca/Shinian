@@ -743,8 +743,13 @@ object Settings {
         else sp.edit().putFloat("default_text_para_gap_px", v.coerceIn(-60f, 120f)).apply()
     }
 
+    /** 退出前字色配置保留到下次进入（默认开；关=下次进入不套用持久化默认字色）。 */
+    fun keepTextColorOnReopen(): Boolean = sp.getBoolean("keep_text_color_on_reopen", true)
+    fun setKeepTextColorOnReopen(on: Boolean) { sp.edit().putBoolean("keep_text_color_on_reopen", on).apply() }
+
     fun defaultTextColor(): Int? =
-        if (sp.contains("default_text_color")) sp.getInt("default_text_color", 0) else null
+        if (!keepTextColorOnReopen()) null
+        else if (sp.contains("default_text_color")) sp.getInt("default_text_color", 0) else null
     fun setDefaultTextColor(v: Int?) {
         if (v == null) sp.edit().remove("default_text_color").apply()
         else sp.edit().putInt("default_text_color", v).apply()
@@ -833,7 +838,7 @@ object Settings {
     // ===== 格式按钮详情卡片（每个按钮独立参数，长按弹出）=====
     // I 斜体
     // 默认轻微倾斜，不再默认 0.28（约 16°）那么斜
-    fun italicSkew(): Float = sp.getFloat("italic_skew", 0.16f).coerceIn(0f, 0.8f)
+    fun italicSkew(): Float = sp.getFloat("italic_skew", 0.20f).coerceIn(0f, 0.8f)
     fun setItalicSkew(v: Float) { sp.edit().putFloat("italic_skew", v.coerceIn(0f, 0.8f)).apply() }
 
     // U 下划线：改为每段 TextStyle underlineColor/OffsetEm/WidthEm + card.underline（旧全局 ul_* 字段已废弃清理）
@@ -1295,8 +1300,8 @@ object Settings {
     fun setBhHiddenOffsetYDp(v: Int) = sp.edit().putInt("bh_hidden_offset_y_dp", v.coerceIn(-400, 100)).apply()
 
     // ===== 首页「吞噬动画」参数（设置页可调）=====
-    fun bhEatDuration(): Float = sp.getFloat("bh_eat_duration", 5.0f).coerceIn(3f, 10f)
-    fun setBhEatDuration(v: Float) = sp.edit().putFloat("bh_eat_duration", v.coerceIn(3f, 10f)).apply()
+    fun bhEatDuration(): Float = sp.getFloat("bh_eat_duration", 4.0f).coerceIn(1f, 15f)
+    fun setBhEatDuration(v: Float) = sp.edit().putFloat("bh_eat_duration", v.coerceIn(1f, 15f)).apply()
 
     fun bhEatBaseTurns(): Float = sp.getFloat("bh_eat_base_turns", 3.4f).coerceIn(0.5f, 8f)
     fun setBhEatBaseTurns(v: Float) = sp.edit().putFloat("bh_eat_base_turns", v.coerceIn(0.5f, 8f)).apply()

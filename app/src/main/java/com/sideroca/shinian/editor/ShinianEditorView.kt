@@ -3052,14 +3052,15 @@ class ShinianEditorView @JvmOverloads constructor(
                         }
                         val h1 = handles.first
                         val h2 = handles.second
-                        if (h1 != null && h1.hit(lx, ly, radius)) {
+                        val handleLy = ly + 4f * density
+                        if (h1 != null && h1.hit(lx, handleLy, radius)) {
                             draggingHandle = 1
                             // 跨页时另一端可能不在当前页（h2 为 null），固定端直接从完整选区端点取
                             fixedSelectionCaret = ordered?.second ?: h2?.caret
                             parent?.requestDisallowInterceptTouchEvent(true)
                             return true
                         }
-                        if (h2 != null && h2.hit(lx, ly, radius)) {
+                        if (h2 != null && h2.hit(lx, handleLy, radius)) {
                             draggingHandle = 2
                             fixedSelectionCaret = ordered?.first ?: h1?.caret
                             parent?.requestDisallowInterceptTouchEvent(true)

@@ -1193,7 +1193,7 @@ class CustomStyleActivity : AppCompatActivity() {
             ))
         }
 
-        add("动画总时长", 3f, 10f, 0.1f, 2,
+        add("动画总时长", 1f, 15f, 0.1f, 2,
             { Settings.bhEatDuration() }, { Settings.setBhEatDuration(it) },
             { String.format(Locale.CHINA, "%.1f 秒", it) })
         add("基础绕圈数", 0.5f, 8f, 0.1f, 2,

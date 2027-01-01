@@ -3049,6 +3049,24 @@ class MainActivity : AppCompatActivity() {
                 launchHomeVideoCrop(note.id, "gifbg")
             })
         }
+        box.addView(sectionHeader("声音"))
+        val cardSoundOn = try { Settings.cardVideoSoundOn(note.id) } catch (_: Throwable) { false }
+        addOption(optionRow("♪", "卡片封面声音", if (cardSoundOn) "已开启" else "已关闭", cardSoundOn) {
+            Settings.setCardVideoSoundOn(note.id, !cardSoundOn)
+            refreshHomeAfterCardEdit()
+        })
+        val ambCfg = try { com.sideroca.shinian.editor.audio.AmbientAudioStore.load(this, note.id) } catch (_: Throwable) { com.sideroca.shinian.editor.audio.AmbientConfig() }
+        val ambReady = ambCfg.path.isNotBlank() && File(ambCfg.path).exists()
+        addOption(optionRow("♫", "本笔记背景声", if (!ambReady) "未设置（在笔记外观/氛围音乐中设置）" else if (ambCfg.enabled) "已开启" else "已关闭", ambReady && ambCfg.enabled) {
+            if (!ambReady) {
+                Toast.makeText(this, "本笔记还没有背景声，进入笔记后可设置", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    com.sideroca.shinian.editor.audio.AmbientAudioStore.save(this, note.id, ambCfg.copy(enabled = !ambCfg.enabled))
+                    Toast.makeText(this, if (ambCfg.enabled) "本笔记背景声已关闭" else "本笔记背景声已开启", Toast.LENGTH_SHORT).show()
+                } catch (_: Throwable) {}
+            }
+        })
         popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, anchor, "card.home.card_menu", box)
     }
 
@@ -4787,8 +4805,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun askNewFolder() {
-        // 0 = 新建文件夹 / 子文件夹；1 = 新建笔记。在文件夹画布页里默认新建笔记
-        var mode = if (folderScope != null) 1 else 0
+        // 0 = 新建文件夹 / 子文件夹；1 = 新建笔记；2 = 新建页面。首选始终是「新建笔记」。
+        var mode = 1
         val input = EditText(this).apply {
             isSingleLine = true
             setTextColor(Themes.color(this@MainActivity, R.attr.cInk))
@@ -4844,9 +4862,9 @@ class MainActivity : AppCompatActivity() {
         var dlg: android.app.Dialog? = null
         val showMenu = {
             val pm = androidx.appcompat.widget.PopupMenu(this, titleRow)
-            pm.menu.add(0, 1, 0, if (folderScope != null) "新建子文件夹" else "新建文件夹")
-            pm.menu.add(0, 2, 1, "新建笔记")
-            pm.menu.add(0, 3, 2, "新建页面")
+            pm.menu.add(0, 2, 0, "新建笔记")
+            pm.menu.add(0, 3, 1, "新建页面")
+            pm.menu.add(0, 1, 2, if (folderScope != null) "新建子文件夹" else "新建文件夹")
             pm.setOnMenuItemClickListener { item ->
                 mode = when (item.itemId) {
                     2 -> 1

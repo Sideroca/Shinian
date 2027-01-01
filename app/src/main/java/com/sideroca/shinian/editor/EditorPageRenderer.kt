@@ -230,12 +230,14 @@ class EditorPageRenderer {
         val d = theme.density
         val r = 8.2f * d
         val cx = h.x
-        val tipY = (h.bottom - 0.5f * d).coerceAtLeast(h.y - r)
-        val cy = (h.y + r * 0.62f)
+        // 手柄整体上移 4dp：靠近选区末尾但不压住下一行文字；触摸命中同步上移 4dp。
+        val hy = (h.y - 4f * d).coerceAtLeast(h.bottom + 0.5f * d)
+        val tipY = (hy + 0.5f * d).coerceAtLeast(hy - r)
+        val cy = (hy + r * 0.62f)
         val style = try { com.sideroca.shinian.Settings.selectionHandleStyle() } catch (_: Throwable) { "bar" }
         when (style) {
             "circle" -> {
-                handlePaint.color = theme.caretColor
+                handlePaint.color = theme.accentColor
                 canvas.drawCircle(cx, cy, r * 0.80f, handlePaint)
             }
             "teardrop" -> drawTeardropHandle(canvas, cx, tipY, cy, r, theme)
@@ -258,7 +260,7 @@ class EditorPageRenderer {
     /** 简洁竖条手柄（默认）：比水滴更轻，不遮挡文字。 */
     private fun drawBarHandle(canvas: Canvas, cx: Float, tipY: Float, cy: Float, r: Float, theme: EditorRenderTheme) {
         val d = theme.density
-        handlePaint.color = theme.caretColor
+        handlePaint.color = theme.accentColor
         canvas.drawRoundRect(
             RectF(cx - 1.9f * d, tipY, cx + 1.9f * d, cy + r),
             1.9f * d, 1.9f * d, handlePaint
@@ -273,7 +275,7 @@ class EditorPageRenderer {
         p.cubicTo(cx + r * 0.56f, cy + r, cx + r, cy + r * 0.62f, cx + r, cy)
         p.cubicTo(cx + r, cy - r * 0.55f, cx + r * 0.18f, tipY + r * 0.70f, cx, tipY)
         p.close()
-        handlePaint.color = theme.caretColor
+        handlePaint.color = theme.accentColor
         canvas.drawPath(p, handlePaint)
     }
 
@@ -814,8 +816,11 @@ class EditorPageRenderer {
         val active = path.isNotEmpty() && com.sideroca.shinian.AudioNotePlayer.isActive(path)
         val barColors = theme.audioBarColors
             ?: AudioBarColors.defaultFor(theme.accentColor, theme.paperColor, theme.textColor)
-        // 左侧留出安全边距：音频对象与前面的文字/音符不再相切，胶囊内部也留足气泡呼吸空间。
-        val capsule = RectF(r.left + 4f * d, r.top, r.right, r.bottom)
+        // 左侧留出安全边距：音频对象与前面的文字/音符不再相切；上下各留 2dp 视觉间距（放在媒体下方不再相切）。
+        val padY = 2f * d
+        val capsule = if (r.height() > padY * 2f + 6f * d) {
+            RectF(r.left + 4f * d, r.top + padY, r.right, r.bottom - padY)
+        } else RectF(r.left + 4f * d, r.top, r.right, r.bottom)
         // 胶囊底
         objectPaint.color = if (playing) barColors.bgPlaying else barColors.bgIdle
         canvas.drawRoundRect(capsule, capsule.height() / 2f, capsule.height() / 2f, objectPaint)
@@ -855,22 +860,35 @@ class EditorPageRenderer {
         }
         val durText = if (durMs > 0) fmt(durMs) else ""
         textPaint.typeface = theme.baseTypeface
-        textPaint.textSize = minOf(theme.baseFontPx * 0.82f, capsule.height() * 0.34f).coerceAtLeast(9f)
+        textPaint.textSize = minOf(theme.baseFontPx * 0.82f, capsule.height() * 0.38f).coerceAtLeast(9f)
         textPaint.textSkewX = 0f
         textPaint.strokeWidth = 0f
         textPaint.color = barColors.title
         val textLeft = bx + btnR + 10f * d
         val fm = textPaint.fontMetrics
-        val titleBase = if (capsule.height() > 30f * d) capsule.top + capsule.height() * 0.42f else cy - (fm.ascent + fm.descent) / 2f
+        // 标题左对齐、时长右对齐同一视觉中线；标题裁剪到时长左侧，二者不再上下重叠。
+        val titleBase = cy - (fm.ascent + fm.descent) / 2f
+        val durSize = (textPaint.textSize * 0.82f).coerceAtLeast(8f)
+        val durPaint = textPaint
+        val durW = if (durText.isNotEmpty()) {
+            durPaint.textSize = durSize
+            durPaint.measureText(durText)
+        } else 0f
+        val rightPad = 10f * d
+        val durLeft = (capsule.right - rightPad - durW).coerceAtLeast(textLeft)
+        val titleClipRight = if (durText.isNotEmpty()) (durLeft - 6f * d).coerceAtLeast(textLeft + 4f) else capsule.right - rightPad
+        textPaint.textSize = minOf(theme.baseFontPx * 0.82f, capsule.height() * 0.38f).coerceAtLeast(9f)
         canvas.save()
-        canvas.clipRect(textLeft, capsule.top, capsule.right - 8f * d, capsule.bottom)
+        canvas.clipRect(textLeft, capsule.top, titleClipRight, capsule.bottom)
         canvas.drawText(title, textLeft, titleBase, textPaint)
-        if (durText.isNotEmpty()) {
-            textPaint.textSize = textPaint.textSize * 0.82f
-            textPaint.color = barColors.time
-            canvas.drawText(durText, textLeft, capsule.bottom - 6f * d, textPaint)
-        }
         canvas.restore()
+        if (durText.isNotEmpty()) {
+            textPaint.textSize = durSize
+            textPaint.color = barColors.time
+            textPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(durText, capsule.right - rightPad, titleBase, textPaint)
+            textPaint.textAlign = Paint.Align.LEFT
+        }
         // 进度条（底部细线）
         val trackL = textLeft
         val trackR = capsule.right - 10f * d

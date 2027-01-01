@@ -80,6 +80,7 @@ object SettingsPageSpec {
                     defaultOpen = true,
                     controlId = "look.section.custom",
                     children = listOf(
+                        UiNode.ActionRef(label = "界面文字 / 卡片结构总入口（PageSpec 编辑）", actionId = "look.ui_page_spec", controlId = cid("界面文字 / 卡片结构总入口")),
                         UiNode.ActionRef(label = "自定义模式 · 自由 UI 编辑（狙击镜）", actionId = "look.custom_mode", controlId = cid("自定义模式 · 自由 UI 编辑（狙击镜）")),
                         UiNode.ActionRef(label = "自定义模式 · 悬浮球", actionId = "look.ui_edit_ball", controlId = cid("自定义模式 · 悬浮球")),
                         UiNode.ActionRef(label = "布局方案", actionId = "look.layout_profiles", controlId = cid("布局方案")),
@@ -229,7 +230,7 @@ object SettingsPageSpec {
         "look.theme", "look.theme_mix", "look.folder_button", "look.custom_style",
         "look.font", "look.note_font_size", "look.body_stroke",
         "look.backup", "look.trash", "look.logs", "look.custom_mode",
-        "look.ui_edit_ball", "look.layout_profiles", "look.ui_json_export",
+        "look.ui_page_spec", "look.ui_edit_ball", "look.layout_profiles", "look.ui_json_export",
         "look.ui_json_import", "look.ui_edit_clear", "look.lab"
     )
 }

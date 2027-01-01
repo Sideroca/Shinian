@@ -25,7 +25,11 @@ class EditorPanelController(
     private val onCustomTool: (String) -> Unit = {},
     private val onCustomLongTool: (String) -> Unit = onCustomTool,
     /** 默认值（字号/透明度等）改了：通知页面把新的默认状态机套到当前会话。 */
-    private val onDefaultsChanged: () -> Unit = {}
+    private val onDefaultsChanged: () -> Unit = {},
+    /** 单篇笔记 id（纸底卡片里的自动纸底强度按 noteId 保存；未注入时仅回退全局）。 */
+    private val getNoteId: () -> Long = { -1L },
+    /** 自动纸底强度变化后刷新当前页自动纸底缓存。 */
+    private val onPaperAutoChanged: () -> Unit = {}
 ) {
     private var tools: List<PanelToolSpec> = orderedTools()
 
@@ -70,7 +74,7 @@ class EditorPanelController(
             val at = m.indexOfFirst { it.id == "new_page" }
             m.add((at + 1).coerceIn(0, m.size), book)
         }
-        val mediaIds = listOf("image", "video", "audio")
+        val mediaIds = listOf("image", "video", "gif", "audio")
         val media = mediaIds.mapNotNull { id -> m.firstOrNull { it.id == id } }
         if (media.isNotEmpty()) {
             val at = media.map { item -> m.indexOfFirst { it.id == item.id } }.min()
@@ -197,8 +201,14 @@ class EditorPanelController(
                 EditorActionIds.COLOR -> {
                     val initial = s.styleAtSelectionStart().color ?: 0xFF1F2329.toInt()
                     EditorUiKit.showColorPalette(act, "字色", initial) { c ->
+                        // 无选区时同时写入持久化默认字色：移动光标/切后台回来新输入仍沿用该字色；
+                        // 有选区只改当前选中段，避免一次给选区上色把全局默认也悄悄改掉。
+                        if (!s.hasSelection()) {
+                            try { Settings.setDefaultTextColor(if (c == 0) null else c) } catch (_: Throwable) {}
+                        }
                         if (c == 0) applyActionById(EditorActionIds.CLEAR_COLOR, null)
                         else execute(spec, c.toString())
+                        if (!s.hasSelection()) onDefaultsChanged()
                     }
                     return
                 }
@@ -603,6 +613,19 @@ class EditorPanelController(
             android.widget.Toast.makeText(act, "下划线当前样式已设为新文字默认", android.widget.Toast.LENGTH_SHORT).show()
             true
         }
+        actions.register("card.underline.reset_style") {
+            color = null
+            offset = 14
+            width = 5
+            defaultOn = Settings.defaultTextUnderline() == true
+            popup?.contentView?.let { root ->
+                UiPageSpecViewQuery.setSliderProgress(root, "card.underline.offset", 0, 80, offset)
+                UiPageSpecViewQuery.setSliderProgress(root, "card.underline.width", 1, 30, width)
+                UiPageSpecViewQuery.setActionLabel(root, "card.underline.color", colorLabel())
+                UiPageSpecViewQuery.setSwitchChecked(root, "card.underline.default_switch", defaultOn)
+            }
+            true
+        }
         actions.register("card.underline.cancel") { popup?.dismiss(); true }
         actions.register("card.underline.apply") {
             s.applyOrStoreStyle { st ->
@@ -643,7 +666,22 @@ class EditorPanelController(
         var chosenColor = st.paperColor ?: defColor
         var chosenHeight = if (st.paperColor != null) st.paperHeightPct.coerceIn(10, 100) else defHeight
         var popup: android.widget.PopupWindow? = null
+        val noteId = try { getNoteId() } catch (_: Throwable) { -1L }
+        var autoStrength = try {
+            if (noteId > 0) Settings.notePaperAutoStrength(noteId) else 70
+        } catch (_: Throwable) { 70 }.coerceIn(0, 100)
         val actions = com.sideroca.shinian.core.ui.UiActionRegistry()
+        actions.register(
+            "card.paper.auto_strength",
+            state = { com.sideroca.shinian.core.ui.UiActionState(value = autoStrength) }
+        ) { args ->
+            autoStrength = (args?.optInt("value", autoStrength) ?: autoStrength).coerceIn(0, 100)
+            try {
+                if (noteId > 0) Settings.setNotePaperAutoStrength(noteId, autoStrength)
+            } catch (_: Throwable) {}
+            try { onPaperAutoChanged() } catch (_: Throwable) {}
+            true
+        }
         actions.register(
             "card.paper.height",
             state = { com.sideroca.shinian.core.ui.UiActionState(value = chosenHeight) }
@@ -682,13 +720,13 @@ class EditorPanelController(
             popup?.dismiss()
             true
         }
-        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.paper(chosenHeight, defaultHeight)
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.paper(chosenHeight, defaultHeight, autoStrength)
         popup = com.sideroca.shinian.ui.UiCardHost.show(
             act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.PAPER, defaultSpec, actions
         )
     }
 
-    /** S 删除线参数卡：粗细/上下位置/颜色（或跟随文字）/恢复默认；改动直接写 Settings 并触发重绘。 */
+    /** S 中划线参数卡：粗细/上下位置/颜色（或跟随文字）/恢复默认；改动直接写 Settings 并触发重绘。 */
     /** 引用卡：缩进当前/默认（写入选中/默认状态机）+ 引用竖条样式（全局立即生效）。 */
     private fun showQuoteCard(act: android.app.Activity, spec: PanelToolSpec, initial: Int, defaultInitial: Int) {
         var chosen = initial.coerceIn(4, 200)
@@ -831,7 +869,7 @@ class EditorPanelController(
         }
         actions.register("card.strike.color") {
             EditorUiKit.showColorPalette(
-                act, "删除线颜色", if (color != 0) color else 0xFF1F2329.toInt()
+                act, "中划线颜色", if (color != 0) color else 0xFF1F2329.toInt()
             ) { c ->
                 color = if (c == 0) 0 else (c or 0xFF000000.toInt())
                 Settings.setStrikeColor(color)

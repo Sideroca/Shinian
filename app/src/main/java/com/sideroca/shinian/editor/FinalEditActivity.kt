@@ -1134,7 +1134,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             onChanged = { editor.notifyDocumentMutated() },
             onCustomTool = { id -> handleCustomTool(id) },
             onCustomLongTool = { id -> handleCustomLongTool(id) },
-            onDefaultsChanged = { editor.refreshTextDefaults() }
+            onDefaultsChanged = { editor.refreshTextDefaults() },
+            getNoteId = { noteId },
+            onPaperAutoChanged = { refreshAutoPaper() }
         )
 
         selectionBar?.visibility = View.GONE
@@ -1687,20 +1689,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         box.addView(contourCheck)
         box.addView(EditorUiKit.hint(this, "文字每行按媒体真实轮廓（旋转/凹口/洞/多边形/圆形）逐行绕排；旧“按形状绕排”开关已并入统一轮廓，不再提供关闭回退。"))
-        val flowOutlineHidden = try { Settings.flowRegionOutlineHidden() } catch (_: Throwable) { false }
-        val flowOutlineCheck = CheckBox(this).apply {
-            text = "常驻隐藏手画区域轮廓"
+        val keepColor = try { Settings.keepTextColorOnReopen() } catch (_: Throwable) { true }
+        val keepColorCheck = CheckBox(this).apply {
+            text = "退出前字色配置保留到下次进入"
             textSize = 13f
             setTextColor(themeInk)
-            isChecked = flowOutlineHidden
+            isChecked = keepColor
             setPadding(0, dp(4f), 0, dp(2f))
         }
-        flowOutlineCheck.setOnCheckedChangeListener { _, checked ->
-            try { Settings.setFlowRegionOutlineHidden(checked) } catch (_: Throwable) {}
-            try { if (::editor.isInitialized) editor.refreshFlowOutlineVisibility() } catch (_: Throwable) {}
+        keepColorCheck.setOnCheckedChangeListener { _, checked ->
+            try { Settings.setKeepTextColorOnReopen(checked) } catch (_: Throwable) {}
+            try { if (::editor.isInitialized) editor.refreshTextDefaults() } catch (_: Throwable) {}
         }
-        box.addView(flowOutlineCheck)
-        box.addView(EditorUiKit.hint(this, "关闭时：非编辑状态显示若隐若现的低透明度细线，不抢正文；画区/编辑/待确认预览时仍显示轮廓。临时隐藏当前页可在长按「画区」菜单切换。"))
+        box.addView(keepColorCheck)
+        box.addView(EditorUiKit.hint(this, "画区轮廓常驻隐藏、自动纸底强度、首页封面与声音已分别移到「画区」面板、「纸底」卡片与首页长按封面卡片。"))
 
         box.addView(smallSection("自动可读性纸底"))
         val autoPaperOn = try { Settings.notePaperBackdrop(noteId) } catch (_: Throwable) { false }
@@ -1717,36 +1719,6 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         box.addView(autoPaperCheck)
         box.addView(EditorUiKit.hint(this, "默认关闭；只给对比度不足的段落垫主题纸色/自定义纸底色，手动纸底优先；不改排版、不挡字。"))
-        box.addView(EditorUiKit.sliderRow(
-            this, "自动纸底强度", 0, 100,
-            try { Settings.notePaperAutoStrength(noteId) } catch (_: Throwable) { 70 },
-            { "$it%" }
-        ) { v ->
-            try { Settings.setNotePaperAutoStrength(noteId, v) } catch (_: Throwable) {}
-            refreshAutoPaper()
-        })
-
-        box.addView(smallSection("首页封面"))
-        val coverW = Settings.noteCoverWall(noteId)
-        val coverF = DynamicWall.coverFile(filesDir, coverW, noteId)
-        val hasIndependentCover = DynamicWall.kind(coverW).isNotEmpty() && coverF.exists() && coverF.length() > 0
-        box.addView(navRow("▤", "封面视频", coverSummaryText(), hasIndependentCover) { showCoverVideoDialog(anchor) })
-        box.addView(navRow("⌖", "封面取景位置", coverCropSummaryText(), false) { launchCoverVideoCrop() },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
-
-        box.addView(smallSection("声音"))
-        val ambientConfigured = ambientConfig.path.isNotBlank() && File(ambientConfig.path).exists()
-        val ambientOn = ambientConfigured && ambientConfig.enabled
-        val ambState = when {
-            !ambientConfigured -> "本笔记背景声 · 未设置"
-            ambientOn -> "本笔记背景声 · 已开启 · ${File(ambientConfig.path).name}"
-            else -> "本笔记背景声 · 已关闭"
-        }
-        val ambientPlaying = ambientOn &&
-            AmbientAudioController.currentPath() == ambientConfig.path &&
-            AmbientAudioController.isWanted()
-        box.addView(navRow("♪", "氛围音乐", ambState, ambientOn, spinIcon = ambientPlaying) { showAmbientAudioMenu(anchor) })
-
         popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, anchor, "card.note.appearance", box)
     }
 
@@ -2270,6 +2242,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             "video" -> {
                 if (blockMediaInsertIfTextSelected()) return
                 videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            }
+            "gif" -> {
+                if (blockMediaInsertIfTextSelected()) return
+                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
             "audio" -> {
                 if (blockMediaInsertIfTextSelected()) return
@@ -4189,25 +4165,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val pageOps = EditorUiKit.box(this)
         pageOps.addView(EditorUiKit.title(this, if (media.kind == MediaKind.VIDEO) "视频操作" else "媒体操作"))
         val items = ArrayList<Pair<String, () -> Unit>>()
-        if (media.kind == MediaKind.VIDEO) {
-            val muted = videoLayer?.isMuted(blockId) == true
-            val autoMuted = videoLayer?.isAutoMuted(blockId) == true
-            items.add(
-                when {
-                    autoMuted -> "被同时有声上限自动静音（点此抢占声音）"
-                    muted -> "取消静音"
-                    else -> "静音"
-                } to {
-                    videoLayer?.setMuted(blockId, !muted)
-                    android.widget.Toast.makeText(
-                        this,
-                        if (muted) "已取消静音（优先获得声音）" else "已静音",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
-            )
-        }
-        items.add("移动（拖动）" to {
+        items.add("移动" to {
             editor.startMediaMove(blockId)
             android.widget.Toast.makeText(this, "按住媒体拖动改位置，点空白结束", android.widget.Toast.LENGTH_SHORT).show()
         })
@@ -4226,6 +4184,15 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 action()
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
         }
+        // 操作卡片底部预留低视觉层级的内容区（后续导入素材/独立音效/删文字/搜索等自定义项排这里）。
+        pageOps.addView(TextView(this).apply {
+            text = "＋ 自定义内容区（后续可放导入素材 / 独立音效 / 删文字 / 搜索）"
+            textSize = 10.5f
+            setTextColor(withAlphaPct(themeSub, 110))
+            gravity = Gravity.CENTER
+            setPadding(dp(6f), dp(12f), dp(6f), dp(4f))
+            alpha = 0.65f
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
 
         // 第 2 页：形状/占位/显示参数 + 多边形点编辑器。
         val pageShape = EditorUiKit.box(this)

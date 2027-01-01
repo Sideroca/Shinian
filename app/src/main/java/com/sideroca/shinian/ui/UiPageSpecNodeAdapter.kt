@@ -245,8 +245,9 @@ internal class UiPageSpecNodeAdapter(
             isClickable = enabled
             when (node.style) {
                 "button", "primary", "danger" -> {
-                    setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
+                    setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
                     gravity = Gravity.CENTER
+                    minimumHeight = dp(46f)
                     background = GradientDrawable().apply {
                         cornerRadius = dp(theme.btnRadius).toFloat()
                         if (node.style == "primary" && !theme.solidBtn) {
@@ -259,8 +260,9 @@ internal class UiPageSpecNodeAdapter(
                 }
                 "pill", "bubble" -> {
                     // 气泡/胶囊按钮：内容宽度（见 UiPageLayoutMath.isWrapAction），浅底 + 圆角细描边
-                    setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
-                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(11f), dp(9f), dp(11f), dp(9f))
+                    gravity = Gravity.CENTER
+                    minimumHeight = dp(40f)
                     background = GradientDrawable().apply {
                         cornerRadius = dp(theme.btnRadius).toFloat()
                         setColor(theme.card)
@@ -291,6 +293,8 @@ internal class UiPageSpecNodeAdapter(
         }
         val labelView = TextView(ctx).apply {
             text = label
+            gravity = Gravity.CENTER
+            includeFontPadding = false
             textSize = when (node.style) {
                 "card" -> 16f
                 "entry" -> 14f

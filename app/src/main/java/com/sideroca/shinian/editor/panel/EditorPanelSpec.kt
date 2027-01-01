@@ -20,7 +20,7 @@ data class PanelToolSpec(
 object EditorPanelSpecs {
     fun defaultTools(): List<PanelToolSpec> = listOf(
         PanelToolSpec("bold", "B", EditorActionIds.BOLD, defaultArg = "1.0", paramHint = "加粗力度 0.1–1.6"),
-        PanelToolSpec("italic", "I", EditorActionIds.ITALIC, defaultArg = "0.28", paramHint = "倾斜程度 0.05–0.8"),
+        PanelToolSpec("italic", "I", EditorActionIds.ITALIC, defaultArg = "0.32", paramHint = "倾斜程度 0.05–0.8"),
         PanelToolSpec("underline", "U", EditorActionIds.UNDERLINE),
         PanelToolSpec("strike", "S", EditorActionIds.STRIKE),
         PanelToolSpec("shadow", "阴影", EditorActionIds.SHADOW),
@@ -32,6 +32,7 @@ object EditorPanelSpecs {
         PanelToolSpec("paper", "纸底", EditorActionIds.PAPER, defaultArg = "0,35", argRequiredOnTap = false, paramHint = "颜色ARGB,高度百分比，如 0xFFFFE8A3,35"),
         PanelToolSpec("image", "图片", secondary = true),
         PanelToolSpec("video", "视频", secondary = true),
+        PanelToolSpec("gif", "动态图", secondary = true),
         PanelToolSpec("audio", "音频", secondary = true),
         PanelToolSpec("formula", "公式", secondary = true),
         PanelToolSpec("fold", "折叠", secondary = true),
@@ -49,7 +50,7 @@ object EditorPanelSpecs {
         PanelToolSpec("region_hint", "区域框", secondary = true),
         PanelToolSpec("ai", "AI", secondary = true),
         PanelToolSpec("ambient", "氛围", secondary = true),
-        PanelToolSpec("undo", "↶", EditorActionIds.UNDO),
-        PanelToolSpec("redo", "↷", EditorActionIds.REDO)
+        PanelToolSpec("undo", "↺", EditorActionIds.UNDO),
+        PanelToolSpec("redo", "↻", EditorActionIds.REDO)
     )
 }

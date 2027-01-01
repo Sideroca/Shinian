@@ -327,6 +327,10 @@ class LookActivity : AppCompatActivity() {
         pageActions.register("look.trash") { startActivity(Intent(this, TrashActivity::class.java)); true }
         pageActions.register("look.logs") { startActivity(Intent(this, LogActivity::class.java)); true }
         pageActions.register("look.custom_mode") { UiEditHost.startScope(this); true }
+        pageActions.register("look.ui_page_spec") {
+            startActivity(Intent(this, com.sideroca.shinian.ui.UiPageSpecEditorActivity::class.java))
+            true
+        }
         pageActions.register(
             "look.ui_edit_ball",
             state = {

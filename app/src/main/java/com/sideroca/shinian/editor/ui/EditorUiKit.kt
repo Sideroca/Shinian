@@ -178,7 +178,7 @@ object EditorUiKit {
             },
             onStartTracking = {
                 // 调控滑条时自动降低所在卡片透明度，尽量不遮住预览；只影响浮层卡片，不动整页设置页。
-                cardRoot()?.alpha = 0.28f
+                cardRoot()?.alpha = 0.18f
                 onStartTracking?.invoke()
             }
         )
@@ -506,8 +506,13 @@ object EditorUiKit {
             }
             hexLabel.text = String.format("#%08X", chosen)
         }
-        box.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 44f)))
-        box.addView(hexLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        box.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 44f)).apply {
+            topMargin = dp(activity, 6f)
+            bottomMargin = dp(activity, 2f)
+        })
+        box.addView(hexLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(activity, 4f)
+        })
 
         // 色板：两个分页 + 单 View Canvas 绘制（不再为几百个颜色创建几百个 TextView/GridLayout）。
         var alphaBar: SeekBar? = null
@@ -544,9 +549,10 @@ object EditorUiKit {
         }
         val swatchGrid = com.sideroca.shinian.editor.ui.ColorSwatchGridView(activity).apply {
             swatchView = this
-            columns = 8
-            cellPx = dp(activity, 34f).toFloat()
-            gapPx = dp(activity, 5f).toFloat()
+            // 卡片内容宽度约 248dp：7 列 × 30dp + 6 × 4dp = 234dp，保证最右列色块完整不被裁切。
+            columns = 7
+            cellPx = dp(activity, 30f).toFloat()
+            gapPx = dp(activity, 4f).toFloat()
             this.onPick = { c -> setChosenColor((c and 0x00FFFFFF) or (0xFF shl 24)) }
         }
         val swatchScroll = android.widget.ScrollView(activity).apply {
@@ -561,7 +567,7 @@ object EditorUiKit {
         }
         val tabs = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(activity, 6f), 0, 0)
+            setPadding(0, dp(activity, 10f), 0, dp(activity, 2f))
         }
         var activeTab = 0
         lateinit var refreshTabs: () -> Unit

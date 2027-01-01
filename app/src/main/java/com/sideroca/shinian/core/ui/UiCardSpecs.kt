@@ -61,7 +61,7 @@ object UiCardSpecs {
     fun isCardPage(pageId: String): Boolean = pageId.startsWith(PAGE_PREFIX)
 
     /** 纸底参数卡（原 EditorPanelController.showPaperCard）。 */
-    fun paper(currentHeight: Int, defaultHeight: Int): UiPageSpec = UiPageSpec(
+    fun paper(currentHeight: Int, defaultHeight: Int, autoStrength: Int = 70): UiPageSpec = UiPageSpec(
         pageId = PAPER,
         title = "纸底",
         root = UiNode.Column(
@@ -91,6 +91,16 @@ object UiCardSpecs {
                     controlId = "card.paper.default_height",
                     min = 10, max = 100,
                     value = defaultHeight.coerceIn(10, 100),
+                    unit = "%"
+                ),
+                UiNode.Slider(
+                    id = "card.paper.auto_strength",
+                    label = "自动纸底强度",
+                    desc = "按壁纸对比度自动垫底时的最大强度（需在笔记外观开启自动纸底）",
+                    actionId = "card.paper.auto_strength",
+                    controlId = "card.paper.auto_strength",
+                    min = 0, max = 100,
+                    value = autoStrength.coerceIn(0, 100),
                     unit = "%"
                 ),
                 UiNode.ActionRef(
@@ -211,13 +221,6 @@ object UiCardSpecs {
                         spacingDp = 6f,
                         children = listOf(
                             UiNode.ActionRef(
-                                id = "card.font_size.cancel",
-                                label = "取消",
-                                actionId = "card.font_size.cancel",
-                                controlId = "card.font_size.cancel",
-                                style = "pill"
-                            ),
-                            UiNode.ActionRef(
                                 id = "card.font_size.reset",
                                 label = "恢复初始",
                                 actionId = "card.font_size.reset",
@@ -229,6 +232,13 @@ object UiCardSpecs {
                                 label = "设为默认",
                                 actionId = "card.font_size.set_default",
                                 controlId = "card.font_size.set_default",
+                                style = "pill"
+                            ),
+                            UiNode.ActionRef(
+                                id = "card.font_size.cancel",
+                                label = "取消",
+                                actionId = "card.font_size.cancel",
+                                controlId = "card.font_size.cancel",
                                 style = "pill"
                             ),
                             UiNode.ActionRef(
@@ -431,7 +441,7 @@ object UiCardSpecs {
                     ),
                     UiNode.ActionRef(
                         id = "$pid.bar_color",
-                        label = if (barColor == 0) "竖条颜色：跟随强调色" else String.format(java.util.Locale.US, "竖条颜色：#%06X", barColor and 0xFFFFFF),
+                        label = if (barColor == 0) "修改竖条颜色（当前跟随强调色）" else String.format(java.util.Locale.US, "修改竖条颜色：#%06X", barColor and 0xFFFFFF),
                         actionId = "$pid.bar_color",
                         controlId = "$pid.bar_color",
                         style = "pill"
@@ -481,8 +491,8 @@ object UiCardSpecs {
         sliderCard(SIZE_UP, "放大比例", 101, 200, current, default, valueScale = 0.01f, valueDecimals = 2)
 
     fun underlineColorLabel(color: Int?): String =
-        if (color == null) "下划线颜色：跟随字色"
-        else String.format(java.util.Locale.US, "下划线颜色：#%06X", color and 0xFFFFFF)
+        if (color == null) "修改下划线颜色（当前跟随文字）"
+        else String.format(java.util.Locale.US, "修改下划线颜色：#%06X", color and 0xFFFFFF)
 
     /** 下划线卡：颜色/间距/粗细（写入选中文字）+ 新文字默认开关/保存默认 + 应用/关闭下划线。 */
     fun underline(
@@ -503,12 +513,22 @@ object UiCardSpecs {
                         id = "$pid.title", controlId = "$pid.title", text = "下划线", style = "title",
                         textStyle = UiTextStyle(fontSizeSp = 16f, fontWeight = 600)
                     ),
-                    UiNode.ActionRef(
-                        id = "$pid.color",
-                        label = underlineColorLabel(color),
-                        actionId = "$pid.color",
-                        controlId = "$pid.color",
-                        style = "pill"
+                    UiNode.Row(
+                        id = "$pid.color_row",
+                        spacingDp = 6f,
+                        children = listOf(
+                            UiNode.ActionRef(
+                                id = "$pid.color",
+                                label = underlineColorLabel(color),
+                                actionId = "$pid.color",
+                                controlId = "$pid.color",
+                                style = "pill"
+                            ),
+                            UiNode.ActionRef(
+                                id = "$pid.follow_color", label = "跟随文字颜色",
+                                actionId = "$pid.follow_color", controlId = "$pid.follow_color", style = "pill"
+                            )
+                        )
                     ),
                     UiNode.Slider(
                         id = "$pid.offset",
@@ -545,12 +565,16 @@ object UiCardSpecs {
                         spacingDp = 6f,
                         children = listOf(
                             UiNode.ActionRef(
-                                id = "$pid.follow_color", label = "跟随字色",
-                                actionId = "$pid.follow_color", controlId = "$pid.follow_color", style = "pill"
+                                id = "$pid.reset_style", label = "恢复初始",
+                                actionId = "$pid.reset_style", controlId = "$pid.reset_style", style = "pill"
                             ),
                             UiNode.ActionRef(
-                                id = "$pid.save_default", label = "把当前样式设为默认",
+                                id = "$pid.save_default", label = "设为默认",
                                 actionId = "$pid.save_default", controlId = "$pid.save_default", style = "pill"
+                            ),
+                            UiNode.ActionRef(
+                                id = "$pid.off", label = "关闭下划线",
+                                actionId = "$pid.off", controlId = "$pid.off", style = "pill"
                             ),
                             UiNode.ActionRef(
                                 id = "$pid.cancel", label = "取消",
@@ -559,10 +583,6 @@ object UiCardSpecs {
                             UiNode.ActionRef(
                                 id = "$pid.apply", label = "应用",
                                 actionId = "$pid.apply", controlId = "$pid.apply", style = "primary"
-                            ),
-                            UiNode.ActionRef(
-                                id = "$pid.off", label = "关闭下划线",
-                                actionId = "$pid.off", controlId = "$pid.off", style = "pill"
                             )
                         )
                     )
@@ -752,8 +772,8 @@ object UiCardSpecs {
     )
 
     fun strikeColorLabel(color: Int): String =
-        if (color == 0) "颜色：跟随文字"
-        else String.format(java.util.Locale.US, "颜色：#%06X", color and 0xFFFFFF)
+        if (color == 0) "修改颜色（当前跟随文字）"
+        else String.format(java.util.Locale.US, "修改颜色：#%06X", color and 0xFFFFFF)
 
     fun shadowColorLabel(color: Int): String =
         String.format(java.util.Locale.US, "阴影颜色：#%06X", color and 0xFFFFFF)
@@ -763,7 +783,7 @@ object UiCardSpecs {
         val pid = STRIKE
         return UiPageSpec(
             pageId = pid,
-            title = "删除线",
+            title = "中划线",
             root = UiNode.Column(
                 id = "$pid.root",
                 spacingDp = 6f,
@@ -771,14 +791,14 @@ object UiCardSpecs {
                     UiNode.Text(
                         id = "$pid.title",
                         controlId = "$pid.title",
-                        text = "删除线",
+                        text = "中划线",
                         style = "title",
                         textStyle = UiTextStyle(fontSizeSp = 16f, fontWeight = 600)
                     ),
                     UiNode.Text(
                         id = "$pid.hint",
                         controlId = "$pid.hint",
-                        text = "修改立即应用到所有删除线文字；点按面板 S 可开关选中文字的删除线。",
+                        text = "修改立即应用到所有中划线文字；点按面板 S 可开关选中文字的中划线。",
                         style = "hint"
                     ),
                     UiNode.Slider(
@@ -802,23 +822,29 @@ object UiCardSpecs {
                         value = posPct.coerceIn(-30, 30),
                         unit = "%"
                     ),
-                    UiNode.ActionRef(
-                        id = "$pid.color",
-                        label = strikeColorLabel(color),
-                        actionId = "$pid.color",
-                        controlId = "$pid.color",
-                        style = "pill"
-                    ),
-                    UiNode.ActionRef(
-                        id = "$pid.follow",
-                        label = "跟随文字颜色",
-                        actionId = "$pid.follow",
-                        controlId = "$pid.follow",
-                        style = "pill"
+                    UiNode.Row(
+                        id = "$pid.color_row",
+                        spacingDp = 6f,
+                        children = listOf(
+                            UiNode.ActionRef(
+                                id = "$pid.color",
+                                label = strikeColorLabel(color),
+                                actionId = "$pid.color",
+                                controlId = "$pid.color",
+                                style = "pill"
+                            ),
+                            UiNode.ActionRef(
+                                id = "$pid.follow",
+                                label = "跟随文字颜色",
+                                actionId = "$pid.follow",
+                                controlId = "$pid.follow",
+                                style = "pill"
+                            )
+                        )
                     ),
                     UiNode.Switch(
                         id = "$pid.default_switch",
-                        label = "新文字默认加删除线",
+                        label = "新文字默认加中划线",
                         actionId = "$pid.default_switch",
                         controlId = "$pid.default_switch",
                         checked = defaultOn

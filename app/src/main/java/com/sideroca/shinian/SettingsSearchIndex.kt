@@ -33,6 +33,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry("备份与恢复", "数据", "备份 恢复 导入 导出 快照 backup", scrollText = "备份与恢复"),
         SettingsSearchEntry("回收站", "数据", "回收站 恢复删除 已删除 清空回收站 trash", activityClass = TrashActivity::class.java),
         SettingsSearchEntry("运行日志 · 复制给 AI", "数据", "运行日志 日志 崩溃 log", activityClass = LogActivity::class.java),
+        SettingsSearchEntry("界面文字 / 卡片结构总入口", "界面", "界面文字 按钮文字 卡片结构 PageSpec 自定义 编辑 总入口", activityClass = com.sideroca.shinian.ui.UiPageSpecEditorActivity::class.java),
         SettingsSearchEntry("自定义模式 · 自由 UI 编辑", "界面", "自定义模式 狙击镜 自由UI 编辑 悬浮球", scrollText = "自定义模式"),
         SettingsSearchEntry("布局方案", "界面", "布局方案 布局 profile", scrollText = "布局方案"),
         SettingsSearchEntry("界面自定义数据 · 复制 / 导入 JSON", "界面", "界面自定义数据 JSON 导入 导出 ui edit", scrollText = "界面自定义数据"),
