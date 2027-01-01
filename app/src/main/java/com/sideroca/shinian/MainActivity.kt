@@ -2718,10 +2718,15 @@ class MainActivity : AppCompatActivity() {
             else -> Settings.noteDynCropZ(noteId)
         }
         val cardShape = cover || card || gifCard
+        // 取景比例按这张卡片当前真实布局尺寸来（而不是只信全局常量）；取不到时再回退 HomeCardSpec。
+        val cardView = noteViews.firstOrNull { it.tag == noteId }
+        val cardAspect = if (cardShape && cardView != null && cardView.width > 0 && cardView.height > 0) {
+            cardView.width.toFloat() / cardView.height.toFloat()
+        } else HomeCardSpec.aspectFor(noteId)
         homeVideoCropResult.launch(
             Intent(this, VideoCropActivity::class.java)
                 .putExtra("video", file.absolutePath)
-                .putExtra("aspect", if (cardShape) HomeCardSpec.aspectFor(noteId) else DynamicWall.windowAspect(this))
+                .putExtra("aspect", if (cardShape) cardAspect else DynamicWall.windowAspect(this))
                 .putExtra("shape", if (cardShape) HomeCardSpec.shapeFor(noteId) else "rect")
                 .putExtra("radiusDp", if (cardShape) HomeCardSpec.radiusDpFor(noteId) else 0f)
                 .putExtra("focusX", focusX)
@@ -2797,6 +2802,69 @@ class MainActivity : AppCompatActivity() {
             }
         }
         popup = com.sideroca.shinian.ui.UiCardHost.showNativeCard(this, anchor, "card.home.cover", box)
+    }
+
+    private fun shapesLabel(shape: String): String = when (shape) {
+        "roundrect" -> "圆角矩形"; "circle" -> "圆形"; "cut" -> "切角"; "rect" -> "矩形"
+        "pill" -> "胶囊"; "diamond" -> "菱形"; "hexagon" -> "六边形"; "trapezoid" -> "梯形"
+        "parallelogram" -> "平行四边形"; "arch" -> "拱形"; "bookmark" -> "书签"
+        "dogear" -> "折角"; "bubble" -> "气泡"; "triangle" -> "三角"; else -> shape
+    }
+
+    /** 每张首页卡片独立选择形状/圆角；取景框与卡片本体共用同一份设置。 */
+    private fun showHomeCardShapeDialog(noteId: Long, anchor: View) {
+        val box = com.sideroca.shinian.editor.ui.EditorUiKit.box(this)
+        box.addView(com.sideroca.shinian.editor.ui.EditorUiKit.title(this, "卡片形状"))
+        box.addView(com.sideroca.shinian.editor.ui.EditorUiKit.hint(this, "每张卡片可单独设置；取景框会按当前卡片形状和实际宽高比裁切。"))
+        val shapes = listOf(
+            "roundrect" to "圆角矩形", "circle" to "圆形", "cut" to "切角",
+            "rect" to "矩形", "pill" to "胶囊", "diamond" to "菱形",
+            "hexagon" to "六边形", "trapezoid" to "梯形", "parallelogram" to "平行四边形",
+            "arch" to "拱形", "bookmark" to "书签", "dogear" to "折角", "bubble" to "气泡",
+            "triangle" to "三角"
+        )
+        val curShape = Settings.noteCardShape(noteId)
+        var popup: android.widget.PopupWindow? = null
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var row: LinearLayout? = null
+        var countInRow = 0
+        for ((shape, label) in shapes) {
+            if (row == null || countInRow >= 3) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(4f), 0, 0)
+                }
+                grid.addView(row)
+                countInRow = 0
+            }
+            val chip = com.sideroca.shinian.editor.ui.EditorUiKit.chip(this, if (shape == curShape) "✓$label" else label, selected = shape == curShape) {
+                Settings.setNoteCardShape(noteId, shape)
+                refreshHomeAfterCardEdit()
+                Toast.makeText(this, "卡片形状：$label", Toast.LENGTH_SHORT).show()
+                popup?.dismiss()
+            }
+            row?.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6f)
+            })
+            countInRow++
+        }
+        box.addView(grid)
+        box.addView(com.sideroca.shinian.editor.ui.EditorUiKit.sectionLabel(this, "圆角半径（仅圆角矩形/矩形生效）"))
+        box.addView(com.sideroca.shinian.editor.ui.EditorUiKit.sliderRowWithTracking(
+            this, "圆角半径", 0, 40,
+            Math.round(HomeCardSpec.radiusDpFor(noteId)).coerceIn(0, 40),
+            { "${it}dp" },
+            onStartTracking = { com.sideroca.shinian.editor.ui.EditorUiKit.setPopupAlpha(popup, 0.62f) },
+            onStopTracking = {
+                com.sideroca.shinian.editor.ui.EditorUiKit.setPopupAlpha(popup, 1f)
+                refreshHomeAfterCardEdit()
+            }
+        ) { v ->
+            Settings.setNoteCardRadiusDp(noteId, v.toFloat())
+        })
+        popup = com.sideroca.shinian.editor.ui.EditorUiKit.showCard(this, anchor, box, onDismiss = {
+            refreshHomeAfterCardEdit()
+        })
     }
 
     private fun showHomeCardMenu(note: Note, anchor: View) {
@@ -2938,6 +3006,12 @@ class MainActivity : AppCompatActivity() {
                 Repo.update(n)
             }
             refreshHomeAfterCardEdit()
+        })
+
+        box.addView(sectionHeader("卡片外形"))
+        val curShapeLabel = shapesLabel(Settings.noteCardShape(note.id))
+        addOption(optionRow("◈", "卡片形状 / 圆角", "$curShapeLabel · 圆角 ${Math.round(HomeCardSpec.radiusDpFor(note.id))}dp", false) {
+            showHomeCardShapeDialog(note.id, anchor)
         })
 
         box.addView(sectionHeader("首页封面"))
