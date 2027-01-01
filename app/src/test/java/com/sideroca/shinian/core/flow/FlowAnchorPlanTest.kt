@@ -24,7 +24,7 @@ class FlowAnchorPlanTest {
             FlowAnchor("a3", "r", 0f, 30f, 3),
             FlowAnchor("a4", "r", 100f, 20f, 4) // 同行第二锚点
         ))
-        val chunks = FlowAnchorPlan.chunks(r, 300f)
+        val chunks = FlowAnchorPlan.plan(r, 300f, 13f).chunks.filter { it.claimedByAnchor }
         assertEquals(listOf("a1", "a2", "a3", "a4"), chunks.map { it.anchorId })
         assertEquals(listOf(1, 2, 3, 4), chunks.map { it.order })
         val a4 = chunks.last()
@@ -43,8 +43,10 @@ class FlowAnchorPlanTest {
         val errors = FlowAnchorPlan.validate(r, 300f)
         assertTrue(errors.any { it.contains("inHole") })
         assertTrue(errors.any { it.contains("outside") })
-        val chunks = FlowAnchorPlan.chunks(r, 300f)
-        assertEquals(listOf("ok"), chunks.map { it.anchorId })
+        // 有锚点但存在非法锚点：plan 返回 errors 且不静默退回自然流
+        val plan = FlowAnchorPlan.plan(r, 300f, 13f)
+        assertTrue(plan.errors.isNotEmpty())
+        assertTrue(plan.chunks.isEmpty())
     }
 
     @Test fun anchorsPreservedIndependentlyFromStartEnd() {
@@ -57,5 +59,46 @@ class FlowAnchorPlanTest {
         assertEquals(FlowPoint(299f, 59f), r.end)
         assertEquals(1, r.anchors.size)
         assertNotEquals(r.anchors[0].x, r.start!!.x)
+    }
+
+    @Test fun planAnchorsFirstThenUnclaimedNaturalWithoutOverlapOrDuplicate() {
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,78f), FlowPoint(0f,78f)
+        ))), 0, referenceWidth = 300f, anchors = listOf(
+            FlowAnchor("row2", "r", 0f, 13f, 1),
+            FlowAnchor("row1", "r", 0f, 0f, 2),
+            FlowAnchor("row2b", "r", 100f, 13f, 3)
+        ))
+        val res = FlowAnchorPlan.plan(r, 300f, 13f)
+        assertTrue(res.errors.toString(), res.errors.isEmpty())
+        val claimedChunks = res.chunks.filter { it.claimedByAnchor }
+        assertEquals(listOf("row2", "row1", "row2b"), claimedChunks.map { it.anchorId })
+        // 同行切分不重叠：[0,100) 和 [100,300)
+        val c0 = claimedChunks.first { it.anchorId == "row2" }.spans[0]
+        val c1 = claimedChunks.first { it.anchorId == "row2b" }.spans[0]
+        assertEquals(0f, c0.x0, 0.01f); assertEquals(100f, c0.x1, 0.01f)
+        assertEquals(100f, c1.x0, 0.01f); assertEquals(300f, c1.x1, 0.01f)
+        // 尾部自然流覆盖未认领行，且 total 不重复
+        val natural = res.chunks.filter { !it.claimedByAnchor }
+        assertTrue(natural.isNotEmpty())
+        assertTrue(natural.all { it.anchorId.startsWith("natural_") })
+        assertTrue(claimedChunks.all { it.order < natural.minOf { n -> n.order } })
+    }
+
+    @Test fun invalidAnchorsReturnErrorsAndEmptyChunksNotSilentNatural() {
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,20f), FlowPoint(0f,20f)
+        ))), 0, referenceWidth = 300f, anchors = listOf(FlowAnchor("a", "r", 50f, 0f, 1), FlowAnchor("b", "r", 50f, 0f, 1)))
+        val res = FlowAnchorPlan.plan(r, 300f, 13f)
+        assertTrue(res.errors.isNotEmpty())
+        assertTrue(res.chunks.isEmpty())
+    }
+
+    @Test fun anchorLineBandTooLowRejected() {
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,20f), FlowPoint(0f,20f)
+        ))), 0, referenceWidth = 300f, anchors = listOf(FlowAnchor("low", "r", 0f, 15f, 1)))
+        val res = FlowAnchorPlan.plan(r, 300f, 13f)
+        assertTrue(res.errors.any { it.contains("low") })
     }
 }

@@ -1,62 +1,160 @@
 package com.sideroca.shinian.core.flow
 
 import com.sideroca.shinian.core.layout.XSpan
+import kotlin.math.abs
+import kotlin.math.min
 
-/** 锚点派生的流动 chunk（仅记录本区从锚点开始的可见 span；空 anchors 返回空列表=调用方走默认自然流）。 */
+/** 锚点/尾部自然流 chunk：claimedByAnchor=true 表示用户锚点先认领；false 为尾部未认领自然流。 */
 data class FlowChunk(
+    val regionId: String,
     val anchorId: String,
     val order: Int,
     val y: Float,
-    val spans: List<XSpan>
+    val spans: List<XSpan>,
+    val lineHeight: Float = 13f,
+    val claimedByAnchor: Boolean = true
 )
+
+data class FlowAnchorPlanResult(
+    val chunks: List<FlowChunk>,
+    val errors: List<String>
+) {
+    val ok: Boolean get() = errors.isEmpty()
+}
 
 object FlowAnchorPlan {
     /**
-     * 无锚点 → 空列表（默认自然流：左上起、右下止、每行左→右、行上→下）。
-     * 有锚点 → 按 order 升序生成 chunk；同 order 用 id 稳定；锚点必须在区域内可写 span 上。
+     * 无锚点 → chunks 空 + errors 空（明确走默认自然流，不是“非法”）。
+     * 有锚点 → 锚点 chunk 按 order 升序在前 + 未认领区域按自然顺序追加在后；每个可写区间恰好归属一次。
+     * 有错误 → chunks 为空，调用方不得静默退回自然流。
      */
-    fun chunks(region: FlowRegion, contentWidth: Float): List<FlowChunk> {
-        if (region.anchors.isEmpty()) return emptyList()
+    fun plan(region: FlowRegion, contentWidth: Float, lineHeight: Float = 13f): FlowAnchorPlanResult {
+        val errors = validate(region, contentWidth, lineHeight)
+        if (region.anchors.isEmpty()) return FlowAnchorPlanResult(emptyList(), emptyList())
+        if (errors.isNotEmpty()) return FlowAnchorPlanResult(emptyList(), errors)
         val sx = contentWidth / region.referenceWidth.coerceAtLeast(1f)
-        val b = region.bounds ?: return emptyList()
-        val out = ArrayList<FlowChunk>()
-        for (a in region.anchors.sortedWith(compareBy<FlowAnchor>({ it.order }, { it.id }))) {
-            val y = a.y.coerceIn(b.top + 0.001f, (b.bottom - 0.001f).coerceAtLeast(b.top + 0.001f))
-            val raw = FlowRegionGeometry.spansAt(region, y, sx)
-            if (raw.isEmpty()) continue
-            val ax = a.x * sx
-            val hit = raw.firstOrNull { ax >= it.x0 - 0.5f && ax <= it.x1 + 0.5f } ?: continue
-            // 从锚点 x 开始向右：本行 chunk 只消费锚点右侧可用部分；左侧留给别的锚点/默认流之外的空白
-            val startX = ax.coerceIn(hit.x0, hit.x1)
-            if (hit.x1 - startX <= 0.01f) continue
-            out.add(FlowChunk(a.id, a.order, y, listOf(XSpan(startX, hit.x1))))
+        val b = region.bounds ?: return FlowAnchorPlanResult(emptyList(), listOf("区域无几何"))
+
+        // 把锚点按所在行分组（y 近似相同视为同一行）
+        val sortedByY = region.anchors.sortedBy { it.y }
+        val rowGroups = ArrayList<MutableList<FlowAnchor>>()
+        for (a in sortedByY) {
+            val last = rowGroups.lastOrNull()
+            if (last != null && abs(last[0].y - a.y) <= 1f) last.add(a) else rowGroups.add(mutableListOf(a))
         }
-        return out
+        // 每行内按 x 切分互不重叠区间；记录每个锚点的 interval
+        data class Interval(val y: Float, val x0: Float, val x1: Float)
+        val intervalByAnchor = HashMap<String, Interval>()
+        val claimed = ArrayList<Pair<Float, XSpan>>()
+        for (group in rowGroups) {
+            val rowY = group.map { it.y }.average().toFloat()
+            val band = bandSpans(region, rowY, lineHeight, sx)
+            if (band.isEmpty()) continue
+            val byX = group.sortedBy { it.x }
+            for (i in byX.indices) {
+                val a = byX[i]
+                val ax = a.x * sx
+                val sp = band.firstOrNull { ax >= it.x0 - 0.5f && ax <= it.x1 + 0.5f } ?: continue
+                val nextX = byX.getOrNull(i + 1)?.x?.times(sx)
+                val right = if (nextX != null && nextX > ax + 0.01f) min(sp.x1, nextX) else sp.x1
+                if (right > ax + 0.01f) {
+                    val iv = Interval(rowY, ax, right)
+                    intervalByAnchor[a.id] = iv
+                    claimed.add(rowY to XSpan(ax, right))
+                }
+            }
+        }
+        val out = ArrayList<FlowChunk>()
+        val anchorsById = region.anchors.associateBy { it.id }
+        for (a in region.anchors.sortedWith(compareBy<FlowAnchor>({ it.order }, { it.id }))) {
+            val iv = intervalByAnchor[a.id] ?: continue
+            // 同一行若后续还有锚点区间重叠，已被切分保证不重叠
+            out.add(FlowChunk(region.id, a.id, a.order, iv.y, listOf(XSpan(iv.x0, iv.x1)), lineHeight, true))
+        }
+        // 尾部自然流：按 lineHeight 网格扫全区域，扣除锚点已认领区间
+        var y = b.top
+        var naturalIdx = 0
+        var guard = 0
+        var maxOrder = region.anchors.maxOfOrNull { it.order } ?: 0
+        while (y < b.bottom - 0.01f && guard++ < 10_000) {
+            val band = bandSpans(region, y, lineHeight, sx)
+            val remain = ArrayList<XSpan>()
+            for (sp in band) {
+                var pieces = listOf(sp)
+                for ((cy, cs) in claimed) {
+                    if (abs(cy - y) > lineHeight + 0.5f) continue
+                    val np = ArrayList<XSpan>()
+                    for (pc in pieces) {
+                        if (cs.x1 <= pc.x0 + 0.01f || cs.x0 >= pc.x1 - 0.01f) { np.add(pc); continue }
+                        if (cs.x0 > pc.x0 + 0.01f) np.add(XSpan(pc.x0, cs.x0))
+                        if (cs.x1 < pc.x1 - 0.01f) np.add(XSpan(cs.x1, pc.x1))
+                    }
+                    pieces = np
+                }
+                remain.addAll(pieces)
+            }
+            if (remain.isNotEmpty()) {
+                out.add(FlowChunk(region.id, "natural_${naturalIdx++}", ++maxOrder, y, remain, lineHeight, false))
+            }
+            y += lineHeight
+        }
+        return FlowAnchorPlanResult(out, emptyList())
     }
 
-    /** 校验锚点是否合法：必须落在区域外轮廓内（洞不算）且至少能命中一个 span；返回错误列表。 */
-    fun validate(region: FlowRegion, contentWidth: Float): List<String> {
+    /** 兼容旧调用：只返回全部计划 chunk（调用方需用 plan().errors 判断合法性）。 */
+    fun chunks(region: FlowRegion, contentWidth: Float): List<FlowChunk> =
+        plan(region, contentWidth, 13f).chunks
+
+    fun validate(region: FlowRegion, contentWidth: Float, lineHeight: Float = 13f): List<String> {
         val errors = ArrayList<String>()
         if (region.anchors.isEmpty()) return errors
         val ids = HashSet<String>()
         val orders = HashSet<Int>()
         val sx = contentWidth / region.referenceWidth.coerceAtLeast(1f)
         val b = region.bounds
-        if (b == null) {
-            errors.add("区域无几何")
-            return errors
-        }
+        if (b == null) { errors.add("区域无几何"); return errors }
         for (a in region.anchors) {
             if (a.regionId != region.id) errors.add("锚点 ${a.id} regionId 不匹配")
             if (!ids.add(a.id)) errors.add("重复锚点 id: ${a.id}")
             if (!orders.add(a.order)) errors.add("重复锚点 order: ${a.order}")
-            val y = a.y.coerceIn(b.top + 0.001f, (b.bottom - 0.001f).coerceAtLeast(b.top + 0.001f))
-            val spans = FlowRegionGeometry.spansAt(region, y, sx)
+            if (a.y < b.top - 0.01f || a.y + lineHeight > b.bottom + 0.5f) {
+                errors.add("锚点 ${a.id} 行带超出区域上下边界")
+                continue
+            }
+            val band = bandSpans(region, a.y, lineHeight, sx)
             val ax = a.x * sx
-            if (spans.none { ax >= it.x0 - 0.5f && ax < it.x1 - 0.01f }) {
-                errors.add("锚点 ${a.id} 不在区域可写 span 内（洞/区域外/越靠右缘没有可写宽度）")
+            if (band.none { ax >= it.x0 - 0.5f && ax <= it.x1 - 0.01f }) {
+                errors.add("锚点 ${a.id} 不在整行可写 span 内（洞/区域外/贴右缘）")
             }
         }
+        // 同一行 x 不能重复（同 x 无法切分区间）
+        val byY = region.anchors.sortedBy { it.y }
+        var i = 0
+        while (i < byY.size) {
+            var j = i + 1
+            while (j < byY.size && abs(byY[j].y - byY[i].y) <= 1f) j++
+            val row = byY.subList(i, j).sortedBy { it.x }
+            for (k in 1 until row.size) {
+                if (abs(row[k].x - row[k - 1].x) <= 0.01f) errors.add("同行锚点 ${row[k - 1].id}/${row[k].id} x 重复")
+            }
+            i = j
+        }
         return errors
+    }
+
+    private fun bandSpans(region: FlowRegion, yTop: Float, lineHeight: Float, sx: Float): List<XSpan> {
+        val b = region.bounds ?: return emptyList()
+        val y0 = yTop.coerceIn(b.top, b.bottom)
+        val y1 = (yTop + lineHeight).coerceIn(b.top, b.bottom)
+        if (y1 <= y0 + 0.01f) return emptyList()
+        val eps = ((y1 - y0) * 0.05f).coerceAtLeast(0.001f)
+        val samples = listOf(y0 + eps, (y0 + y1) / 2f, (y1 - eps).coerceAtLeast(y0 + eps))
+        var acc: List<XSpan>? = null
+        for (sy in samples) {
+            val sp = FlowRegionGeometry.spansAt(region, sy, sx)
+            acc = if (acc == null) sp else com.sideroca.shinian.core.layout.XSpans.intersect(acc, sp)
+            if (acc!!.isEmpty()) return emptyList()
+        }
+        return acc ?: emptyList()
     }
 }
