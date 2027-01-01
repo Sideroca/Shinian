@@ -288,4 +288,32 @@ class UnifiedFootprintLayoutTest {
         // 文字都不丢
         assertCovered(s.article, page)
     }
+
+    @Test
+    fun a9ClickBelowRightMediaWhenMainStreamHasLinesAboveGoesToClickXNotLeftColumn() {
+        val b = BlockId("b"); val mid = BlockId("m")
+        val article = Article(
+            id = "a9",
+            blocks = mapOf(b to TextBlock(b, "a".repeat(80)), mid to MediaBlock(mid, MediaKind.VIDEO)),
+            logicalOrder = listOf(b, mid),
+            streams = listOf(TextStream(
+                StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(b),
+                com.sideroca.shinian.core.model.StreamHome(0f, 300f, 0f, 1e7f)
+            )),
+            mediaPlacements = mapOf(mid to MediaPlacement(0, 200f, 10f, 100f, 120f))
+        )
+        val s = EditorSession(article)
+        val page = s.layout(cfg, m)
+        val hit = s.placeCaretAt(page, 250f, 140f) // 媒体底 130 下方、右侧点击
+        assertTrue(hit is PageHit.Caret)
+        val pos = (hit as PageHit.Caret).position
+        assertEquals("点击 x 不应被夹回左列", 250f, pos.virtualX ?: -1f, 0.5f)
+        assertTrue("虚拟行应在媒体底部之下，实际 ${pos.virtualY}", (pos.virtualY ?: 0f) >= 130f - 0.5f)
+        assertTrue(s.insertText("X", page))
+        val p2 = s.layout(cfg, m)
+        val line = p2.streams.flatMap { it.lines }.firstOrNull { it.blockId == s.caret!!.blockId }
+        assertNotNull(line)
+        assertEquals("文字应从点击处(媒体下方)开始", 250f, line!!.x0, 0.5f)
+        assertTrue("文字应在媒体底部下方", line.y >= 130f - 0.5f)
+    }
 }

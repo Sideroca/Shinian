@@ -517,9 +517,30 @@ class PageLayoutResult(
             val (aboveStream, aboveLine) = abovePair
             val lineHeight = aboveLine.height.coerceAtLeast(1f)
             val extraRows = ((y - aboveLine.bottom) / lineHeight).toInt().coerceAtLeast(0)
-            val virtualY = (aboveLine.bottom + extraRows * lineHeight)
+            var virtualY = (aboveLine.bottom + extraRows * lineHeight)
                 .coerceAtLeast(targetRegion.y0.coerceAtLeast(0f))
-            val vx = if (config.simpleFlow) blankClickVirtualX(targetRegion, virtualY, x) else null
+            var vx = if (config.simpleFlow) blankClickVirtualX(targetRegion, virtualY, x) else null
+            if (config.simpleFlow && vx != null) {
+                // 空白落点所在虚拟行可能仍与媒体横向重叠（如从上方文字行按行高推算到媒体旁）：
+                // 若点击 x 不在该 y 的可用 span 内，向下走到下一个可用关键 y（通常是媒体底边），
+                // 避免把光标/新横向区域硬夹回左侧窄列。
+                val minColCheck = maxOf(config.minTextWidth, config.baseFontPx).coerceAtLeast(0.01f)
+                fun clickInSpanAt(yy: Float): Boolean {
+                    val hh = baseLineHeight.coerceAtLeast(1f)
+                    val spans = targetRegion.geometry.spansForBand(yy, yy + hh)
+                        .ifEmpty { targetRegion.geometry.spansAt(yy) }
+                        .filter { it.width >= minColCheck - 0.01f }
+                    return spans.any { x >= it.x0 - 0.5f && x <= it.x1 + 0.5f }
+                }
+                var tries = 0
+                while (vx != null && !clickInSpanAt(virtualY) && tries++ < 32) {
+                    val nextY = targetRegion.geometry.nextStartY(virtualY, baseLineHeight.coerceAtLeast(1f), minColCheck)
+                        ?: break
+                    if (nextY <= virtualY + 0.01f) break
+                    virtualY = nextY
+                    vx = blankClickVirtualX(targetRegion, virtualY, x)
+                }
+            }
             if (config.simpleFlow && vx == null) {
                 val h = baseLineHeight.coerceAtLeast(1f)
                 val rawSpans = targetRegion.geometry.spansForBand(virtualY, virtualY + h)
