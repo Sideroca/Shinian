@@ -944,16 +944,12 @@ class EditorSession(
         replaceBlock(newBlock)
         adjustMediaAnchorsForBlockEdit(block.id, at, at, text.length)
         if (flowModeActive()) {
-            // 显式跳段断点：在 run N 开头输入 → 该插入点建立 FlowBreak，排版强制留在 run N，不回流前一段。
+            // 已有断点已在 adjustMediaAnchorsForBlockEdit 中随插入平移；这里只补新断点。
             val addBreak = pos.flowRunIndex > 0 && pos.flowRunStartOffset == at
-            // 先把已有断点（本来 >= at）后移，再插入新断点
-            val fixed = article.flowBreaks.map { br ->
-                if (br.blockId == block.id && br.offset >= at) br.copy(offset = br.offset + text.length) else br
-            }.toMutableList()
-            if (addBreak && fixed.none { it.blockId == block.id && it.offset == at }) {
-                fixed.add(com.sideroca.shinian.core.flow.FlowBreak(block.id, at))
+            if (addBreak) {
+                val added = com.sideroca.shinian.core.flow.FlowBreakMaintenance.addBreak(article.flowBreaks, block.id, at)
+                article = article.copy(flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(added, article.blocks))
             }
-            article = article.copy(flowBreaks = fixed)
         }
         caret = pos.copy(
             offsetInBlock = at + text.length,
@@ -2573,7 +2569,12 @@ class EditorSession(
                 newPlacements[mid] = pl.copy(anchorOffset = merged.text.length)
             }
         }
-        return src.copy(blocks = newBlocks, logicalOrder = newOrder, streams = newStreams, mediaPlacements = newPlacements)
+        val newBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(
+            com.sideroca.shinian.core.flow.FlowBreakMaintenance.remapOnMerge(
+                src.flowBreaks, keepId, dropId, keep.text.length, merged.text.length
+            ), newBlocks
+        )
+        return src.copy(blocks = newBlocks, logicalOrder = newOrder, streams = newStreams, mediaPlacements = newPlacements, flowBreaks = newBreaks)
     }
 
     /** 删媒体事务后重映射光标/选区：被合并块偏移映射到保留块，其他块清掉旧行槽；流消失则改指所在流。 */
@@ -2777,6 +2778,10 @@ class EditorSession(
 
     /** 文本块内插入/删除/替换后，同步所有指向该块的媒体 anchorOffset（撤销快照仍保存旧值）。 */
     private fun adjustMediaAnchorsForBlockEdit(blockId: BlockId, start: Int, end: Int, insertedLen: Int) {
+        if (article.flowBreaks.isNotEmpty()) {
+            val shifted = com.sideroca.shinian.core.flow.FlowBreakMaintenance.afterEdit(article.flowBreaks, blockId, start, end, insertedLen)
+            article = article.copy(flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(shifted, article.blocks))
+        }
         if (article.mediaPlacements.isEmpty()) return
         val nl = (article.blocks[blockId] as? TextBlock)?.text?.length
         var changed = false
@@ -2814,6 +2819,10 @@ class EditorSession(
     }
 
     private fun adjustMediaAnchorsForDeletedRanges(blockId: BlockId, ranges: List<IntRange>, newLen: Int) {
+        if (ranges.isNotEmpty() && article.flowBreaks.isNotEmpty()) {
+            val shifted = com.sideroca.shinian.core.flow.FlowBreakMaintenance.afterDeletedRanges(article.flowBreaks, blockId, ranges, newLen)
+            article = article.copy(flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(shifted, article.blocks))
+        }
         if (ranges.isEmpty() || article.mediaPlacements.isEmpty()) return
         val sorted = ranges.sortedBy { it.first }
         var changed = false
@@ -2841,6 +2850,10 @@ class EditorSession(
     }
 
     private fun remapMediaAnchorsOnMerge(keepId: BlockId, dropId: BlockId, keepOldLen: Int, dropLen: Int, mergedLen: Int) {
+        if (article.flowBreaks.isNotEmpty()) {
+            val mapped = com.sideroca.shinian.core.flow.FlowBreakMaintenance.remapOnMerge(article.flowBreaks, keepId, dropId, keepOldLen, mergedLen)
+            article = article.copy(flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(mapped, article.blocks))
+        }
         if (article.mediaPlacements.isEmpty()) return
         var changed = false
         val map = LinkedHashMap(article.mediaPlacements)

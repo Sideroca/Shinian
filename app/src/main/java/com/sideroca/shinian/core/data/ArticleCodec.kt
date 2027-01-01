@@ -218,16 +218,17 @@ object ArticleCodec {
                     footprint = parseFootprint(o.optJSONObject("footprint"))
                 )
             }
+            val rawBreaks = root.optJSONArray("flowBreaks")?.let { ba ->
+                (0 until ba.length()).mapNotNull { i ->
+                    val o = ba.optJSONObject(i) ?: return@mapNotNull null
+                    val bid = o.optString("block", "").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    com.sideroca.shinian.core.flow.FlowBreak(BlockId(bid), o.optInt("offset", 0))
+                }
+            }.orEmpty()
             Article(
                 id, title, blocks, order, streams, placements,
                 flowRegions = com.sideroca.shinian.core.flow.FlowRegionCodec.decode(root.optJSONArray("flowRegions")),
-                flowBreaks = root.optJSONArray("flowBreaks")?.let { ba ->
-                    (0 until ba.length()).mapNotNull { i ->
-                        val o = ba.optJSONObject(i) ?: return@mapNotNull null
-                        val bid = o.optString("block", "").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                        com.sideroca.shinian.core.flow.FlowBreak(BlockId(bid), o.optInt("offset", 0))
-                    }
-                }.orEmpty()
+                flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(rawBreaks, blocks)
             )
         } catch (_: Throwable) {
             null
