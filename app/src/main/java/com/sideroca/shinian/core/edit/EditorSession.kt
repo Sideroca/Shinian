@@ -1,7 +1,9 @@
 package com.sideroca.shinian.core.edit
 
+import com.sideroca.shinian.core.flow.FlowBlockRegionMaintenance
 import com.sideroca.shinian.core.flow.FlowPageAdapter
 import com.sideroca.shinian.core.flow.FlowPageLayout
+import com.sideroca.shinian.core.flow.FlowRegionLineGrid
 import com.sideroca.shinian.core.layout.ArticleLayout
 import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
@@ -47,8 +49,15 @@ class EditorSession(
 ) {
     var pageIndex: Int = initialPageIndex
         private set
+    /** 单调递增文档版本号：任何 Article 实际变化（含 undo/redo 恢复）都递增，不回退。 */
+    private var documentRevision: Long = 0L
     var article: Article = initialArticle
-        private set
+        private set(value) {
+            if (field != value) {
+                field = value
+                documentRevision++
+            }
+        }
     var caret: CaretPosition? = initialCaret
         private set
     var selectedMedia: BlockId? = null
@@ -88,6 +97,9 @@ class EditorSession(
     val canRedo: Boolean get() = redoStack.isNotEmpty()
     val undoDepth: Int get() = undoStack.size
     val redoDepth: Int get() = redoStack.size
+
+    /** 当前文档单调 revision（AI 命令 expectedRevision/state 用）。 */
+    fun revision(): Long = documentRevision
 
     fun pageCount(): Int {
         val fromStreams = article.streams.maxOfOrNull { it.pageIndex + 1 } ?: 0
@@ -182,11 +194,15 @@ class EditorSession(
         if (index == 0 && newOrder.firstOrNull()?.let { article.blocks[it] is com.sideroca.shinian.core.model.PageBreakBlock } == true) {
             newOrder = newOrder.drop(1)
         }
+        val cleanedOwners = FlowBlockRegionMaintenance.sanitize(
+            article.flowBlockRegions, newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
+        )
         article = article.copy(
             blocks = newBlocks,
             logicalOrder = newOrder,
             streams = newStreams,
-            mediaPlacements = newPlacements
+            mediaPlacements = newPlacements,
+            flowBlockRegions = cleanedOwners
         )
         val pages = pageCount()
         pageIndex = index.coerceAtMost(pages - 1).coerceAtLeast(0)
@@ -293,7 +309,11 @@ class EditorSession(
     fun addFlowRegion(region: com.sideroca.shinian.core.flow.FlowRegion): Boolean {
         val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(region) ?: return false
         pushUndo()
-        article = article.copy(flowRegions = article.flowRegions + clean)
+        val newRegions = article.flowRegions + clean
+        val cleanedOwners = FlowBlockRegionMaintenance.sanitize(
+            article.flowBlockRegions, article.blocks, newRegions.mapTo(HashSet()) { it.id }
+        )
+        article = article.copy(flowRegions = newRegions, flowBlockRegions = cleanedOwners)
         invalidateLayoutCache()
         return true
     }
@@ -301,6 +321,66 @@ class EditorSession(
     fun currentFlowPage(): FlowPageLayout? = lastFlowPage
     fun currentRenderedPage(): PageLayoutResult? = lastPage
     fun layoutContentWidth(): Float = lastLayoutConfig?.contentWidth ?: 300f
+
+    /**
+     * 单一锚点行网格来源（UI/AI/plan 共用）：
+     * 1) 有布局配置/测量器时，优先用真实 FlowPageAdapter 排版结果里的 region 网格（不静默改 Article）；
+     * 2) 没有现成布局结果时，用 FlowLayoutEngine 同一 estimator 规则估算；
+     * 3) 完全没有布局上下文时按默认行高 13 构造（与 FlowAnchorPlan 默认一致）。
+     */
+    fun flowRegionGrid(regionId: String): FlowRegionLineGrid? {
+        val region = article.flowRegions.firstOrNull { it.id == regionId } ?: return null
+        val cfg = lastLayoutConfig
+        val measurer = lastMeasurer
+        if (cfg != null && measurer != null) {
+            val cachedFp = if (region.pageIndex == pageIndex && lastPageArticle === article) lastFlowPage else null
+            val fp = cachedFp?.takeIf { it.gridFor(regionId) != null }
+                ?: if (flowModeActive(region.pageIndex)) FlowPageAdapter.layout(article, region.pageIndex, cfg, measurer) else null
+            fp?.gridFor(regionId)?.let { return it }
+            return estimateFlowRegionGrid(region, cfg, measurer)
+        }
+        return com.sideroca.shinian.core.flow.FlowAnchorPlan.gridFor(region, 13f)
+    }
+
+    /** 新建区域（尚未写入 Article）的锚点行网格：与现有 region 用完全相同的 estimator 规则。 */
+    fun flowRegionGridForCandidate(region: com.sideroca.shinian.core.flow.FlowRegion): FlowRegionLineGrid {
+        val existing = article.flowRegions.firstOrNull { it.id == region.id }
+        if (existing != null && existing.rings == region.rings && existing.referenceWidth == region.referenceWidth) {
+            flowRegionGrid(existing.id)?.let { return it }
+        }
+        val cfg = lastLayoutConfig
+        val measurer = lastMeasurer
+        if (cfg != null && measurer != null) return estimateFlowRegionGrid(region, cfg, measurer)
+        return com.sideroca.shinian.core.flow.FlowAnchorPlan.gridFor(region, 13f)
+    }
+
+    private fun estimateFlowRegionGrid(
+        region: com.sideroca.shinian.core.flow.FlowRegion,
+        cfg: StreamLayoutConfig,
+        measurer: TextMeasurer
+    ): FlowRegionLineGrid {
+        // 估算兜底：与排版同源 Estimator（只用该页/该归属相关文字块，取不到归属时退回全文文字块）
+        val ids = LinkedHashSet<BlockId>()
+        for (st in article.streams) if (st.pageIndex == region.pageIndex) ids.addAll(st.blockIds)
+        for ((bid, rid) in article.flowBlockRegions) if (rid == region.id) ids.add(bid)
+        if (ids.isEmpty()) {
+            for (id in article.logicalOrder) if (article.blocks[id] is TextBlock) ids.add(id)
+        }
+        val fragments = article.logicalOrder.filter { it in ids && article.blocks[it] is TextBlock }.map { id ->
+            id to (0 until ((article.blocks[id] as? TextBlock)?.text?.length ?: 0))
+        }
+        val base = measurer.base(cfg.baseFontPx)
+        val defaultLh = ((base.descent - base.ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
+            .coerceAtLeast(1f)
+        val options = com.sideroca.shinian.core.flow.FlowLayoutEngine.Options(
+            contentWidth = cfg.contentWidth,
+            baseFontPx = cfg.baseFontPx,
+            lineSpacingMultiplier = cfg.lineSpacingMultiplier,
+            lineSpacingExtra = cfg.lineSpacingExtra,
+            defaultLineHeight = defaultLh
+        )
+        return com.sideroca.shinian.core.flow.FlowLayoutEngine.estimateRegionGrid(region, article, fragments, options, measurer)
+    }
     fun setCaretPosition(pos: CaretPosition) {
         caret = pos
         selectionAnchor = null
@@ -314,9 +394,54 @@ class EditorSession(
         if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return false
         if (clean.pageIndex != old.pageIndex) return false
         pushUndo()
-        article = article.copy(flowRegions = article.flowRegions.map { if (it.id == region.id) clean else it })
+        val newRegions = article.flowRegions.map { if (it.id == region.id) clean else it }
+        val cleanedOwners = FlowBlockRegionMaintenance.sanitize(
+            article.flowBlockRegions, article.blocks, newRegions.mapTo(HashSet()) { it.id }
+        )
+        article = article.copy(flowRegions = newRegions, flowBlockRegions = cleanedOwners)
         invalidateLayoutCache()
         return true
+    }
+
+    /**
+     * 批量修改若干 FlowRegion 的 order：先全部校验，任何失败不修改 Article、不入撤销；
+     * 全部合法则只 pushUndo 一次并一次性替换，返回空列表=成功（错误列表=失败原因）。
+     */
+    fun setFlowRegionOrders(updates: List<Pair<String, Int>>): List<String> {
+        if (updates.isEmpty()) return listOf("missing_updates")
+        val errors = ArrayList<String>()
+        val seen = HashSet<String>()
+        val byId = article.flowRegions.associateBy { it.id }
+        val changed = LinkedHashMap<String, Int>()
+        for ((id, order) in updates) {
+            if (!seen.add(id)) {
+                errors.add("duplicate_update:$id")
+                continue
+            }
+            val old = byId[id]
+            if (old == null) {
+                errors.add("region_not_found:$id")
+                continue
+            }
+            val candidate = old.copy(order = order)
+            val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(candidate)
+            if (clean == null) {
+                errors.add("invalid_region_geometry:$id")
+                continue
+            }
+            if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(clean).isNotEmpty()) {
+                errors.add("invalid_anchors:$id")
+                continue
+            }
+            if (order != old.order) changed[id] = order
+        }
+        if (errors.isNotEmpty()) return errors
+        if (changed.isEmpty()) return emptyList()
+        pushUndo()
+        val newRegions = article.flowRegions.map { r -> changed[r.id]?.let { r.copy(order = it) } ?: r }
+        article = article.copy(flowRegions = newRegions)
+        invalidateLayoutCache()
+        return emptyList()
     }
 
     /** 画图 UI/AI 给区域加流动锚点：结构校验 + 有布局配置时做整行带校验；非法拒绝不入撤销。 */
@@ -325,7 +450,7 @@ class EditorSession(
         val updated = region.copy(anchors = region.anchors + anchor)
         if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(updated).isNotEmpty()) return false
         val cw = lastLayoutConfig?.contentWidth ?: 0f
-        val lh = lastPage?.baseLineHeight ?: 0f
+        val lh = flowRegionGrid(regionId)?.validLineHeight ?: 0f
         if (cw > 0f && lh > 0f) {
             if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validate(updated, cw, lh).isNotEmpty()) return false
         }
@@ -340,11 +465,17 @@ class EditorSession(
         if (article.blocks[blockId] !is TextBlock) return false
         if (regionId != null && article.flowRegions.none { it.id == regionId }) return false
         val current = article.flowBlockRegions[blockId]
-        if (current == regionId) return true
+        val regionIds = article.flowRegions.mapTo(HashSet()) { it.id }
+        if (current == regionId &&
+            FlowBlockRegionMaintenance.sanitize(article.flowBlockRegions, article.blocks, regionIds) == article.flowBlockRegions
+        ) return true
         pushUndo()
         val m = LinkedHashMap(article.flowBlockRegions)
         if (regionId == null) m.remove(blockId) else m[blockId] = regionId
-        article = article.copy(flowBlockRegions = m)
+        val cleaned = FlowBlockRegionMaintenance.sanitize(
+            m, article.blocks, article.flowRegions.mapTo(HashSet()) { it.id }
+        )
+        article = article.copy(flowBlockRegions = cleaned)
         invalidateLayoutCache()
         return true
     }
@@ -385,9 +516,9 @@ class EditorSession(
         val cleanedBreaks = article.flowBreaks.filterNot { fb ->
             fb.blockId in movedBlocks || (!pageStillFlow && fb.blockId in pageBlockIds)
         }
-        val cleanedOwners = article.flowBlockRegions.filterNot { (_, rid) ->
-            rid == removed.id || remainingRegions.none { it.id == rid }
-        }
+        val cleanedOwners = FlowBlockRegionMaintenance.sanitize(
+            article.flowBlockRegions, article.blocks, remainingRegions.mapTo(HashSet()) { it.id }
+        )
         article = article.copy(
             flowRegions = remainingRegions,
             streams = newStreams,
@@ -970,8 +1101,11 @@ class EditorSession(
             } else newOrder.size
             newOrder.add(at.coerceIn(0, newOrder.size), newId)
         }
-        val newOwners = LinkedHashMap(article.flowBlockRegions)
-        if (ownerRegionId != null) newOwners[newId] = ownerRegionId
+        val newOwnersRaw = LinkedHashMap(article.flowBlockRegions)
+        if (ownerRegionId != null) newOwnersRaw[newId] = ownerRegionId
+        val newOwners = FlowBlockRegionMaintenance.sanitize(
+            newOwnersRaw, newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
+        )
         article = article.copy(blocks = newBlocks, streams = newStreams, logicalOrder = newOrder, flowBlockRegions = newOwners)
         caret = pos.copy(
             streamId = pos.streamId,
@@ -1522,7 +1656,14 @@ class EditorSession(
             if (it.id == stream.id) it.copy(blockIds = it.blockIds.filter { x -> x != bid }) else it
         }
         val newOrder = article.logicalOrder.filter { it != bid }
-        article = article.copy(blocks = newBlocks, streams = newStreams, logicalOrder = newOrder)
+        val newOwners = FlowBlockRegionMaintenance.sanitize(
+            FlowBlockRegionMaintenance.remapOnMerge(article.flowBlockRegions, prevId, bid),
+            newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
+        )
+        article = article.copy(
+            blocks = newBlocks, streams = newStreams, logicalOrder = newOrder,
+            flowBlockRegions = newOwners
+        )
         remapMediaAnchorsOnMerge(prevId, bid, prevLen, block.text.length, merged.text.length)
         caret = CaretPosition(
             pageIndex = pageIndex,
@@ -1607,7 +1748,14 @@ class EditorSession(
             if (it.id == stream.id) it.copy(blockIds = it.blockIds.filter { x -> x != nextId }) else it
         }
         val newOrder = article.logicalOrder.filter { it != nextId }
-        article = article.copy(blocks = newBlocks, streams = newStreams, logicalOrder = newOrder)
+        val newOwners = FlowBlockRegionMaintenance.sanitize(
+            FlowBlockRegionMaintenance.remapOnMerge(article.flowBlockRegions, bid, nextId),
+            newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
+        )
+        article = article.copy(
+            blocks = newBlocks, streams = newStreams, logicalOrder = newOrder,
+            flowBlockRegions = newOwners
+        )
         remapMediaAnchorsOnMerge(bid, nextId, block.text.length, next.text.length, merged.text.length)
         caret = pos.copy(
             streamId = stream.id,
@@ -1796,11 +1944,24 @@ class EditorSession(
             order.add(ai + 1, media.id)
         }
 
+        val ownerPage = article.flowBlockRegions[block.id]?.let { rid ->
+            article.flowRegions.firstOrNull { it.id == rid }?.pageIndex
+        }
+        val splitOwners = if (suffixId != null) {
+            FlowBlockRegionMaintenance.onSplit(
+                article.flowBlockRegions, block.id, suffixId!!,
+                inheritOwner = ownerPage != null && ownerPage == stream.pageIndex
+            )
+        } else article.flowBlockRegions
+        val newOwners = FlowBlockRegionMaintenance.sanitize(
+            splitOwners, newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
+        )
         article = article.copy(
             blocks = newBlocks,
             logicalOrder = order,
             streams = newStreams,
-            mediaPlacements = newPlacements
+            mediaPlacements = newPlacements,
+            flowBlockRegions = newOwners
         )
         selectionAnchor = null
         selectedMedia = null
@@ -1936,12 +2097,17 @@ class EditorSession(
             }
         }
         val sanitizedBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(newFlowBreaks, newBlocks)
+        val newOwners = FlowBlockRegionMaintenance.sanitize(
+            FlowBlockRegionMaintenance.onCrossBlockDeleteMerge(article.flowBlockRegions, firstBlock.id, removeIds),
+            newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
+        )
         article = article.copy(
             blocks = newBlocks,
             logicalOrder = newOrder,
             streams = newStreams,
             mediaPlacements = newPlacements,
-            flowBreaks = sanitizedBreaks
+            flowBreaks = sanitizedBreaks,
+            flowBlockRegions = newOwners
         )
         article = normalizeAfterMediaRemoved(article)
         val finalStream = article.streams.firstOrNull { firstBlock.id in it.blockIds }
@@ -2049,13 +2215,18 @@ class EditorSession(
         val page = layout(config, measurer)
         var bestLine: LineBox? = null
         var bestStream: TextStream? = null
-        for (st in article.streams.filter { it.pageIndex == pageIndex }) {
-            val res = page.stream(st.id) ?: continue
+        // flow 页的 LineBox 挂在 __flow_ 合成流上；按 blockId 找回 Article 里真正持有该块的流。
+        for (res in page.streams) {
             for (line in res.lines) {
                 if (line.bottom > pageHeight + 0.5f && line.y + 0.5f >= pageHeight - line.height) {
                     if (bestLine == null || line.y < bestLine.y) {
-                        bestLine = line
-                        bestStream = st
+                        val ownerStream = article.streams.firstOrNull {
+                            it.pageIndex == pageIndex && line.blockId in it.blockIds
+                        } ?: article.streams.firstOrNull { it.id == res.streamId }
+                        if (ownerStream != null) {
+                            bestLine = line
+                            bestStream = ownerStream
+                        }
                     }
                 }
             }
@@ -2071,11 +2242,13 @@ class EditorSession(
         val newStreams = ArrayList(article.streams)
         val newOrder = article.logicalOrder.toMutableList()
         pushUndo()
+        var splitNewId: BlockId? = null
         if (at > 0 && at < block.text.length) {
             val prefix = TextStyleOps.clipPrefix(block, at)
             val suffix = TextStyleOps.clipSuffix(block, at)
             newBlocks[block.id] = prefix
             val sid = nextBlockId("t")
+            splitNewId = sid
             newBlocks[sid] = suffix.copy(id = sid)
             val ns = TextStream(
                 id = newStreamId,
@@ -2142,7 +2315,24 @@ class EditorSession(
             undoStack.removeLastOrNull()
             return null
         }
-        article = article.copy(blocks = newBlocks, logicalOrder = newOrder, streams = newStreams)
+        val ownerRid = article.flowBlockRegions[block.id]
+        val ownerPage = ownerRid?.let { rid -> article.flowRegions.firstOrNull { it.id == rid }?.pageIndex }
+        var ownersRaw = when {
+            splitNewId != null && ownerPage == newPage ->
+                FlowBlockRegionMaintenance.onSplit(article.flowBlockRegions, block.id, splitNewId!!, inheritOwner = true)
+            splitNewId != null ->
+                FlowBlockRegionMaintenance.onSplit(article.flowBlockRegions, block.id, splitNewId!!, inheritOwner = false)
+            at == 0 && ownerPage != null && ownerPage != newPage ->
+                FlowBlockRegionMaintenance.afterBlocksRemoved(article.flowBlockRegions, setOf(block.id))
+            else -> article.flowBlockRegions
+        }
+        val newOwners = FlowBlockRegionMaintenance.sanitize(
+            ownersRaw, newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
+        )
+        article = article.copy(
+            blocks = newBlocks, logicalOrder = newOrder, streams = newStreams,
+            flowBlockRegions = newOwners
+        )
         if (at > 0 && at < block.text.length && article.mediaPlacements.isNotEmpty()) {
             val placements = LinkedHashMap(article.mediaPlacements)
             val blockIdx = newOrder.indexOf(block.id)
@@ -2751,10 +2941,15 @@ class EditorSession(
         val newPlacements = LinkedHashMap(article.mediaPlacements)
         newPlacements.remove(blockId)
         val newOrder = article.logicalOrder.filter { it != blockId }
+        val cleanedOwners = FlowBlockRegionMaintenance.sanitize(
+            FlowBlockRegionMaintenance.afterBlocksRemoved(article.flowBlockRegions, setOf(blockId)),
+            newBlocks, article.flowRegions.mapTo(HashSet()) { it.id }
+        )
         var nextArticle = article.copy(
             blocks = newBlocks,
             mediaPlacements = newPlacements,
-            logicalOrder = newOrder
+            logicalOrder = newOrder,
+            flowBlockRegions = cleanedOwners
         )
         // 插入媒体时把原文字块切成 prefix + media + suffix；删媒体时把紧邻两侧文字块拼回原段落。
         if (merge) nextArticle = mergeTextBlockKeeping(nextArticle, prevId!!, nextId!!)
@@ -2831,7 +3026,15 @@ class EditorSession(
                 src.flowBreaks, keepId, dropId, keep.text.length, merged.text.length
             ), newBlocks
         )
-        return src.copy(blocks = newBlocks, logicalOrder = newOrder, streams = newStreams, mediaPlacements = newPlacements, flowBreaks = newBreaks)
+        val newOwners = FlowBlockRegionMaintenance.sanitize(
+            FlowBlockRegionMaintenance.remapOnMerge(src.flowBlockRegions, keepId, dropId),
+            newBlocks, src.flowRegions.mapTo(HashSet()) { it.id }
+        )
+        return src.copy(
+            blocks = newBlocks, logicalOrder = newOrder, streams = newStreams,
+            mediaPlacements = newPlacements, flowBreaks = newBreaks,
+            flowBlockRegions = newOwners
+        )
     }
 
     /** 删媒体事务后重映射光标/选区：被合并块偏移映射到保留块，其他块清掉旧行槽；流消失则改指所在流。 */

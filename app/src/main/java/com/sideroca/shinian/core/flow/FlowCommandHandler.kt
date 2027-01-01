@@ -10,8 +10,17 @@ import org.json.JSONObject
 
 /** AI（App 内 AI / RikkaHub 经 AiApiServer）与用户共用语义层：FlowRegion/锚点/归属/布局只读与写命令。 */
 object FlowCommandHandler {
+    private val WRITE_ACTIONS = setOf(
+        "flow.create_region", "flow.update_region", "flow.delete_region",
+        "flow.set_order", "flow.set_anchors", "flow.create_anchor",
+        "flow.assign_block", "flow.set_caret"
+    )
+
     fun execute(session: EditorSession, action: String, args: JSONObject): JSONObject {
         return try {
+            if (action in WRITE_ACTIONS) {
+                expectedRevisionError(session, args)?.let { return it }
+            }
             when (action) {
                 "flow.state", "flow.list" -> state(session)
                 "flow.layout" -> layoutJson(session)
@@ -30,13 +39,27 @@ object FlowCommandHandler {
         }
     }
 
+    /** expectedRevision 传入且与当前 revision 不一致时返回 stale_revision 错误，否则 null（未传保持旧调用兼容）。 */
+    private fun expectedRevisionError(session: EditorSession, args: JSONObject): JSONObject? {
+        if (!args.has("expectedRevision") || args.isNull("expectedRevision")) return null
+        val raw = args.opt("expectedRevision")
+        val expected: Long? = when (raw) {
+            is Number -> raw.toLong()
+            is String -> raw.trim().toLongOrNull()
+            else -> null
+        }
+        if (expected != null && expected == session.revision()) return null
+        return JSONObject().put("ok", false).put("error", "stale_revision")
+            .put("revision", session.revision())
+    }
+
     fun state(session: EditorSession): JSONObject {
         val article = session.article
         val page = session.currentRenderedPage()
         val fp = session.currentFlowPage()
         val out = JSONObject().put("ok", true)
             .put("currentPage", session.pageIndex)
-            .put("revision", article.hashCode())
+            .put("revision", session.revision())
             .put("layoutActive", fp != null)
             .put("contentWidth", session.layoutContentWidth().toDouble())
         val regions = JSONArray()
@@ -78,7 +101,9 @@ object FlowCommandHandler {
 
     private fun layoutJson(session: EditorSession): JSONObject {
         val fp = session.currentFlowPage() ?: return JSONObject().put("ok", false).put("error", "no_flow_page")
-        val out = JSONObject().put("ok", true).put("storyCount", fp.stories.size)
+        val out = JSONObject().put("ok", true)
+            .put("revision", session.revision())
+            .put("storyCount", fp.stories.size)
         val lines = JSONArray()
         for (st in fp.stories) {
             for (ln in st.flow.lines) {
@@ -118,41 +143,138 @@ object FlowCommandHandler {
             ((session.article.flowRegions.filter { it.pageIndex == page }.maxOfOrNull { it.order } ?: 0) + 1)
         val mode = if (args.optString("mode").equals("chained", true)) FlowRegionMode.CHAINED else FlowRegionMode.INDEPENDENT
         val refW = args.optDouble("referenceWidth", session.layoutContentWidth().toDouble()).toFloat().takeIf { it > 0.01f } ?: 300f
-        val anchors = parseAnchors(args.optJSONArray("anchors"), id)
-        val region = FlowRegion(id, page, rings, order, mode,
+        val base = FlowRegion(id, page, rings, order, mode,
             start = parsePoint(args.optJSONObject("start")), end = parsePoint(args.optJSONObject("end")),
             nextIds = parseStringArray(args.optJSONArray("nextIds")),
-            referenceWidth = refW, anchors = anchors)
-        val clean = FlowRegionGeometry.sanitize(region) ?: return err("invalid_region_geometry")
-        if (FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return err("invalid_anchors")
+            referenceWidth = refW)
+        val geometryClean = FlowRegionGeometry.sanitize(base) ?: return err("invalid_region_geometry")
+        val grid = session.flowRegionGridForCandidate(geometryClean)
+        val anchors = parseAnchors(args.optJSONArray("anchors"), id, grid)
+        val clean = geometryClean.copy(anchors = anchors)
+        val structErrors = FlowAnchorPlan.validateStructure(clean)
+        if (structErrors.isNotEmpty()) {
+            return JSONObject().put("ok", false).put("error", "invalid_anchors")
+                .put("errors", JSONArray(structErrors)).put("revision", session.revision())
+        }
+        if (clean.anchors.isNotEmpty()) {
+            val layoutErrors = FlowAnchorPlan.validate(clean, session.layoutContentWidth(), grid.validLineHeight)
+            if (layoutErrors.isNotEmpty()) {
+                return JSONObject().put("ok", false).put("error", "invalid_anchor_layout")
+                    .put("errors", JSONArray(layoutErrors)).put("revision", session.revision())
+            }
+        }
         if (!session.addFlowRegion(clean)) return err("add_region_failed")
-        session.currentRenderedPage()?.let { }
-        return JSONObject().put("ok", true).put("region", regionJson(clean)).put("state", state(session))
+        return JSONObject().put("ok", true).put("region", regionJson(clean))
+            .put("revision", session.revision()).put("state", state(session))
     }
 
     private fun updateRegion(session: EditorSession, args: JSONObject): JSONObject {
         val id = args.optString("id")
         val old = session.article.flowRegions.firstOrNull { it.id == id } ?: return err("region_not_found")
-        val rings = if (args.has("rings") || args.has("points")) parseRings(args) ?: return err("bad_rings") else old.rings
-        val anchors = if (args.has("anchors")) parseAnchors(args.optJSONArray("anchors"), id) else old.anchors
+        val ringsProvided = args.has("rings") || args.has("points")
+        val rings = if (ringsProvided) parseRings(args) ?: return err("bad_rings") else old.rings
+        val explicitAnchors = args.has("anchors")
         val order = if (args.has("order")) args.optInt("order") else old.order
         val mode = if (args.has("mode")) {
             if (args.optString("mode").equals("chained", true)) FlowRegionMode.CHAINED else FlowRegionMode.INDEPENDENT
         } else old.mode
         val refW = if (args.has("referenceWidth")) args.optDouble("referenceWidth").toFloat().takeIf { it > 0.01f } ?: old.referenceWidth else old.referenceWidth
-        val region = old.copy(rings = rings, anchors = anchors, order = order, mode = mode, referenceWidth = refW,
-            start = if (args.has("start")) parsePoint(args.optJSONObject("start")) else old.start,
-            end = if (args.has("end")) parsePoint(args.optJSONObject("end")) else old.end)
-        val clean = FlowRegionGeometry.sanitize(region) ?: return err("invalid_region_geometry")
-        if (FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return err("invalid_anchors")
-        if (!session.replaceFlowRegion(clean)) return err("update_region_failed")
-        return JSONObject().put("ok", true).put("region", regionJson(clean))
+        val anchorPolicyArg = args.optString("anchorPolicy", "").trim().lowercase()
+        val dropInvalid = args.optBoolean("dropInvalidAnchors", false) || anchorPolicyArg == "drop_invalid"
+        val dropInvalidStartEnd = args.optBoolean("dropInvalidStartEnd", dropInvalid)
+        val startProvided = args.has("start")
+        val endProvided = args.has("end")
+
+        val geometryCandidate = old.copy(
+            rings = rings, anchors = emptyList(), order = order, mode = mode, referenceWidth = refW,
+            start = if (startProvided) parsePoint(args.optJSONObject("start")) else old.start,
+            end = if (endProvided) parsePoint(args.optJSONObject("end")) else old.end
+        )
+        val geometryClean = FlowRegionGeometry.sanitize(geometryCandidate) ?: return err("invalid_region_geometry")
+        val shapeChanged = geometryClean.rings != old.rings || geometryClean.referenceWidth != old.referenceWidth
+        val grid = session.flowRegionGridForCandidate(geometryClean)
+        val cw = session.layoutContentWidth()
+
+        var start = geometryClean.start
+        var end = geometryClean.end
+        var clearedStart = false
+        var clearedEnd = false
+        if (shapeChanged || startProvided || endProvided) {
+            val startBad = start != null && !FlowRegionGeometry.contains(geometryClean, start!!.x, start!!.y, 1f)
+            val endBad = end != null && !FlowRegionGeometry.contains(geometryClean, end!!.x, end!!.y, 1f)
+            if (startBad || endBad) {
+                if (dropInvalidStartEnd) {
+                    if (startBad) { start = null; clearedStart = true }
+                    if (endBad) { end = null; clearedEnd = true }
+                } else {
+                    val msgs = ArrayList<String>()
+                    if (startBad) msgs.add("start 在新形状外")
+                    if (endBad) msgs.add("end 在新形状外")
+                    return errorWithErrors("start_end_invalid_after_shape_change", msgs, session)
+                }
+            }
+        }
+
+        val anchors = if (explicitAnchors) parseAnchors(args.optJSONArray("anchors"), id, grid) else old.anchors
+        var finalRegion: FlowRegion
+        if (explicitAnchors) {
+            val candidate = geometryClean.copy(anchors = anchors, start = start, end = end)
+            val structErr = FlowAnchorPlan.validateStructure(candidate)
+            if (structErr.isNotEmpty()) return errorWithErrors("invalid_anchors", structErr, session)
+            if (candidate.anchors.isNotEmpty()) {
+                val layErr = FlowAnchorPlan.validate(candidate, cw, grid.validLineHeight)
+                if (layErr.isNotEmpty()) return errorWithErrors("invalid_anchor_layout", layErr, session)
+            }
+            finalRegion = candidate
+        } else if (shapeChanged) {
+            val candidate = geometryClean.copy(anchors = old.anchors, start = start, end = end)
+            val allErr = (FlowAnchorPlan.validateStructure(candidate) +
+                if (candidate.anchors.isEmpty()) emptyList() else FlowAnchorPlan.validate(candidate, cw, grid.validLineHeight)).distinct()
+            if (allErr.isEmpty()) {
+                finalRegion = candidate
+            } else if (!dropInvalid) {
+                return errorWithErrors("anchors_invalid_after_shape_change", allErr, session)
+            } else {
+                val kept = ArrayList<FlowAnchor>()
+                val dropped = ArrayList<FlowAnchor>()
+                for (a in old.anchors) {
+                    val test = geometryClean.copy(anchors = kept + a, start = start, end = end)
+                    val testErrors = FlowAnchorPlan.validateStructure(test) +
+                        if (test.anchors.isEmpty()) emptyList() else FlowAnchorPlan.validate(test, cw, grid.validLineHeight)
+                    if (testErrors.isEmpty()) kept.add(a) else dropped.add(a)
+                }
+                finalRegion = geometryClean.copy(anchors = kept, start = start, end = end)
+                if (!session.replaceFlowRegion(finalRegion)) return err("update_region_failed")
+                val out = JSONObject().put("ok", true).put("region", regionJson(finalRegion))
+                    .put("revision", session.revision()).put("anchorPolicy", "drop_invalid")
+                out.put("droppedAnchors", JSONArray(dropped.map { it.id }))
+                if (clearedStart) out.put("clearedStart", true)
+                if (clearedEnd) out.put("clearedEnd", true)
+                return out
+            }
+        } else {
+            val candidate = geometryClean.copy(anchors = old.anchors, start = start, end = end)
+            val structErr = FlowAnchorPlan.validateStructure(candidate)
+            if (structErr.isNotEmpty()) return errorWithErrors("invalid_anchors", structErr, session)
+            finalRegion = candidate
+        }
+        if (!session.replaceFlowRegion(finalRegion)) return err("update_region_failed")
+        val out = JSONObject().put("ok", true).put("region", regionJson(finalRegion))
+            .put("revision", session.revision())
+            .put("anchorPolicy", if (dropInvalid) "drop_invalid" else "strict")
+        if (clearedStart) out.put("clearedStart", true)
+        if (clearedEnd) out.put("clearedEnd", true)
+        return out
     }
+
+    private fun errorWithErrors(error: String, errors: List<String>, session: EditorSession): JSONObject =
+        JSONObject().put("ok", false).put("error", error)
+            .put("errors", JSONArray(errors)).put("revision", session.revision())
 
     private fun deleteRegion(session: EditorSession, args: JSONObject): JSONObject {
         val id = args.optString("id")
         if (!session.removeFlowRegion(id)) return err("region_not_found")
-        return JSONObject().put("ok", true).put("deleted", id)
+        return JSONObject().put("ok", true).put("deleted", id).put("revision", session.revision())
     }
 
     private fun setOrder(session: EditorSession, args: JSONObject): JSONObject {
@@ -166,35 +288,37 @@ object FlowCommandHandler {
         } else if (args.optString("id").isNotEmpty()) {
             updates.add(args.optString("id") to args.optInt("order"))
         }
-        if (updates.isEmpty()) return JSONObject().put("ok", false).put("error", "missing_updates")
-        for ((id, order) in updates) {
-            val r = session.article.flowRegions.firstOrNull { it.id == id } ?: return err("region_not_found:$id")
-            if (!session.replaceFlowRegion(r.copy(order = order))) return err("set_order_failed:$id")
+        if (updates.isEmpty()) return JSONObject().put("ok", false).put("error", "missing_updates").put("revision", session.revision())
+        val errors = session.setFlowRegionOrders(updates)
+        if (errors.isNotEmpty()) {
+            return JSONObject().put("ok", false).put("error", errors.first())
+                .put("errors", JSONArray(errors)).put("revision", session.revision())
         }
-        return JSONObject().put("ok", true).put("state", state(session))
+        return JSONObject().put("ok", true).put("revision", session.revision()).put("state", state(session))
     }
 
     private fun setAnchors(session: EditorSession, args: JSONObject): JSONObject {
         val id = args.optString("id")
         val old = session.article.flowRegions.firstOrNull { it.id == id } ?: return err("region_not_found")
         val raw = args.optJSONArray("anchors") ?: return err("missing_anchors")
-        val anchors = normalizeAnchors(old, raw, session)
+        val grid = session.flowRegionGrid(id)
+        val anchors = normalizeAnchors(old, raw, grid)
         val clean = old.copy(anchors = anchors)
-        if (FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return err("invalid_anchors")
+        val structErr = FlowAnchorPlan.validateStructure(clean)
+        if (structErr.isNotEmpty()) return errorWithErrors("invalid_anchors", structErr, session)
         val cw = session.layoutContentWidth()
-        val lh = session.currentRenderedPage()?.baseLineHeight ?: 13f
+        val lh = (grid ?: FlowAnchorPlan.gridFor(old, 13f)).validLineHeight
         val valErr = FlowAnchorPlan.validate(clean, cw, lh)
-        if (valErr.isNotEmpty()) return JSONObject().put("ok", false).put("error", "invalid_anchor_layout").put("errors", JSONArray(valErr))
+        if (valErr.isNotEmpty()) return errorWithErrors("invalid_anchor_layout", valErr, session)
         if (!session.replaceFlowRegion(clean)) return err("set_anchors_failed")
-        return JSONObject().put("ok", true).put("region", regionJson(clean))
+        return JSONObject().put("ok", true).put("region", regionJson(clean)).put("revision", session.revision())
     }
 
     private fun createAnchor(session: EditorSession, args: JSONObject): JSONObject {
         val rid = args.optString("regionId", args.optString("region", ""))
         val region = session.article.flowRegions.firstOrNull { it.id == rid } ?: return err("region_not_found")
-        val lh = session.currentRenderedPage()?.baseLineHeight ?: 13f
-        val top = region.bounds?.top ?: 0f
-        val y = if (args.has("rowIndex")) top + args.optInt("rowIndex").coerceAtLeast(0) * lh
+        val grid = session.flowRegionGrid(rid) ?: FlowAnchorPlan.gridFor(region, 13f)
+        val y = if (args.has("rowIndex")) grid.yForRow(args.optInt("rowIndex"))
         else if (args.has("y")) args.optDouble("y").toFloat()
         else return err("missing_y_or_rowIndex")
         val x = if (args.has("x")) args.optDouble("x").toFloat() else (region.bounds?.left ?: 0f)
@@ -202,16 +326,22 @@ object FlowCommandHandler {
         else (region.anchors.maxOfOrNull { it.order } ?: 0) + 1
         val id = args.optString("id", "").ifBlank { "a_${rid}_$order" }
         val anchor = FlowAnchor(id, rid, x, y, order)
-        if (!session.addFlowAnchor(rid, anchor)) return err("invalid_anchor")
-        return JSONObject().put("ok", true).put("anchor", anchorJson(anchor))
+        if (!session.addFlowAnchor(rid, anchor)) {
+            return JSONObject().put("ok", false).put("error", "invalid_anchor")
+                .put("revision", session.revision())
+        }
+        return JSONObject().put("ok", true).put("anchor", anchorJson(anchor)).put("revision", session.revision())
     }
 
     private fun assignBlock(session: EditorSession, args: JSONObject): JSONObject {
         val bid = args.optString("blockId", args.optString("block", ""))
         if (bid.isEmpty()) return err("missing_block")
         val rid = args.optString("regionId", args.optString("region", "")).takeIf { it.isNotEmpty() }
-        if (!session.assignFlowBlockRegion(BlockId(bid), rid)) return err("assign_block_failed")
-        return JSONObject().put("ok", true)
+        if (!session.assignFlowBlockRegion(BlockId(bid), rid)) {
+            return JSONObject().put("ok", false).put("error", "assign_block_failed")
+                .put("revision", session.revision())
+        }
+        return JSONObject().put("ok", true).put("revision", session.revision())
     }
 
     private fun setCaret(session: EditorSession, args: JSONObject): JSONObject {
@@ -231,7 +361,7 @@ object FlowCommandHandler {
         val (story, fc) = found ?: return err("caret_not_found")
         val pos = FlowPageAdapter.flowCaretToPosition(story, fc)
         session.setCaretPosition(pos)
-        return JSONObject().put("ok", true).put("caret", JSONObject()
+        return JSONObject().put("ok", true).put("revision", session.revision()).put("caret", JSONObject()
             .put("blockId", fc.blockId?.value ?: "").put("offset", fc.offset)
             .put("lineIndex", fc.lineIndex).put("runIndex", fc.runIndex))
     }
@@ -294,31 +424,32 @@ object FlowCommandHandler {
         return pts.takeIf { it.size >= 3 }
     }
 
-    private fun parseAnchors(arr: JSONArray?, regionId: String): List<FlowAnchor> {
+    private fun parseAnchors(arr: JSONArray?, regionId: String, grid: FlowRegionLineGrid? = null): List<FlowAnchor> {
         if (arr == null) return emptyList()
         val out = ArrayList<FlowAnchor>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val order = o.optInt("order", i + 1)
+            val y = if (o.has("rowIndex") && grid != null) grid.yForRow(o.optInt("rowIndex"))
+            else o.optDouble("y", 0.0).toFloat()
             out.add(FlowAnchor(
                 id = o.optString("id", "a_${regionId}_$order"),
                 regionId = regionId,
                 x = o.optDouble("x", 0.0).toFloat(),
-                y = o.optDouble("y", 0.0).toFloat(),
+                y = y,
                 order = order
             ))
         }
         return out
     }
 
-    private fun normalizeAnchors(region: FlowRegion, arr: JSONArray, session: EditorSession): List<FlowAnchor> {
-        val lh = session.currentRenderedPage()?.baseLineHeight ?: 13f
-        val top = region.bounds?.top ?: 0f
+    private fun normalizeAnchors(region: FlowRegion, arr: JSONArray, grid: FlowRegionLineGrid?): List<FlowAnchor> {
+        val g = grid ?: FlowAnchorPlan.gridFor(region, 13f)
         val out = ArrayList<FlowAnchor>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val order = o.optInt("order", i + 1)
-            val y = if (o.has("rowIndex")) top + o.optInt("rowIndex").coerceAtLeast(0) * lh
+            val y = if (o.has("rowIndex")) g.yForRow(o.optInt("rowIndex"))
             else o.optDouble("y", 0.0).toFloat()
             val x = if (o.has("x")) o.optDouble("x").toFloat() else (region.bounds?.left ?: 0f)
             out.add(FlowAnchor(o.optString("id", "a_${region.id}_$order"), region.id, x, y, order))

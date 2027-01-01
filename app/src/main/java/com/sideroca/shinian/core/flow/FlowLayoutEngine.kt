@@ -94,7 +94,9 @@ data class FlowLayoutResult(
     /** AUTO_GROW 策略下最后区域实际向下延长到的底部；null=未延长。 */
     val autoExtendedBottom: Float? = null,
     val extensions: Map<String, FlowRegionExtension> = emptyMap(),
-    val anchorErrors: List<String> = emptyList()
+    val anchorErrors: List<String> = emptyList(),
+    /** 每个 region 当前有效锚点行网格（与 FlowAnchorPlan.plan/validate 同一 lineHeight 规则）。 */
+    val regionGrids: Map<String, FlowRegionLineGrid> = emptyMap()
 ) {
     /** 含 AUTO_GROW 延长段的有效横向 spans（页内命中/光标/IME 用）。 */
     fun spansAt(region: FlowRegion, y: Float, contentWidth: Float): List<XSpan> {
@@ -235,10 +237,16 @@ object FlowLayoutEngine {
         val lines = ArrayList<FlowLine>()
         val carets = ArrayList<FlowCaret>()
         val anchorErrors = ArrayList<String>()
+        val regionGrids = LinkedHashMap<String, FlowRegionLineGrid>()
+        fun recordGrid(region: FlowRegion, lh: Float) {
+            val b = region.bounds ?: return
+            regionGrids[region.id] = FlowRegionLineGrid(region.id, b.top, lh, b.bottom)
+        }
         if (sequence.isEmpty()) return FlowLayoutResult(lines, carets)
         if (fragments.isEmpty()) {
             var li = 0
             for (region in sequence) {
+                recordGrid(region, options.defaultLineHeight)
                 if (region.anchors.isNotEmpty()) {
                     val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
                     if (!plan.ok) {
@@ -259,7 +267,7 @@ object FlowLayoutEngine {
                 val (line, caret) = ghostLineFor(region, options, li) ?: continue
                 lines.add(line); carets.add(caret); li++
             }
-            return FlowLayoutResult(lines, carets, anchorErrors = anchorErrors)
+            return FlowLayoutResult(lines, carets, anchorErrors = anchorErrors, regionGrids = regionGrids)
         }
         val cfg = StreamLayoutConfig(
             contentWidth = options.contentWidth,
@@ -272,31 +280,7 @@ object FlowLayoutEngine {
             simpleFlow = true
         )
         val shaper = StreamLineShaper(cfg, measurer)
-        val pieces = ArrayList<Piece>()
-        for ((triple, newlineHint) in fragments) {
-            val (bid, sRaw, eRaw) = triple
-            val block = article.blocks[bid] as? TextBlock ?: continue
-            val s = sRaw.coerceIn(0, block.text.length)
-            val e = eRaw.coerceIn(s, block.text.length)
-            if (newlineHint != null) {
-                // pending 片段已按换行拆好：保留它的 paragraph 边界，不再从文本猜换行
-                pieces.add(Piece(bid, s, e, newlineHint && e < block.text.length || (newlineHint && e == block.text.length)))
-                continue
-            }
-            var p = s
-            if (s == e) {
-                pieces.add(Piece(bid, s, e, false))
-                continue
-            }
-            while (p < e) {
-                var nl = p
-                while (nl < e && block.text[nl] != '\n') nl++
-                pieces.add(Piece(bid, p, nl, nl < e))
-                if (nl >= e) break
-                p = nl + 1
-                if (p >= e) pieces.add(Piece(bid, e, e, false))
-            }
-        }
+        val pieces = buildPieces(article, fragments)
         if (pieces.isEmpty()) return FlowLayoutResult(lines, carets)
         var pi = 0
         var off = pieces[0].start
@@ -307,6 +291,7 @@ object FlowLayoutEngine {
         for (region in sequence) {
             if (region.anchors.isNotEmpty()) {
                 val planLh = estimateRegionMaxLineHeight(article, pieces, pi, off, options, measurer)
+                recordGrid(region, planLh)
                 val plan = FlowAnchorPlan.plan(region, options.contentWidth, planLh)
                 if (!plan.ok) {
                     anchorErrors.addAll(plan.errors.map { "${region.id}: $it" })
@@ -327,6 +312,7 @@ object FlowLayoutEngine {
             }
             if (pi >= pieces.size) break
             val b = region.bounds ?: continue
+            recordGrid(region, estimateRegionMaxLineHeight(article, pieces, pi, off, options, measurer))
             val sx = options.contentWidth / region.referenceWidth.coerceAtLeast(1f)
             var y = b.top
             var guard = 0
@@ -394,6 +380,7 @@ object FlowLayoutEngine {
         var ghostLineIndex = globalLineIndex
         for (region in sequence) {
             if (region.id in existingRegionIds) continue
+            if (region.id !in regionGrids) recordGrid(region, options.defaultLineHeight)
             if (region.anchors.isNotEmpty()) {
                 val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
                 if (!plan.ok) {
@@ -430,8 +417,61 @@ object FlowLayoutEngine {
             lines, carets, pendingOut, pendingOut.isNotEmpty(),
             lastExt?.extendedBottom,
             extensions,
-            anchorErrors
+            anchorErrors,
+            regionGrids = regionGrids
         )
+    }
+
+    /** 把 (blockId,start,end[,newlineHint]) 片段按原文换行拆成排版 Piece；layout 与 estimate 共用同一份。 */
+    private fun buildPieces(
+        article: Article,
+        fragments: List<Pair<Triple<BlockId, Int, Int>, Boolean?>>
+    ): List<Piece> {
+        val pieces = ArrayList<Piece>()
+        for ((triple, newlineHint) in fragments) {
+            val (bid, sRaw, eRaw) = triple
+            val block = article.blocks[bid] as? TextBlock ?: continue
+            val s = sRaw.coerceIn(0, block.text.length)
+            val e = eRaw.coerceIn(s, block.text.length)
+            if (newlineHint != null) {
+                // pending 片段已按换行拆好：保留它的 paragraph 边界，不再从文本猜换行
+                pieces.add(Piece(bid, s, e, newlineHint && e < block.text.length || (newlineHint && e == block.text.length)))
+                continue
+            }
+            var p = s
+            if (s == e) {
+                pieces.add(Piece(bid, s, e, false))
+                continue
+            }
+            while (p < e) {
+                var nl = p
+                while (nl < e && block.text[nl] != '\n') nl++
+                pieces.add(Piece(bid, p, nl, nl < e))
+                if (nl >= e) break
+                p = nl + 1
+                if (p >= e) pieces.add(Piece(bid, e, e, false))
+            }
+        }
+        return pieces
+    }
+
+    /**
+     * 单一锚点行网格估算入口：用与 layoutInternal 完全相同的 piece 拆分/最大行高规则，
+     * 估算该 region 的有效行网格（供无现成布局结果的命令/单测使用）。
+     */
+    fun estimateRegionGrid(
+        region: FlowRegion,
+        article: Article,
+        fragments: List<Pair<BlockId, IntRange>>,
+        options: Options,
+        measurer: TextMeasurer
+    ): FlowRegionLineGrid {
+        val wrapped = fragments.map { (bid, r) -> Triple(bid, r.first, r.last + 1) to null }
+        val pieces = buildPieces(article, wrapped)
+        val lh = if (pieces.isEmpty()) options.defaultLineHeight else {
+            estimateRegionMaxLineHeight(article, pieces, 0, pieces[0].start, options, measurer)
+        }
+        return FlowAnchorPlan.gridFor(region, lh)
     }
 
     /** 空区域 ghost：在区域真实 span 内取可点 x 范围（夹到区域高度内、扫描找最宽 span，不用外接矩形糊弄凹形）。 */

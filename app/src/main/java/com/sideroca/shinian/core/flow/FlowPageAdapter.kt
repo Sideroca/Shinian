@@ -43,8 +43,12 @@ data class FlowPageLayout(
     val regions: List<FlowRegion>,
     val regionStreamIds: Map<String, StreamId>,
     val streamRegionIds: Map<StreamId, String>,
-    val fragments: List<Pair<BlockId, IntRange>>
-)
+    val fragments: List<Pair<BlockId, IntRange>>,
+    /** 每个 region 当前有效锚点行网格（与 FlowAnchorPlan.validate 同源）。 */
+    val regionGrids: Map<String, FlowRegionLineGrid> = emptyMap()
+) {
+    fun gridFor(regionId: String): FlowRegionLineGrid? = regionGrids[regionId]
+}
 
 /** 复用旧渲染/IME 的只读适配器：所有 flow 页均由这里生成 PageLayoutResult，不再跑 ArticleLayout。 */
 object FlowPageAdapter {
@@ -122,6 +126,7 @@ object FlowPageAdapter {
         val mergedCarets = ArrayList<FlowCaret>()
         val mergedPending = ArrayList<FlowTextFragment>()
         val mergedExtensions = LinkedHashMap<String, FlowRegionExtension>()
+        val mergedGrids = LinkedHashMap<String, FlowRegionLineGrid>()
         val mergedErrors = ArrayList<String>()
         var mergedOverflow = false
         var mergedExtendedBottom: Float? = null
@@ -157,6 +162,7 @@ object FlowPageAdapter {
             mergedCarets.addAll(flow.carets.map { it.copy(lineIndex = it.lineIndex + storyOffset) })
             mergedPending.addAll(flow.pending)
             mergedExtensions.putAll(flow.extensions)
+            mergedGrids.putAll(flow.regionGrids)
             mergedErrors.addAll(flow.anchorErrors)
             if (flow.overflow) mergedOverflow = true
             flow.autoExtendedBottom?.let { b ->
@@ -171,7 +177,8 @@ object FlowPageAdapter {
             overflow = mergedOverflow || mergedPending.isNotEmpty(),
             autoExtendedBottom = mergedExtendedBottom,
             extensions = mergedExtensions,
-            anchorErrors = mergedErrors
+            anchorErrors = mergedErrors,
+            regionGrids = mergedGrids
         )
 
         val regionStreamIds = regionStreamIdsAll
@@ -254,7 +261,10 @@ object FlowPageAdapter {
             issues = resolved.errors + flow.anchorErrors,
             baseMetrics = baseMetrics
         )
-        return FlowPageLayout(page, flow, stories, orderedRegions, regionStreamIds, streamRegionIdsAll, allFragments)
+        return FlowPageLayout(
+            page, flow, stories, orderedRegions, regionStreamIds, streamRegionIdsAll, allFragments,
+            regionGrids = mergedGrids
+        )
     }
 
     /** flow 专用命中：媒体真实轮廓 → 各 story 行/锚点/精确字符间 → 区域内空白/ghost 虚拟光标（保留点击 x/y）；区域外 None。 */

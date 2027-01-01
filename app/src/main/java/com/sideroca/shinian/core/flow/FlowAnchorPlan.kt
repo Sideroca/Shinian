@@ -4,6 +4,41 @@ import com.sideroca.shinian.core.layout.XSpan
 import kotlin.math.abs
 import kotlin.math.min
 
+/**
+ * 某个 FlowRegion 当前有效行网格：top + n*lineHeight。
+ * 由 FlowLayoutEngine 按“该区域实际排版将用到的最大行高”统一产出，
+ * UI/AI/FlowAnchorPlan.validate 共用同一份，不允许再用 page.baseLineHeight 另算一套。
+ */
+data class FlowRegionLineGrid(
+    val regionId: String,
+    val top: Float,
+    val lineHeight: Float,
+    val bottom: Float
+) {
+    val validLineHeight: Float get() = if (lineHeight.isFinite() && lineHeight > 0.01f) lineHeight else 13f
+
+    fun yForRow(rowIndex: Int): Float = top + rowIndex.coerceAtLeast(0) * validLineHeight
+
+    fun rowIndexForY(y: Float): Int =
+        kotlin.math.round((y - top) / validLineHeight).toInt().coerceAtLeast(0)
+
+    fun snapY(y: Float): Float = yForRow(rowIndexForY(y))
+
+    /** 合法锚点行 y 数组（整行带落在区域底边内；区域比一行还矮时为空）。 */
+    fun rowYs(): List<Float> {
+        val lh = validLineHeight
+        if (bottom <= top + 0.01f) return emptyList()
+        val out = ArrayList<Float>()
+        var y = top
+        var guard = 0
+        while (y + lh <= bottom + 0.5f && guard++ < 10_000) {
+            out.add(y)
+            y += lh
+        }
+        return out
+    }
+}
+
 /** 锚点/尾部自然流 chunk：claimedByAnchor=true 表示用户锚点先认领；false 为尾部未认领自然流。 */
 data class FlowChunk(
     val regionId: String,
@@ -121,6 +156,17 @@ object FlowAnchorPlan {
             else if (!FlowRegionGeometry.contains(region, a.x, a.y, 1f)) errors.add("锚点 ${a.id} 在区域外/洞内")
         }
         return errors
+    }
+
+    /** 用给定 lineHeight 构造该 region 的行网格（top/bottom 取 region 几何）。 */
+    fun gridFor(region: FlowRegion, lineHeight: Float): FlowRegionLineGrid {
+        val b = region.bounds
+        return FlowRegionLineGrid(
+            regionId = region.id,
+            top = b?.top ?: 0f,
+            lineHeight = lineHeight,
+            bottom = b?.bottom ?: 0f
+        )
     }
 
     /** UI/AI 放置锚点时吸附到当前行网格（与 validate 的 b.top + n*lineHeight 规则一致）。 */

@@ -232,18 +232,23 @@ object ArticleCodec {
                     com.sideroca.shinian.core.flow.FlowBreak(BlockId(bid), o.optInt("offset", 0))
                 }
             }.orEmpty()
-            val flowBlockRegions = LinkedHashMap<BlockId, String>()
+            val rawFlowBlockRegions = LinkedHashMap<BlockId, String>()
             root.optJSONArray("flowBlockRegions")?.let { fa ->
                 for (i in 0 until fa.length()) {
                     val o = fa.optJSONObject(i) ?: continue
                     val bid = o.optString("block", "").takeIf { it.isNotEmpty() } ?: continue
                     val rid = o.optString("region", "").takeIf { it.isNotEmpty() } ?: continue
-                    flowBlockRegions[BlockId(bid)] = rid
+                    rawFlowBlockRegions[BlockId(bid)] = rid
                 }
             }
+            val decodedRegions = root.optJSONArray("flowRegions")
+                ?.let { com.sideroca.shinian.core.flow.FlowRegionCodec.decode(it) }.orEmpty()
+            val flowBlockRegions = com.sideroca.shinian.core.flow.FlowBlockRegionMaintenance.sanitize(
+                rawFlowBlockRegions, blocks, decodedRegions.mapTo(HashSet()) { it.id }
+            )
             Article(
                 id, title, blocks, order, streams, placements,
-                flowRegions = root.optJSONArray("flowRegions")?.let { com.sideroca.shinian.core.flow.FlowRegionCodec.decode(it) }.orEmpty(),
+                flowRegions = decodedRegions,
                 flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(rawBreaks, blocks),
                 flowBlockRegions = flowBlockRegions
             )

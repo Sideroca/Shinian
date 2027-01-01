@@ -528,9 +528,10 @@ class ShinianEditorView @JvmOverloads constructor(
         } ?: return false
         val sx = cw / region.referenceWidth.coerceAtLeast(1f)
         val ax = x / sx.coerceAtLeast(0.01f)
-        val lh = page.baseLineHeight.coerceAtLeast(1f)
-        // 锚点必须对齐统一行网格（与 FlowAnchorPlan.validate 一致），避免贴行间被拒
-        val ay = com.sideroca.shinian.core.flow.FlowAnchorPlan.snapY(region, y, lh)
+        // 锚点吸附统一走 EditorSession 行网格（与 FlowAnchorPlan.validate / AI 命令同源，不再用 baseLineHeight）
+        val grid = s.flowRegionGrid(region.id)
+            ?: com.sideroca.shinian.core.flow.FlowAnchorPlan.gridFor(region, page.baseLineHeight.coerceAtLeast(1f))
+        val ay = grid.snapY(y)
         if (!com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(region, ax, ay, 1f)) return false
         val order = (region.anchors.maxOfOrNull { it.order } ?: 0) + 1
         val anchor = com.sideroca.shinian.core.flow.FlowAnchor(
