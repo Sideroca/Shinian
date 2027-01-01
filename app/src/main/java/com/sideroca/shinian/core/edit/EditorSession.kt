@@ -812,13 +812,34 @@ class EditorSession(
 
     /** flow 空区域/ghost 首次输入：建 TextBlock + 绑定区域合成 TextStream（同一次 undo 快照），归入本页文字序列。 */
     private fun insertTextIntoFlowGhost(text: String, pos: CaretPosition, push: Boolean): Boolean {
+        // 点在已有文字下方空白：按点击行补前导换行，让新文字落在点击那一行附近（不是吸回第一行/末尾同排）
+        var leading = ""
+        val fp = lastFlowPage
+        if (fp != null && pos.virtualY != null) {
+            val rid = fp.streamRegionIds[pos.streamId]
+            val region = rid?.let { id -> fp.regions.firstOrNull { it.id == id } }
+            val story = rid?.let { id -> fp.stories.firstOrNull { st -> st.regions.any { it.id == id } } }
+            if (region != null && story != null) {
+                val lines = story.flow.lines.filter { it.regionId == region.id && it.glyphs.isNotEmpty() }
+                val last = lines.maxByOrNull { it.y + it.height }
+                if (last != null && pos.virtualY > last.y + 0.5f) {
+                    val top = region.bounds?.top ?: 0f
+                    val lh = last.height.coerceAtLeast(1f)
+                    val curRow = kotlin.math.round((last.y - top) / lh).toInt().coerceAtLeast(0)
+                    val targetRow = kotlin.math.round((pos.virtualY - top) / lh).toInt().coerceAtLeast(0)
+                    val newlines = (targetRow - curRow).coerceIn(0, 32)
+                    if (newlines > 0) leading = "\n".repeat(newlines)
+                }
+            }
+        }
+        val blockText = leading + text
         val newId = nextBlockId("t")
-        var block = TextBlock(newId, text)
+        var block = TextBlock(newId, blockText)
         textDefaults?.takeIf { it.isActive }?.let { d ->
-            block = TextStyleOps.applyStyleRange(block, 0, block.text.length) { d.applyTo(it) }
+            block = TextStyleOps.applyStyleRange(block, leading.length, block.text.length) { d.applyTo(it) }
         }
         pendingStyle?.let { ps ->
-            block = TextStyleOps.applyStyleRange(block, 0, block.text.length) { ps }
+            block = TextStyleOps.applyStyleRange(block, leading.length, block.text.length) { ps }
         }
         if (push) pushUndo()
         val newBlocks = LinkedHashMap(article.blocks)
@@ -853,7 +874,7 @@ class EditorSession(
         caret = pos.copy(
             streamId = pos.streamId,
             blockId = newId,
-            offsetInBlock = text.length,
+            offsetInBlock = blockText.length,
             affinity = CaretAffinity.DOWNSTREAM,
             rowHint = -1,
             virtualY = null,
@@ -900,6 +921,7 @@ class EditorSession(
         }
         var pos = pos0
         var stream = article.streams.firstOrNull { it.id == pos.streamId }
+            ?: pos.blockId?.let { bid -> article.streams.firstOrNull { bid in it.blockIds } }
         var alreadyPushed = false
         // simpleFlow 空白点击带 virtualX：从点击 x 建立固定横向区域（home.x0=点击x，向右到可用 span 右缘）。
         if (pos.blockId == null && page != null && simpleFlowNow()) {

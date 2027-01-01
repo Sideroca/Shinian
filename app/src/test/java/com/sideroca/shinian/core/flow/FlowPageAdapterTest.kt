@@ -153,4 +153,114 @@ class FlowPageAdapterTest {
         assertTrue(sr!!.region.y1 >= 40f - 0.01f)
         assertTrue(sr.region.geometry.contains(20f, 25f))
     }
+
+    @Test fun existingFlowTextCanTypeBackspaceAndUndo() {
+        val b = BlockId("b")
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcd")), logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f, 1f), listOf(b))),
+            mediaPlacements = emptyMap(), flowRegions = listOf(region()))
+        val s = EditorSession(article)
+        val page = s.layout(config(), meas)
+        val hit = s.placeCaretAt(page, 12f, 5f)
+        assertTrue(hit is PageHit.Caret && hit.position.blockId == b)
+        assertTrue("点已有文字后输入必须成功（合成 streamId 不能阻塞）", s.insertText("X", page))
+        assertEquals("aXbcd", (s.article.blocks[b] as TextBlock).text)
+        val page2 = s.layout(config(), meas)
+        assertTrue(s.flowPageFor(page2)!!.stories.any { st -> st.flow.lines.flatMap { it.glyphs }.size == 5 })
+        assertTrue(s.deleteBackward(1))
+        assertEquals("abcd", (s.article.blocks[b] as TextBlock).text)
+        assertTrue(s.undo())
+        assertEquals("aXbcd", (s.article.blocks[b] as TextBlock).text)
+    }
+
+    @Test fun mergedFlowLineIndexesAreGloballyUniqueAcrossStories() {
+        val b1 = BlockId("b1"); val b2 = BlockId("b2")
+        val r1 = FlowRegion("r1", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(80f,0f), FlowPoint(80f,40f), FlowPoint(0f,40f)
+        ))), 0, referenceWidth = 80f)
+        val r2 = FlowRegion("r2", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,60f), FlowPoint(80f,60f), FlowPoint(80f,100f), FlowPoint(0f,100f)
+        ))), 1, referenceWidth = 80f)
+        val article = Article("a",
+            blocks = mapOf(b1 to TextBlock(b1, "aaaa"), b2 to TextBlock(b2, "bbbb")),
+            logicalOrder = listOf(b1, b2),
+            streams = listOf(
+                TextStream(StreamId("s1"), 0, StreamAnchor(1f,1f), listOf(b1)),
+                TextStream(StreamId("s2"), 0, StreamAnchor(1f,61f), listOf(b2))
+            ),
+            mediaPlacements = emptyMap(), flowRegions = listOf(r1, r2))
+        val s = EditorSession(article)
+        val page = s.layout(config(), meas)
+        val fp = s.flowPageFor(page)!!
+        val idxs = fp.flow.lines.map { it.lineIndex }
+        assertEquals("合并后的 fp.flow lineIndex 必须全局唯一: $idxs", idxs.size, idxs.distinct().size)
+        assertEquals(2, fp.stories.size)
+        // 两个 story 的内部 flow 仍各自从 0 开始
+        assertTrue(fp.stories.all { it.flow.lines.isNotEmpty() && it.flow.lines.minOf { l -> l.lineIndex } == 0 })
+    }
+
+    @Test fun clickBlankBelowExistingFlowTextThenTypeLandsNearClickedRow() {
+        val b = BlockId("b")
+        // inner 80px / 10px = 8 chars per row; 10 chars -> row0 8, row1 2；click y=30 ≈ row2(26)
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(80f,0f), FlowPoint(80f,60f), FlowPoint(0f,60f)
+        ))), 0, referenceWidth = 80f)
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcdefghij")), logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f, 1f), listOf(b))),
+            mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val s = EditorSession(article)
+        val page = s.layout(config(80f), meas)
+        val hit = s.placeCaretAt(page, 25f, 30f) as PageHit.Caret
+        assertEquals(30f, hit.position.virtualY!!, 0.01f)
+        assertTrue(s.insertText("Z", page))
+        val page2 = s.layout(config(80f), meas)
+        val fp = s.flowPageFor(page2)!!
+        val lines = fp.stories.first().flow.lines.filter { it.glyphs.isNotEmpty() }
+        val zLine = lines.maxByOrNull { it.y }!!
+        assertEquals(26f, zLine.y, 0.01f)
+        val z = zLine.glyphs.joinToString("") { g ->
+            (s.article.blocks[g.blockId] as TextBlock).text.substring(g.from, g.to)
+        }
+        assertEquals("Z", z.trim())
+        assertTrue(s.undo())
+        assertEquals("abcdefghij", (s.article.blocks[b] as TextBlock).text)
+    }
+
+    @Test fun removeFlowRegionFallsBackToLegacyLayoutWithoutLosingText() {
+        val s = EditorSession(Article("a", blocks = emptyMap(), logicalOrder = emptyList(),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region())))
+        val page = s.layout(config(), meas)
+        assertTrue(s.placeCaretAt(page, 20f, 25f) is PageHit.Caret)
+        assertTrue(s.insertText("Hi", page))
+        val page2 = s.layout(config(), meas)
+        assertNotNull(s.flowPageFor(page2))
+        assertTrue(s.removeFlowRegion("r"))
+        val oldPage = s.layout(config(), meas)
+        assertNull(s.flowPageFor(oldPage))
+        val allText = oldPage.streams.flatMap { it.lines }.flatMap { it.glyphs }.joinToString("") { g ->
+            (s.article.blocks[g.blockId] as TextBlock).text.substring(g.from, g.to)
+        }
+        assertEquals("Hi", allText)
+        assertTrue(s.undo())
+        assertTrue(s.article.flowRegions.isNotEmpty())
+    }
+
+    @Test fun flowHitPrefersMediaFootprintThenFlowRegion() {
+        val m = BlockId("m")
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(80f,0f), FlowPoint(80f,40f), FlowPoint(0f,40f)
+        ))), 0, referenceWidth = 80f)
+        val article = Article("a",
+            blocks = mapOf(m to MediaBlock(m, MediaKind.IMAGE, "/tmp/a.png")),
+            logicalOrder = listOf(m), streams = emptyList(),
+            mediaPlacements = mapOf(m to MediaPlacement(0, 0f, 0f, 30f, 30f)),
+            flowRegions = listOf(region))
+        val s = EditorSession(article)
+        val page = s.layout(config(), meas)
+        val fp = s.flowPageFor(page)!!
+        val mHit = FlowPageAdapter.hit(fp, 15f, 15f)
+        assertTrue("媒体真实轮廓应优先于 flow 区域: $mHit", mHit is PageHit.Media)
+        val cHit = FlowPageAdapter.hit(fp, 60f, 10f)
+        assertTrue("媒体外仍应命中 flow 文字区域: $cHit", cHit is PageHit.Caret)
+    }
 }

@@ -31,7 +31,8 @@ data class FlowStoryLayout(
     val regions: List<FlowRegion>,
     val flow: FlowLayoutResult,
     val regionStreamIds: Map<String, StreamId>,
-    val blockIds: List<BlockId>
+    val blockIds: List<BlockId>,
+    val lineIndexOffset: Int = 0
 )
 
 /** flow 页的唯一排版结果：page 供旧渲染器/选区/IME 复用，flow/stories 供精确命中/光标/FlowBreak。 */
@@ -117,6 +118,7 @@ object FlowPageAdapter {
         val mergedErrors = ArrayList<String>()
         var mergedOverflow = false
         var mergedExtendedBottom: Float? = null
+        var globalLineOffset = 0
         sequences.forEachIndexed { si, seqRegions ->
             val storyBlocks = blocksPerStory[si]
             val frags = storyBlocks.map { id ->
@@ -132,9 +134,20 @@ object FlowPageAdapter {
                 regionStreamIdsAll[r.id] = sid
                 streamRegionIdsAll[sid] = r.id
             }
-            stories.add(FlowStoryLayout(si, seqRegions, flow, storyStreamIds, storyBlocks))
-            mergedLines.addAll(flow.lines)
-            mergedCarets.addAll(flow.carets)
+            val storyOffset = globalLineOffset
+            val maxLocalLine = maxOf(
+                flow.lines.maxOfOrNull { it.lineIndex } ?: -1,
+                flow.carets.maxOfOrNull { it.lineIndex } ?: -1
+            )
+            globalLineOffset += maxLocalLine + 1
+            stories.add(FlowStoryLayout(si, seqRegions, flow, storyStreamIds, storyBlocks, storyOffset))
+            // 合并后的 fp.flow 只用于诊断/展示：lineIndex 全局重编号，避免多个 story 的局部 0 混用；
+            // 真正编辑/命中/hints 全部走 stories（局部 lineIndex 与 LineBox.rowIndex 一致）。
+            mergedLines.addAll(flow.lines.map { ln ->
+                ln.copy(lineIndex = ln.lineIndex + storyOffset,
+                    runs = ln.runs.map { it.copy(lineIndex = it.lineIndex + storyOffset) })
+            })
+            mergedCarets.addAll(flow.carets.map { it.copy(lineIndex = it.lineIndex + storyOffset) })
             mergedPending.addAll(flow.pending)
             mergedExtensions.putAll(flow.extensions)
             mergedErrors.addAll(flow.anchorErrors)
@@ -162,7 +175,8 @@ object FlowPageAdapter {
 
         // 将 FlowLine/run 转成旧 LineBox（一个 run 一条视觉行对象，共用 flow lineIndex 作为 rowIndex）
         val linesByRegion = HashMap<String, MutableList<LineBox>>()
-        for (rl in flow.lines) {
+        val linesForAdapt = stories.flatMap { st -> st.flow.lines }
+        for (rl in linesForAdapt) {
             val sid = regionStreamIds[rl.regionId] ?: continue
             val key = "flow:${rl.regionId}"
             if (rl.runs.isNotEmpty()) {
@@ -306,7 +320,9 @@ object FlowPageAdapter {
 
     fun flowCaretToPosition(fp: FlowPageLayout, fc: FlowCaret): CaretPosition {
         val story = fp.stories.firstOrNull { st -> st.regions.any { it.id == fc.regionId } } ?: fp.stories.first()
-        return flowCaretToPosition(story, fc)
+        // fp.flow 的 lineIndex 已全局重编号；story 内部使用局部 lineIndex
+        val local = if (fc.lineIndex >= story.lineIndexOffset) fc.copy(lineIndex = fc.lineIndex - story.lineIndexOffset) else fc
+        return flowCaretToPosition(story, local)
     }
 
     fun flowCaretToPosition(story: FlowStoryLayout, fc: FlowCaret): CaretPosition {
