@@ -2,6 +2,8 @@ package com.sideroca.shinian.core.flow
 
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.layout.CaretPosition
+import com.sideroca.shinian.core.layout.TextMeasurer
+import com.sideroca.shinian.core.layout.TextMetrics
 import com.sideroca.shinian.core.model.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -33,7 +35,7 @@ class FlowBreakMaintenanceTest {
             listOf(FlowBreak(b, 99), FlowBreak(b, -5), FlowBreak(b, 5), FlowBreak(b, 5), FlowBreak(BlockId("none"), 1)),
             mapOf(b to TextBlock(b, "0123456789"))
         )
-        assertEquals(listOf(FlowBreak(b, 10), FlowBreak(b, 0), FlowBreak(b, 5)).distinct(), cleaned)
+        assertEquals(listOf(FlowBreak(b, 5)), cleaned)
     }
 
     @Test fun editorInsertShiftsBreakAndUndoRedoRestoresTogether() {
@@ -112,5 +114,54 @@ class FlowBreakMaintenanceTest {
     @Test fun multiCharCommitAddsSingleBreakAndStaysInRun() {
         val br = FlowBreakMaintenance.addBreak(listOf(FlowBreak(b, 10)), b, 10)
         assertEquals(1, br.count { it.blockId == b && it.offset == 10 })
+    }
+
+    @Test fun sanitizeDropsBoundaryAndAdjacentNewlineOrObjectBreaks() {
+        val obj = BlockId("o")
+        val block = TextBlock(b, "ab\ncdef", objects = listOf(InlineObject(obj, 3, 4, 10f, -10f, 3f, "fold", emptyMap())))
+        val raw = listOf(
+            FlowBreak(b, 0), FlowBreak(b, 2), FlowBreak(b, 3), FlowBreak(b, 4), FlowBreak(b, 7), FlowBreak(b, 99)
+        )
+        val out = FlowBreakMaintenance.sanitize(raw, mapOf(b to block))
+        // 0、末尾7、贴换行2、贴换行且对象起点3、对象终点4、越界 全过滤
+        assertTrue(out.isEmpty())
+    }
+
+    @Test fun staleBreakIgnoredWhenRegionOnlyHasOneSpan() {
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,40f), FlowPoint(0f,40f)
+        ))), 0, referenceWidth = 300f)
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcdef")), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region),
+            flowBreaks = listOf(FlowBreak(b, 3)))
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..5), article, 300f,
+            object : TextMeasurer {
+                override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+                override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+            }, 10f, 13f)
+        assertEquals(1, res.lines.size)
+        val line = res.lines.first()
+        assertEquals(1, line.runs.size)
+        assertTrue("单 span 区域应忽略旧断点，6 字全在同一 run", line.runs[0].glyphs.size == 6)
+    }
+
+    @Test fun crossBlockDeleteBoundaryBreaksAtFirstStartAndLastEndMapOrDrop() {
+        val b1 = BlockId("b1"); val b2 = BlockId("b2")
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,40f), FlowPoint(0f,40f)
+        ))), 0, referenceWidth = 300f)
+        val article = Article("a", blocks = mapOf(b1 to TextBlock(b1, "abcdef"), b2 to TextBlock(b2, "ghijkl")),
+            logicalOrder = listOf(b1, b2),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f,1f), listOf(b1, b2))),
+            mediaPlacements = emptyMap(), flowRegions = listOf(region),
+            flowBreaks = listOf(FlowBreak(b1, 2), FlowBreak(b2, 4), FlowBreak(b2, 3)))
+        val s = EditorSession(article)
+        // 删除 b1 offset2 到 b2 offset4：b1:2==firstStart 保留；b2:4==lastEnd 映射到 prefix2+0=2（与 b1:2 去重）；b2:3 删除
+        s.setSelection(CaretPosition(0, StreamId("s"), b1, 2), CaretPosition(0, StreamId("s"), b2, 4))
+        assertTrue(s.deleteSelection())
+        val br = s.article.flowBreaks
+        assertEquals(1, br.size)
+        assertEquals(FlowBreak(b1, 2), br[0])
+        assertEquals("abkl", (s.article.blocks[b1] as TextBlock).text)
     }
 }

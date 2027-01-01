@@ -77,8 +77,14 @@ object FlowBreakMaintenance {
         val out = LinkedHashMap<Pair<BlockId, Int>, FlowBreak>()
         for (b in breaks) {
             val tb = blocks[b.blockId] as? TextBlock ?: continue
-            val off = b.offset.coerceIn(0, tb.text.length)
-            out[b.blockId to off] = b.copy(offset = off)
+            val len = tb.text.length
+            // 断点只允许 1..len-1：开头/末尾无意义；贴换行或行内对象边界不强制跳段，避免幽灵空行。
+            if (len <= 1) continue
+            val off = b.offset
+            if (off <= 0 || off >= len) continue
+            if (tb.text[off - 1] == '\n' || tb.text[off] == '\n') continue
+            if (tb.objects.any { it.start == off || it.end == off }) continue
+            out[b.blockId to off] = b
         }
         return out.values.toList()
     }

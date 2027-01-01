@@ -180,8 +180,9 @@ object FlowLayoutEngine {
                 var lineDescent = -Float.MAX_VALUE
                 var newlineHit = false
                 var consumed = false
-                for (span in spans) {
+                for ((spanIdx, span) in spans.withIndex()) {
                     if (pi >= pieces.size || newlineHit) break
+                    val hasNextSpan = spanIdx < spans.lastIndex
                     var curLeft = span.x0
                     var spanStarted = false
                     while (pi < pieces.size && !newlineHit) {
@@ -193,9 +194,11 @@ object FlowLayoutEngine {
                         val bp = piece.blockId to off
                         if (breaks.contains(bp) && !consumedBreaks.contains(bp) && off < piece.end) {
                             consumedBreaks.add(bp)
-                            if (spanStarted && runsRaw.isNotEmpty()) break
+                            // 只有本行后面还有另一个 span 时才跳段；区域改单 span 后旧断点不应强制换行。
+                            if (hasNextSpan && spanStarted && runsRaw.isNotEmpty()) break
                         }
-                        val stopBefore = breaks.asSequence()
+                        // 无下一个 span 时不把断点传给 shaper，旧断点被忽略（不产生幽灵空行/多 run）
+                        val stopBefore = if (!hasNextSpan) null else breaks.asSequence()
                             .filter { it.first == piece.blockId && it.second >= off && it.second < piece.end }
                             .map { it.second }.minOrNull()
                         if (off >= piece.end) {
