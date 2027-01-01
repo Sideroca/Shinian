@@ -161,7 +161,10 @@ object AiApiServer {
                 .put("open_note").put("invoke_tool").put("set_title").put("insert_text").put("set_text")
                 .put("select").put("set_text_color").put("set_theme").put("measure_text").put("insert_image").put("insert_video").put("insert_audio")
                 .put("insert_formula").put("insert_fold").put("insert_link").put("save")
-                .put("set_media_rect").put("set_media_shape").put("create_note").put("newspaper_row"))
+                .put("set_media_rect").put("set_media_shape").put("create_note").put("newspaper_row")
+                .put("flow.state").put("flow.list").put("flow.layout").put("flow.create_region")
+                .put("flow.update_region").put("flow.delete_region").put("flow.set_order")
+                .put("flow.set_anchors").put("flow.create_anchor").put("flow.assign_block").put("flow.set_caret"))
     }
 
     private fun notesList(app: Application, query: String = ""): JSONObject {

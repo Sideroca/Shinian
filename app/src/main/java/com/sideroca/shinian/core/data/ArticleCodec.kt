@@ -126,6 +126,13 @@ object ArticleCodec {
         if (article.flowRegions.isNotEmpty()) {
             root.put("flowRegions", JSONArray(com.sideroca.shinian.core.flow.FlowRegionCodec.encode(article.flowRegions)))
         }
+        if (article.flowBlockRegions.isNotEmpty()) {
+            root.put("flowBlockRegions", JSONArray().apply {
+                for ((bid, rid) in article.flowBlockRegions) put(JSONObject().apply {
+                    put("block", bid.value); put("region", rid)
+                })
+            })
+        }
         if (article.flowBreaks.isNotEmpty()) {
             root.put("flowBreaks", JSONArray().apply {
                 for (b in article.flowBreaks) put(JSONObject().apply {
@@ -225,10 +232,20 @@ object ArticleCodec {
                     com.sideroca.shinian.core.flow.FlowBreak(BlockId(bid), o.optInt("offset", 0))
                 }
             }.orEmpty()
+            val flowBlockRegions = LinkedHashMap<BlockId, String>()
+            root.optJSONArray("flowBlockRegions")?.let { fa ->
+                for (i in 0 until fa.length()) {
+                    val o = fa.optJSONObject(i) ?: continue
+                    val bid = o.optString("block", "").takeIf { it.isNotEmpty() } ?: continue
+                    val rid = o.optString("region", "").takeIf { it.isNotEmpty() } ?: continue
+                    flowBlockRegions[BlockId(bid)] = rid
+                }
+            }
             Article(
                 id, title, blocks, order, streams, placements,
                 flowRegions = root.optJSONArray("flowRegions")?.let { com.sideroca.shinian.core.flow.FlowRegionCodec.decode(it) }.orEmpty(),
-                flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(rawBreaks, blocks)
+                flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(rawBreaks, blocks),
+                flowBlockRegions = flowBlockRegions
             )
         } catch (_: Throwable) {
             null

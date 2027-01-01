@@ -333,4 +333,62 @@ class FlowPageAdapterTest {
         assertTrue(s.undo())
         assertEquals("abcdef", (s.article.blocks[b] as TextBlock).text)
     }
+
+    @Test fun explicitBlockRegionOwnershipOverridesSingleStreamOrder() {
+        val b1 = BlockId("b1"); val b2 = BlockId("b2")
+        val r1 = FlowRegion("r1", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(80f,0f), FlowPoint(80f,40f), FlowPoint(0f,40f)
+        ))), 0, referenceWidth = 80f)
+        val r2 = FlowRegion("r2", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,60f), FlowPoint(80f,60f), FlowPoint(80f,100f), FlowPoint(0f,100f)
+        ))), 1, referenceWidth = 80f)
+        val article = Article("a",
+            blocks = mapOf(b1 to TextBlock(b1, "aaa"), b2 to TextBlock(b2, "bbb")),
+            logicalOrder = listOf(b1, b2),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f,1f), listOf(b1, b2))),
+            mediaPlacements = emptyMap(), flowRegions = listOf(r1, r2),
+            flowBlockRegions = mapOf(b1 to "r2", b2 to "r1"))
+        val s = EditorSession(article)
+        val page = s.layout(config(), meas)
+        val fp = s.flowPageFor(page)!!
+        assertEquals(2, fp.stories.size)
+        val stR1 = fp.stories.first { st -> st.regions.any { it.id == "r1" } }
+        val stR2 = fp.stories.first { st -> st.regions.any { it.id == "r2" } }
+        assertEquals(setOf(b2), stR1.blockIds.toSet())
+        assertEquals(setOf(b1), stR2.blockIds.toSet())
+        // 改归属表后下一次排版即换 story，且可撤销
+        assertTrue(s.assignFlowBlockRegion(b1, "r1"))
+        val page2 = s.layout(config(), meas)
+        val fp2 = s.flowPageFor(page2)!!
+        assertTrue(fp2.stories.first { it.regions.any { r -> r.id == "r1" } }.blockIds.contains(b1))
+        assertTrue(s.undo())
+    }
+
+    @Test fun multiRunFlowCaretResolvesCorrectRunAndSelectionHighlightsBothRuns() {
+        val b = BlockId("b")
+        val outer = FlowRing(listOf(FlowPoint(0f,0f), FlowPoint(90f,0f), FlowPoint(90f,26f), FlowPoint(0f,26f)))
+        val hole = FlowRing(listOf(FlowPoint(25f,0f), FlowPoint(70f,0f), FlowPoint(70f,26f), FlowPoint(25f,26f)))
+        val r = FlowRegion("r", 0, listOf(outer, hole), 0, referenceWidth = 90f)
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "abcdefgh")), logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("s"), 0, StreamAnchor(1f,1f), listOf(b))),
+            mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val s = EditorSession(article)
+        val page = s.layout(config(90f), meas)
+        val fp = s.flowPageFor(page)!!
+        val line0 = fp.stories.first().flow.lines.first { it.y == 0f }
+        assertEquals(2, line0.runs.size)
+        // 点第二段（x=75）→ 光标 runIndex=1；page.resolveCaret 必须选回第二 run 的 x 而不是第一 run
+        val hit = s.placeCaretAt(page, 72f, 5f) as PageHit.Caret
+        val pos = hit.position
+        assertEquals(1, pos.flowRunIndex)
+        val geo = page.resolveCaret(pos)
+        assertNotNull(geo)
+        assertTrue("resolveCaret 应落在第二 span x≥70，实际=${geo!!.x}", geo.x >= 69f)
+        // 点第一段末尾到第二段开头跨 run 选区，高亮应出现两段矩形
+        val p0 = pos.copy(offsetInBlock = 1, flowRunIndex = 0, affinity = CaretAffinity.UPSTREAM, rowHint = 0)
+        val p1 = pos.copy(offsetInBlock = 3, flowRunIndex = 1, affinity = CaretAffinity.DOWNSTREAM, rowHint = 0)
+        s.setSelection(p0, p1)
+        val rects = com.sideroca.shinian.core.edit.SelectionHighlight.rects(s.article, page, s.selectedTextRanges())
+        assertTrue("跨 run 选区应有至少两段高亮: $rects", rects.size >= 2)
+    }
 }

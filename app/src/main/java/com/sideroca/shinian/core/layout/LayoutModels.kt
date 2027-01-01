@@ -164,7 +164,9 @@ data class CaretGeometry(
     val rowIndex: Int,
     val blockId: BlockId?,
     val offsetInBlock: Int,
-    val isVirtual: Boolean
+    val isVirtual: Boolean,
+    /** LineBox.spanIndex（flow 页即 runIndex）：多 run 同行时区分光标属于哪一段。 */
+    val spanIndex: Int = 0
 )
 
 sealed interface PageHit {
@@ -262,7 +264,8 @@ class PageLayoutResult(
                     rowIndex = line.rowIndex,
                     blockId = blockId,
                     offsetInBlock = offset,
-                    isVirtual = false
+                    isVirtual = false,
+                    spanIndex = line.spanIndex
                 )
             )
         }
@@ -314,7 +317,16 @@ class PageLayoutResult(
         val slots = caretSlots(position.streamId, position.blockId, position.offsetInBlock)
         if (slots.isEmpty()) return null
         if (position.rowHint >= 0) {
-            slots.firstOrNull { it.rowIndex == position.rowHint }?.let { return it }
+            val rowSlots = slots.filter { it.rowIndex == position.rowHint }
+            if (rowSlots.isNotEmpty()) {
+                if (position.flowRunIndex >= 0) {
+                    rowSlots.firstOrNull { it.spanIndex == position.flowRunIndex }?.let { return it }
+                }
+                return rowSlots.first()
+            }
+        }
+        if (position.flowRunIndex >= 0) {
+            slots.firstOrNull { it.spanIndex == position.flowRunIndex }?.let { return it }
         }
         val sorted = slots.sortedBy { it.rowIndex }
         return if (position.affinity == CaretAffinity.UPSTREAM) sorted.first() else sorted.last()

@@ -213,6 +213,14 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 手画文字区域模式：拖一个矩形即建 FlowRegion，页面立刻切到 flow 排版。 */
     var flowDrawModeActive: Boolean = false
         private set
+    var flowPolygonDrawModeActive: Boolean = false
+        private set
+    var flowAnchorPlaceModeActive: Boolean = false
+        private set
+    private val flowPolyPoints = ArrayList<com.sideroca.shinian.core.flow.FlowPoint>()
+    private var flowPolyLastTapMs = 0L
+    private var flowAnchorDownX = 0f
+    private var flowAnchorDownY = 0f
     private var flowDrawStartX = 0f
     private var flowDrawStartY = 0f
     private var flowDrawCurX = 0f
@@ -450,6 +458,94 @@ class ShinianEditorView @JvmOverloads constructor(
         return true
     }
 
+    /** 多边形画区：依次点按加点，双击/点回起点/点已有最后点闭合。 */
+    fun startFlowPolygonDrawMode(): Boolean {
+        val s = editorSession ?: return false
+        if (composingText.isNotEmpty()) imeFinishComposing()
+        flowDrawModeActive = false
+        flowAnchorPlaceModeActive = false
+        flowPolygonDrawModeActive = true
+        flowPolyPoints.clear()
+        flowPolyLastTapMs = 0L
+        s.pageIndex
+        invalidate()
+        return true
+    }
+
+    /** 放置流动锚点模式：下一次点击落在某个 FlowRegion 内即添加一个锚点。 */
+    fun startFlowAnchorPlaceMode(): Boolean {
+        val s = editorSession ?: return false
+        if (composingText.isNotEmpty()) imeFinishComposing()
+        flowDrawModeActive = false
+        flowPolygonDrawModeActive = false
+        flowAnchorPlaceModeActive = true
+        invalidate()
+        return true
+    }
+
+    fun cancelFlowDrawModes() {
+        flowDrawModeActive = false
+        flowPolygonDrawModeActive = false
+        flowAnchorPlaceModeActive = false
+        flowPolyPoints.clear()
+        invalidate()
+    }
+
+    private fun finishFlowPolygonDraw() {
+        val s = editorSession ?: return
+        val pts = flowPolyPoints.toList()
+        flowPolygonDrawModeActive = false
+        flowPolyPoints.clear()
+        if (pts.size < 3) { invalidate(); return }
+        val cw = contentWidthPx()
+        val page = s.pageIndex
+        val nextOrder = (s.article.flowRegions.filter { it.pageIndex == page }.maxOfOrNull { it.order } ?: 0) + 1
+        val id = "flow_${System.currentTimeMillis().toString(36)}_${nextOrder}"
+        val region = com.sideroca.shinian.core.flow.FlowRegion(
+            id = id, pageIndex = page,
+            rings = listOf(com.sideroca.shinian.core.flow.FlowRing(pts)),
+            order = nextOrder, referenceWidth = cw
+        )
+        if (s.addFlowRegion(region)) {
+            invalidatePageCache(); requestLayout(); invalidate()
+            onArticleChanged?.invoke(s.article)
+            onCaretChanged?.invoke(s.caret)
+            onSelectionChanged?.invoke()
+            post { postLayoutChanged() }
+        } else {
+            android.widget.Toast.makeText(context, "区域无效（自交/太小），请重画", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun placeFlowAnchorAtContent(x: Float, y: Float): Boolean {
+        val s = editorSession ?: return false
+        val page = buildPageIfNeeded() ?: return false
+        val fp = s.flowPageFor(page) ?: return false
+        val cw = contentWidthPx()
+        val region = fp.regions.asReversed().firstOrNull { r ->
+            val sx = cw / r.referenceWidth.coerceAtLeast(1f)
+            com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(r, x, y, sx)
+        } ?: return false
+        val sx = cw / region.referenceWidth.coerceAtLeast(1f)
+        val ax = x / sx.coerceAtLeast(0.01f)
+        val lh = page.baseLineHeight.coerceAtLeast(1f)
+        // 锚点必须对齐统一行网格（与 FlowAnchorPlan.validate 一致），避免贴行间被拒
+        val ay = com.sideroca.shinian.core.flow.FlowAnchorPlan.snapY(region, y, lh)
+        if (!com.sideroca.shinian.core.flow.FlowRegionGeometry.contains(region, ax, ay, 1f)) return false
+        val order = (region.anchors.maxOfOrNull { it.order } ?: 0) + 1
+        val anchor = com.sideroca.shinian.core.flow.FlowAnchor(
+            id = "a_${region.id}_$order", regionId = region.id, x = ax, y = ay, order = order
+        )
+        val ok = s.addFlowAnchor(region.id, anchor)
+        if (ok) {
+            invalidatePageCache(); requestLayout(); invalidate()
+            onArticleChanged?.invoke(s.article)
+            onCaretChanged?.invoke(s.caret)
+            onSelectionChanged?.invoke()
+        }
+        return ok
+    }
+
     fun cancelFlowRegionDrawMode() {
         if (!flowDrawModeActive) return
         flowDrawModeActive = false
@@ -496,7 +592,7 @@ class ShinianEditorView @JvmOverloads constructor(
 
     private fun drawFlowDrawOverlay(canvas: Canvas) {
         val s = editorSession ?: return
-        if (!flowDrawModeActive) return
+        if (!flowDrawModeActive && !flowPolygonDrawModeActive && !flowAnchorPlaceModeActive) return
         val d = density
         flowDrawStroke.color = accentColor
         flowDrawFill.color = (accentColor and 0x00FFFFFF) or 0x22000000
@@ -517,12 +613,34 @@ class ShinianEditorView @JvmOverloads constructor(
                 canvas.drawPath(path, flowDrawStroke)
             }
         }
-        if (flowDrawStartX >= 0f) {
+        if (flowDrawModeActive && flowDrawStartX >= 0f) {
             val l = minOf(flowDrawStartX, flowDrawCurX); val t = minOf(flowDrawStartY, flowDrawCurY)
             val r = maxOf(flowDrawStartX, flowDrawCurX); val b = maxOf(flowDrawStartY, flowDrawCurY)
             flowDrawFill.alpha = 50; flowDrawStroke.alpha = 255
             canvas.drawRect(l, t, r, b, flowDrawFill)
             canvas.drawRect(l, t, r, b, flowDrawStroke)
+        }
+        // 多边形画区顶点/预览
+        if (flowPolygonDrawModeActive && flowPolyPoints.isNotEmpty()) {
+            val path = android.graphics.Path()
+            flowPolyPoints.forEachIndexed { i, pt ->
+                if (i == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
+            }
+            flowDrawStroke.alpha = 220
+            canvas.drawPath(path, flowDrawStroke)
+            flowDrawFill.alpha = 70
+            for (pt in flowPolyPoints) canvas.drawCircle(pt.x, pt.y, 5f * d, flowDrawFill)
+        }
+        // 锚点编号（画区/锚点模式下显示）
+        for (r in s.article.flowRegions.filter { it.pageIndex == s.pageIndex }) {
+            val scale = contentWidthPx() / r.referenceWidth.coerceAtLeast(1f)
+            for (a in r.anchors) {
+                val ax = a.x * scale; val ay = a.y
+                flowDrawStroke.alpha = 255
+                canvas.drawCircle(ax, ay, 6f * d, flowDrawFill)
+                canvas.drawCircle(ax, ay, 6f * d, flowDrawStroke)
+                canvas.drawText(a.order.toString(), ax + 8f * d, ay + 4f * d, flowDiagText.also { it.color = accentColor })
+            }
         }
         canvas.restore()
     }
@@ -1477,6 +1595,46 @@ class ShinianEditorView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (flowPolygonDrawModeActive) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val lx = localX(event.x); val ly = localY(event.y)
+                val now = event.eventTime
+                val nearLast = flowPolyPoints.lastOrNull()?.let { kotlin.math.hypot((it.x - lx).toDouble(), (it.y - ly).toDouble()) < 24.0 * density } == true
+                val nearFirst = flowPolyPoints.size >= 3 && flowPolyPoints.firstOrNull()?.let { kotlin.math.hypot((it.x - lx).toDouble(), (it.y - ly).toDouble()) < 22.0 * density } == true
+                if ((nearLast && now - flowPolyLastTapMs <= 340L) || nearFirst) {
+                    finishFlowPolygonDraw()
+                } else {
+                    flowPolyPoints.add(com.sideroca.shinian.core.flow.FlowPoint(lx, ly))
+                    flowPolyLastTapMs = now
+                }
+                invalidate()
+            }
+            return true
+        }
+        if (flowAnchorPlaceModeActive) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    flowAnchorDownX = event.x; flowAnchorDownY = event.y
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.x - flowAnchorDownX; val dy = event.y - flowAnchorDownY
+                    flowAnchorPlaceModeActive = false
+                    if (dx * dx + dy * dy <= touchSlop * touchSlop) {
+                        val ok = placeFlowAnchorAtContent(localX(event.x), localY(event.y))
+                        android.widget.Toast.makeText(
+                            context,
+                            if (ok) "已添加流动锚点" else "请点在已有手画区域内（且锚点需对齐行）",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> { flowAnchorPlaceModeActive = false; invalidate(); return true }
+            }
+            return true
+        }
         if (flowDrawModeActive) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

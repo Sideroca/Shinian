@@ -2315,7 +2315,8 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                             "invoke_tool" -> aiAction("invoke_tool", args)
                             "measure_text" -> aiAction("measure_text", args)
                             "newspaper_row" -> aiAction("newspaper_row", args)
-                            else -> org.json.JSONObject().put("ok", false).put("error", "unknown_tool")
+                            else -> if (name.startsWith("flow.")) aiAction(name, args)
+                            else org.json.JSONObject().put("ok", false).put("error", "unknown_tool")
                         }
                         res.toString()
                     }
@@ -2628,6 +2629,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private fun handleCustomLongTool(id: String) {
         when (id) {
+            "flow_region" -> {
+                val modes = arrayOf("矩形画区（拖动）", "多边形画区（点按加点，双击/点首点闭合）", "在已有区域放流动锚点")
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("手画文字区域")
+                    .setItems(modes) { _, which ->
+                        when (which) {
+                            0 -> if (editor.startFlowRegionDrawMode()) android.widget.Toast.makeText(this, "在正文上拖动画出文字区域", android.widget.Toast.LENGTH_SHORT).show()
+                            1 -> if (editor.startFlowPolygonDrawMode()) android.widget.Toast.makeText(this, "依次点按加点；双击最后一点或点回起点闭合", android.widget.Toast.LENGTH_SHORT).show()
+                            2 -> if (editor.startFlowAnchorPlaceMode()) android.widget.Toast.makeText(this, "在已有区域里点一下放置流动锚点", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .show()
+                return
+            }
             "divider" -> {
                 showDividerCard()
                 return
@@ -4012,6 +4027,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                         .put("rotation", pl.rotationDeg.toInt()))
                 }
                 out.put("media", media)
+                try {
+                    out.put("flow", com.sideroca.shinian.core.flow.FlowCommandHandler.state(s))
+                } catch (_: Throwable) {}
             }
             val tools = org.json.JSONArray()
             for (t in com.sideroca.shinian.editor.panel.EditorPanelSpecs.defaultTools()) tools.put(t.id)
@@ -4131,6 +4149,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val out = org.json.JSONObject()
         try {
             val s = editor.currentSession()
+            if (action.startsWith("flow.")) {
+                val sess = s ?: return out.put("ok", false).put("error", "no_note_open")
+                val res = com.sideroca.shinian.core.flow.FlowCommandHandler.execute(sess, action, args)
+                if (res.optBoolean("ok", false)) editor.notifyDocumentMutated()
+                return res
+            }
             when (action) {
                 "invoke_tool" -> {
                     val id = args.optString("tool", args.optString("id", ""))

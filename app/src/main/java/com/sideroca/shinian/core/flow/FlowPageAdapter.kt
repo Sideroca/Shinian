@@ -82,6 +82,13 @@ object FlowPageAdapter {
         val seqIndexByRegion = HashMap<String, Int>()
         sequences.forEachIndexed { si, seq -> for (r in seq) seqIndexByRegion[r.id] = si }
         val seqIndexByBlock = HashMap<BlockId, Int>()
+        // 1) 显式 block → region 归属表优先（块归该区域所属 story）
+        for (id in orderedBlocks) {
+            val rid = article.flowBlockRegions[id] ?: continue
+            val si = seqIndexByRegion[rid] ?: continue
+            seqIndexByBlock[id] = si
+        }
+        // 2) 未显式归属的块回退：__flow_ 流按区域归属 story；普通流按顺序分配
         var nextPlainSeq = 0
         for (st in pageStreams) {
             val seqIdx = if (st.id.value.startsWith("__flow_")) {
