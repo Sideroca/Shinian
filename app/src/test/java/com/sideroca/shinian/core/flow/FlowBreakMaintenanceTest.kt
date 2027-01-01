@@ -249,4 +249,61 @@ class FlowBreakMaintenanceTest {
         assertNotNull(res.autoExtendedBottom)
         assertTrue(res.autoExtendedBottom!! > 20f)
     }
+
+    @Test fun autoGrowWorksWhenRegionShorterThanOneLine() {
+        val b = BlockId("b")
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,5f), FlowPoint(0f,5f)
+        ))), 0, referenceWidth = 300f)
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "abc")), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..2), article, 300f, meas, 10f, 13f)
+        assertFalse(res.overflow)
+        assertEquals(3, res.lines.flatMap { it.glyphs }.size)
+        assertNotNull(res.autoExtendedBottom)
+        assertTrue(res.autoExtendedBottom!! > 5f)
+    }
+
+    @Test fun extendedAreaIsWritableAndHitTestableForCaret() {
+        val b = BlockId("b")
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,20f), FlowPoint(0f,20f)
+        ))), 0, referenceWidth = 300f)
+        val text = "abcdefghijklmnopqrstuvwxyz0123456789"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, 300f, meas, 10f, 13f)
+        val ext = res.extensions["r"]
+        assertNotNull(ext)
+        val yInExt = (ext!!.originalBottom + ext.extendedBottom) / 2f
+        assertTrue(res.spansAt(region, yInExt, 300f).isNotEmpty())
+        val hit = res.hitCaretAt("r", 10f, yInExt, 300f)
+        assertNotNull("延长区域里的行必须能命中光标", hit)
+    }
+
+    @Test fun pendingPreservesEmptyParagraphStructure() {
+        val b = BlockId("b")
+        val text = "aaa\n\nbbb\nccc"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap())
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,13f), FlowPoint(0f,13f)
+        ))), 0, referenceWidth = 300f)
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val opt = FlowLayoutEngine.Options(300f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = false)
+        val res = FlowLayoutEngine.layoutSequence(listOf(r), listOf(b to 0..(text.length - 1)), article, opt, meas)
+        assertTrue(res.overflow)
+        assertTrue("pending 必须保留空段落 newlineAfter", res.pending.any { it.start == it.end && it.newlineAfter })
+    }
 }

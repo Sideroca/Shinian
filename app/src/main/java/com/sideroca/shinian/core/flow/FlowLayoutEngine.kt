@@ -76,6 +76,14 @@ data class FlowTextFragment(
     val newlineAfter: Boolean = false
 )
 
+/** AUTO_GROW 延长段：原区域底边之下继续复制尾行 span 到 extendedBottom，供命中/光标/UI 使用。 */
+data class FlowRegionExtension(
+    val regionId: String,
+    val originalBottom: Float,
+    val extendedBottom: Float,
+    val tailSpans: List<XSpan>
+)
+
 /** pending：区域写不下/全部 span 太窄时未排出的文字（不跳过任何非换行字符）；overflow=true 表示需要扩展区域或接下一区域。 */
 data class FlowLayoutResult(
     val lines: List<FlowLine>,
@@ -83,8 +91,26 @@ data class FlowLayoutResult(
     val pending: List<FlowTextFragment> = emptyList(),
     val overflow: Boolean = false,
     /** AUTO_GROW 策略下最后区域实际向下延长到的底部；null=未延长。 */
-    val autoExtendedBottom: Float? = null
-)
+    val autoExtendedBottom: Float? = null,
+    val extensions: Map<String, FlowRegionExtension> = emptyMap()
+) {
+    /** 含 AUTO_GROW 延长段的有效横向 spans（页内命中/光标/IME 用）。 */
+    fun spansAt(region: FlowRegion, y: Float, contentWidth: Float): List<XSpan> {
+        val sx = contentWidth / region.referenceWidth.coerceAtLeast(1f)
+        val ext = extensions[region.id]
+        if (ext != null && y > ext.originalBottom + 0.01f && y <= ext.extendedBottom + 0.01f) return ext.tailSpans
+        return FlowRegionGeometry.spansAt(region, y, sx)
+    }
+
+    /** 含 AUTO_GROW 延长段的点命中→最近光标槽；延长区可见即可点可编辑。 */
+    fun hitCaretAt(regionId: String, x: Float, y: Float, contentWidth: Float): FlowCaret? {
+        val line = lines.filter { it.regionId == regionId && y >= it.y - 0.5f && y <= it.y + it.height + 0.5f }
+            .minByOrNull { kotlin.math.abs(y - (it.y + it.height / 2f)) } ?: return null
+        val cands = carets.filter { it.regionId == regionId && it.lineIndex == line.lineIndex }
+        if (cands.isEmpty()) return null
+        return cands.minByOrNull { kotlin.math.abs(it.x - x) }
+    }
+}
 
 /**
  * 新手画区域排版内核（纯 JVM、无媒体障碍）：
@@ -206,6 +232,7 @@ object FlowLayoutEngine {
         var pi = 0
         var off = pieces[0].start
         var globalLineIndex = 0
+        val extensions = LinkedHashMap<String, FlowRegionExtension>()
         val breaks = article.flowBreaks.map { it.blockId to it.offset }.toHashSet()
         val consumedBreaks = HashSet<Pair<BlockId, Int>>()
         for (region in sequence) {
@@ -224,16 +251,23 @@ object FlowLayoutEngine {
                 if (off < firstPiece.start) off = firstPiece.start
                 val estH = estimateLineHeight(article, pieces, pi, off, options, measurer)
                 val wouldExceed = y + estH > b.bottom + 0.5f
-                val allowGrow = wouldExceed && isLastRegion && options.autoGrowLastRegion && lastSpans.isNotEmpty()
-                if (wouldExceed && !allowGrow) break // 固定区域：剩余进 pending；AUTO_GROW：用最后一行 span 向下延长
-                val rawSpans = if (allowGrow) lastSpans else FlowRegionGeometry.spansAt(region, y + estH * 0.5f, sx)
-                val spans = rawSpans.filter { it.x1 - it.x0 > 0.01f }
+                val sampleY = y + estH * 0.5f
+                val normalSpans = FlowRegionGeometry.spansAt(region, minOf(sampleY, b.bottom - 0.01f).coerceAtLeast(b.top), sx)
+                    .filter { it.x1 - it.x0 > 0.01f }
+                // 区域高度连第一行都放不下时也能用区域自身 span 作为延长种子，AUTO_GROW 不破功
+                val growSeed = lastSpans.ifEmpty { normalSpans }
+                val allowGrow = wouldExceed && isLastRegion && options.autoGrowLastRegion && growSeed.isNotEmpty()
+                if (wouldExceed && !allowGrow) break
+                val spans = if (allowGrow) growSeed else normalSpans
                 if (spans.isEmpty()) {
                     if (allowGrow) break
                     y += estH; continue
                 }
                 lastSpans = spans
-                if (allowGrow) extendedBottom = maxOf(extendedBottom, y + estH)
+                if (allowGrow) {
+                    extendedBottom = maxOf(extendedBottom, y + estH)
+                    extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, lastSpans)
+                }
                 // 空段落：生成一个无 run 的空行占位
                 if (off >= firstPiece.end) {
                     lines.add(FlowLine(y, estH, emptyList(), emptyList(), firstPiece.blockId, firstPiece.start, firstPiece.end, region.id, region.order, globalLineIndex, spans.first().x0))
@@ -357,16 +391,17 @@ object FlowLayoutEngine {
         if (pi < pieces.size) {
             val p = pieces[pi]
             val s = off.coerceIn(p.start, p.end)
-            if (s < p.end) pendingOut.add(FlowTextFragment(p.blockId, s, p.end, p.newlineAfter))
+            if (s < p.end || p.newlineAfter) pendingOut.add(FlowTextFragment(p.blockId, s, p.end, p.newlineAfter))
             for (j in pi + 1 until pieces.size) {
                 val q = pieces[j]
-                if (q.end > q.start) pendingOut.add(FlowTextFragment(q.blockId, q.start, q.end, q.newlineAfter))
+                if (q.end > q.start || q.newlineAfter) pendingOut.add(FlowTextFragment(q.blockId, q.start, q.end, q.newlineAfter))
             }
         }
-        val grew = lines.any { it.regionId == (sequence.lastOrNull()?.id ?: "") && it.y + it.height > (sequence.lastOrNull()?.bounds?.bottom ?: Float.MAX_VALUE) + 0.5f }
+        val lastExt = extensions.values.maxByOrNull { it.extendedBottom }
         return FlowLayoutResult(
             lines, carets, pendingOut, pendingOut.isNotEmpty(),
-            if (grew) lines.filter { it.regionId == sequence.lastOrNull()?.id }.maxOfOrNull { it.y + it.height } else null
+            lastExt?.extendedBottom,
+            extensions
         )
     }
 
