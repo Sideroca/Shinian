@@ -1,5 +1,6 @@
 package com.sideroca.shinian.core.ui
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,7 +54,7 @@ class UiPackSchemeAndSurfaceTest {
 
         // 序列化往返
         val json = store.files[UiPackSchemeStore.FILE]!!
-        val reparsed = JSONObject(json)
+        val reparsed = JSONArray(json)
         assertTrue(reparsed.length() == 2)
         val direct = UiPackScheme.fromJson(reparsed.optJSONObject(0))!!
         assertEquals("深色大字", direct.name)
