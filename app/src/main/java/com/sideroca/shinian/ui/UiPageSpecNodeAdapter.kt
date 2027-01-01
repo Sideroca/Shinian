@@ -43,6 +43,9 @@ internal class UiPageSpecNodeAdapter(
     private val density: Float = ctx.resources.displayMetrics.density
     private fun dp(v: Float): Int = UiPageLayoutMath.dp(v, density)
 
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
+
     private fun tagContainer(view: View, controlId: String, hidden: Boolean, label: String) {
         if (hidden) view.visibility = View.GONE
         if (controlId.isBlank()) return
@@ -262,7 +265,7 @@ internal class UiPageSpecNodeAdapter(
                             setColor(Color.TRANSPARENT)
                             setStroke(dp(1.5f), accent())
                         } else {
-                            setColor(if (node.style == "primary") accent() else Color.argb(24, 0, 0, 0))
+                            setColor(if (node.style == "primary") accent() else withAlpha(ink(), 22))
                         }
                     }
                 }
@@ -285,7 +288,7 @@ internal class UiPageSpecNodeAdapter(
                     setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(theme.cardRadius).toFloat()
-                        setColor(Color.argb(20, 0, 0, 0))
+                        setColor(withAlpha(ink(), 18))
                     }
                 }
             }

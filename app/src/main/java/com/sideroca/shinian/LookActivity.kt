@@ -1600,7 +1600,7 @@ class LookActivity : AppCompatActivity() {
         return if (v <= 0) {
             "壁纸边缘平移 · 已关闭（点此调整）"
         } else {
-            "壁纸边缘平移 · ${v}% · 边缘${Settings.wallPanEdgeDp()}dp · 长按${fmtSec(Settings.wallPanHoldMs())}s · 滑条${fmtSec(Settings.wallPanSliderMs())}s（点此调整）"
+            "壁纸边缘平移 · ${v}% · 边缘${Settings.wallPanEdgeDp()}dp · 长按${fmtSec(Settings.wallPanHoldMs())}s · 滑条${fmtSec(Settings.wallPanSliderMs())}s · 滑条时${if (Settings.wallPanSliderUiMode() == "dim") "半透明" else "隐身"}（点此调整）"
         }
     }
 
@@ -1690,6 +1690,12 @@ class LookActivity : AppCompatActivity() {
             updatePanSpeedLabel()
             true
         }
+        actions.register("dialog.look.pan_speed.ui_mode") { args ->
+            val idx = args?.optInt("index", 0) ?: 0
+            Settings.setWallPanSliderUiMode(if (idx == 1) "dim" else "hide")
+            updatePanSpeedLabel()
+            true
+        }
         actions.register("dialog.look.pan_speed.confirm") {
             try { dlg?.dismiss() } catch (_: Throwable) {}
             updatePanSpeedLabel()
@@ -1703,7 +1709,8 @@ class LookActivity : AppCompatActivity() {
             this, "dialog.look.pan_speed",
             com.sideroca.shinian.ui.DialogPageSpecs.panSpeed(
                 "dialog.look.pan_speed", speed0, edge0, (hold0 / 100).coerceIn(5, 40),
-                sliderMs = Settings.wallPanSliderMs()
+                sliderMs = Settings.wallPanSliderMs(),
+                uiMode = Settings.wallPanSliderUiMode()
             ),
             actions,
             tagControls = true,

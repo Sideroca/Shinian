@@ -19,6 +19,7 @@ import com.sideroca.shinian.core.ui.UiHitRegion
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPack
 import com.sideroca.shinian.core.ui.UiPageSpec
+import com.sideroca.shinian.core.ui.UiSurfaceSpec
 import com.sideroca.shinian.core.ui.UiVisualSpec
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -178,6 +179,34 @@ class UiEngineFoundationViewTest {
         assertNotNull("Column 容器应按 controlId 打 tag", box)
         assertEquals(View.GONE, box!!.visibility)
         assertNotNull("Row 容器应按 controlId 打 tag", UiPageSpecViewQuery.find(box, "box.row"))
+    }
+
+    @Test
+    fun wallPanSliderUiModeSettingAndDialogChoice() {
+        assertEquals("hide", Settings.wallPanSliderUiMode())
+        Settings.setWallPanSliderUiMode("dim")
+        assertEquals("dim", Settings.wallPanSliderUiMode())
+        Settings.setWallPanSliderUiMode("weird")
+        assertEquals("hide", Settings.wallPanSliderUiMode())
+        val spec = DialogPageSpecs.panSpeed("dialog.look.pan_speed", 20, 40, 18, uiMode = "dim")
+        val root = spec.root as UiNode.Column
+        val choice = root.children.filterIsInstance<UiNode.ChoiceList>()
+            .first { it.controlId == "dialog.look.pan_speed.ui_mode" }
+        assertEquals(1, choice.selectedIndex)
+        assertEquals("dialog.look.pan_speed.ui_mode", choice.actionId)
+        assertEquals(2, choice.items.size)
+        Settings.setWallPanSliderUiMode("hide")
+    }
+
+    @Test
+    fun surfaceRendererAppliesFillAndVisibility() {
+        val v = View(activity)
+        UiSurfaceRenderer.apply(v, UiSurfaceSpec(source = "theme", fillColor = 0xFF123456.toInt()), app.filesDir)
+        assertEquals(View.VISIBLE, v.visibility)
+        val bg = v.background as android.graphics.drawable.ColorDrawable
+        assertEquals(0xFF123456.toInt(), bg.color)
+        UiSurfaceRenderer.apply(v, UiSurfaceSpec(source = "override", visible = false), app.filesDir)
+        assertEquals(View.GONE, v.visibility)
     }
 
     @Test

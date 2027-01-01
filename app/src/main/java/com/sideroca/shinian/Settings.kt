@@ -282,6 +282,17 @@ object Settings {
     /** 单击屏幕后壁纸滑条/声音按钮停留多久（毫秒，默认 1000）。不设小范围限制：支持 0.1 秒甚至 100 秒以上。 */
     fun wallPanSliderMs(): Int = sp.getInt("wall_pan_slider_ms", 1000).coerceAtLeast(0)
 
+    /**
+     * #37 首页媒体位置滑条显示期间首页 UI/笔记卡片的处理：
+     * "hide"=全部隐身（默认）；"dim"=临时提高透明度（半透明）。滑条与喇叭按钮始终可见。
+     */
+    fun wallPanSliderUiMode(): String =
+        if (sp.getString("wall_pan_slider_ui_mode", "hide") == "dim") "dim" else "hide"
+
+    fun setWallPanSliderUiMode(v: String) {
+        sp.edit().putString("wall_pan_slider_ui_mode", if (v == "dim") "dim" else "hide").apply()
+    }
+
     fun setWallPanSliderMs(v: Int) {
         sp.edit().putInt("wall_pan_slider_ms", v.coerceAtLeast(0)).apply()
     }

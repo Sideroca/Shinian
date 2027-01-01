@@ -35,7 +35,7 @@ object LabPageSpec {
 object CustomHomePageSpec {
     val actionIds = listOf(
         "custom.edit", "custom.page_spec", "custom.template",
-        "custom.pack", "custom.ai", "custom.reset"
+        "custom.pack", "custom.ai", "custom.scheme.save", "custom.scheme.manage", "custom.reset"
     )
     fun default(): UiPageSpec = UiPageSpec(
         pageId = "custom_home",
@@ -71,6 +71,17 @@ object CustomHomePageSpec {
                     label = "C · AI 控件目录 / 数据包",
                     desc = "导出给 AI 的控件目录与数据包说明 → AI 写 pack.json → 导入；支持查看/导出说明",
                     actionId = "custom.ai", controlId = "custom.entry.ai", style = "card"
+                ),
+                UiNode.Text(text = "界面方案 · 多套并存", style = "subtitle"),
+                UiNode.ActionRef(
+                    label = "保存当前界面为方案…",
+                    desc = "把当前覆盖/页面结构/主题/壁纸/音频存成命名方案，可随时切回或对比不同风格",
+                    actionId = "custom.scheme.save", controlId = "custom.entry.scheme_save", style = "card"
+                ),
+                UiNode.ActionRef(
+                    label = "界面方案（切换 / 重命名 / 删除）…",
+                    desc = "应用方案前会自动备份当前状态，可用“撤销上一步”找回",
+                    actionId = "custom.scheme.manage", controlId = "custom.entry.scheme_manage", style = "card"
                 ),
                 UiNode.ActionRef(
                     label = "一键恢复初始界面（清空所有自定义 / AI 导入）",

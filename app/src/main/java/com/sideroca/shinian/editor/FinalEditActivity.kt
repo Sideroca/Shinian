@@ -1280,9 +1280,19 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private fun applyNotePaperSurfaceFromRuntime() {
         if (!::editor.isInitialized) return
-        val reg = UiControlRuntime.registry(this, UiControlRuntime.NOTE_PAGE)
-        val vis = reg.overrides["note.surface.paper"]?.visual
-        if (vis == null) {
+        val pack = try { UiControlRuntime.loadPack(this) } catch (_: Throwable) {
+            com.sideroca.shinian.core.ui.UiPack()
+        }
+        val desc = UiControlRuntime.descriptors(this, UiControlRuntime.NOTE_PAGE)
+            .firstOrNull { it.controlId == "note.surface.paper" }
+        // 统一 Surface 解析：显式 override → 默认基线 → UiPack.wallpapers["note"] → 无
+        val spec = com.sideroca.shinian.core.ui.UiSurfaceResolver.resolve(
+            pack = pack,
+            controlId = "note.surface.paper",
+            descriptor = desc,
+            wallpaperKey = "note"
+        )
+        if (!spec.hasContent) {
             editor.applyPaperSurface(null, null)
             autoPaperSurfaceSource = null
             refreshAutoPaper()
@@ -1290,20 +1300,20 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
         var bmp: android.graphics.Bitmap? = null
         var sourceFile: File? = null
-        if (vis.normalImage.isNotBlank()) {
+        if (spec.imagePath.isNotBlank()) {
             try {
-                val f = File(vis.normalImage).let { if (it.isAbsolute) it else File(filesDir, vis.normalImage) }
+                val f = File(spec.imagePath).let { if (it.isAbsolute) it else File(filesDir, spec.imagePath) }
                 sourceFile = f
                 if (f.exists() && f.length() > 0) bmp = BitmapFactory.decodeFile(f.absolutePath)
             } catch (_: Throwable) {}
         }
-        editor.applyPaperSurface(bmp, vis.fillColor)
+        editor.applyPaperSurface(bmp, spec.fillColor)
         autoPaperSurfaceSource = when {
             bmp != null -> AutoPaperSource.BitmapRef(
                 "ui_paper|${sourceFile?.absolutePath.orEmpty()}|${sourceFile?.length() ?: 0}|${sourceFile?.lastModified() ?: 0}|${bmp.width}x${bmp.height}",
                 bmp
             )
-            vis.fillColor != null -> AutoPaperSource.SolidColor(vis.fillColor)
+            spec.fillColor != null -> AutoPaperSource.SolidColor(spec.fillColor)
             else -> null
         }
         refreshAutoPaper()
