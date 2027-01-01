@@ -139,7 +139,7 @@ object UiCardSpecs {
     )
 
     /** 字号参数卡（原 EditorPanelController.showFontSizeCard）；basePx 只用于预览文案。 */
-    fun fontSize(currentPct: Int, defaultPct: Int, basePx: Int): UiPageSpec {
+    fun fontSize(currentPct: Int, defaultPct: Int, basePx: Int, hasSelection: Boolean = true): UiPageSpec {
         fun labelFor(pct: Int): String = "$pct% · 约${(basePx * pct / 100f).toInt()}px"
         val presets = listOf(85 to "小", 100 to "标准", 115 to "较大", 130 to "大", 150 to "超大", 180 to "特大")
         val presetNodes = ArrayList<UiNode>()
@@ -171,7 +171,7 @@ object UiCardSpecs {
                     UiNode.Text(
                         id = "card.font_size.hint",
                         controlId = "card.font_size.hint",
-                        text = "「当前字号」只改选中的文字（无选区则给下一次输入）；「默认字号」是持久状态机：之后新输入的文字都按它来，重启仍生效。",
+                        text = "「当前字号」改选中的文字（无选区则作为下一次输入字号），改完点下方按钮生效；「默认字号」是持久状态机，拖动即保存，之后新输入的文字都按它来（无选区时会同步当前字号）。",
                         style = "hint"
                     ),
                     UiNode.Text(
@@ -233,7 +233,7 @@ object UiCardSpecs {
                             ),
                             UiNode.ActionRef(
                                 id = "card.font_size.apply",
-                                label = "应用到选中",
+                                label = if (hasSelection) "应用到选中" else "设为下次输入字号",
                                 actionId = "card.font_size.apply",
                                 controlId = "card.font_size.apply",
                                 style = "primary"

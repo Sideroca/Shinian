@@ -2849,7 +2849,7 @@ class MainActivity : AppCompatActivity() {
             countInRow++
         }
         box.addView(grid)
-        box.addView(com.sideroca.shinian.editor.ui.EditorUiKit.sectionLabel(this, "圆角半径（仅圆角矩形/矩形生效）"))
+        box.addView(com.sideroca.shinian.editor.ui.EditorUiKit.sectionLabel(this, "圆角半径（仅圆角矩形生效）"))
         box.addView(com.sideroca.shinian.editor.ui.EditorUiKit.sliderRowWithTracking(
             this, "圆角半径", 0, 40,
             Math.round(HomeCardSpec.radiusDpFor(noteId)).coerceIn(0, 40),

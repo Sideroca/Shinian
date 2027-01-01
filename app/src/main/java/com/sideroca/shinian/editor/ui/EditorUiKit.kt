@@ -509,84 +509,88 @@ object EditorUiKit {
         box.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 44f)))
         box.addView(hexLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // 色板
-        val grid = android.widget.GridLayout(activity).apply {
-            columnCount = 5
-            setPadding(dp(activity, 4f), dp(activity, 8f), dp(activity, 4f), dp(activity, 4f))
-        }
+        // 色板：两个分页 + 单 View Canvas 绘制（不再为几百个颜色创建几百个 TextView/GridLayout）。
         var alphaBar: SeekBar? = null
         var alphaLabel: TextView? = null
         var input: EditText? = null
+        var swatchView: com.sideroca.shinian.editor.ui.ColorSwatchGridView? = null
         fun setChosenColor(color: Int, syncInput: Boolean = true) {
             chosen = color
             val a = (color ushr 24) and 0xFF
             alphaBar?.let { if (it.progress != a) it.progress = a }
             alphaLabel?.text = "透明度 · $a / 255"
             if (syncInput) input?.setText(String.format("#%08X", color))
+            try { swatchView?.setSelection(color) } catch (_: Throwable) {}
             refreshPreview()
         }
-        fun addSwatch(c: Int, name: String) {
-            val v = TextView(activity).apply {
-                text = ""
-                contentDescription = name
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(c)
-                    setStroke(dp(activity, 1f), 0x55000000)
-                }
-                setOnClickListener { setChosenColor((c and 0x00FFFFFF) or (0xFF shl 24)) }
-            }
-            grid.addView(v, android.widget.GridLayout.LayoutParams().apply {
-                width = dp(activity, 38f); height = dp(activity, 38f)
-                marginEnd = dp(activity, 8f); bottomMargin = dp(activity, 8f)
-            })
-        }
-        TextPalette.DISTINCT.forEach { name -> TextPalette.colorOf(name)?.let { addSwatch(it, name) } }
-        TextPalette.COLORS.forEach { (name, c) -> addSwatch(c, name) }
-        box.addView(android.widget.HorizontalScrollView(activity).apply { addView(grid) })
-
-        // 夕汀 64 套配色预设（全部 11 个语义槽 + derived，去重后滚动选择）
-        try {
-            box.addView(TextView(activity).apply {
-                text = "夕汀 64 套配色预设"
-                textSize = 12f
-                setTextColor(sub(activity))
-                setPadding(0, dp(activity, 6f), 0, dp(activity, 2f))
-            })
-            val presetGrid = android.widget.GridLayout(activity).apply {
-                columnCount = 8
-                setPadding(dp(activity, 2f), dp(activity, 2f), dp(activity, 2f), dp(activity, 2f))
-            }
-            val seen = LinkedHashSet<Int>()
+        val basicColors = LinkedHashSet<Int>().apply {
+            TextPalette.DISTINCT.forEach { name -> TextPalette.colorOf(name)?.let { add(it) } }
+            TextPalette.COLORS.forEach { (_, c) -> add(c) }
+        }.toList()
+        var presetColors: List<Int> = emptyList()
+        fun presetColorsOf(): List<Int> {
+            if (presetColors.isNotEmpty()) return presetColors
+            val out = LinkedHashSet<Int>()
             val slots = listOf("bg", "card", "accent", "text", "subText", "panelBg", "panelText", "panelSub", "barBg", "barText", "cardStroke")
-            for (p in com.sideroca.shinian.Themes.palettes(activity)) {
-                for (slot in slots) seen.add(p.color(slot))
-                for (v in p.derived.values) seen.add(v)
-            }
-            for (c in seen) {
-                val sw = TextView(activity).apply {
-                    text = ""
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(c)
-                        setStroke(dp(activity, 1f), 0x55000000)
-                    }
-                    setOnClickListener { setChosenColor((c and 0x00FFFFFF) or (0xFF shl 24)) }
+            try {
+                for (pal in com.sideroca.shinian.Themes.palettes(activity)) {
+                    for (slot in slots) out.add(pal.color(slot))
+                    for (v in pal.derived.values) out.add(v)
                 }
-                presetGrid.addView(sw, android.widget.GridLayout.LayoutParams().apply {
-                    width = dp(activity, 28f); height = dp(activity, 28f)
-                    marginEnd = dp(activity, 5f); bottomMargin = dp(activity, 5f)
+            } catch (_: Throwable) {
+            }
+            presetColors = out.toList()
+            return presetColors
+        }
+        val swatchGrid = com.sideroca.shinian.editor.ui.ColorSwatchGridView(activity).apply {
+            swatchView = this
+            columns = 8
+            cellPx = dp(activity, 34f).toFloat()
+            gapPx = dp(activity, 5f).toFloat()
+            onPick = { c -> setChosenColor((c and 0x00FFFFFF) or (0xFF shl 24)) }
+        }
+        val swatchScroll = android.widget.ScrollView(activity).apply {
+            addView(swatchGrid, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 176f)
+            )
+            isVerticalScrollBarEnabled = false
+        }
+        val tabs = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(activity, 6f), 0, 0)
+        }
+        var activeTab = 0
+        lateinit var refreshTabs: () -> Unit
+        fun showTab(index: Int) {
+            activeTab = index
+            if (index == 0) swatchGrid.setColors(basicColors)
+            else swatchGrid.setColors(presetColorsOf())
+            swatchGrid.setSelection(chosen)
+            swatchScroll.scrollTo(0, 0)
+            refreshTabs()
+        }
+        refreshTabs = {
+            tabs.removeAllViews()
+            val labels = listOf(
+                "传统色 ${basicColors.size}",
+                "夕汀 64 套配色 ${if (activeTab == 1) presetColorsOf().size.toString() else ""}".trim()
+            )
+            for (i in labels.indices) {
+                val c = chip(activity, if (i == activeTab) "✓${labels[i]}" else labels[i], selected = i == activeTab) {
+                    if (activeTab != i) showTab(i)
+                }
+                tabs.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i == 0) marginEnd = dp(activity, 6f)
                 })
             }
-            val presetScroll = android.widget.ScrollView(activity).apply {
-                addView(presetGrid)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 170f)
-                )
-            }
-            box.addView(presetScroll)
-        } catch (_: Throwable) {
         }
+        box.addView(tabs)
+        box.addView(swatchScroll)
+        showTab(0)
 
         // 手动输入颜色（#RRGGBB / #AARRGGBB / 0x... / 整数 / R,G,B[,A]）
         val inputField = EditText(activity).apply {

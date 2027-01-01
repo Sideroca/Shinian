@@ -486,6 +486,15 @@ class EditorPanelController(
             defPct = v
             Settings.setDefaultTextFontScale(v / 100f)
             onDefaultsChanged()
+            // 无选区时，“当前字号”就是跟着默认状态机走的；同步滑条/标签，
+            // 否则用户拖了默认字号再点“应用到选中”会把旧 chosen 写回去，看起来完全不生效。
+            if (!s.hasSelection()) {
+                chosen = v
+                popup?.contentView?.let { root ->
+                    UiPageSpecViewQuery.setSliderProgress(root, "card.font_size.current", 50, 300, v)
+                    UiPageSpecViewQuery.setText(root, "card.font_size.value", labelFor(v))
+                }
+            }
             true
         }
         val presets = listOf(85 to "小", 100 to "标准", 115 to "较大", 130 to "大", 150 to "超大", 180 to "特大")
@@ -522,7 +531,7 @@ class EditorPanelController(
             popup?.dismiss()
             true
         }
-        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.fontSize(chosen, defPct, basePx.toInt())
+        val defaultSpec = com.sideroca.shinian.core.ui.UiCardSpecs.fontSize(chosen, defPct, basePx.toInt(), hasSelection = s.hasSelection())
         popup = com.sideroca.shinian.ui.UiCardHost.show(
             act, panel, com.sideroca.shinian.core.ui.UiCardSpecs.FONT_SIZE, defaultSpec, actions
         )
