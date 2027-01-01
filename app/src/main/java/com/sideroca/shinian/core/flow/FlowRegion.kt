@@ -55,16 +55,6 @@ data class FlowBounds(val left: Float, val top: Float, val right: Float, val bot
         x >= left - eps && x <= right + eps && y >= top - eps && y <= bottom + eps
 }
 
-data class FlowLineRun(
-    val regionId: String,
-    val order: Int,
-    val runIndex: Int,
-    val x0: Float,
-    val x1: Float,
-    val y: Float,
-    val height: Float
-)
-
 data class FlowCaretSlot(
     val regionId: String,
     val order: Int,
