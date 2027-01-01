@@ -10,7 +10,6 @@ import com.sideroca.shinian.core.layout.XSpan
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
 import com.sideroca.shinian.core.model.TextBlock
-import com.sideroca.shinian.core.model.TextStyle
 import kotlin.math.max
 
 /** 完整字形盒：直接复用 StreamLineShaper 输出，保留样式/字号/上下偏移/立体旋转/回挂/行内对象。 */
@@ -172,9 +171,13 @@ object FlowLayoutEngine {
         val lineSpacingMultiplier: Float = 1f,
         val lineSpacingExtra: Float = 0f,
         val defaultLineHeight: Float = 13f,
-        /** 用户交互策略：默认允许最后一块区域向下延长以排完文字（文字可见可编辑，不悄悄 pending）；
-         *  设为 false 则严格按区域边界返回 pending/overflow。 */
-        val autoGrowLastRegion: Boolean = true
+        /**
+         * 默认固定区域容量：只按区域真实边界排版，超出的文字视觉截断在区域内并保留在 pending/overflow。
+         * 区域容量由 StreamLineShaper/TextMeasurer 的真实字宽/行高/换行/对象与区域宽高动态决定，
+         * 不写死字数/格子，字号/字体/行距/区域尺寸变化后自动重算。
+         * 设为 true 才启用 AUTO_GROW（最后区域复制尾行 span 向下延长），仅保留给未来显式场景。
+         */
+        val autoGrowLastRegion: Boolean = false
     )
 
     private data class Piece(val blockId: BlockId, val start: Int, val end: Int, val newlineAfter: Boolean)
@@ -279,7 +282,8 @@ object FlowLayoutEngine {
             layoutMode = LayoutMode.POLYGON_V2,
             simpleFlow = true
         )
-        val shaper = StreamLineShaper(cfg, measurer)
+        val blockIndexCache = com.sideroca.shinian.core.layout.TextBlockIndexCache()
+        val shaper = StreamLineShaper(cfg, measurer, blockIndexCache)
         val pieces = buildPieces(article, fragments)
         if (pieces.isEmpty()) return FlowLayoutResult(lines, carets)
         var pi = 0
@@ -290,7 +294,7 @@ object FlowLayoutEngine {
         val consumedBreaks = HashSet<Pair<BlockId, Int>>()
         for (region in sequence) {
             if (region.anchors.isNotEmpty()) {
-                val planLh = estimateRegionMaxLineHeight(article, pieces, pi, off, options, measurer)
+                val planLh = estimateRegionMaxLineHeight(article, pieces, pi, off, options, measurer, blockIndexCache)
                 recordGrid(region, planLh)
                 val plan = FlowAnchorPlan.plan(region, options.contentWidth, planLh)
                 if (!plan.ok) {
@@ -303,7 +307,7 @@ object FlowLayoutEngine {
                 }
                 val isLast = region === sequence.lastOrNull()
                 val c = layoutAnchoredRegion(
-                    region, plan.chunks, pieces, pi, off, article, options, measurer, shaper,
+                    region, plan.chunks, pieces, pi, off, article, options, measurer, blockIndexCache, shaper,
                     lines, carets, globalLineIndex, breaks, consumedBreaks, extensions, isLast
                 )
                 pi = c.pi; off = c.off; globalLineIndex = c.lineIndex
@@ -312,7 +316,7 @@ object FlowLayoutEngine {
             }
             if (pi >= pieces.size) break
             val b = region.bounds ?: continue
-            recordGrid(region, estimateRegionMaxLineHeight(article, pieces, pi, off, options, measurer))
+            recordGrid(region, estimateRegionMaxLineHeight(article, pieces, pi, off, options, measurer, blockIndexCache))
             val sx = options.contentWidth / region.referenceWidth.coerceAtLeast(1f)
             var y = b.top
             var guard = 0
@@ -324,7 +328,7 @@ object FlowLayoutEngine {
                 val firstBlock = article.blocks[firstPiece.blockId] as? TextBlock
                 if (firstBlock == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
                 if (off < firstPiece.start) off = firstPiece.start
-                val estH = estimateLineHeight(article, pieces, pi, off, options, measurer)
+                val estH = estimateLineHeight(article, pieces, pi, off, options, measurer, blockIndexCache)
                 val wouldExceed = y + estH > b.bottom + 0.5f
                 val sampleY = y + estH * 0.5f
                 val normalSpans = FlowRegionGeometry.spansAt(region, minOf(sampleY, b.bottom - 0.01f).coerceAtLeast(b.top), sx)
@@ -468,8 +472,9 @@ object FlowLayoutEngine {
     ): FlowRegionLineGrid {
         val wrapped = fragments.map { (bid, r) -> Triple(bid, r.first, r.last + 1) to null }
         val pieces = buildPieces(article, wrapped)
+        val indexCache = com.sideroca.shinian.core.layout.TextBlockIndexCache()
         val lh = if (pieces.isEmpty()) options.defaultLineHeight else {
-            estimateRegionMaxLineHeight(article, pieces, 0, pieces[0].start, options, measurer)
+            estimateRegionMaxLineHeight(article, pieces, 0, pieces[0].start, options, measurer, indexCache)
         }
         return FlowAnchorPlan.gridFor(region, lh)
     }
@@ -490,9 +495,11 @@ object FlowLayoutEngine {
         }
         val sp = bestSpan ?: return null
         val lx = sp.x0; val rx = sp.x1
-        val line = FlowLine(b.top, options.defaultLineHeight, emptyList(), emptyList(), null, 0, 0,
+        // 固定区域：ghost 行高也夹在区域高度内，绝不画出区域边界。
+        val lh = minOf(options.defaultLineHeight, b.height).coerceAtLeast(1f)
+        val line = FlowLine(b.top, lh, emptyList(), emptyList(), null, 0, 0,
             region.id, region.order, lineIndex, lx, rx)
-        val caret = FlowCaret(region.id, region.order, 0, null, 0, lx, b.top, b.top + options.defaultLineHeight,
+        val caret = FlowCaret(region.id, region.order, 0, null, 0, lx, b.top, b.top + lh,
             CaretAffinity.DOWNSTREAM, lineIndex)
         return line to caret
     }
@@ -639,7 +646,8 @@ object FlowLayoutEngine {
     private fun layoutAnchoredRegion(
         region: FlowRegion, chunks: List<FlowChunk>,
         pieces: List<Piece>, startPi: Int, startOff: Int, article: Article,
-        options: Options, measurer: TextMeasurer, shaper: StreamLineShaper,
+        options: Options, measurer: TextMeasurer,
+        indexCache: com.sideroca.shinian.core.layout.TextBlockIndexCache, shaper: StreamLineShaper,
         lines: MutableList<FlowLine>, carets: MutableList<FlowCaret>, startLineIndex: Int,
         breaks: Set<Pair<BlockId, Int>>, consumedBreaks: MutableSet<Pair<BlockId, Int>>,
         extensions: MutableMap<String, FlowRegionExtension>, isLastRegion: Boolean
@@ -704,7 +712,7 @@ object FlowLayoutEngine {
                     continue
                 }
                 if (off < firstPiece.start) off = firstPiece.start
-                val estH = estimateLineHeight(article, pieces, pi, off, options, measurer)
+                val estH = estimateLineHeight(article, pieces, pi, off, options, measurer, indexCache)
                 if (off >= firstPiece.end) {
                     lines.add(FlowLine(y, estH, emptyList(), emptyList(), firstPiece.blockId,
                         firstPiece.start, firstPiece.end, region.id, region.order, li,
@@ -732,12 +740,6 @@ object FlowLayoutEngine {
         return AnchorCursor(pi, off, li)
     }
 
-    private fun styleAt(block: TextBlock, off: Int): TextStyle {
-        var result = TextStyle()
-        for (span in block.spans) if (off >= span.start && off < span.end) result = result.merged(span.style)
-        return result
-    }
-
     /**
      * 行高采样不能只看行首字符：同一行后续大字/混排会让实际行高变大，
      * 区域带如果按小字高度采样会把字排进/排错斜边。这里扫当前行可能会遇到的连续片段
@@ -745,7 +747,8 @@ object FlowLayoutEngine {
      */
     private fun estimateLineHeight(
         article: Article, pieces: List<Piece>, startPi: Int, startOff: Int,
-        options: Options, measurer: TextMeasurer
+        options: Options, measurer: TextMeasurer,
+        indexCache: com.sideroca.shinian.core.layout.TextBlockIndexCache
     ): Float {
         var maxH = options.defaultLineHeight
         var count = 0
@@ -754,10 +757,11 @@ object FlowLayoutEngine {
         while (i < pieces.size && count < 256) {
             val piece = pieces[i]
             val block = article.blocks[piece.blockId] as? TextBlock ?: break
+            val blockIndex = indexCache.indexOf(block)
             var p = off.coerceAtLeast(piece.start)
             while (p < piece.end && count < 256) {
                 val cp = Character.codePointAt(block.text, p)
-                val st = styleAt(block, p)
+                val st = blockIndex.styleAt(p)
                 val fs = options.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
                 val m = measurer.measure(cp, fs, st)
                 val h = (m.descent - m.ascent) * options.lineSpacingMultiplier + options.lineSpacingExtra
@@ -775,7 +779,8 @@ object FlowLayoutEngine {
     /** 锚点区域网格行高取该区域将排到的所有文字最大行高（不能只按首行估算）。 */
     private fun estimateRegionMaxLineHeight(
         article: Article, pieces: List<Piece>, startPi: Int, startOff: Int,
-        options: Options, measurer: TextMeasurer
+        options: Options, measurer: TextMeasurer,
+        indexCache: com.sideroca.shinian.core.layout.TextBlockIndexCache
     ): Float {
         var maxH = options.defaultLineHeight
         var count = 0
@@ -784,10 +789,11 @@ object FlowLayoutEngine {
         while (i < pieces.size && count < 4096) {
             val piece = pieces[i]
             val block = article.blocks[piece.blockId] as? TextBlock ?: break
+            val blockIndex = indexCache.indexOf(block)
             var p = off.coerceAtLeast(piece.start)
             while (p < piece.end && count < 4096) {
                 val cp = Character.codePointAt(block.text, p)
-                val st = styleAt(block, p)
+                val st = blockIndex.styleAt(p)
                 val fs = options.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
                 val m = measurer.measure(cp, fs, st)
                 val h = (m.descent - m.ascent) * options.lineSpacingMultiplier + options.lineSpacingExtra

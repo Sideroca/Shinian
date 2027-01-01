@@ -111,7 +111,8 @@ object FlowAnchorPlan {
         var naturalIdx = 0
         var guard = 0
         var maxOrder = region.anchors.maxOfOrNull { it.order } ?: 0
-        while (y < b.bottom - 0.01f && guard++ < 10_000) {
+        // 固定区域：整行带必须落在区域底边内（与 validate 的 y+lineHeight<=bottom 一致），不生成超界自然尾行。
+        while (y + lineHeight <= b.bottom + 0.5f && y < b.bottom - 0.01f && guard++ < 10_000) {
             val band = bandSpans(region, y, lineHeight, sx)
             val remain = ArrayList<XSpan>()
             for (sp in band) {

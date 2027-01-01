@@ -322,6 +322,7 @@ class EditorSession(
     /** 画图 UI/AI 添加手画区域（同一套几何 sanitize/撤销/缓存失效）。 */
     fun addFlowRegion(region: com.sideroca.shinian.core.flow.FlowRegion): Boolean {
         val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(region) ?: return false
+        if (article.flowRegions.any { it.id == clean.id }) return false
         pushUndo()
         val newRegions = article.flowRegions + clean
         val cleanedOwners = FlowBlockRegionMaintenance.sanitize(
@@ -407,6 +408,8 @@ class EditorSession(
         val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(region) ?: return false
         if (com.sideroca.shinian.core.flow.FlowAnchorPlan.validateStructure(clean).isNotEmpty()) return false
         if (clean.pageIndex != old.pageIndex) return false
+        // 无实际变化（例如点选顶点/拖动未移动/重复应用同一纠正档）不塞空撤销步，避免撤销看起来“不生效”。
+        if (clean == old) return true
         pushUndo()
         val newRegions = article.flowRegions.map { if (it.id == region.id) clean else it }
         val cleanedOwners = FlowBlockRegionMaintenance.sanitize(

@@ -244,8 +244,9 @@ class FlowBreakMaintenanceTest {
             override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
             override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
         }
-        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, 300f, meas, 10f, 13f)
-        assertFalse("默认 AUTO_GROW 不应留不可见 pending", res.overflow)
+        val opt = FlowLayoutEngine.Options(contentWidth = 300f, baseFontPx = 10f, defaultLineHeight = 13f, autoGrowLastRegion = true)
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, opt, meas)
+        assertFalse("显式 AUTO_GROW 不应留不可见 pending", res.overflow)
         assertEquals(text.length, res.lines.flatMap { it.glyphs }.size)
         assertNotNull(res.autoExtendedBottom)
         assertTrue(res.autoExtendedBottom!! > 20f)
@@ -262,7 +263,8 @@ class FlowBreakMaintenanceTest {
             override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
             override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
         }
-        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..2), article, 300f, meas, 10f, 13f)
+        val opt = FlowLayoutEngine.Options(contentWidth = 300f, baseFontPx = 10f, defaultLineHeight = 13f, autoGrowLastRegion = true)
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..2), article, opt, meas)
         assertFalse(res.overflow)
         assertEquals(3, res.lines.flatMap { it.glyphs }.size)
         assertNotNull(res.autoExtendedBottom)
@@ -281,7 +283,8 @@ class FlowBreakMaintenanceTest {
             override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
             override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
         }
-        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, 300f, meas, 10f, 13f)
+        val opt = FlowLayoutEngine.Options(contentWidth = 300f, baseFontPx = 10f, defaultLineHeight = 13f, autoGrowLastRegion = true)
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, opt, meas)
         val ext = res.extensions["r"]
         assertNotNull(ext)
         val yInExt = (ext!!.originalBottom + ext.extendedBottom) / 2f
@@ -346,7 +349,8 @@ class FlowBreakMaintenanceTest {
             override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
             override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(fontSizePx, -fontSizePx, fontSizePx * 0.3f)
         }
-        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..35), article, 300f, bigM, 10f, 13f)
+        val opt = FlowLayoutEngine.Options(contentWidth = 300f, baseFontPx = 10f, defaultLineHeight = 13f, autoGrowLastRegion = true)
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..35), article, opt, bigM)
         val ext = res.extensions["r"]
         assertNotNull(ext)
         val lastLine = res.lines.last { it.regionId == "r" }

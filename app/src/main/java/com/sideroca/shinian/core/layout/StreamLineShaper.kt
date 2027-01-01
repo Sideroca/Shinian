@@ -17,7 +17,8 @@ import kotlin.math.min
  */
 internal class StreamLineShaper(
     private val cfg: StreamLayoutConfig,
-    private val measurer: TextMeasurer
+    private val measurer: TextMeasurer,
+    private val indexCache: TextBlockIndexCache = TextBlockIndexCache()
 ) {
     data class Result(
         val glyphs: List<GlyphBox>,
@@ -55,6 +56,7 @@ internal class StreamLineShaper(
         var hangLimit = Float.MAX_VALUE
         var hangUsed = 0f
         var overfull = false
+        val blockIndex = indexCache.indexOf(block)
         val glyphs = ArrayList<GlyphBox>()
         var ascent = Float.MAX_VALUE
         var descent = -Float.MAX_VALUE
@@ -68,7 +70,7 @@ internal class StreamLineShaper(
 
         while (off < frag.end) {
             if (stopBeforeOffset != null && off >= stopBeforeOffset && glyphs.isNotEmpty()) break
-            val obj = block.objects.firstOrNull { off >= it.start && off < it.end }
+            val obj = blockIndex.objectAt(off)
             if (obj != null) {
                 val objEnd = min(obj.end, frag.end).coerceAtLeast(off + 1).coerceAtMost(frag.end)
                 if (objEnd <= off) break
@@ -101,7 +103,7 @@ internal class StreamLineShaper(
             val cpChars = Character.charCount(cp)
             val end = min(off + cpChars, frag.end)
             if (end <= off) break
-            val st = styleAt(block, off)
+            val st = blockIndex.styleAt(off)
             val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
             val m = measurer.measure(cp, fs, st)
             val ga = st.glyphAdjust ?: cfg.glyphDefaults.forCodePoint(cp) ?: cfg.defaultGlyphAdjust
@@ -174,7 +176,7 @@ internal class StreamLineShaper(
         if (off == lineStart) {
             val cp = Character.codePointAt(block.text, off)
             val end = min(off + Character.charCount(cp), frag.end)
-            val st = styleAt(block, off)
+            val st = blockIndex.styleAt(off)
             val fs = cfg.baseFontPx * st.fontScale.coerceAtLeast(0.01f)
             val m = measurer.measure(cp, fs, st)
             val ga = st.glyphAdjust ?: cfg.glyphDefaults.forCodePoint(cp) ?: cfg.defaultGlyphAdjust
@@ -200,13 +202,5 @@ internal class StreamLineShaper(
             descent = base.descent
         }
         return Result(glyphs, off, ascent, descent)
-    }
-
-    private fun styleAt(block: TextBlock, off: Int): TextStyle {
-        var result = TextStyle()
-        for (span in block.spans) {
-            if (off >= span.start && off < span.end) result = result.merged(span.style)
-        }
-        return result
     }
 }

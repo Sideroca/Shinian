@@ -121,7 +121,30 @@ object FlowPageAdapter {
             flowBreaks = emptyList(),
             flowBlockRegions = emptyMap()
         )
-        val legacyPage = ArticleLayout.layout(legacyArticle, pageIndex, config, measurer)
+        // 无损快速路径：本页已没有任何未归属 stream（文字全部归 flow 或本页无 legacy 流）时，
+        // 不必每次 layout 都对空 legacyArticle 跑完整 ArticleLayout/Contour 排版；只需保留本页媒体列表。
+        val legacyPage = if (legacyStreams.none { it.pageIndex == pageIndex }) {
+            val orderIndex = article.logicalOrder.withIndex().associate { it.value to it.index }
+            val pageMedia = article.mediaPlacements
+                .filterValues { it.pageIndex == pageIndex }
+                .map { (bid, rawPl) ->
+                    val pl = if (!config.simpleFlow && rawPl.occupancyWidth >= config.contentWidth - 0.5f)
+                        rawPl.copy(x = 0f) else rawPl
+                    PageMedia(bid, pl)
+                }
+                .sortedBy { orderIndex[it.blockId] ?: Int.MAX_VALUE }
+            PageLayoutResult(
+                pageIndex = pageIndex,
+                config = config,
+                regions = emptyList(),
+                streams = emptyList(),
+                media = pageMedia,
+                issues = emptyList(),
+                baseMetrics = measurer.base(config.baseFontPx)
+            )
+        } else {
+            ArticleLayout.layout(legacyArticle, pageIndex, config, measurer)
+        }
 
         val options = FlowLayoutEngine.Options(
             contentWidth = config.contentWidth,
@@ -129,7 +152,8 @@ object FlowPageAdapter {
             lineSpacingMultiplier = config.lineSpacingMultiplier,
             lineSpacingExtra = config.lineSpacingExtra,
             defaultLineHeight = defaultLh,
-            autoGrowLastRegion = true
+            // 用户口径：固定区域容量，不 AUTO_GROW 无限向下延长；超出文字保留 pending/overflow。
+            autoGrowLastRegion = false
         )
         val regionStreamIdsAll = LinkedHashMap<String, StreamId>()
         val streamRegionIdsAll = LinkedHashMap<StreamId, String>()
@@ -262,8 +286,9 @@ object FlowPageAdapter {
             val sid = regionStreamIds.getValue(r.id)
             streams.add(StreamLayoutResult(sid, tr, linesByRegion[r.id] ?: emptyList()))
         }
-        // 媒体不挤压文字：只报告媒体与手画区域重叠冲突，绝不回写文字/区域/媒体位置
-        val conflicts = FlowMediaConflict.find(orderedRegions, article.mediaPlacements, config.contentWidth)
+        // 媒体不挤压文字：只报告本页媒体与手画区域重叠冲突，绝不回写文字/区域/媒体位置
+        val pagePlacements = article.mediaPlacements.filterValues { it.pageIndex == pageIndex }
+        val conflicts = FlowMediaConflict.find(orderedRegions, pagePlacements, config.contentWidth)
             .filter { it.pageIndex == pageIndex }
         val issues = legacyPage.issues + resolved.errors + flow.anchorErrors +
             conflicts.map { "媒体 ${it.blockId.value} 与区域 ${it.regionId} 重叠" }
