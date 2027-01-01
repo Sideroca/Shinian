@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -79,6 +80,27 @@ object UiCardHost {
         wrap.addView(cardScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
+        // #7/#24 低视觉层级自定义内容区：每张 card.* 卡片底部都可进入逐控件编辑（素材图/动图/点击音/删文字）
+        if (pageId.startsWith("card.") && pageId != "card.media") {
+            wrap.addView(TextView(activity).apply {
+                text = "＋ 自定义内容区（素材图 / 动态图 / 独立点击音 / 删除文字…）"
+                textSize = 10.5f
+                gravity = Gravity.CENTER
+                alpha = 0.62f
+                setTextColor(activity.shinianUiThemeTokens().sub)
+                setPadding(dp(4f), dp(8f), dp(4f), dp(3f))
+                isClickable = true
+                setOnClickListener {
+                    try {
+                        activity.startActivity(android.content.Intent(activity, UiEditorActivity::class.java)
+                            .putExtra("page", pageId)
+                            .putExtra("mode", "edit"))
+                    } catch (_: Throwable) {}
+                }
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
         val cardLp = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT
         )

@@ -277,6 +277,11 @@ object UiControlApplier {
         v.rotation = base.rotation + visual.rotationDeg
         v.translationX = base.translationX + visual.offsetX
         v.translationY = base.translationY + visual.offsetY
+        // #24 删除文字：只把文字颜色变透明，布局/命中/占位保持不变（可随时恢复）
+        if (visual.hideText) {
+            (v as? TextView)?.setTextColor(android.graphics.Color.TRANSPARENT)
+            if (v is ViewGroup) for ((tv, _) in base.childTextSnapshots) tv.setTextColor(android.graphics.Color.TRANSPARENT)
+        }
         // zIndex 真正参与绘制层叠（Android View Z 顺序，不改布局位置；elevation 会加到 z 上，因此用 translationZ 叠加）
         val z = (ov?.zIndex ?: 0).toFloat()
         v.translationZ = base.translationZ + z

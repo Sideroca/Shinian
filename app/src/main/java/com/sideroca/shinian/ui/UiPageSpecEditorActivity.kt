@@ -407,6 +407,43 @@ class UiPageSpecEditorActivity : AppCompatActivity() {
             textSize = if (depth == 0) 13f else 12f
             setTextColor(Themes.color(this@UiPageSpecEditorActivity, R.attr.cInk))
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val editableText: String? = when (node) {
+            is UiNode.Text -> node.text
+            is UiNode.ActionRef -> node.label
+            is UiNode.Slider -> node.label
+            is UiNode.Switch -> node.label
+            is UiNode.InputField -> node.label
+            is UiNode.ChoiceList -> node.label
+            is UiNode.Card -> node.title
+            is UiNode.Section -> node.title
+            else -> null
+        }
+        if (editableText != null) {
+            row.addView(small("改字") {
+                PageSpecDialogs.input(
+                    this, "dialog.pagespec.text_edit", "修改文字",
+                    label = "界面显示文字（写进 PageSpec，保存后生效）",
+                    value = editableText, confirmLabel = "保存"
+                ) { raw ->
+                    val text = raw.trim()
+                    if (text.isEmpty()) {
+                        toast("文字不能为空")
+                    } else if (updatePath(path) { n -> when (n) {
+                            is UiNode.Text -> n.copy(text = text)
+                            is UiNode.ActionRef -> n.copy(label = text)
+                            is UiNode.Slider -> n.copy(label = text)
+                            is UiNode.Switch -> n.copy(label = text)
+                            is UiNode.InputField -> n.copy(label = text)
+                            is UiNode.ChoiceList -> n.copy(label = text)
+                            is UiNode.Card -> n.copy(title = text)
+                            is UiNode.Section -> n.copy(title = text)
+                            else -> n
+                        } }) {
+                        rebuild()
+                    }
+                }
+            })
+        }
         if (children != null && children.isNotEmpty()) {
             row.addView(small(if (expanded) "▾" else "▸") {
                 if (expanded) collapsedPaths.add(key) else collapsedPaths.remove(key)

@@ -236,8 +236,16 @@ class AiChatDialog(
         )
         dlg.setCanceledOnTouchOutside(true)
         try {
-            dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            dlg.window?.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+            )
+            dlg.window?.decorView?.fitsSystemWindows = true
         } catch (_: Throwable) {}
+        // 输入法弹起时把底部输入栏滚到可见区（部分 ROM 的 Dialog 不自动滚动）
+        input.setOnFocusChangeListener { _, has ->
+            if (has) scrollView.postDelayed({ try { scrollView.fullScroll(ScrollView.FOCUS_DOWN) } catch (_: Throwable) {} }, 280L)
+        }
         dialog = dlg
     }
 

@@ -270,7 +270,7 @@ class UiEngineFoundationTest {
             UiNode.Repeat(id = "rep", templateId = "t", count = 2, controlId = "box.rep"),
             UiNode.Section(id = "sec", title = "节", controlId = "box.sec", hidden = true)
         )
-        val spec = UiPageSpec("p", root = UiNode.Column(id = "root", children = nodes, controlId = "box.root"))
+        val spec = UiPageSpec("p", root = UiNode.Column(id = "root", children = nodes, controlId = "box.root", hidden = true))
         val round = UiPageSpec.fromJson(JSONObject(spec.toJson().toString()))
         assertEquals("容器/区块 controlId+hidden JSON 往返必须稳定", spec.toJson().toString(), round.toJson().toString())
         val ids = UiPageSpecCatalog.descriptors("p", spec).map { it.controlId }.toSet()

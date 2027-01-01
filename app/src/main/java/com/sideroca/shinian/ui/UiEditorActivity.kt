@@ -675,9 +675,15 @@ class UiEditorActivity : AppCompatActivity() {
             isChecked = v.visible
             setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
         }
+        val hideTextBox = android.widget.CheckBox(this).apply {
+            text = "删除按钮文字（hideText，只留图/形状；布局不变）"
+            isChecked = v.hideText
+            setTextColor(Themes.color(this@UiEditorActivity, R.attr.cInk))
+        }
         listOf(ox, oy, sx, sy, rot, color, alpha, tint, fit).forEach { box.addView(it) }
         box.addView(bgOnly)
         box.addView(visibleBox)
+        box.addView(hideTextBox)
         PageSpecDialogs.shellDialog(
             this, "dialog.ui_visual", "${d.shortCode} ${d.displayName} · 外观",
             slots = listOf("body" to box),
@@ -697,7 +703,8 @@ class UiEditorActivity : AppCompatActivity() {
                             com.sideroca.shinian.core.ui.UiImageFit.valueOf(fit.text.toString().trim().uppercase())
                         }.getOrDefault(v.fit),
                         backgroundOnly = bgOnly.isChecked,
-                        visible = visibleBox.isChecked
+                        visible = visibleBox.isChecked,
+                        hideText = hideTextBox.isChecked
                     )
                     updateOverride(old.copy(removed = false, visual = next))
                 }
@@ -766,7 +773,7 @@ class UiEditorActivity : AppCompatActivity() {
 
     private fun clearClickSoundOverride(d: UiControlDescriptor) {
         val old = pack.overrides[d.controlId] ?: UiControlOverride(d.controlId)
-        val next = old.copy(clickSound = "")
+        val next = old.copy(clickSound = "", explicitFields = old.explicitFields - "clickSound")
         if (next == UiControlOverride(d.controlId)) {
             // 只设置过点击音的覆盖清空后整条移除，避免留下默认空覆盖把控件原有默认外观盖掉。
             UiControlRuntime.backupPack(this)

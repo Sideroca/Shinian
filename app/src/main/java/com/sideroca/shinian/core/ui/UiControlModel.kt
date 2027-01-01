@@ -250,6 +250,8 @@ data class UiVisualSpec(
     val spriteSheet: UiSpriteSheetSpec? = null,
     /** Lottie 动画皮肤（本地 JSON）；存在时优先于 normalImage */
     val lottie: UiLottieSpec? = null,
+    /** #24 删除/隐藏按钮文字（只保留图片/形状/命中；不改变布局占位）。 */
+    val hideText: Boolean = false,
     /** 增量补丁：显式设置的字段名（空 = 按“与内置默认不同”判定）。 */
     val explicitFields: Set<String> = emptySet()
 ) {
@@ -276,6 +278,7 @@ data class UiVisualSpec(
         if (backgroundOnly) out.add("backgroundOnly")
         if (spriteSheet != null) out.add("spriteSheet")
         if (lottie != null) out.add("lottie")
+        if (hideText) out.add("hideText")
         return out
     }
 
@@ -314,6 +317,7 @@ data class UiVisualSpec(
             backgroundOnly = if ("backgroundOnly" in names) backgroundOnly else base.backgroundOnly,
             spriteSheet = if ("spriteSheet" in names) spriteSheet else base.spriteSheet,
             lottie = if ("lottie" in names) lottie else base.lottie,
+            hideText = if ("hideText" in names) hideText else base.hideText,
             explicitFields = base.explicitFields + names
         )
     }
@@ -340,6 +344,7 @@ data class UiVisualSpec(
         if (backgroundOnly) put("backgroundOnly", true)
         spriteSheet?.let { put("spriteSheet", it.toJson()) }
         lottie?.let { put("lottie", it.toJson()) }
+        if (hideText) put("hideText", true)
     }
 
     /** 增量补丁 JSON：只写显式/非默认字段；空字段由默认基线提供。 */
@@ -365,6 +370,7 @@ data class UiVisualSpec(
         if ("backgroundOnly" in names) put("backgroundOnly", backgroundOnly)
         if ("spriteSheet" in names) put("spriteSheet", spriteSheet?.toJson() ?: JSONObject.NULL)
         if ("lottie" in names) put("lottie", lottie?.toJson() ?: JSONObject.NULL)
+        if ("hideText" in names) put("hideText", hideText)
     }
 
     override fun equals(other: Any?): Boolean {
@@ -377,7 +383,8 @@ data class UiVisualSpec(
             rotationDeg == other.rotationDeg && offsetX == other.offsetX && offsetY == other.offsetY &&
             tintColor == other.tintColor && fillColor == other.fillColor && visible == other.visible &&
             effectJson == other.effectJson && textStyle == other.textStyle && shapeStyle == other.shapeStyle &&
-            backgroundOnly == other.backgroundOnly && spriteSheet == other.spriteSheet && lottie == other.lottie
+            backgroundOnly == other.backgroundOnly && spriteSheet == other.spriteSheet && lottie == other.lottie &&
+            hideText == other.hideText
     }
 
     override fun hashCode(): Int {
@@ -392,6 +399,7 @@ data class UiVisualSpec(
         r = 31 * r + (textStyle?.hashCode() ?: 0); r = 31 * r + (shapeStyle?.hashCode() ?: 0)
         r = 31 * r + backgroundOnly.hashCode()
         r = 31 * r + (spriteSheet?.hashCode() ?: 0); r = 31 * r + (lottie?.hashCode() ?: 0)
+        r = 31 * r + hideText.hashCode()
         return r
     }
 
@@ -429,6 +437,7 @@ data class UiVisualSpec(
             val shapeStyle = UiShapeStyle.fromJson(o.optJSONObject("shapeStyle"))
             val spriteSheet = UiSpriteSheetSpec.fromJson(o.optJSONObject("spriteSheet"))
             val lottie = UiLottieSpec.fromJson(o.optJSONObject("lottie"))
+            val hideText = if (hasValue("hideText")) o.optBoolean("hideText", false) else false
             mark("normalImage", normalImage.isEmpty())
             mark("pressedImage", pressedImage.isEmpty())
             mark("selectedImage", selectedImage.isEmpty())
@@ -463,6 +472,7 @@ data class UiVisualSpec(
             if (o.has("lottie")) {
                 if (o.isNull("lottie")) fields.add("lottie") else if (lottie != null) fields.add("lottie")
             }
+            if (o.has("hideText")) mark("hideText", !hideText)
             return UiVisualSpec(
                 normalImage = normalImage,
                 pressedImage = pressedImage,
@@ -484,6 +494,7 @@ data class UiVisualSpec(
                 backgroundOnly = backgroundOnly,
                 spriteSheet = spriteSheet,
                 lottie = lottie,
+                hideText = hideText,
                 explicitFields = fields
             )
         }

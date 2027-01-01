@@ -73,6 +73,7 @@ class BurnFx(private val host: TextView) {
     /** 删除文字时调用（旧编辑器 NoteEditText 路径）。 */
     fun fire(snippet: String, delStart: Int, n: Int) {
         if (snippet.isEmpty() || n <= 0) return
+        if (!try { Settings.burnEffectEnabled() } catch (_: Throwable) { true }) return
         refreshEffect()
         val layout = host.layout ?: return
         val textLen = layout.text.length
@@ -93,6 +94,7 @@ class BurnFx(private val host: TextView) {
     /** FlowLayout 文字删除：按字符位置列表点火。 */
     fun fireAt(snippet: String, items: List<GlyphPos>) {
         if (snippet.isEmpty() || items.isEmpty()) return
+        if (!try { Settings.burnEffectEnabled() } catch (_: Throwable) { true }) return
         refreshEffect()
         val count = minOf(snippet.length, items.size, MAX_CHARS)
         for (i in 0 until count) {
@@ -107,6 +109,7 @@ class BurnFx(private val host: TextView) {
      */
     fun fireRect(bitmap: Bitmap?, left: Float, top: Float, right: Float, bottom: Float, durationMs: Long = -1L) {
         if (right <= left || bottom <= top) return
+        if (!try { Settings.burnEffectEnabled() } catch (_: Throwable) { true }) return
         refreshEffect()
         val dur = if (durationMs > 0) durationMs else try { Settings.burnEffectDurationMs().toLong() } catch (_: Throwable) { 2000L }
         rectBurns.add(RectBurn(bitmap, RectF(left, top, right, bottom), dur.coerceIn(600L, 5000L), System.nanoTime()))

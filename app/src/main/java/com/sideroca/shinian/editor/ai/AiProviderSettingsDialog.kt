@@ -397,7 +397,12 @@ object AiProviderSettingsDialog {
                 setHintTextColor(withAlpha(sub, 65))
                 background = roundBg(cardBg, 12f, withAlpha(stroke, 85), 1f, d)
                 setPadding(dp(11f), dp(9f), dp(11f), dp(9f))
-                if (password) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                // 不用 TYPE_TEXT_VARIATION_PASSWORD：部分小米/厂商“安全键盘”会因此禁用长按粘贴，
+                // 这里改成普通文本输入 + PasswordTransformationMethod 视觉遮罩（可一键显示），粘贴/长按选区正常。
+                if (password) {
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
+                    transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+                }
                 if (multiLine) {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     minLines = 3
@@ -406,6 +411,9 @@ object AiProviderSettingsDialog {
             }
         val url = edit(initial.baseUrl, "接口地址，如 https://api.example.com/v1/chat/completions")
         val key = edit(initial.apiKey, "API Key", password = true)
+        key.isSingleLine = true
+        key.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+        key.setOnLongClickListener { false } // 保留系统默认长按选区/粘贴菜单
         val model = edit(initial.model, "模型名或火山接入点 ep-xxx")
         val level = edit(initial.thinkingLevel, "思考档位 value，如 off / low / high / max / auto / on")
         val temp = edit(initial.temperature?.toString() ?: "", "温度（留空不下发）")
@@ -420,6 +428,16 @@ object AiProviderSettingsDialog {
         }
         addField("接口地址", url)
         addField("API Key", key)
+        var keyVisible = false
+        val keyToggle = chipButton(activity, "显示 API Key") {
+            keyVisible = !keyVisible
+            key.transformationMethod = if (keyVisible) null
+            else android.text.method.PasswordTransformationMethod.getInstance()
+            key.setSelection(key.text?.length ?: 0)
+        }
+        body.addView(keyToggle, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(5f) })
         addField("模型", model)
         if (p != null && p.models.isNotEmpty()) {
             body.addView(label("模型候选（点击填入，仍可手动输入）"))
@@ -465,10 +483,20 @@ object AiProviderSettingsDialog {
         body.addView(result)
         val scroll = ScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
+            isFillViewport = true
             addView(body, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
         }
+        // 系统提示词/API Key 等底部输入框获得焦点时确保滚到可见区，避免被输入法遮住
+        fun keepVisible(v: EditText) {
+            v.setOnFocusChangeListener { _, has ->
+                if (has) scroll.postDelayed({
+                    try { scroll.smoothScrollTo(0, (v.top - dp(14f)).coerceAtLeast(0)) } catch (_: Throwable) {}
+                }, 260L)
+            }
+        }
+        listOf(url, key, model, level, temp, maxTokens, sys).forEach(::keepVisible)
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -536,7 +564,11 @@ object AiProviderSettingsDialog {
             windowHeight = (activity.resources.displayMetrics.heightPixels * 0.82f).toInt()
         )
         try {
-            dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            dlg.window?.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+            )
+            dlg.window?.decorView?.fitsSystemWindows = true
         } catch (_: Throwable) {}
     }
 }
