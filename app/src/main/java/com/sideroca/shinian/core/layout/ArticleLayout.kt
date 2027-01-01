@@ -127,7 +127,10 @@ object ArticleLayout {
             val reserved = fixedBase.mapNotNull { (id, r) ->
                 val stream = streamById[id]
                 val hasContent = stream?.blockIds?.any { bid ->
-                    (article.blocks[bid] as? TextBlock)?.let { it.text.isNotEmpty() || it.objects.isNotEmpty() } == true
+                    (article.blocks[bid] as? TextBlock)?.let { b ->
+                        // 仅含 \n/空白的新列不算“保留列”，不能挤压旧文字成窄列。
+                        b.text.any { ch -> !ch.isWhitespace() } || b.objects.isNotEmpty()
+                    } == true
                 } == true
                 if (hasContent && !r.caretOnly && r.width > 0.5f && r.width < config.contentWidth - 0.5f) {
                     val py = stream?.home?.y0 ?: r.y0
@@ -403,6 +406,45 @@ object ArticleLayout {
                 }
                 if (res.pending.isNotEmpty()) {
                     issues.add("文字兜底区仍有 ${res.pending.size} 个片段放不下")
+                }
+            }
+        }
+        // simpleFlow 安全网：避免旧流被压窄后 pending 无人绘制（视觉隐身但 Article 仍有字）。
+        if (config.simpleFlow) {
+            val pendingFrags = ArrayList<TextFragment>()
+            for (st in streamsForPage) {
+                if (fallbackInPage[st.id] != null) continue
+                val res = results[st.id] ?: continue
+                if (res.pending.isNotEmpty()) pendingFrags.addAll(res.pending)
+            }
+            if (pendingFrags.isNotEmpty()) {
+                var maxBottom = 0f
+                for (s in orderedReal) for (l in s.lines) if (l.bottom > maxBottom) maxBottom = l.bottom
+                for (m in pageMedia) {
+                    val b = m.placement.y + m.placement.occupancyHeight
+                    if (b > maxBottom) maxBottom = b
+                }
+                val yStart = maxBottom + config.mediaVerticalPad.coerceAtLeast(0f)
+                val cw = config.contentWidth
+                val recRegion = TextRegion(0f, cw, yStart, Float.MAX_VALUE)
+                val rec = StreamLayoutEngine.layout(
+                    article = article,
+                    streamId = StreamId("__recover_${pageIndex}_${pendingFrags.first().blockId.value}"),
+                    region = recRegion,
+                    fragments = pendingFrags,
+                    initialMinY = yStart,
+                    cfg = config,
+                    measurer = measurer
+                )
+                if (rec.lines.isNotEmpty()) {
+                    realWithOverflow.add(rec.copy(
+                        lines = rec.lines.map { it.copy(pageIndex = pageIndex) },
+                        pending = rec.pending,
+                        pendingMinY = rec.pendingMinY
+                    ))
+                }
+                if (rec.pending.isNotEmpty()) {
+                    issues.add("文字恢复区仍有 ${rec.pending.size} 个片段放不下")
                 }
             }
         }

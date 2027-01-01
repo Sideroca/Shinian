@@ -464,27 +464,14 @@ class PageLayoutResult(
         // 区域里完全没有文字时 → 区域第 1 行最左。
         val allRegionLines = streamLines.flatMap { (st, ls) -> ls.map { st to it } }
         if (config.simpleFlow) {
-            // 同一行已有短文字：点它右边远处空白 → 保留点击 x 建虚拟落点（不吸回行尾/行首）。
+            // 同一行已有文字：点它右侧远处空白按该行行尾处理，绝不再生成会切开旧文字列的虚拟新列。
             val farRightLine = allRegionLines.filter { (_, line) ->
                 y >= line.y - 0.01f && y < line.bottom && line.glyphs.isNotEmpty() &&
                     x > line.glyphs.last().x + line.glyphs.last().width + config.baseFontPx
             }.minByOrNull { kotlin.math.abs(y - (it.second.y + it.second.height / 2f)) }
             if (farRightLine != null) {
                 val (st, line) = farRightLine
-                val vx = blankClickVirtualX(targetRegion, line.y, x) ?: return contentHitAtLine(line, x, st.streamId)
-                return PageHit.Caret(
-                    CaretPosition(
-                        pageIndex = pageIndex,
-                        streamId = st.streamId,
-                        blockId = null,
-                        offsetInBlock = 0,
-                        affinity = CaretAffinity.DOWNSTREAM,
-                        rowHint = -1,
-                        virtualY = line.y,
-                        virtualRowIndex = line.rowIndex,
-                        virtualX = vx
-                    )
-                )
+                return contentHitAtLine(line, x, st.streamId)
             }
         }
         if (allRegionLines.isEmpty()) {

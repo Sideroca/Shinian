@@ -59,9 +59,15 @@ data class GlyphDefaults(
     val byCategory: Map<GlyphCategory, GlyphAdjust> = emptyMap(),
     val byCodePoint: Map<Int, GlyphAdjust> = emptyMap()
 ) {
-    fun forCodePoint(codePoint: Int): GlyphAdjust? =
-        byCodePoint[codePoint]?.takeIf { !it.isDefault }
-            ?: byCategory[GlyphCategory.of(codePoint)]?.takeIf { !it.isDefault }
+    fun forCodePoint(codePoint: Int): GlyphAdjust? {
+        byCodePoint[codePoint]?.takeIf { !it.isDefault }?.let { return it }
+        byCategory[GlyphCategory.of(codePoint)]?.takeIf { !it.isDefault }?.let { return it }
+        // 内置默认规则：冒号（中/英文）左右默认间距调大；用户显式配置优先保留。
+        return when (codePoint) {
+            '：'.code, ':'.code -> DEFAULT_COLON_ADJUST
+            else -> null
+        }
+    }
 
     fun forCategory(cat: GlyphCategory): GlyphAdjust? = byCategory[cat]?.takeIf { !it.isDefault }
 
@@ -80,6 +86,8 @@ data class GlyphDefaults(
     val isEmpty: Boolean get() = byCategory.isEmpty() && byCodePoint.isEmpty()
 
     companion object {
+        /** 冒号默认左右视觉间距（em）；用户按类别/按码点显式配置会覆盖它。 */
+        val DEFAULT_COLON_ADJUST = GlyphAdjust(spaceBeforeEm = 0.15f, spaceAfterEm = 0.15f)
         val EMPTY = GlyphDefaults()
     }
 }

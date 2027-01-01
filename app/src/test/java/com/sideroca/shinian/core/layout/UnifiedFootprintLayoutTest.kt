@@ -14,6 +14,7 @@ import com.sideroca.shinian.core.model.TextStream
 import com.sideroca.shinian.core.model.TextStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -148,7 +149,7 @@ class UnifiedFootprintLayoutTest {
     }
 
     @Test
-    fun simpleFlowBlankRightOfShortLineStartsRightColumnWhileNearEndAppends() {
+    fun simpleFlowBlankRightOfShortLineGoesLineEndNotNewColumn() {
         val t = BlockId("t")
         val article = Article(
             id = "right-blank",
@@ -160,26 +161,26 @@ class UnifiedFootprintLayoutTest {
         val s = EditorSession(article)
         val page0 = s.layout(cfg, m)
         val far = s.placeCaretAt(page0, 200f, 5f) as PageHit.Caret
-        assertEquals(null, far.position.blockId)
-        assertEquals(200f, far.position.virtualX ?: -1f, 0.5f)
+        // 新语义（2027-01-02 修 #36/#23）：同一行右侧远处空白落行尾，不再新建会切开旧文字的窄列。
+        assertEquals(t, far.position.blockId)
+        assertEquals(4, far.position.offsetInBlock)
+        assertNull(far.position.virtualX)
         assertTrue(s.insertText("右", page0))
         val p2 = s.layout(cfg, m)
-        val rightLine = p2.streams.asSequence().flatMap { it.lines.asSequence() }
-            .firstOrNull { it.blockId != t && it.glyphs.isNotEmpty() }
-        assertNotNull(rightLine)
-        assertEquals(200f, rightLine!!.x0, 0.5f)
-        val oldLine = p2.streams.asSequence().flatMap { it.lines.asSequence() }.firstOrNull { it.blockId == t }
-        assertNotNull(oldLine)
-        assertEquals(0f, oldLine!!.x0, 0.5f)
+        assertTrue("不得创建新窄列流", p2.streams.none { st -> st.lines.any { it.blockId != t && it.glyphs.isNotEmpty() } })
+        val oldLines = p2.streams.asSequence().flatMap { it.lines.asSequence() }.filter { it.blockId == t }.toList()
+        assertTrue(oldLines.isNotEmpty())
+        assertEquals(0f, oldLines.first().x0, 0.5f)
+        assertEquals(300f, oldLines.first().x1, 0.5f)
+        assertEquals("ikjj右", (s.article.blocks[t] as TextBlock).text)
         val near = s.placeCaretAt(p2, 45f, 5f) as PageHit.Caret
         assertEquals(t, near.position.blockId)
         assertTrue(s.insertText("X", p2))
-        val oldText = (s.article.blocks[t] as TextBlock).text
-        assertEquals("ikjjX", oldText)
+        assertEquals("ikjj右X", (s.article.blocks[t] as TextBlock).text)
     }
 
     @Test
-    fun blankClickTooCloseToRightEdgeClampsToWritableWidth() {
+    fun blankClickFarRightOfLineUsesLineEndWithoutNarrowColumn() {
         val b = BlockId("b")
         val article = Article(
             id = "edge", blocks = mapOf(b to TextBlock(b, "ikjj")), logicalOrder = listOf(b),
@@ -189,8 +190,13 @@ class UnifiedFootprintLayoutTest {
         val s = EditorSession(article)
         val page = s.layout(cfg, m)
         val hit = s.placeCaretAt(page, 299f, 5f) as PageHit.Caret
-        val vx = hit.position.virtualX ?: -1f
-        assertTrue("太靠右应左夹到至少留一个实际字宽，实际 $vx", vx <= 300f - 10f + 0.5f && vx >= 0f)
+        assertEquals(b, hit.position.blockId)
+        assertEquals(4, hit.position.offsetInBlock)
+        assertNull(hit.position.virtualX)
+        assertTrue(s.insertText("Z", page))
+        val p2 = s.layout(cfg, m)
+        assertTrue("不得创建新窄列流", p2.streams.none { st -> st.lines.any { it.blockId != b && it.glyphs.isNotEmpty() } })
+        assertEquals("ikjjZ", (s.article.blocks[b] as TextBlock).text)
     }
 
     @Test

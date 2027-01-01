@@ -87,6 +87,19 @@ class EditorSession(
     private var mediaGestureBlock: BlockId? = null
     private var lastLayoutConfig: StreamLayoutConfig? = null
     private var lastMeasurer: TextMeasurer? = null
+    private var measurerCacheSource: TextMeasurer? = null
+    private var measurerCacheWrapped: TextMeasurer? = null
+
+    /** 同一 measurer 源对象跨编辑复用测量缓存（长文本连续删字/输入避免每次全量重测）。 */
+    private fun cachedMeasurer(measurer: TextMeasurer): TextMeasurer {
+        if (measurerCacheSource === measurer && measurerCacheWrapped != null) {
+            return measurerCacheWrapped!!
+        }
+        val wrapped = com.sideroca.shinian.core.layout.MemoizingTextMeasurer(measurer)
+        measurerCacheSource = measurer
+        measurerCacheWrapped = wrapped
+        return wrapped
+    }
     private var lastFallback: Map<StreamId, StreamId> = emptyMap()
     private var lastPage: PageLayoutResult? = null
     private var lastPageArticle: Article? = null
@@ -240,11 +253,12 @@ class EditorSession(
         measurer: TextMeasurer,
         fallback: Map<StreamId, StreamId> = emptyMap()
     ): PageLayoutResult {
+        val layoutMeasurer = cachedMeasurer(measurer)
         lastLayoutConfig = config
-        lastMeasurer = measurer
+        lastMeasurer = layoutMeasurer
         lastFallback = fallback
         if (flowModeActive()) {
-            val fp = FlowPageAdapter.layout(article, pageIndex, config, measurer)
+            val fp = FlowPageAdapter.layout(article, pageIndex, config, layoutMeasurer)
             if (fp != null) {
                 lastFlowPage = fp
                 lastPage = fp.page
@@ -254,7 +268,7 @@ class EditorSession(
             }
         }
         lastFlowPage = null
-        val page = ArticleLayout.layout(article, pageIndex, config, measurer, fallback)
+        val page = ArticleLayout.layout(article, pageIndex, config, layoutMeasurer, fallback)
         // 首次排版时记下每条文字流的原区域 home（只补 null，不改已有 home）。
         // 新语义：home 只存列偏好 x0/x1 + 起始 y0；y1 仅兼容旧数据保存，布局不再用它截断。
         var homeChanged = false
@@ -602,21 +616,10 @@ class EditorSession(
         when (hit) {
             is PageHit.Caret -> {
                 val pos = hit.position
-                // 点到空白/虚拟行/空行时保留已设置的下一次输入样式（字号等），
-                // 否则在媒体旁落光标会把刚调好的字号静默丢掉；点到已有文字才跟随该处样式。
-                val blankTarget = pos.blockId == null || run {
-                    val block = article.blocks[pos.blockId] as? TextBlock
-                    if (block == null || block.text.isEmpty()) true
-                    else page.streams.asSequence().flatMap { it.lines.asSequence() }.any { l ->
-                        l.blockId == pos.blockId && l.glyphs.isEmpty() &&
-                            (pos.rowHint < 0 || l.rowIndex == pos.rowHint) &&
-                            pos.offsetInBlock >= l.startOffset && pos.offsetInBlock <= l.endOffset
-                    }
-                }
                 caret = pos
                 selectionAnchor = null
                 selectedMedia = null
-                if (!blankTarget) pendingStyle = null
+                // 待用样式（样式按钮/默认色设置产生的下一次输入样式）不因移动光标/点已有文字/复制粘贴而丢失。
             }
             is PageHit.Media -> {
                 selectedMedia = hit.blockId
@@ -792,18 +795,13 @@ class EditorSession(
             }
         }
         pendingStyle?.let { return it }
-        val pos = caret
-        val bid = pos?.blockId
-        val base = if (bid != null) {
-            val block = article.blocks[bid] as? TextBlock
-            if (block != null && block.text.isNotEmpty()) {
-                val off = pos.offsetInBlock.coerceIn(0, block.text.length - 1)
-                TextStyleOps.styleAt(block, off)
-            } else TextStyle()
-        } else TextStyle()
-        // 虚拟光标/空段没有字形样式时也要反映“新输入文字默认状态机”，否则媒体旁开字号卡会跳回 100%。
-        return textDefaults?.takeIf { it.isActive }?.applyTo(base) ?: base
+        // 无选区时“新输入样式”只由设置默认状态机决定，不再被光标左侧旧字符的颜色/样式污染。
+        return inputStyleDefaults()
     }
+
+    /** 新输入文字的统一默认样式基底（Settings → textDefaults），不读左邻字。 */
+    private fun inputStyleDefaults(): TextStyle =
+        textDefaults?.takeIf { it.isActive }?.applyTo(TextStyle()) ?: TextStyle()
 
     /** 对当前选区应用样式变换（加粗、字号、颜色、引用、纸底等共用入口）。 */
     fun applyTextStyle(transform: (TextStyle) -> TextStyle): Boolean =
@@ -888,16 +886,22 @@ class EditorSession(
         return true
     }
 
-    /** 清掉尚未输入的“待用样式快照”（例如持久化默认样式刚变化时）。 */
+    /**
+     * 持久化默认样式刚变化时调用：
+     * 不再直接丢弃待用样式（否则阴影/字色等按钮状态会互相抹掉），
+     * 而是把最新 textDefaults 显式字段覆盖进 pendingStyle，其它待用字段保留。
+     */
     fun clearPendingStyle() {
-        pendingStyle = null
+        val ps = pendingStyle ?: return
+        val td = textDefaults?.takeIf { it.isActive }
+        pendingStyle = if (td != null) td.applyTo(ps) else ps
     }
 
-    /** 有选区就改选区样式；无选区则把当前光标处样式改好后暂存为下一次输入的“待用样式快照”。 */
+    /** 有选区就改选区样式；无选区则以“默认输入样式/上一待用样式”为基底，暂存为下一次输入的完整快照。 */
     fun applyOrStoreStyle(transform: (TextStyle) -> TextStyle): Boolean {
         if (selectedTextRanges().isNotEmpty()) return applyTextStyle(transform)
-        // 以光标当前样式为基底，改成完整快照：这样“默认字色/清格式”等清除操作也能对后续输入生效。
-        val base = pendingStyle ?: styleAtSelectionStart()
+        // 以设置默认/已有待用样式为基底，不读取光标左邻字符样式（左红字不应污染新输入颜色）。
+        val base = pendingStyle ?: inputStyleDefaults()
         pendingStyle = transform(base)
         return true
     }
@@ -1176,6 +1180,30 @@ class EditorSession(
         var stream = article.streams.firstOrNull { it.id == pos.streamId }
             ?: pos.blockId?.let { bid -> article.streams.firstOrNull { bid in it.blockIds } }
         var alreadyPushed = false
+        var createdNewStream = false
+        // simpleFlow 虚拟光标：同一行右侧空白/已有文字纵向范围内一律按该行行尾或原 stream 内新段落处理，
+        // 绝不新建窄列切开旧文字；只有点击严格位于已有内容底部之下（或合成空区）才允许建新的固定列。
+        if (pos.blockId == null && pos.virtualY != null && stream != null && page != null && simpleFlowNow()) {
+            val streamLines = page.stream(pos.streamId)?.lines ?: emptyList()
+            val lineAtY = streamLines.firstOrNull { ln ->
+                ln.blockId != null && ln.glyphs.isNotEmpty() &&
+                    kotlin.math.abs(ln.y - pos.virtualY!!) <= 0.6f
+            }
+            if (lineAtY != null) {
+                val ownerStream = article.streams.firstOrNull { lineAtY.blockId!! in it.blockIds }
+                stream = ownerStream
+                pos = pos.copy(
+                    streamId = ownerStream?.id ?: pos.streamId,
+                    blockId = lineAtY.blockId,
+                    offsetInBlock = lineAtY.endOffset,
+                    affinity = CaretAffinity.DOWNSTREAM,
+                    rowHint = lineAtY.rowIndex,
+                    virtualY = null,
+                    virtualRowIndex = -1,
+                    virtualX = null
+                )
+            }
+        }
         // simpleFlow 空白点击带 virtualX：从点击 x 建立固定横向区域（home.x0=点击x，向右到可用 span 右缘）。
         if (pos.blockId == null && page != null && simpleFlowNow()) {
             val region = page.stream(pos.streamId)?.region
@@ -1205,7 +1233,12 @@ class EditorSession(
                     val existingHomeX0 = stream?.home?.x0 ?: region.x0
                     val farFromExistingColumn = kotlin.math.abs(desiredX - existingHomeX0) > minColW * 0.5f
                     val canWriteNewColumn = span.width >= minColW - 0.01f
-                    if ((stream == null || (farFromSpanLeft && farFromExistingColumn)) && canWriteNewColumn) {
+                    val streamLines = page.stream(pos.streamId)?.lines ?: emptyList()
+                    val existingBottom = streamLines.maxOfOrNull { it.y + it.height } ?: region.y0
+                    val clickBelowContent = pos.virtualY != null && pos.virtualY >= existingBottom - 0.5f
+                    val allowNewColumn = stream == null ||
+                        (clickBelowContent && farFromSpanLeft && farFromExistingColumn)
+                    if (allowNewColumn && canWriteNewColumn) {
                         if (push && !alreadyPushed) {
                             pushUndo()
                             alreadyPushed = true
@@ -1224,6 +1257,7 @@ class EditorSession(
                         )
                         article = article.copy(streams = article.streams + newStream)
                         stream = newStream
+                        createdNewStream = true
                         pos = pos.copy(streamId = newId, virtualY = startY, virtualX = desiredX)
                     } else {
                         pos = pos.copy(virtualX = desiredX)
@@ -1273,14 +1307,30 @@ class EditorSession(
                 )
             )
             article = article.copy(streams = article.streams + stream)
+            createdNewStream = true
         }
 
         if (pos.blockId == null) {
             // 空区域写作位置：按虚拟行生成前导空段落，再写字。
             val existingLines = page?.stream(pos.streamId)?.lines?.size ?: 0
             val virtualRow = if (pos.virtualRowIndex >= 0) pos.virtualRowIndex else existingLines
-            // simpleFlow：纵向落点由新流 home.y0/初始 y 决定，不再往正文塞前导空行
-            val leading = if (simpleFlowNow()) 0 else (virtualRow - existingLines).coerceAtLeast(0)
+            // simpleFlow：新建固定列时由 home.y0 定位；复用已有 stream 的空白落点则用前导空行把新段放到点击行附近
+            // （不能把输入/粘贴都塞到 stream 顶部/末尾，也不能销毁旧行）。
+            val leading = if (simpleFlowNow()) {
+                if (createdNewStream) 0 else {
+                    val targetY = pos.virtualY
+                    if (targetY == null) 0 else {
+                        val sLines = page?.stream(stream.id)?.lines ?: emptyList()
+                        val bottom = sLines.maxOfOrNull { it.y + it.height }
+                            ?: page?.stream(stream.id)?.region?.y0 ?: targetY
+                        if (targetY > bottom + 0.5f) {
+                            val lh = (sLines.lastOrNull()?.height
+                                ?: page?.baseLineHeight ?: 13f).coerceAtLeast(1f)
+                            kotlin.math.round((targetY - bottom) / lh).toInt().coerceIn(1, 256)
+                        } else 0
+                    }
+                }
+            } else (virtualRow - existingLines).coerceAtLeast(0)
             val newId = nextBlockId("t")
             val leadingText = "\n".repeat(leading)
             val blockText = leadingText + text
@@ -1377,7 +1427,13 @@ class EditorSession(
         val page = currentPageOrNull()
         val region = page?.stream(pos.streamId)?.region
         val vy = pos.virtualY ?: region?.y0 ?: 0f
+        var stepLineH = (lastLayoutConfig?.baseFontPx ?: 13f).coerceAtLeast(1f)
         if (page != null && region != null) {
+            stepLineH = if (page.config.layoutMode != LayoutMode.LEGACY_RECT) {
+                page.resolveCaret(pos)?.let { (it.bottom - it.top).coerceAtLeast(1f) } ?: page.baseLineHeight
+            } else {
+                (page.baseLineHeight ?: lastLayoutConfig?.baseFontPx ?: 1f).coerceAtLeast(1f)
+            }
             val spansAtVy = if (page.config.layoutMode == LayoutMode.LEGACY_RECT) null
                 else region.geometry.spansAt(vy).ifEmpty { region.geometry.spansAt(region.y0) }
             val above = page.streams.asSequence().flatMap { it.lines.asSequence() }
@@ -1392,16 +1448,20 @@ class EditorSession(
                 }
                 .maxByOrNull { it.y + it.height }
             if (above != null) {
-                val blockLen = (article.blocks[above.blockId] as? TextBlock)?.text?.length ?: above.endOffset
-                caret = CaretPosition(
-                    pageIndex = pageIndex,
-                    streamId = above.streamId,
-                    blockId = above.blockId,
-                    offsetInBlock = above.endOffset.coerceIn(0, blockLen),
-                    affinity = CaretAffinity.DOWNSTREAM,
-                    rowHint = above.rowIndex
-                )
-                return true
+                // simpleFlow：只对紧邻上一行（<=1.5 行高）跳到行尾；隔着大片空白时先“往前一格”，不跨屏跳远。
+                val gap = vy - (above.y + above.height)
+                if (!simpleFlowNow() || gap <= stepLineH * 1.5f) {
+                    val blockLen = (article.blocks[above.blockId] as? TextBlock)?.text?.length ?: above.endOffset
+                    caret = CaretPosition(
+                        pageIndex = pageIndex,
+                        streamId = above.streamId,
+                        blockId = above.blockId,
+                        offsetInBlock = above.endOffset.coerceIn(0, blockLen),
+                        affinity = CaretAffinity.DOWNSTREAM,
+                        rowHint = above.rowIndex
+                    )
+                    return true
+                }
             }
         }
         // 光标紧邻媒体（左侧；不看媒体高度/是否独占一行）：简单流程下不再由光标退格删块媒体。
@@ -1429,12 +1489,7 @@ class EditorSession(
         // 空页面/纯空白虚拟行：只向上移动虚拟行，绝不删远处的文字
         if (region != null) {
             val minY = region.y0.coerceAtLeast(0f)
-            val lineH = if (page != null && page.config.layoutMode != LayoutMode.LEGACY_RECT) {
-                page.resolveCaret(pos)?.let { (it.bottom - it.top).coerceAtLeast(1f) }
-                    ?: page.baseLineHeight
-            } else {
-                (page?.baseLineHeight ?: lastLayoutConfig?.baseFontPx ?: 1f).coerceAtLeast(1f)
-            }
+            val lineH = stepLineH
             if (vy > minY + 0.5f) {
                 caret = pos.copy(
                     blockId = null,

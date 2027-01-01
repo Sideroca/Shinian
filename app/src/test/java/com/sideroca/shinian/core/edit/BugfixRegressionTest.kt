@@ -169,7 +169,7 @@ class BugfixRegressionTest {
     }
 
     @Test
-    fun pendingStyleStillClearedWhenClickingExistingText() {
+    fun pendingStyleSurvivesMovingCaretToExistingText() {
         val t = BlockId("t0")
         val article = Article(
             id = "a",
@@ -184,7 +184,11 @@ class BugfixRegressionTest {
         val page = s.layout(cfg, mtr)
         assertTrue(s.applyOrStoreStyle { it.copy(fontScale = 0.6f) })
         s.placeCaretAt(page, 25f, 5f)
-        assertNull(s.pendingStyle)
+        // 新语义：样式按钮状态（待用样式）移动光标后仍保留，下一次输入继续生效。
+        assertNotNull(s.pendingStyle)
+        assertTrue(s.insertText("X"))
+        val st = TextStyleOps.styleAt(s.article.blocks[t] as TextBlock, s.caret!!.offsetInBlock - 1)
+        assertEquals(0.6f, st.fontScale, 0.001f)
     }
 
     @Test

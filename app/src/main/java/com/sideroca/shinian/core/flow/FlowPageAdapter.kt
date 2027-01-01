@@ -366,13 +366,33 @@ object FlowPageAdapter {
                 return PageHit.Media(m.blockId, pl, x < cx)
             }
         }
-        // 已有行/ghost 精确字符间命中（逐 story，避免多独立区域串线）
+        // 1) flow 真实字形命中优先（blockId != null）；flow 空区域/ghost 虚拟命中留到 legacy 真实文字之后判断，
+        // 否则画区覆盖旧字后点击旧字会被 flow ghost 抢走（B225 不追溯吞并旧文字）。
+        var flowGhostHit: Pair<FlowStoryLayout, FlowCaret>? = null
         for (story in fp.stories) {
             for (r in story.regions) {
-                val fc = story.flow.hitCaretAt(r.id, x, y, page.config.contentWidth)
-                if (fc != null) return PageHit.Caret(flowCaretToPosition(story, fc))
+                val fc = story.flow.hitCaretAt(r.id, x, y, page.config.contentWidth) ?: continue
+                if (fc.blockId != null) return PageHit.Caret(flowCaretToPosition(story, fc))
+                if (flowGhostHit == null) flowGhostHit = story to fc
             }
         }
+        // 2) legacy 真实文字行命中优先于 flow ghost/空白虚拟光标。
+        fp.legacyPage?.let { legacy ->
+            val hit = legacy.hitTest(x, y)
+            if (hit is PageHit.Caret && hit.position.blockId != null) {
+                val bid = hit.position.blockId
+                val onLine = legacy.streams.asSequence().flatMap { it.lines.asSequence() }.any { ln ->
+                    if (ln.blockId != bid || y < ln.y - 0.5f || y > ln.bottom + 0.5f) return@any false
+                    val lx0 = minOf(ln.x0, ln.glyphs.minOfOrNull { it.x } ?: ln.x0)
+                    val lx1 = maxOf(ln.x1, ln.glyphs.maxOfOrNull { it.x + it.width } ?: ln.x1)
+                    x >= lx0 - 0.5f && x <= lx1 + 0.5f
+                }
+                if (onLine) return hit
+            }
+            if (hit is PageHit.Media) return hit
+        }
+        // 3) flow 空行/ghost 字符间命中。
+        flowGhostHit?.let { (story, fc) -> return PageHit.Caret(flowCaretToPosition(story, fc)) }
         // 点击区域内空白：保留点击 x/y 的虚拟光标，不再吸回区域左缘/第一行
         for (story in fp.stories.asReversed()) {
             for (r in story.regions.asReversed()) {
