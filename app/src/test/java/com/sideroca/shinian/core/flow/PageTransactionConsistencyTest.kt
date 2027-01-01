@@ -194,6 +194,7 @@ class PageTransactionConsistencyTest {
             flowBlockRegions = mapOf(b to "r1")
         )
         val s = EditorSession(article, CaretPosition(0, StreamId("s"), b, 45), 0)
+        assertNotNull("确认走 flow 页排版路径", s.flowPageFor(s.layout(cfg, meas)))
         val newPage = s.splitOverflowToNextPage(27f, cfg, meas)
         assertEquals(1, newPage)
         assertEquals(1, s.pageIndex)

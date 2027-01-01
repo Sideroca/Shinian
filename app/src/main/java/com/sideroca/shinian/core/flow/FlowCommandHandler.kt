@@ -161,18 +161,20 @@ object FlowCommandHandler {
             res.region.copy(
                 start = parsePoint(args.optJSONObject("start")),
                 end = parsePoint(args.optJSONObject("end")),
-                nextIds = parseStringArray(args.optJSONArray("nextIds"))
+                nextIds = parseStringArray(args.optJSONArray("nextIds")),
+                flowFrame = parseFlowFrame(args.optJSONObject("flowFrame"))
             )
         } else {
             val rings = parseRings(args) ?: return err("bad_rings")
             FlowRegion(id, page, rings, order, mode,
                 start = parsePoint(args.optJSONObject("start")), end = parsePoint(args.optJSONObject("end")),
                 nextIds = parseStringArray(args.optJSONArray("nextIds")),
-                referenceWidth = refW)
+                referenceWidth = refW,
+                flowFrame = parseFlowFrame(args.optJSONObject("flowFrame")))
         }
         val geometryClean = FlowRegionGeometry.sanitize(base) ?: return err("invalid_region_geometry")
         val grid = session.flowRegionGridForCandidate(geometryClean)
-        val anchors = parseAnchors(args.optJSONArray("anchors"), id, grid)
+        val anchors = parseAnchors(args.optJSONArray("anchors"), id, grid, geometryClean, session.layoutContentWidth())
         val clean = geometryClean.copy(anchors = anchors)
         val structErrors = FlowAnchorPlan.validateStructure(clean)
         if (structErrors.isNotEmpty()) {
@@ -211,10 +213,13 @@ object FlowCommandHandler {
         val geometryCandidate = old.copy(
             rings = rings, anchors = emptyList(), order = order, mode = mode, referenceWidth = refW,
             start = if (startProvided) parsePoint(args.optJSONObject("start")) else old.start,
-            end = if (endProvided) parsePoint(args.optJSONObject("end")) else old.end
+            end = if (endProvided) parsePoint(args.optJSONObject("end")) else old.end,
+            flowFrame = if (args.has("flowFrame")) parseFlowFrame(args.optJSONObject("flowFrame")) else old.flowFrame
         )
         val geometryClean = FlowRegionGeometry.sanitize(geometryCandidate) ?: return err("invalid_region_geometry")
-        val shapeChanged = geometryClean.rings != old.rings || geometryClean.referenceWidth != old.referenceWidth
+        val shapeChanged = geometryClean.rings != old.rings ||
+            geometryClean.referenceWidth != old.referenceWidth ||
+            geometryClean.flowFrame != old.flowFrame
         val grid = session.flowRegionGridForCandidate(geometryClean)
         val cw = session.layoutContentWidth()
 
@@ -238,7 +243,7 @@ object FlowCommandHandler {
             }
         }
 
-        val anchors = if (explicitAnchors) parseAnchors(args.optJSONArray("anchors"), id, grid) else old.anchors
+        val anchors = if (explicitAnchors) parseAnchors(args.optJSONArray("anchors"), id, grid, geometryClean, cw) else old.anchors
         var finalRegion: FlowRegion
         if (explicitAnchors) {
             val candidate = geometryClean.copy(anchors = anchors, start = start, end = end)
@@ -325,7 +330,7 @@ object FlowCommandHandler {
         val old = session.article.flowRegions.firstOrNull { it.id == id } ?: return err("region_not_found")
         val raw = args.optJSONArray("anchors") ?: return err("missing_anchors")
         val grid = session.flowRegionGrid(id)
-        val anchors = normalizeAnchors(old, raw, grid)
+        val anchors = normalizeAnchors(old, raw, grid, session.layoutContentWidth())
         val clean = old.copy(anchors = anchors)
         val structErr = FlowAnchorPlan.validateStructure(clean)
         if (structErr.isNotEmpty()) return errorWithErrors("invalid_anchors", structErr, session)
@@ -341,14 +346,20 @@ object FlowCommandHandler {
         val rid = args.optString("regionId", args.optString("region", ""))
         val region = session.article.flowRegions.firstOrNull { it.id == rid } ?: return err("region_not_found")
         val grid = session.flowRegionGrid(rid) ?: FlowAnchorPlan.gridFor(region, 13f)
-        val y = if (args.has("rowIndex")) grid.yForRow(args.optInt("rowIndex"))
-        else if (args.has("y")) args.optDouble("y").toFloat()
-        else return err("missing_y_or_rowIndex")
-        val x = if (args.has("x")) args.optDouble("x").toFloat() else (region.bounds?.left ?: 0f)
         val order = if (args.has("order")) args.optInt("order")
         else (region.anchors.maxOfOrNull { it.order } ?: 0) + 1
         val id = args.optString("id", "").ifBlank { "a_${rid}_$order" }
-        val anchor = FlowAnchor(id, rid, x, y, order)
+        val anchor: FlowAnchor = if (args.has("rowIndex")) {
+            val flowU = if (args.has("u")) args.optDouble("u") else if (args.has("along")) args.optDouble("along")
+            else if (args.has("x")) args.optDouble("x") else null
+            makeRowAnchor(region, session.layoutContentWidth(), grid, args.optInt("rowIndex"),
+                if (args.has("x")) args.optDouble("x") else (region.bounds?.left ?: 0f).toDouble(),
+                flowU, order, id, defaultRefX = (region.bounds?.left ?: 0f).toFloat())
+        } else if (args.has("y")) {
+            val y = args.optDouble("y").toFloat()
+            val x = if (args.has("x")) args.optDouble("x").toFloat() else (region.bounds?.left ?: 0f)
+            FlowAnchor(id, rid, x, y, order)
+        } else return err("missing_y_or_rowIndex")
         if (!session.addFlowAnchor(rid, anchor)) {
             return JSONObject().put("ok", false).put("error", "invalid_anchor")
                 .put("revision", session.revision())
@@ -497,7 +508,47 @@ object FlowCommandHandler {
                 for (p in stroke) put(JSONObject().put("x", p.x.toDouble()).put("y", p.y.toDouble()))
             })
         }
+        r.flowFrame?.let { ff ->
+            put("flowFrame", JSONObject().apply {
+                put("preset", ff.preset.name)
+                put("angleDeg", ff.angleDeg.toDouble())
+                put("shearDeg", ff.shearDeg.toDouble())
+                put("originX", ff.originX.toDouble())
+                put("originY", ff.originY.toDouble())
+                put("ribbonWidth", ff.ribbonWidth.toDouble())
+                put("glyphFollowPath", ff.glyphFollowPath)
+                if (ff.ribbonCenterline.isNotEmpty()) put("ribbonCenterline", JSONArray().apply {
+                    for (p in ff.ribbonCenterline) put(JSONObject().put("x", p.x.toDouble()).put("y", p.y.toDouble()))
+                })
+            })
+        }
         put("area", FlowRegionCorrection.area(r).toDouble())
+    }
+
+    private fun parseFlowFrame(o: JSONObject?): FlowFrameSpec? {
+        if (o == null) return null
+        val preset = runCatching {
+            FlowFramePreset.valueOf(o.optString("preset", "HORIZONTAL_LTR").uppercase())
+        }.getOrDefault(FlowFramePreset.HORIZONTAL_LTR)
+        val center = ArrayList<FlowPoint>()
+        o.optJSONArray("ribbonCenterline")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val po = arr.optJSONObject(i) ?: continue
+                val px = po.optDouble("x", Double.NaN)
+                val py = po.optDouble("y", Double.NaN)
+                if (px.isFinite() && py.isFinite()) center.add(FlowPoint(px.toFloat(), py.toFloat()))
+            }
+        }
+        return FlowFrameSpec(
+            preset = preset,
+            angleDeg = o.optDouble("angleDeg", 0.0).toFloat(),
+            shearDeg = o.optDouble("shearDeg", 0.0).toFloat(),
+            originX = o.optDouble("originX", 0.0).toFloat(),
+            originY = o.optDouble("originY", 0.0).toFloat(),
+            ribbonCenterline = center,
+            ribbonWidth = o.optDouble("ribbonWidth", 0.0).toFloat(),
+            glyphFollowPath = o.optBoolean("glyphFollowPath", false)
+        )
     }
 
     private fun anchorJson(a: FlowAnchor) = JSONObject()
@@ -545,36 +596,73 @@ object FlowCommandHandler {
         return pts.takeIf { it.size >= 3 }
     }
 
-    private fun parseAnchors(arr: JSONArray?, regionId: String, grid: FlowRegionLineGrid? = null): List<FlowAnchor> {
+    private fun parseAnchors(
+        arr: JSONArray?, regionId: String, grid: FlowRegionLineGrid? = null,
+        region: FlowRegion? = null, contentWidth: Float = 0f
+    ): List<FlowAnchor> {
         if (arr == null) return emptyList()
         val out = ArrayList<FlowAnchor>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val order = o.optInt("order", i + 1)
+            val id = o.optString("id", "a_${regionId}_$order")
+            if (o.has("rowIndex") && region != null) {
+                val flowU = if (o.has("u")) o.optDouble("u") else if (o.has("along")) o.optDouble("along")
+                else if (o.has("x")) o.optDouble("x") else null
+                out.add(makeRowAnchor(region, contentWidth, grid, o.optInt("rowIndex"),
+                    o.optDouble("x", 0.0), flowU, order, id, defaultRefX = 0f))
+                continue
+            }
             val y = if (o.has("rowIndex") && grid != null) grid.yForRow(o.optInt("rowIndex"))
             else o.optDouble("y", 0.0).toFloat()
-            out.add(FlowAnchor(
-                id = o.optString("id", "a_${regionId}_$order"),
-                regionId = regionId,
-                x = o.optDouble("x", 0.0).toFloat(),
-                y = y,
-                order = order
-            ))
+            out.add(FlowAnchor(id, regionId, o.optDouble("x", 0.0).toFloat(), y, order))
         }
         return out
     }
 
-    private fun normalizeAnchors(region: FlowRegion, arr: JSONArray, grid: FlowRegionLineGrid?): List<FlowAnchor> {
+    private fun normalizeAnchors(
+        region: FlowRegion, arr: JSONArray, grid: FlowRegionLineGrid?,
+        contentWidth: Float = 0f
+    ): List<FlowAnchor> {
         val g = grid ?: FlowAnchorPlan.gridFor(region, 13f)
         val out = ArrayList<FlowAnchor>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val order = o.optInt("order", i + 1)
-            val y = if (o.has("rowIndex")) g.yForRow(o.optInt("rowIndex"))
-            else o.optDouble("y", 0.0).toFloat()
+            val id = o.optString("id", "a_${region.id}_$order")
+            if (o.has("rowIndex")) {
+                val flowU = if (o.has("u")) o.optDouble("u") else if (o.has("along")) o.optDouble("along")
+                else if (o.has("x")) o.optDouble("x") else null
+                out.add(makeRowAnchor(region, contentWidth, g, o.optInt("rowIndex"),
+                    if (o.has("x")) o.optDouble("x") else (region.bounds?.left ?: 0f).toDouble(),
+                    flowU, order, id, defaultRefX = (region.bounds?.left ?: 0f)))
+                continue
+            }
+            val y = o.optDouble("y", 0.0).toFloat()
             val x = if (o.has("x")) o.optDouble("x").toFloat() else (region.bounds?.left ?: 0f)
-            out.add(FlowAnchor(o.optString("id", "a_${region.id}_$order"), region.id, x, y, order))
+            out.add(FlowAnchor(id, region.id, x, y, order))
         }
         return out
+    }
+
+    /** 行/列网格 rowIndex → 页面锚点；默认横排保持旧 x/y 语义，任意流向经 FlowFrameSpace 映射回页面坐标。 */
+    private fun makeRowAnchor(
+        region: FlowRegion, contentWidth: Float, grid: FlowRegionLineGrid?, rowIndex: Int,
+        refXArg: Double, flowUOverride: Double?, order: Int, id: String, defaultRefX: Float
+    ): FlowAnchor {
+        val g = grid ?: FlowAnchorPlan.gridFor(region, 13f)
+        if (region.effectiveFlowFrame.isDefaultHorizontal) {
+            val y = g.yForRow(rowIndex)
+            val raw = refXArg.toFloat()
+            val x = if (raw.isFinite()) raw else defaultRefX
+            return FlowAnchor(id, region.id, x, y, order)
+        }
+        val cw = contentWidth.takeIf { it > 0.01f } ?: region.referenceWidth.coerceAtLeast(1f)
+        val space = FlowFrameSpace.of(region, cw)
+        val flowV = g.yForRow(rowIndex)
+        val flowU = flowUOverride?.toFloat() ?: (space.layoutRegion.bounds?.left ?: 0f)
+        val page = space.flowToPage(flowU, flowV)
+        val sx = cw / region.referenceWidth.coerceAtLeast(0.01f)
+        return FlowAnchor(id, region.id, page.x / sx.coerceAtLeast(0.01f), page.y, order)
     }
 }

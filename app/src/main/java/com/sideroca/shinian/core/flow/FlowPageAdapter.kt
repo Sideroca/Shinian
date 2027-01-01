@@ -50,7 +50,9 @@ data class FlowPageLayout(
     /** 媒体与手画区域重叠冲突（只报告，不挪媒体/不重排文字）。 */
     val mediaConflicts: List<FlowMediaConflict.Hit> = emptyList(),
     /** 未归属任何手画区域的原有文字仍走旧排版；命中兜底/调试用。 */
-    val legacyPage: PageLayoutResult? = null
+    val legacyPage: PageLayoutResult? = null,
+    /** 各 region 的流向空间适配（默认横排 identity；非 identity 用于页面↔flow 换算）。 */
+    val regionFrames: Map<String, FlowFrameSpace> = emptyMap()
 ) {
     fun gridFor(regionId: String): FlowRegionLineGrid? = regionGrids[regionId]
 }
@@ -164,6 +166,7 @@ object FlowPageAdapter {
         val mergedPending = ArrayList<FlowTextFragment>()
         val mergedExtensions = LinkedHashMap<String, FlowRegionExtension>()
         val mergedGrids = LinkedHashMap<String, FlowRegionLineGrid>()
+        val mergedFrames = LinkedHashMap<String, FlowFrameSpace>()
         val mergedErrors = ArrayList<String>()
         var mergedOverflow = false
         var mergedExtendedBottom: Float? = null
@@ -200,6 +203,7 @@ object FlowPageAdapter {
             mergedPending.addAll(flow.pending)
             mergedExtensions.putAll(flow.extensions)
             mergedGrids.putAll(flow.regionGrids)
+            mergedFrames.putAll(flow.regionFrames)
             mergedErrors.addAll(flow.anchorErrors)
             if (flow.overflow) mergedOverflow = true
             flow.autoExtendedBottom?.let { b ->
@@ -215,7 +219,8 @@ object FlowPageAdapter {
             autoExtendedBottom = mergedExtendedBottom,
             extensions = mergedExtensions,
             anchorErrors = mergedErrors,
-            regionGrids = mergedGrids
+            regionGrids = mergedGrids,
+            regionFrames = mergedFrames
         )
 
         val regionStreamIds = regionStreamIdsAll
@@ -230,9 +235,37 @@ object FlowPageAdapter {
         for (rl in linesForAdapt) {
             val sid = regionStreamIds[rl.regionId] ?: continue
             val key = "flow:${rl.regionId}"
+            val space = mergedFrames[rl.regionId]
+            val framed = space != null && !space.isIdentity
             if (rl.runs.isNotEmpty()) {
                 for (run in rl.runs) {
                     val bid = run.blockId ?: continue
+                    if (framed) {
+                        val pgs = run.glyphs
+                        if (pgs.isEmpty()) continue
+                        val glyphs = pgs.map { g ->
+                            GlyphBox(
+                                blockId = g.blockId, from = g.from, to = g.to, x = g.pageX, width = g.pageWidth,
+                                ascent = g.ascent, descent = g.descent, inlineObjectId = g.inlineObjectId,
+                                baselineShiftY = g.baselineShiftY, pitchDeg = g.pitchDeg,
+                                rotationDeg = g.rotationDeg, hang = g.hang
+                            )
+                        }
+                        val minX = pgs.minOf { it.pageX }
+                        val maxX = pgs.maxOf { it.pageX + it.pageWidth }
+                        val minY = pgs.minOf { it.pageY }
+                        val maxY = pgs.maxOf { it.pageY + it.pageHeight }
+                        val h = (maxY - minY).coerceAtLeast(1f)
+                        val box = LineBox(
+                            pageIndex = pageIndex, streamId = sid, rowIndex = rl.lineIndex,
+                            x0 = minX, x1 = maxX, y = minY, height = h, baseline = minY + h * 0.8f,
+                            glyphs = glyphs, blockId = bid,
+                            startOffset = run.startOffset, endOffset = run.endOffset,
+                            regionKey = key, spanIndex = run.runIndex
+                        )
+                        linesByRegion.getOrPut(rl.regionId) { ArrayList() }.add(box)
+                        continue
+                    }
                     val glyphs = run.glyphs.map { g ->
                         GlyphBox(
                             blockId = g.blockId, from = g.from, to = g.to, x = g.x, width = g.width,
@@ -258,7 +291,21 @@ object FlowPageAdapter {
                 }
             } else if (rl.blockId != null) {
                 // 空段落保留占位 LineBox
-                val box = LineBox(
+                val box = if (framed && space != null) {
+                    val c1 = space.flowToPage(rl.fallbackX, rl.y)
+                    val c2 = space.flowToPage(rl.fallbackRight.coerceAtLeast(rl.fallbackX), rl.y + rl.height)
+                    val x0 = min(c1.x, c2.x); val x1 = max(c1.x, c2.x)
+                    val y0 = min(c1.y, c2.y); val y1 = max(c1.y, c2.y)
+                    val h = (y1 - y0).coerceAtLeast(1f)
+                    LineBox(
+                        pageIndex = pageIndex, streamId = sid, rowIndex = rl.lineIndex,
+                        x0 = x0, x1 = x1.coerceAtLeast(x0 + 1f),
+                        y = y0, height = h, baseline = y0 + h / 2f,
+                        glyphs = emptyList(), blockId = rl.blockId,
+                        startOffset = rl.startOffset, endOffset = rl.endOffset,
+                        regionKey = key, isGhost = true
+                    )
+                } else LineBox(
                     pageIndex = pageIndex, streamId = sid, rowIndex = rl.lineIndex,
                     x0 = rl.fallbackX, x1 = rl.fallbackRight.coerceAtLeast(rl.fallbackX),
                     y = rl.y, height = rl.height, baseline = rl.y + rl.height / 2f,
@@ -303,7 +350,8 @@ object FlowPageAdapter {
         )
         return FlowPageLayout(
             page, flow, stories, orderedRegions, regionStreamIds, streamRegionIdsAll, allFragments,
-            regionGrids = mergedGrids, mediaConflicts = conflicts, legacyPage = legacyPage
+            regionGrids = mergedGrids, mediaConflicts = conflicts, legacyPage = legacyPage,
+            regionFrames = mergedFrames
         )
     }
 
@@ -340,10 +388,17 @@ object FlowPageAdapter {
                     ext != null && vy > ext.originalBottom + 0.01f && vy <= ext.extendedBottom + 0.01f -> ext.tailSpans
                     else -> FlowRegionGeometry.spansAt(r, minOf(vy, maxOf(top, bottom - 0.01f)).coerceAtLeast(top), sx)
                 }
-                val span = XSpans.nearest(spans, x)
+                val space = story.flow.regionFrames[r.id] ?: FlowFrameSpace.of(r, page.config.contentWidth)
+                val flowPt = if (!space.isIdentity) space.pageToFlow(x, y) else null
+                val span = if (flowPt == null) XSpans.nearest(spans, x) else null
                 val vx = if (span != null) x.coerceIn(span.x0, span.x1) else x
-                val nearestLine = story.flow.lines.filter { it.regionId == r.id }
-                    .minByOrNull { kotlin.math.abs((it.y + it.height / 2f) - vy) }
+                val nearestLine = if (flowPt != null) {
+                    story.flow.lines.filter { it.regionId == r.id }
+                        .minByOrNull { kotlin.math.abs((it.y + it.height / 2f) - flowPt.y) }
+                } else {
+                    story.flow.lines.filter { it.regionId == r.id }
+                        .minByOrNull { kotlin.math.abs((it.y + it.height / 2f) - vy) }
+                }
                 val lineIndex = nearestLine?.lineIndex ?: -1
                 return PageHit.Caret(
                     CaretPosition(
@@ -395,9 +450,9 @@ object FlowPageAdapter {
             offsetInBlock = fc.offset,
             affinity = fc.affinity,
             rowHint = fc.lineIndex,
-            virtualY = if (fc.blockId == null) fc.top else null,
+            virtualY = if (fc.blockId == null) fc.pageY else null,
             virtualRowIndex = if (fc.blockId == null) fc.lineIndex else -1,
-            virtualX = if (fc.blockId == null) fc.x else null,
+            virtualX = if (fc.blockId == null) fc.pageX else null,
             flowLineIndex = fc.lineIndex,
             flowRunIndex = fc.runIndex,
             flowRunStartOffset = if (atRunStart) run!!.startOffset else -1

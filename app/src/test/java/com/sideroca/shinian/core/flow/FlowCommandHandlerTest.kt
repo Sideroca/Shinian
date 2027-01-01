@@ -245,6 +245,31 @@ class FlowCommandHandlerTest {
         assertEquals(listOf("a3"), s.article.flowRegions.first().anchors.map { it.id })
     }
 
+    @Test fun createRegionWithVerticalFlowFrameAndRowAnchorUsesFrameGrid() {
+        val s = EditorSession(Article("a", blocks = emptyMap(), logicalOrder = emptyList(),
+            streams = emptyList(), mediaPlacements = emptyMap()))
+        val cfg40 = StreamLayoutConfig(40f, 10f, 1f, 0f, simpleFlow = true)
+        s.layout(cfg40, meas)
+        val frame = JSONObject().put("preset", "VERTICAL_LTR")
+        val created = FlowCommandHandler.execute(s, "flow.create_region",
+            JSONObject().put("id", "r1").put("order", 1).put("referenceWidth", 40)
+                .put("points", rectPoints(0f, 0f, 40f, 60f))
+                .put("flowFrame", frame))
+        assertTrue(created.toString(), created.optBoolean("ok"))
+        assertEquals("VERTICAL_LTR",
+            created.getJSONObject("region").getJSONObject("flowFrame").getString("preset"))
+        s.layout(cfg40, meas)
+        val anchor = FlowCommandHandler.execute(s, "flow.create_anchor",
+            JSONObject().put("regionId", "r1").put("rowIndex", 1).put("order", 1))
+        assertTrue(anchor.toString(), anchor.optBoolean("ok"))
+        // 竖排左起：列 v=13 → 页面 x=13，主坐标 u=0 → 页面 y=0
+        assertEquals(13f, anchor.getJSONObject("anchor").getDouble("x").toFloat(), 0.1f)
+        assertEquals(0f, anchor.getJSONObject("anchor").getDouble("y").toFloat(), 0.1f)
+        s.layout(cfg40, meas)
+        val state = FlowCommandHandler.execute(s, "flow.state", JSONObject())
+        assertEquals(0, state.getJSONArray("anchorErrors").length())
+    }
+
     @Test fun updateRegionStartEndValidatedAndDropPolicyClearsExplicitly() {
         val s = EditorSession(Article("a", blocks = emptyMap(), logicalOrder = emptyList(),
             streams = emptyList(), mediaPlacements = emptyMap()))

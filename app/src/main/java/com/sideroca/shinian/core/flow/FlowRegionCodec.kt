@@ -32,6 +32,22 @@ object FlowRegionCodec {
                 for (p in stroke) put(pointJson(p))
             })
         }
+        r.flowFrame?.let { ff ->
+            put("flowFrame", JSONObject().apply {
+                put("preset", ff.preset.name)
+                put("angleDeg", ff.angleDeg.toDouble())
+                put("shearDeg", ff.shearDeg.toDouble())
+                put("originX", ff.originX.toDouble())
+                put("originY", ff.originY.toDouble())
+                put("ribbonWidth", ff.ribbonWidth.toDouble())
+                put("glyphFollowPath", ff.glyphFollowPath)
+                if (ff.ribbonCenterline.isNotEmpty()) {
+                    put("ribbonCenterline", JSONArray().apply {
+                        for (p in ff.ribbonCenterline) put(pointJson(p))
+                    })
+                }
+            })
+        }
         if (r.anchors.isNotEmpty()) {
             put("anchors", JSONArray().apply {
                 for (a in r.anchors) put(JSONObject().apply {
@@ -104,6 +120,30 @@ object FlowRegionCodec {
             val correctionMode = o.optString("correctionMode", "").takeIf { it.isNotEmpty() }?.let { raw ->
                 runCatching { SketchCorrectionMode.valueOf(raw.uppercase()) }.getOrNull()
             }
+            val flowFrame = o.optJSONObject("flowFrame")?.let { fo ->
+                val preset = runCatching {
+                    FlowFramePreset.valueOf(fo.optString("preset", "HORIZONTAL_LTR").uppercase())
+                }.getOrDefault(FlowFramePreset.HORIZONTAL_LTR)
+                val center = ArrayList<FlowPoint>()
+                fo.optJSONArray("ribbonCenterline")?.let { ca ->
+                    for (ci in 0 until ca.length()) {
+                        val po = ca.optJSONObject(ci) ?: continue
+                        val px = po.optDouble("x", Double.NaN)
+                        val py = po.optDouble("y", Double.NaN)
+                        if (px.isFinite() && py.isFinite()) center.add(FlowPoint(px.toFloat(), py.toFloat()))
+                    }
+                }
+                FlowFrameSpec(
+                    preset = preset,
+                    angleDeg = fo.optDouble("angleDeg", 0.0).toFloat(),
+                    shearDeg = fo.optDouble("shearDeg", 0.0).toFloat(),
+                    originX = fo.optDouble("originX", 0.0).toFloat(),
+                    originY = fo.optDouble("originY", 0.0).toFloat(),
+                    ribbonCenterline = center,
+                    ribbonWidth = fo.optDouble("ribbonWidth", 0.0).toFloat(),
+                    glyphFollowPath = fo.optBoolean("glyphFollowPath", false)
+                )
+            }
             val region = FlowRegion(
                 id = o.optString("id"),
                 pageIndex = o.optInt("page", 0),
@@ -118,7 +158,8 @@ object FlowRegionCodec {
                 referenceWidth = o.optDouble("referenceWidth", 300.0).toFloat().takeIf { it > 0.01f } ?: 300f,
                 anchors = anchors,
                 sourceStroke = sourceStroke,
-                correctionMode = correctionMode
+                correctionMode = correctionMode,
+                flowFrame = flowFrame
             )
             FlowRegionGeometry.sanitize(region)?.let { out.add(it) }
         }

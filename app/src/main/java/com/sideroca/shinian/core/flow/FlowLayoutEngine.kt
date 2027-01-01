@@ -23,8 +23,16 @@ data class FlowGlyphBox(
     val baselineShiftY: Float = 0f,
     val pitchDeg: Float = 0f,
     val rotationDeg: Float = 0f,
-    val hang: Boolean = false
-)
+    val hang: Boolean = false,
+    /** 页面坐标包围盒（任意流向/ribbon 供渲染/命中；默认横排时与 x/width + 行 y 一致）。 */
+    val pageX: Float = x,
+    val pageY: Float = 0f,
+    val pageWidth: Float = width,
+    val pageHeight: Float = (descent - ascent).coerceAtLeast(0.01f)
+) {
+    val pageCenterX: Float get() = pageX + pageWidth / 2f
+    val pageCenterY: Float get() = pageY + pageHeight / 2f
+}
 
 data class FlowLineRun(
     val regionId: String,
@@ -38,7 +46,12 @@ data class FlowLineRun(
     val startOffset: Int = 0,
     val endOffset: Int = 0,
     val glyphs: List<FlowGlyphBox> = emptyList(),
-    val lineIndex: Int = 0
+    val lineIndex: Int = 0,
+    val pageStartX: Float = x0,
+    val pageStartY: Float = y,
+    val pageEndX: Float = x1,
+    val pageEndY: Float = y,
+    val directionDeg: Float = 0f
 )
 
 data class FlowLine(
@@ -54,7 +67,13 @@ data class FlowLine(
     val lineIndex: Int = 0,
     /** 空行/空区域光标兜底 x（使用该行第一个可用 span 的 x0，而不是页面 0）。 */
     val fallbackX: Float = 0f,
-    val fallbackRight: Float = fallbackX
+    val fallbackRight: Float = fallbackX,
+    /** 页面坐标主线起止点/方向（默认横排时 start=(fallbackX,y)、end=(fallbackRight,y)）。 */
+    val pageStartX: Float = fallbackX,
+    val pageStartY: Float = y,
+    val pageEndX: Float = fallbackRight,
+    val pageEndY: Float = y,
+    val directionDeg: Float = 0f
 )
 
 data class FlowCaret(
@@ -67,7 +86,12 @@ data class FlowCaret(
     val top: Float,
     val bottom: Float,
     val affinity: CaretAffinity = CaretAffinity.DOWNSTREAM,
-    val lineIndex: Int = 0
+    val lineIndex: Int = 0,
+    /** 页面坐标插入点（任意流向供虚拟光标/渲染/命中用）。 */
+    val pageX: Float = x,
+    val pageY: Float = top,
+    val pageBottom: Float = bottom,
+    val pageAngleDeg: Float = 0f
 )
 
 data class FlowTextFragment(
@@ -95,7 +119,9 @@ data class FlowLayoutResult(
     val extensions: Map<String, FlowRegionExtension> = emptyMap(),
     val anchorErrors: List<String> = emptyList(),
     /** 每个 region 当前有效锚点行网格（与 FlowAnchorPlan.plan/validate 同一 lineHeight 规则）。 */
-    val regionGrids: Map<String, FlowRegionLineGrid> = emptyMap()
+    val regionGrids: Map<String, FlowRegionLineGrid> = emptyMap(),
+    /** 每个 region 的流向空间适配（默认横排 identity；非 identity 用于页面↔flow 坐标换算）。 */
+    val regionFrames: Map<String, FlowFrameSpace> = emptyMap()
 ) {
     /** 含 AUTO_GROW 延长段的有效横向 spans（页内命中/光标/IME 用）。 */
     fun spansAt(region: FlowRegion, y: Float, contentWidth: Float): List<XSpan> {
@@ -105,54 +131,59 @@ data class FlowLayoutResult(
         return FlowRegionGeometry.spansAt(region, y, sx)
     }
 
-    /** 含 AUTO_GROW 延长段的点命中→精确字符间光标槽；区域/行外返回 null。 */
+    /** 含 AUTO_GROW 延长段的点命中→精确字符间光标槽；区域/行外返回 null。支持任意流向坐标反算。 */
     fun hitCaretAt(regionId: String, x: Float, y: Float, contentWidth: Float): FlowCaret? {
-        val yCandidates = lines.filter { it.regionId == regionId && y >= it.y - 0.5f && y <= it.y + it.height + 0.5f }
+        val space = regionFrames[regionId]
+        val q = if (space != null && !space.isIdentity) space.pageToFlow(x, y) ?: return null else FlowPoint(x, y)
+        val qx = q.x
+        val qy = q.y
+        fun out(fc: FlowCaret): FlowCaret = space?.mapCaret(fc) ?: fc
+        val yCandidates = lines.filter { it.regionId == regionId && qy >= it.y - 0.5f && qy <= it.y + it.height + 0.5f }
         if (yCandidates.isEmpty()) return null
         // 同一 region 同一行 y 可能有多个锚点 chunk（不同 x 区间）：优先选 x 真正落在 run/空行 span 内的那条线。
         fun containsX(ln: FlowLine): Boolean =
-            if (ln.runs.isNotEmpty()) ln.runs.any { x >= minOf(it.x0, it.glyphs.firstOrNull()?.x ?: it.x0) - 0.5f && x <= maxOf(it.x1, it.glyphs.lastOrNull()?.let { g -> g.x + g.width } ?: it.x1) + 0.5f }
-            else x >= ln.fallbackX - 0.5f && x <= maxOf(ln.fallbackRight, ln.fallbackX) + 0.5f
+            if (ln.runs.isNotEmpty()) ln.runs.any { qx >= minOf(it.x0, it.glyphs.firstOrNull()?.x ?: it.x0) - 0.5f && qx <= maxOf(it.x1, it.glyphs.lastOrNull()?.let { g -> g.x + g.width } ?: it.x1) + 0.5f }
+            else qx >= ln.fallbackX - 0.5f && qx <= maxOf(ln.fallbackRight, ln.fallbackX) + 0.5f
         val line = yCandidates.firstOrNull { containsX(it) }
-            ?: yCandidates.minByOrNull { kotlin.math.abs(y - (it.y + it.height / 2f)) } ?: return null
+            ?: yCandidates.minByOrNull { kotlin.math.abs(qy - (it.y + it.height / 2f)) } ?: return null
         if (line.runs.isEmpty()) {
             // 空行/空区域只允许在自身 span 横向范围内命中；区域外不能靠 contentWidth 被吸进来
             val lx = line.fallbackX
             val rx = if (line.fallbackRight > lx + 0.01f) line.fallbackRight else lx
-            return if (x >= lx - 0.5f && x <= rx + 0.5f)
-                FlowCaret(line.regionId, line.order, 0, line.blockId, line.startOffset, lx, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
+            return if (qx >= lx - 0.5f && qx <= rx + 0.5f)
+                out(FlowCaret(line.regionId, line.order, 0, line.blockId, line.startOffset, lx, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex))
             else null
         }
         // 先确认点击落在本行某个 run 的横向范围（延长段/区域外不得被 nearest 吸过来）
-        val hitRun = line.runs.firstOrNull { x >= it.x0 - 0.5f && x <= it.x1 + 0.5f } ?: return null
+        val hitRun = line.runs.firstOrNull { qx >= it.x0 - 0.5f && qx <= it.x1 + 0.5f } ?: return null
         val gs = hitRun.glyphs
         if (gs.isEmpty()) {
-            return FlowCaret(line.regionId, line.order, hitRun.runIndex, hitRun.blockId, hitRun.startOffset,
-                hitRun.x0, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
+            return out(FlowCaret(line.regionId, line.order, hitRun.runIndex, hitRun.blockId, hitRun.startOffset,
+                hitRun.x0, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex))
         }
-        if (x <= gs.first().x) {
-            return FlowCaret(line.regionId, line.order, hitRun.runIndex, hitRun.blockId, gs.first().from,
-                gs.first().x, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex)
+        if (qx <= gs.first().x) {
+            return out(FlowCaret(line.regionId, line.order, hitRun.runIndex, hitRun.blockId, gs.first().from,
+                gs.first().x, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex))
         }
         for (g in gs) {
             val right = g.x + g.width
-            if (x < g.x) {
-                return FlowCaret(line.regionId, line.order, hitRun.runIndex, g.blockId, g.from,
-                    g.x, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex)
+            if (qx < g.x) {
+                return out(FlowCaret(line.regionId, line.order, hitRun.runIndex, g.blockId, g.from,
+                    g.x, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex))
             }
-            if (x <= right + 0.01f) {
-                return if (x < g.x + g.width / 2f) {
+            if (qx <= right + 0.01f) {
+                return out(if (qx < g.x + g.width / 2f) {
                     FlowCaret(line.regionId, line.order, hitRun.runIndex, g.blockId, g.from,
                         g.x, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex)
                 } else {
                     FlowCaret(line.regionId, line.order, hitRun.runIndex, g.blockId, g.to,
                         right, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
-                }
+                })
             }
         }
         val last = gs.last()
-        return FlowCaret(line.regionId, line.order, hitRun.runIndex, last.blockId, last.to,
-            last.x + last.width, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
+        return out(FlowCaret(line.regionId, line.order, hitRun.runIndex, last.blockId, last.to,
+            last.x + last.width, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex))
     }
 }
 
@@ -241,6 +272,17 @@ object FlowLayoutEngine {
         val carets = ArrayList<FlowCaret>()
         val anchorErrors = ArrayList<String>()
         val regionGrids = LinkedHashMap<String, FlowRegionLineGrid>()
+        val frameSpaces = LinkedHashMap<String, FlowFrameSpace>()
+        for (region in sequence) frameSpaces[region.id] = FlowFrameSpace.of(region, options.contentWidth)
+        fun mapIfFramed() {
+            if (frameSpaces.values.none { !it.isIdentity }) return
+            val ml = ArrayList<FlowLine>(lines.size)
+            for (ln in lines) ml.add(frameSpaces[ln.regionId]?.mapLine(ln) ?: ln)
+            val mc = ArrayList<FlowCaret>(carets.size)
+            for (fc in carets) mc.add(frameSpaces[fc.regionId]?.mapCaret(fc) ?: fc)
+            lines.clear(); lines.addAll(ml)
+            carets.clear(); carets.addAll(mc)
+        }
         fun recordGrid(region: FlowRegion, lh: Float) {
             val b = region.bounds ?: return
             regionGrids[region.id] = FlowRegionLineGrid(region.id, b.top, lh, b.bottom)
@@ -249,12 +291,13 @@ object FlowLayoutEngine {
         if (fragments.isEmpty()) {
             var li = 0
             for (region in sequence) {
-                recordGrid(region, options.defaultLineHeight)
-                if (region.anchors.isNotEmpty()) {
-                    val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
+                val workRegion = frameSpaces[region.id]?.layoutRegion ?: region
+                recordGrid(workRegion, options.defaultLineHeight)
+                if (workRegion.anchors.isNotEmpty()) {
+                    val plan = FlowAnchorPlan.plan(workRegion, options.contentWidth, options.defaultLineHeight)
                     if (!plan.ok) {
                         anchorErrors.addAll(plan.errors.map { "${region.id}: $it" })
-                        val (gl, gc) = ghostLineFor(region, options, li) ?: continue
+                        val (gl, gc) = ghostLineFor(workRegion, options, li) ?: continue
                         lines.add(gl); carets.add(gc); li++
                         continue
                     }
@@ -267,10 +310,11 @@ object FlowLayoutEngine {
                         CaretAffinity.DOWNSTREAM, li))
                     li++; continue
                 }
-                val (line, caret) = ghostLineFor(region, options, li) ?: continue
+                val (line, caret) = ghostLineFor(workRegion, options, li) ?: continue
                 lines.add(line); carets.add(caret); li++
             }
-            return FlowLayoutResult(lines, carets, anchorErrors = anchorErrors, regionGrids = regionGrids)
+            mapIfFramed()
+            return FlowLayoutResult(lines, carets, anchorErrors = anchorErrors, regionGrids = regionGrids, regionFrames = frameSpaces)
         }
         val cfg = StreamLayoutConfig(
             contentWidth = options.contentWidth,
@@ -285,7 +329,7 @@ object FlowLayoutEngine {
         val blockIndexCache = com.sideroca.shinian.core.layout.TextBlockIndexCache()
         val shaper = StreamLineShaper(cfg, measurer, blockIndexCache)
         val pieces = buildPieces(article, fragments)
-        if (pieces.isEmpty()) return FlowLayoutResult(lines, carets)
+        if (pieces.isEmpty()) return FlowLayoutResult(lines, carets, regionFrames = frameSpaces)
         var pi = 0
         var off = pieces[0].start
         var globalLineIndex = 0
@@ -293,21 +337,25 @@ object FlowLayoutEngine {
         val breaks = article.flowBreaks.map { it.blockId to it.offset }.toHashSet()
         val consumedBreaks = HashSet<Pair<BlockId, Int>>()
         for (region in sequence) {
-            if (region.anchors.isNotEmpty()) {
-                val planLh = estimateRegionMaxLineHeight(article, pieces, pi, off, options, measurer, blockIndexCache)
-                recordGrid(region, planLh)
-                val plan = FlowAnchorPlan.plan(region, options.contentWidth, planLh)
+            val space = frameSpaces[region.id] ?: FlowFrameSpace.of(region, options.contentWidth)
+            val workRegion = space.layoutRegion
+            val regionMeasurer = space.measurerFor(measurer)
+            val regionShaper = if (space.isIdentity) shaper else StreamLineShaper(cfg, regionMeasurer, blockIndexCache)
+            if (workRegion.anchors.isNotEmpty()) {
+                val planLh = estimateRegionMaxLineHeight(article, pieces, pi, off, options, regionMeasurer, blockIndexCache)
+                recordGrid(workRegion, planLh)
+                val plan = FlowAnchorPlan.plan(workRegion, options.contentWidth, planLh)
                 if (!plan.ok) {
                     anchorErrors.addAll(plan.errors.map { "${region.id}: $it" })
                     // 非法锚点区域不能从页面消失：保留 ghost 轮廓/光标供 UI 标红，文字留 pending/下一区，绝不静默丢区
-                    ghostLineFor(region, options, globalLineIndex)?.let { (line, caret) ->
+                    ghostLineFor(workRegion, options, globalLineIndex)?.let { (line, caret) ->
                         lines.add(line); carets.add(caret); globalLineIndex++
                     }
                     continue
                 }
                 val isLast = region === sequence.lastOrNull()
                 val c = layoutAnchoredRegion(
-                    region, plan.chunks, pieces, pi, off, article, options, measurer, blockIndexCache, shaper,
+                    workRegion, plan.chunks, pieces, pi, off, article, options, regionMeasurer, blockIndexCache, regionShaper,
                     lines, carets, globalLineIndex, breaks, consumedBreaks, extensions, isLast
                 )
                 pi = c.pi; off = c.off; globalLineIndex = c.lineIndex
@@ -315,9 +363,9 @@ object FlowLayoutEngine {
                 continue
             }
             if (pi >= pieces.size) break
-            val b = region.bounds ?: continue
-            recordGrid(region, estimateRegionMaxLineHeight(article, pieces, pi, off, options, measurer, blockIndexCache))
-            val sx = options.contentWidth / region.referenceWidth.coerceAtLeast(1f)
+            val b = workRegion.bounds ?: continue
+            recordGrid(workRegion, estimateRegionMaxLineHeight(article, pieces, pi, off, options, regionMeasurer, blockIndexCache))
+            val sx = options.contentWidth / workRegion.referenceWidth.coerceAtLeast(1f)
             var y = b.top
             var guard = 0
             var lastSpans: List<XSpan> = emptyList()
@@ -328,10 +376,10 @@ object FlowLayoutEngine {
                 val firstBlock = article.blocks[firstPiece.blockId] as? TextBlock
                 if (firstBlock == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
                 if (off < firstPiece.start) off = firstPiece.start
-                val estH = estimateLineHeight(article, pieces, pi, off, options, measurer, blockIndexCache)
+                val estH = estimateLineHeight(article, pieces, pi, off, options, regionMeasurer, blockIndexCache)
                 val wouldExceed = y + estH > b.bottom + 0.5f
                 val sampleY = y + estH * 0.5f
-                val normalSpans = FlowRegionGeometry.spansAt(region, minOf(sampleY, b.bottom - 0.01f).coerceAtLeast(b.top), sx)
+                val normalSpans = FlowRegionGeometry.spansAt(workRegion, minOf(sampleY, b.bottom - 0.01f).coerceAtLeast(b.top), sx)
                     .filter { it.x1 - it.x0 > 0.01f }
                 // 区域高度连第一行都放不下时也能用区域自身 span 作为延长种子，AUTO_GROW 不破功
                 val growSeed = lastSpans.ifEmpty { normalSpans }
@@ -359,11 +407,11 @@ object FlowLayoutEngine {
                     continue
                 }
                                 val shaped = shapeSpans(
-                    region, spans, y, estH, globalLineIndex,
-                    pieces, pi, off, article, options, shaper, breaks, consumedBreaks
+                    workRegion, spans, y, estH, globalLineIndex,
+                    pieces, pi, off, article, options, regionShaper, breaks, consumedBreaks
                 )
                 pi = shaped.pi; off = shaped.off
-                val line = makeLine(region, y, estH, spans, shaped, firstPiece, off, globalLineIndex, options)
+                val line = makeLine(workRegion, y, estH, spans, shaped, firstPiece, off, globalLineIndex, options)
                 lines.add(line)
                 carets.addAll(buildCarets(line))
                 globalLineIndex++
@@ -384,12 +432,13 @@ object FlowLayoutEngine {
         var ghostLineIndex = globalLineIndex
         for (region in sequence) {
             if (region.id in existingRegionIds) continue
-            if (region.id !in regionGrids) recordGrid(region, options.defaultLineHeight)
-            if (region.anchors.isNotEmpty()) {
-                val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
+            val workRegion = frameSpaces[region.id]?.layoutRegion ?: region
+            if (region.id !in regionGrids) recordGrid(workRegion, options.defaultLineHeight)
+            if (workRegion.anchors.isNotEmpty()) {
+                val plan = FlowAnchorPlan.plan(workRegion, options.contentWidth, options.defaultLineHeight)
                 if (!plan.ok) {
                     anchorErrors.addAll(plan.errors.map { "${region.id}: $it" })
-                    val (gl, gc) = ghostLineFor(region, options, ghostLineIndex) ?: continue
+                    val (gl, gc) = ghostLineFor(workRegion, options, ghostLineIndex) ?: continue
                     lines.add(gl); carets.add(gc); ghostLineIndex++
                     continue
                 }
@@ -402,7 +451,7 @@ object FlowLayoutEngine {
                     CaretAffinity.DOWNSTREAM, ghostLineIndex))
                 ghostLineIndex++; continue
             }
-            val (line, caret) = ghostLineFor(region, options, ghostLineIndex) ?: continue
+            val (line, caret) = ghostLineFor(workRegion, options, ghostLineIndex) ?: continue
             lines.add(line); carets.add(caret); ghostLineIndex++
         }
         // 未排出的文字进入 pending（非换行字符守恒：出现在 glyphs 或 pending 恰好一次）
@@ -417,12 +466,14 @@ object FlowLayoutEngine {
             }
         }
         val lastExt = extensions.values.maxByOrNull { it.extendedBottom }
+        mapIfFramed()
         return FlowLayoutResult(
             lines, carets, pendingOut, pendingOut.isNotEmpty(),
             lastExt?.extendedBottom,
             extensions,
             anchorErrors,
-            regionGrids = regionGrids
+            regionGrids = regionGrids,
+            regionFrames = frameSpaces
         )
     }
 
@@ -473,10 +524,14 @@ object FlowLayoutEngine {
         val wrapped = fragments.map { (bid, r) -> Triple(bid, r.first, r.last + 1) to null }
         val pieces = buildPieces(article, wrapped)
         val indexCache = com.sideroca.shinian.core.layout.TextBlockIndexCache()
+        val space = FlowFrameSpace.of(region, options.contentWidth)
+        val workRegion = space.layoutRegion
+        val workMeasurer = space.measurerFor(measurer)
         val lh = if (pieces.isEmpty()) options.defaultLineHeight else {
-            estimateRegionMaxLineHeight(article, pieces, 0, pieces[0].start, options, measurer, indexCache)
+            estimateRegionMaxLineHeight(article, pieces, 0, pieces[0].start, options, workMeasurer, indexCache)
         }
-        return FlowAnchorPlan.gridFor(region, lh)
+        val b = workRegion.bounds
+        return FlowRegionLineGrid(region.id, b?.top ?: 0f, lh, b?.bottom ?: 0f)
     }
 
     /** 空区域 ghost：在区域真实 span 内取可点 x 范围（夹到区域高度内、扫描找最宽 span，不用外接矩形糊弄凹形）。 */

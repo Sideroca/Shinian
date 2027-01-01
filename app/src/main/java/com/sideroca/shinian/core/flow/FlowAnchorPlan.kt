@@ -64,6 +64,8 @@ object FlowAnchorPlan {
      * 有错误 → chunks 为空，调用方不得静默退回自然流。
      */
     fun plan(region: FlowRegion, contentWidth: Float, lineHeight: Float = 13f): FlowAnchorPlanResult {
+        val space = FlowFrameSpace.of(region, contentWidth)
+        if (!space.isIdentity) return plan(space.layoutRegion, contentWidth, lineHeight)
         val errors = validate(region, contentWidth, lineHeight)
         if (region.anchors.isEmpty()) return FlowAnchorPlanResult(emptyList(), emptyList())
         if (errors.isNotEmpty()) return FlowAnchorPlanResult(emptyList(), errors)
@@ -184,7 +186,36 @@ object FlowAnchorPlan {
         return b.top + idx * lineHeight
     }
 
+    /** 任意流向：页面锚点坐标 → frame 流坐标 (u,v)（横向流 v 即行；竖排 v 为列）。 */
+    fun anchorToFlow(region: FlowRegion, contentWidth: Float, anchor: FlowAnchor): FlowPoint? {
+        val space = FlowFrameSpace.of(region, contentWidth)
+        val sx = contentWidth / region.referenceWidth.coerceAtLeast(0.01f)
+        return space.pageToFlow(anchor.x * sx, anchor.y)
+    }
+
+    fun rowIndexForPoint(region: FlowRegion, contentWidth: Float, lineHeight: Float, pageX: Float, pageY: Float): Int {
+        val space = FlowFrameSpace.of(region, contentWidth)
+        val f = space.pageToFlow(pageX, pageY) ?: return 0
+        val b = space.layoutRegion.bounds ?: return 0
+        if (lineHeight <= 0.01f) return 0
+        return kotlin.math.round((f.y - b.top) / lineHeight).toInt().coerceAtLeast(0)
+    }
+
+    /** 任意流向：把页面点吸附到该 region 当前有效行/列网格（v 方向），返回页面坐标。 */
+    fun snapAnchorPoint(
+        region: FlowRegion, contentWidth: Float, lineHeight: Float, pageX: Float, pageY: Float
+    ): FlowPoint? {
+        val space = FlowFrameSpace.of(region, contentWidth)
+        val f = space.pageToFlow(pageX, pageY) ?: return null
+        if (lineHeight <= 0.01f) return FlowPoint(pageX, pageY)
+        val b = space.layoutRegion.bounds ?: return FlowPoint(pageX, pageY)
+        val idx = kotlin.math.round((f.y - b.top) / lineHeight).toInt().coerceAtLeast(0)
+        return space.flowToPage(f.x, b.top + idx * lineHeight)
+    }
+
     fun validate(region: FlowRegion, contentWidth: Float, lineHeight: Float = 13f): List<String> {
+        val space = FlowFrameSpace.of(region, contentWidth)
+        if (!space.isIdentity) return validate(space.layoutRegion, contentWidth, lineHeight)
         val errors = ArrayList<String>()
         if (region.anchors.isEmpty()) return errors
         val ids = HashSet<String>()

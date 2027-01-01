@@ -97,4 +97,23 @@ class FlowRegionModelTest {
         assertEquals(9, decoded[0].markers[0].number)
         assertEquals(2, decoded[0].markers[0].vertexIndex)
     }
+
+    @Test fun flowFrameCodecRoundTripAndOldDefaultHorizontal() {
+        val base = region("r", listOf(FlowPoint(0f,0f), FlowPoint(120f,0f), FlowPoint(120f,90f), FlowPoint(0f,90f)), 3)
+        // 旧数据/flowFrame=null：不写字段，解出 null（默认横排）
+        val plainJson = FlowRegionCodec.encode(listOf(base))
+        assertTrue(!plainJson.contains("flowFrame"))
+        assertNull(FlowRegionCodec.decode(plainJson).single().flowFrame)
+
+        val vertical = base.copy(id = "v", flowFrame = FlowFrameSpec.verticalLtr())
+        assertEquals(vertical, FlowRegionCodec.decode(FlowRegionCodec.encode(listOf(vertical))).single())
+        val rtl = base.copy(id = "vr", flowFrame = FlowFrameSpec.verticalRtl())
+        assertEquals(rtl, FlowRegionCodec.decode(FlowRegionCodec.encode(listOf(rtl))).single())
+        val angled = base.copy(id = "a", flowFrame = FlowFrameSpec.angled(30f, shearDeg = 5f, origin = FlowPoint(10f, 20f)))
+        assertEquals(angled, FlowRegionCodec.decode(FlowRegionCodec.encode(listOf(angled))).single())
+        val ribbon = base.copy(id = "rb", flowFrame = FlowFrameSpec.ribbon(
+            listOf(FlowPoint(0f, 50f), FlowPoint(200f, 100f)), width = 30f, glyphFollowPath = true
+        ))
+        assertEquals(ribbon, FlowRegionCodec.decode(FlowRegionCodec.encode(listOf(ribbon))).single())
+    }
 }

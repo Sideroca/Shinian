@@ -34,6 +34,62 @@ data class FlowAnchor(
 
 enum class FlowRegionMode { INDEPENDENT, CHAINED }
 
+/** 显式可选流向预设；null/默认永远是横排左上→右下，绝不默认竖排右上。 */
+enum class FlowFramePreset {
+    HORIZONTAL_LTR,
+    /** 竖排左起：每列上→下，列左→右。 */
+    VERTICAL_LTR,
+    /** 古式竖排：每列上→下，列右→左。 */
+    VERTICAL_RTL,
+    /** 任意角度倾斜（可带 shear 剪切）。 */
+    ANGLED,
+    /** 沿中心线 path 的圆柱/弯曲 ribbon。 */
+    RIBBON
+}
+
+/**
+ * FlowRegion 可选的流向描述（可序列化 spec；数学层由 FlowFrame/FlowRibbonPath 负责）。
+ * - preset=HORIZONTAL_LTR 且 angle/shear/origin=0 时等价旧默认横排；
+ * - origin 用当前内容坐标（与 rings 的 referenceWidth 缩放一致）；
+ * - ribbonCenterline 是页面内容坐标折线，gyphFollowPath=true 时字形跟随切线旋转。
+ */
+data class FlowFrameSpec(
+    val preset: FlowFramePreset = FlowFramePreset.HORIZONTAL_LTR,
+    val angleDeg: Float = 0f,
+    val shearDeg: Float = 0f,
+    val originX: Float = 0f,
+    val originY: Float = 0f,
+    val ribbonCenterline: List<FlowPoint> = emptyList(),
+    val ribbonWidth: Float = 0f,
+    val glyphFollowPath: Boolean = false
+) {
+    val isDefaultHorizontal: Boolean
+        get() = preset == FlowFramePreset.HORIZONTAL_LTR &&
+            abs(angleDeg) < 1e-4f && abs(shearDeg) < 1e-4f &&
+            abs(originX) < 1e-4f && abs(originY) < 1e-4f
+    val isVertical: Boolean
+        get() = preset == FlowFramePreset.VERTICAL_LTR || preset == FlowFramePreset.VERTICAL_RTL
+
+    companion object {
+        val HORIZONTAL_LTR = FlowFrameSpec()
+        fun verticalLtr() = FlowFrameSpec(preset = FlowFramePreset.VERTICAL_LTR)
+        fun verticalRtl() = FlowFrameSpec(preset = FlowFramePreset.VERTICAL_RTL)
+        fun angled(angleDeg: Float, shearDeg: Float = 0f, origin: FlowPoint = FlowPoint(0f, 0f)) =
+            FlowFrameSpec(
+                preset = FlowFramePreset.ANGLED, angleDeg = angleDeg, shearDeg = shearDeg,
+                originX = origin.x, originY = origin.y
+            )
+        fun ribbon(
+            centerline: List<FlowPoint>,
+            width: Float = 0f,
+            glyphFollowPath: Boolean = false
+        ) = FlowFrameSpec(
+            preset = FlowFramePreset.RIBBON, ribbonCenterline = centerline,
+            ribbonWidth = width, glyphFollowPath = glyphFollowPath
+        )
+    }
+}
+
 /**
  * 手画文字流动区域：只描述“文字可以在哪里写、按什么顺序流”，不参与媒体面积/位置求解。
  * 顶点是编辑元数据：不生成 Glyph/LineBox/CaretSlot，不占版面，可隐藏。
@@ -59,8 +115,11 @@ data class FlowRegion(
     /** 手绘原始 stroke（永不改）；为 null=旧数据/直接几何，纠正模式不可从 source 重建。 */
     val sourceStroke: List<FlowPoint>? = null,
     /** 生效纠正档（FILL/POLYGONIZE/RAW）；rings 始终是当前 effectiveRings，唯一布局真相。 */
-    val correctionMode: SketchCorrectionMode? = null
+    val correctionMode: SketchCorrectionMode? = null,
+    /** 可选流向（默认 null = 横排左上→右下）；显式竖排/斜向/ribbon 才设置。 */
+    val flowFrame: FlowFrameSpec? = null
 ) {
+    val effectiveFlowFrame: FlowFrameSpec get() = flowFrame ?: FlowFrameSpec.HORIZONTAL_LTR
     val outer: FlowRing? get() = rings.firstOrNull()
     val holes: List<FlowRing> get() = if (rings.size > 1) rings.drop(1) else emptyList()
     val bounds: FlowBounds? get() = FlowRegionGeometry.bounds(this)
