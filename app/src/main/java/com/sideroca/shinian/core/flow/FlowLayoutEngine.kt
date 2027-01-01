@@ -102,13 +102,46 @@ data class FlowLayoutResult(
         return FlowRegionGeometry.spansAt(region, y, sx)
     }
 
-    /** 含 AUTO_GROW 延长段的点命中→最近光标槽；延长区可见即可点可编辑。 */
+    /** 含 AUTO_GROW 延长段的点命中→精确字符间光标槽；区域/行外返回 null。 */
     fun hitCaretAt(regionId: String, x: Float, y: Float, contentWidth: Float): FlowCaret? {
         val line = lines.filter { it.regionId == regionId && y >= it.y - 0.5f && y <= it.y + it.height + 0.5f }
             .minByOrNull { kotlin.math.abs(y - (it.y + it.height / 2f)) } ?: return null
-        val cands = carets.filter { it.regionId == regionId && it.lineIndex == line.lineIndex }
-        if (cands.isEmpty()) return null
-        return cands.minByOrNull { kotlin.math.abs(it.x - x) }
+        if (line.runs.isEmpty()) {
+            val fx = line.fallbackX.coerceIn(0f, contentWidth.coerceAtLeast(1f))
+            return if (kotlin.math.abs(x - fx) <= contentWidth + 1f)
+                FlowCaret(line.regionId, line.order, 0, line.blockId, line.startOffset, line.fallbackX, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
+            else null
+        }
+        // 先确认点击落在本行某个 run 的横向范围（延长段/区域外不得被 nearest 吸过来）
+        val hitRun = line.runs.firstOrNull { x >= it.x0 - 0.5f && x <= it.x1 + 0.5f } ?: return null
+        val gs = hitRun.glyphs
+        if (gs.isEmpty()) {
+            return FlowCaret(line.regionId, line.order, hitRun.runIndex, hitRun.blockId, hitRun.startOffset,
+                hitRun.x0, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
+        }
+        if (x <= gs.first().x) {
+            return FlowCaret(line.regionId, line.order, hitRun.runIndex, hitRun.blockId, gs.first().from,
+                gs.first().x, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex)
+        }
+        for (g in gs) {
+            val right = g.x + g.width
+            if (x < g.x) {
+                return FlowCaret(line.regionId, line.order, hitRun.runIndex, g.blockId, g.from,
+                    g.x, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex)
+            }
+            if (x <= right + 0.01f) {
+                return if (x < g.x + g.width / 2f) {
+                    FlowCaret(line.regionId, line.order, hitRun.runIndex, g.blockId, g.from,
+                        g.x, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex)
+                } else {
+                    FlowCaret(line.regionId, line.order, hitRun.runIndex, g.blockId, g.to,
+                        right, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex)
+                }
+            }
+        }
+        val last = gs.last()
+        return FlowCaret(line.regionId, line.order, hitRun.runIndex, last.blockId, last.to,
+            last.x + last.width, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex)
     }
 }
 
@@ -264,7 +297,9 @@ object FlowLayoutEngine {
                     y += estH; continue
                 }
                 lastSpans = spans
+                var grewThisLine = false
                 if (allowGrow) {
+                    grewThisLine = true
                     extendedBottom = maxOf(extendedBottom, y + estH)
                     extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, lastSpans)
                 }
@@ -379,6 +414,10 @@ object FlowLayoutEngine {
                 carets.addAll(buildCarets(line))
                 globalLineIndex++
                 y += lh
+                if (grewThisLine) {
+                    extendedBottom = maxOf(extendedBottom, y)
+                    extensions[region.id] = FlowRegionExtension(region.id, b.bottom, extendedBottom, lastSpans)
+                }
                 if (newlineHit) continue
                 if (!consumed && off == firstPiece.start) {
                     // 所有 span 都放不下一个字符：绝不跳过该字符；结束当前区域，交给下一区域或 pending。

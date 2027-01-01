@@ -1,6 +1,7 @@
 package com.sideroca.shinian.core.flow
 
 import com.sideroca.shinian.core.edit.EditorSession
+import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.TextMeasurer
 import com.sideroca.shinian.core.layout.TextMetrics
@@ -305,5 +306,50 @@ class FlowBreakMaintenanceTest {
         val res = FlowLayoutEngine.layoutSequence(listOf(r), listOf(b to 0..(text.length - 1)), article, opt, meas)
         assertTrue(res.overflow)
         assertTrue("pending 必须保留空段落 newlineAfter", res.pending.any { it.start == it.end && it.newlineAfter })
+    }
+
+    @Test fun hitCaretAtReturnsExactOffsetInsideLongRunAndNullOutside() {
+        val b = BlockId("b")
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,40f), FlowPoint(0f,40f)
+        ))), 0, referenceWidth = 300f)
+        val text = "abcdefgh"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..7), article, 300f, meas, 10f, 13f)
+        // 点在第4个字 d 的左半（x=33）→ offset=3，UPSTREAM
+        val c = res.hitCaretAt("r", 33f, 5f, 300f)
+        assertNotNull(c)
+        assertEquals(3, c!!.offset)
+        assertEquals(CaretAffinity.UPSTREAM, c.affinity)
+        // 点在第5个字 e 右半（x=47）→ offset=5
+        val c2 = res.hitCaretAt("r", 47f, 5f, 300f)
+        assertEquals(5, c2!!.offset)
+        // 区域/行外（x=500）→ null，不被 nearest 吸回
+        assertNull(res.hitCaretAt("r", 500f, 5f, 300f))
+    }
+
+    @Test fun autoGrowExtensionUsesActualLineHeightNotEstimate() {
+        val b = BlockId("b")
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,20f), FlowPoint(0f,20f)
+        ))), 0, referenceWidth = 300f)
+        val block = TextBlock(b, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+            spans = listOf(TextSpan(0, 36, TextStyle(fontScale = 3f))))
+        val article = Article("a", blocks = mapOf(b to block), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region))
+        val bigM = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(fontSizePx, -fontSizePx, fontSizePx * 0.3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..35), article, 300f, bigM, 10f, 13f)
+        val ext = res.extensions["r"]
+        assertNotNull(ext)
+        val lastLine = res.lines.last { it.regionId == "r" }
+        assertTrue("extension bottom 应覆盖最后一行实际底部", ext!!.extendedBottom >= lastLine.y + lastLine.height - 0.01f)
     }
 }
