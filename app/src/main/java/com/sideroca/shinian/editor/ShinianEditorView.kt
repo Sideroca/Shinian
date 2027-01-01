@@ -224,6 +224,16 @@ class ShinianEditorView @JvmOverloads constructor(
     private val flowDrawFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+    private val flowDiagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * resources.displayMetrics.density
+        color = 0xFFD14343.toInt()
+    }
+    private val flowDiagText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFD14343.toInt()
+        textSize = 12f * resources.displayMetrics.scaledDensity
+        typeface = Typeface.DEFAULT_BOLD
+    }
     private var previewLayoutAtMs = 0L
     private var previewReflowRunnable: Runnable? = null
 
@@ -517,6 +527,45 @@ class ShinianEditorView @JvmOverloads constructor(
         canvas.restore()
     }
 
+    private fun drawFlowDiagnostics(canvas: Canvas, p: PageLayoutResult) {
+        val fp = editorSession?.flowPageFor(p) ?: return
+        val errors = fp.flow.anchorErrors
+        val hasPending = fp.flow.pending.isNotEmpty() || fp.flow.overflow
+        if (errors.isEmpty() && !hasPending) return
+        val cw = contentWidthPx()
+        // 锚点错误区域红框
+        val errIds = errors.mapNotNull { msg ->
+            val prefix = msg.substringBefore(':', "")
+            prefix.takeIf { id -> fp.regions.any { it.id == id } }
+        }.toSet()
+        for (r in fp.regions) {
+            if (r.id !in errIds) continue
+            val scale = cw / r.referenceWidth.coerceAtLeast(1f)
+            for (ring in r.rings) {
+                val path = android.graphics.Path()
+                ring.points.forEachIndexed { i, pt ->
+                    val px = pt.x * scale; val py = pt.y
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                drawPathOn(canvas, path)
+            }
+        }
+        val msg = buildString {
+            if (errors.isNotEmpty()) append(errors.first())
+            if (hasPending) {
+                if (isNotEmpty()) append("；")
+                append("有文字未排入手画区域（${fp.flow.pending.sumOf { it.end - it.start }} 字）")
+            }
+        }
+        val top = fp.regions.minOfOrNull { it.bounds?.top ?: Float.MAX_VALUE }?.takeIf { it < Float.MAX_VALUE } ?: 0f
+        canvas.drawText(msg.take(48), 8f * density, (top - 4f * density).coerceAtLeast(13f * density), flowDiagText)
+    }
+
+    private fun drawPathOn(canvas: Canvas, path: android.graphics.Path) {
+        canvas.drawPath(path, flowDiagPaint)
+    }
+
     /** 仅供 Robolectric/纯测试读取当前 View 实际排版结果（与绘制同一份）。 */
     internal fun debugPageForTest(): PageLayoutResult? = buildPageIfNeeded()
 
@@ -608,6 +657,9 @@ class ShinianEditorView @JvmOverloads constructor(
                     if (eb > bottom) bottom = eb
                 }
             }
+        }
+        editorSession?.flowPageFor(p)?.let { fp ->
+            if (fp.flow.anchorErrors.isNotEmpty() || fp.flow.pending.isNotEmpty()) bottom += 22f * density
         }
         return max(bottom, p.baseLineHeight)
     }
@@ -745,6 +797,7 @@ class ShinianEditorView @JvmOverloads constructor(
             drawAssist = false
         )
         drawRegionHints(canvas)
+        drawFlowDiagnostics(canvas, p)
         canvas.restore()
         drawFlowDrawOverlay(canvas)
     }

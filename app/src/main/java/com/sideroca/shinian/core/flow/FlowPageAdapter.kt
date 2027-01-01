@@ -25,10 +25,20 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** flow 页的唯一排版结果：page 供旧渲染器/选区/IME 复用，flow 供精确命中/光标/FlowBreak。 */
+/** 一条 FlowGraph sequence 的独立排版结果（INDEPENDENT 区域各成一条，CHAINED 拼成一条）。 */
+data class FlowStoryLayout(
+    val sequenceIndex: Int,
+    val regions: List<FlowRegion>,
+    val flow: FlowLayoutResult,
+    val regionStreamIds: Map<String, StreamId>,
+    val blockIds: List<BlockId>
+)
+
+/** flow 页的唯一排版结果：page 供旧渲染器/选区/IME 复用，flow/stories 供精确命中/光标/FlowBreak。 */
 data class FlowPageLayout(
     val page: PageLayoutResult,
     val flow: FlowLayoutResult,
+    val stories: List<FlowStoryLayout>,
     val regions: List<FlowRegion>,
     val regionStreamIds: Map<String, StreamId>,
     val streamRegionIds: Map<StreamId, String>,
@@ -46,15 +56,16 @@ object FlowPageAdapter {
         val rawRegions = article.flowRegions.filter { it.pageIndex == pageIndex }
         if (rawRegions.isEmpty()) return null
         val resolved = FlowGraph.resolve(rawRegions)
-        val orderedRegions = resolved.sequences.flatten().ifEmpty {
-            rawRegions.sortedWith(compareBy<FlowRegion>({ it.order }, { it.id }))
+        val sequences = resolved.sequences.ifEmpty {
+            listOf(rawRegions.sortedWith(compareBy<FlowRegion>({ it.order }, { it.id })))
         }
+        val orderedRegions = sequences.flatten()
         val baseMetrics = measurer.base(config.baseFontPx)
         val defaultLh = ((baseMetrics.descent - baseMetrics.ascent) * config.lineSpacingMultiplier + config.lineSpacingExtra)
             .coerceAtLeast(1f)
 
-        // 归属规则（最小闭环）：当前页原有文字流的文字块按 logicalOrder 作为本页文本，依次进入本页 flow 区域序列。
-        // 一个块只出现一次；没有显式 block→region 表，后续可扩展为多 story。
+        // 归属规则：每个 FlowGraph sequence 独立布局。
+        // 已有普通 TextStream 按顺序分给 sequences；新空白区输入产生的 __flow_<regionId> 流按区域所属 sequence 绑定。
         val pageStreams = article.streams.filter { it.pageIndex == pageIndex }
         val pageBlockSet = LinkedHashSet<BlockId>()
         for (st in pageStreams) for (id in st.blockIds) if (article.blocks[id] is TextBlock) pageBlockSet.add(id)
@@ -67,10 +78,25 @@ object FlowPageAdapter {
         val orderedBlocks = ArrayList<BlockId>()
         for (id in article.logicalOrder) if (id in pageBlockSet) orderedBlocks.add(id)
         for (id in pageBlockSet) if (id !in orderedBlocks) orderedBlocks.add(id)
-        val fragments = orderedBlocks.map { id ->
-            val len = (article.blocks[id] as? TextBlock)?.text?.length ?: 0
-            id to (0 until len)
+        val seqIndexByRegion = HashMap<String, Int>()
+        sequences.forEachIndexed { si, seq -> for (r in seq) seqIndexByRegion[r.id] = si }
+        val seqIndexByBlock = HashMap<BlockId, Int>()
+        var nextPlainSeq = 0
+        for (st in pageStreams) {
+            val seqIdx = if (st.id.value.startsWith("__flow_")) {
+                val rid = st.id.value.removePrefix("__flow_")
+                seqIndexByRegion[rid] ?: 0
+            } else {
+                val idx = minOf(nextPlainSeq, sequences.size - 1)
+                nextPlainSeq++
+                idx
+            }
+            for (id in st.blockIds) if (article.blocks[id] is TextBlock && id !in seqIndexByBlock) {
+                seqIndexByBlock[id] = seqIdx
+            }
         }
+        val blocksPerStory = List(sequences.size) { ArrayList<BlockId>() }
+        for (id in orderedBlocks) blocksPerStory[seqIndexByBlock[id] ?: 0].add(id)
 
         val options = FlowLayoutEngine.Options(
             contentWidth = config.contentWidth,
@@ -80,15 +106,55 @@ object FlowPageAdapter {
             defaultLineHeight = defaultLh,
             autoGrowLastRegion = true
         )
-        val flow = FlowLayoutEngine.layoutSequence(orderedRegions, fragments, article, options, measurer)
-
-        val regionStreamIds = LinkedHashMap<String, StreamId>()
-        val streamRegionIds = LinkedHashMap<StreamId, String>()
-        for (r in orderedRegions) {
-            val sid = StreamId("__flow_${r.id}")
-            regionStreamIds[r.id] = sid
-            streamRegionIds[sid] = r.id
+        val regionStreamIdsAll = LinkedHashMap<String, StreamId>()
+        val streamRegionIdsAll = LinkedHashMap<StreamId, String>()
+        val stories = ArrayList<FlowStoryLayout>()
+        val fragmentsAll = ArrayList<Pair<BlockId, IntRange>>()
+        val mergedLines = ArrayList<FlowLine>()
+        val mergedCarets = ArrayList<FlowCaret>()
+        val mergedPending = ArrayList<FlowTextFragment>()
+        val mergedExtensions = LinkedHashMap<String, FlowRegionExtension>()
+        val mergedErrors = ArrayList<String>()
+        var mergedOverflow = false
+        var mergedExtendedBottom: Float? = null
+        sequences.forEachIndexed { si, seqRegions ->
+            val storyBlocks = blocksPerStory[si]
+            val frags = storyBlocks.map { id ->
+                val len = (article.blocks[id] as? TextBlock)?.text?.length ?: 0
+                id to (0 until len)
+            }
+            fragmentsAll.addAll(frags)
+            val flow = FlowLayoutEngine.layoutSequence(seqRegions, frags, article, options, measurer)
+            val storyStreamIds = LinkedHashMap<String, StreamId>()
+            for (r in seqRegions) {
+                val sid = StreamId("__flow_${r.id}")
+                storyStreamIds[r.id] = sid
+                regionStreamIdsAll[r.id] = sid
+                streamRegionIdsAll[sid] = r.id
+            }
+            stories.add(FlowStoryLayout(si, seqRegions, flow, storyStreamIds, storyBlocks))
+            mergedLines.addAll(flow.lines)
+            mergedCarets.addAll(flow.carets)
+            mergedPending.addAll(flow.pending)
+            mergedExtensions.putAll(flow.extensions)
+            mergedErrors.addAll(flow.anchorErrors)
+            if (flow.overflow) mergedOverflow = true
+            flow.autoExtendedBottom?.let { b ->
+                mergedExtendedBottom = maxOf(mergedExtendedBottom ?: b, b)
+            }
         }
+        val allFragments = orderedBlocks.map { id ->
+            id to (0 until ((article.blocks[id] as? TextBlock)?.text?.length ?: 0))
+        }
+        val flow = FlowLayoutResult(
+            lines = mergedLines, carets = mergedCarets, pending = mergedPending,
+            overflow = mergedOverflow || mergedPending.isNotEmpty(),
+            autoExtendedBottom = mergedExtendedBottom,
+            extensions = mergedExtensions,
+            anchorErrors = mergedErrors
+        )
+
+        val regionStreamIds = regionStreamIdsAll
         val regionsById = orderedRegions.associateBy { it.id }
         val sxById = orderedRegions.associate { r ->
             r.id to config.contentWidth / r.referenceWidth.coerceAtLeast(1f)
@@ -167,10 +233,10 @@ object FlowPageAdapter {
             issues = resolved.errors + flow.anchorErrors,
             baseMetrics = baseMetrics
         )
-        return FlowPageLayout(page, flow, orderedRegions, regionStreamIds, streamRegionIds, fragments)
+        return FlowPageLayout(page, flow, stories, orderedRegions, regionStreamIds, streamRegionIdsAll, allFragments)
     }
 
-    /** flow 专用命中：媒体真实轮廓 → flow 行/锚点/精确字符间 → 区域内空白/ghost 虚拟光标；区域外 None。 */
+    /** flow 专用命中：媒体真实轮廓 → 各 story 行/锚点/精确字符间 → 区域内空白/ghost 虚拟光标（保留点击 x/y）；区域外 None。 */
     fun hit(fp: FlowPageLayout, x: Float, y: Float): PageHit {
         val page = fp.page
         // 媒体优先（真实 footprint；空角/洞不算媒体，落到 flow 区域）
@@ -181,51 +247,57 @@ object FlowPageAdapter {
                 return PageHit.Media(m.blockId, pl, x < cx)
             }
         }
-        // 已有行/ghost 精确字符间命中
-        for (r in fp.regions) {
-            val fc = fp.flow.hitCaretAt(r.id, x, y, page.config.contentWidth)
-            if (fc != null) return PageHit.Caret(flowCaretToPosition(fp, fc))
-        }
-        // 点击区域内空白（包括空区域 ghost 不在点击 y 的情况）：落该区域虚拟光标
-        for (r in fp.regions.asReversed()) {
-            if (!inRegionAt(fp, r, x, y)) continue
-            val sid = fp.regionStreamIds[r.id] ?: continue
-            val sx = page.config.contentWidth / r.referenceWidth.coerceAtLeast(1f)
-            val ext = fp.flow.extensions[r.id]
-            val spans = when {
-                ext != null && y > ext.originalBottom + 0.01f && y <= ext.extendedBottom + 0.01f -> ext.tailSpans
-                else -> FlowRegionGeometry.spansAt(r, y, sx)
+        // 已有行/ghost 精确字符间命中（逐 story，避免多独立区域串线）
+        for (story in fp.stories) {
+            for (r in story.regions) {
+                val fc = story.flow.hitCaretAt(r.id, x, y, page.config.contentWidth)
+                if (fc != null) return PageHit.Caret(flowCaretToPosition(story, fc))
             }
-            val span = XSpans.nearest(spans, x)
-            val vx = span?.x0 ?: x
-            val ghostLine = fp.flow.lines.firstOrNull { it.regionId == r.id && it.glyphs.isEmpty() }
-                ?: fp.flow.lines.firstOrNull { it.regionId == r.id }
-            val lineIndex = ghostLine?.lineIndex ?: -1
-            val vy = ghostLine?.y ?: y
-            return PageHit.Caret(
-                CaretPosition(
-                    pageIndex = page.pageIndex,
-                    streamId = sid,
-                    blockId = null,
-                    offsetInBlock = 0,
-                    affinity = CaretAffinity.DOWNSTREAM,
-                    rowHint = -1,
-                    virtualY = vy,
-                    virtualRowIndex = lineIndex,
-                    virtualX = vx,
-                    flowLineIndex = lineIndex,
-                    flowRunIndex = if (ghostLine != null) 0 else -1,
-                    flowRunStartOffset = -1
+        }
+        // 点击区域内空白：保留点击 x/y 的虚拟光标，不再吸回区域左缘/第一行
+        for (story in fp.stories.asReversed()) {
+            for (r in story.regions.asReversed()) {
+                if (!inRegionAt(story, r, x, y, page.config.contentWidth)) continue
+                val sid = story.regionStreamIds[r.id] ?: continue
+                val b = r.bounds
+                val sx = page.config.contentWidth / r.referenceWidth.coerceAtLeast(1f)
+                val ext = story.flow.extensions[r.id]
+                val top = b?.top ?: 0f
+                val bottom = maxOf(b?.bottom ?: y, ext?.extendedBottom ?: y)
+                val vy = y.coerceIn(top, maxOf(top, bottom))
+                val spans = when {
+                    ext != null && vy > ext.originalBottom + 0.01f && vy <= ext.extendedBottom + 0.01f -> ext.tailSpans
+                    else -> FlowRegionGeometry.spansAt(r, minOf(vy, maxOf(top, bottom - 0.01f)).coerceAtLeast(top), sx)
+                }
+                val span = XSpans.nearest(spans, x)
+                val vx = if (span != null) x.coerceIn(span.x0, span.x1) else x
+                val nearestLine = story.flow.lines.filter { it.regionId == r.id }
+                    .minByOrNull { kotlin.math.abs((it.y + it.height / 2f) - vy) }
+                val lineIndex = nearestLine?.lineIndex ?: -1
+                return PageHit.Caret(
+                    CaretPosition(
+                        pageIndex = page.pageIndex,
+                        streamId = sid,
+                        blockId = null,
+                        offsetInBlock = 0,
+                        affinity = CaretAffinity.DOWNSTREAM,
+                        rowHint = -1,
+                        virtualY = vy,
+                        virtualRowIndex = lineIndex,
+                        virtualX = vx,
+                        flowLineIndex = lineIndex,
+                        flowRunIndex = if (nearestLine?.glyphs?.isEmpty() == true) 0 else -1,
+                        flowRunStartOffset = -1
+                    )
                 )
-            )
+            }
         }
         return PageHit.None
     }
 
-    private fun inRegionAt(fp: FlowPageLayout, r: FlowRegion, x: Float, y: Float): Boolean {
-        val cw = fp.page.config.contentWidth
-        val sx = cw / r.referenceWidth.coerceAtLeast(1f)
-        val ext = fp.flow.extensions[r.id]
+    private fun inRegionAt(story: FlowStoryLayout, r: FlowRegion, x: Float, y: Float, contentWidth: Float): Boolean {
+        val ext = story.flow.extensions[r.id]
+        val sx = contentWidth / r.referenceWidth.coerceAtLeast(1f)
         if (ext != null && y > ext.originalBottom + 0.01f && y <= ext.extendedBottom + 0.01f) {
             return ext.tailSpans.any { x >= it.x0 - 0.5f && x <= it.x1 + 0.5f }
         }
@@ -233,11 +305,16 @@ object FlowPageAdapter {
     }
 
     fun flowCaretToPosition(fp: FlowPageLayout, fc: FlowCaret): CaretPosition {
-        val sid = fp.regionStreamIds[fc.regionId] ?: StreamId("__flow_${fc.regionId}")
-        val run = FlowEditRules.runAt(fp.flow, fc.regionId, fc.lineIndex, fc.runIndex)
+        val story = fp.stories.firstOrNull { st -> st.regions.any { it.id == fc.regionId } } ?: fp.stories.first()
+        return flowCaretToPosition(story, fc)
+    }
+
+    fun flowCaretToPosition(story: FlowStoryLayout, fc: FlowCaret): CaretPosition {
+        val sid = story.regionStreamIds[fc.regionId] ?: StreamId("__flow_${fc.regionId}")
+        val run = FlowEditRules.runAt(story.flow, fc.regionId, fc.lineIndex, fc.runIndex)
         val atRunStart = run != null && fc.runIndex >= 0 && fc.offset == run.startOffset
         return CaretPosition(
-            pageIndex = fp.page.pageIndex,
+            pageIndex = story.regions.firstOrNull()?.pageIndex ?: 0,
             streamId = sid,
             blockId = fc.blockId,
             offsetInBlock = fc.offset,
@@ -257,20 +334,23 @@ object FlowPageAdapter {
         if (pos == null || pos.blockId == null) return pos
         val prefRun = pos.flowRunIndex.takeIf { it >= 0 }
         val prefLine = pos.flowLineIndex.takeIf { it >= 0 } ?: pos.rowHint.takeIf { it >= 0 }
-        val fc = FlowEditRules.resolveCaret(
-            fp.flow, pos.blockId, pos.offsetInBlock,
-            preferredRunIndex = prefRun,
-            affinity = pos.affinity,
-            preferredLineIndex = prefLine
-        ) ?: return pos
-        val run = FlowEditRules.runAt(fp.flow, fc.regionId, fc.lineIndex, fc.runIndex)
-        val atRunStart = run != null && fc.runIndex >= 0 && fc.offset == run.startOffset
-        return pos.copy(
-            rowHint = fc.lineIndex,
-            flowLineIndex = fc.lineIndex,
-            flowRunIndex = fc.runIndex,
-            flowRunStartOffset = if (atRunStart) run!!.startOffset else -1
-        )
+        for (story in fp.stories) {
+            val fc = FlowEditRules.resolveCaret(
+                story.flow, pos.blockId, pos.offsetInBlock,
+                preferredRunIndex = prefRun,
+                affinity = pos.affinity,
+                preferredLineIndex = prefLine
+            ) ?: continue
+            val run = FlowEditRules.runAt(story.flow, fc.regionId, fc.lineIndex, fc.runIndex)
+            val atRunStart = run != null && fc.runIndex >= 0 && fc.offset == run.startOffset
+            return pos.copy(
+                rowHint = fc.lineIndex,
+                flowLineIndex = fc.lineIndex,
+                flowRunIndex = fc.runIndex,
+                flowRunStartOffset = if (atRunStart) run!!.startOffset else -1
+            )
+        }
+        return pos
     }
 }
 

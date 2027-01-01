@@ -98,4 +98,59 @@ class FlowPageAdapterTest {
         assertTrue(s.undo())
         assertEquals("abc", (s.article.blocks.values.first() as TextBlock).text)
     }
+
+    @Test fun independentRegionsGetSeparateStoriesAndSeparateBlocks() {
+        val b1 = BlockId("b1"); val b2 = BlockId("b2")
+        val r1 = FlowRegion("r1", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(80f,0f), FlowPoint(80f,40f), FlowPoint(0f,40f)
+        ))), 0, FlowRegionMode.INDEPENDENT, referenceWidth = 80f)
+        val r2 = FlowRegion("r2", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,60f), FlowPoint(80f,60f), FlowPoint(80f,100f), FlowPoint(0f,100f)
+        ))), 1, FlowRegionMode.INDEPENDENT, referenceWidth = 80f)
+        val article = Article("a",
+            blocks = mapOf(b1 to TextBlock(b1, "aaa"), b2 to TextBlock(b2, "bbb")),
+            logicalOrder = listOf(b1, b2),
+            streams = listOf(
+                TextStream(StreamId("s1"), 0, StreamAnchor(1f, 1f), listOf(b1)),
+                TextStream(StreamId("s2"), 0, StreamAnchor(1f, 61f), listOf(b2))
+            ),
+            mediaPlacements = emptyMap(), flowRegions = listOf(r1, r2))
+        val s = EditorSession(article)
+        val page = s.layout(config(), meas)
+        val fp = s.flowPageFor(page)!!
+        assertEquals(2, fp.stories.size)
+        val st1 = fp.stories.first { it.regions.any { r -> r.id == "r1" } }
+        val st2 = fp.stories.first { it.regions.any { r -> r.id == "r2" } }
+        assertEquals(listOf("a","a","a"), st1.flow.lines.flatMap { it.glyphs }.map { "a" })
+        assertEquals(3, st2.flow.lines.flatMap { it.glyphs }.size)
+        assertEquals(b2, st2.flow.lines.flatMap { it.glyphs }.first().blockId)
+        assertTrue("r2 文字不应跑进 r1", st1.flow.lines.flatMap { it.glyphs }.none { it.blockId == b2 })
+        val hit2 = FlowPageAdapter.hit(fp, 12f, 65f) as PageHit.Caret
+        assertEquals(b2, hit2.position.blockId)
+    }
+
+    @Test fun blankRegionClickPreservesClickXYAsVirtualCaret() {
+        val article = Article("a", blocks = emptyMap(), logicalOrder = emptyList(),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region()))
+        val s = EditorSession(article)
+        val page = s.layout(config(), meas)
+        val hit = s.placeCaretAt(page, 35f, 25f) as PageHit.Caret
+        val pos = hit.position
+        assertNull(pos.blockId)
+        assertEquals(35f, pos.virtualX!!, 0.01f)
+        assertEquals(25f, pos.virtualY!!, 0.01f)
+    }
+
+    @Test fun emptyRegionGetsStreamAndRegionGeometrySoPageHeightAndCaretWork() {
+        val article = Article("a", blocks = emptyMap(), logicalOrder = emptyList(),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region()))
+        val s = EditorSession(article)
+        val page = s.layout(config(), meas)
+        val fp = s.flowPageFor(page)!!
+        assertTrue(fp.flow.lines.any { it.regionId == "r" && it.blockId == null })
+        val sr = page.streams.firstOrNull { it.streamId.value == "__flow_r" }
+        assertNotNull(sr)
+        assertTrue(sr!!.region.y1 >= 40f - 0.01f)
+        assertTrue(sr.region.geometry.contains(20f, 25f))
+    }
 }
