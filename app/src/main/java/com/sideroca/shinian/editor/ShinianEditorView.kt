@@ -23,6 +23,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.ScrollView
+import com.sideroca.shinian.core.edit.ArticleSearchMatch
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionHandles
 import com.sideroca.shinian.core.edit.SelectionMath
@@ -292,6 +293,9 @@ class ShinianEditorView @JvmOverloads constructor(
     private var previewCorrectionKey: String? = null
     private var previewCorrectionPath: Path? = null
     private var cachedTheme: EditorRenderTheme? = null
+    /** 当前搜索命中高亮（只影响绘制，不改 Article/光标）。 */
+    private var searchHighlightMatch: ArticleSearchMatch? = null
+    private var searchHighlightColor: Int = 0x66FFD54F.toInt()
     private val flowDiagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * resources.displayMetrics.density
@@ -431,6 +435,25 @@ class ShinianEditorView @JvmOverloads constructor(
         invalidate()
         requestLayout()
         postLayoutChanged()
+    }
+
+    /** 设置/清除正文搜索命中高亮（只重绘，不改文档；颜色 ARGB）。 */
+    fun setSearchHighlight(match: ArticleSearchMatch?, color: Int = 0) {
+        searchHighlightMatch = match
+        if (match != null && color != 0) searchHighlightColor = color
+        invalidate()
+    }
+
+    fun clearSearchHighlight() {
+        if (searchHighlightMatch == null) return
+        searchHighlightMatch = null
+        invalidate()
+    }
+
+    /** 搜索跳转/光标定位后把当前光标滚动进视口。 */
+    fun revealCaret() {
+        try { bringCaretIntoView() } catch (_: Throwable) {}
+        invalidate()
     }
 
     /** 外观改变（字号、字体、颜色、行距）后重建。 */
@@ -2020,11 +2043,11 @@ class ShinianEditorView @JvmOverloads constructor(
         strikeWidthDp = try { Settings.strikeWidthDp() } catch (_: Throwable) { 1.1f },
         strikePosPct = try { Settings.strikePosPct() } catch (_: Throwable) { 0 },
         strikeColor = try { Settings.strikeColor() } catch (_: Throwable) { 0 },
-        shadowRadiusDp = try { Settings.shadowRadiusDp() } catch (_: Throwable) { 4f },
+        shadowRadiusDp = try { Settings.shadowRadiusDp() } catch (_: Throwable) { 5f },
         shadowDxDp = try { Settings.shadowDxDp() } catch (_: Throwable) { 0f },
         shadowDyDp = try { Settings.shadowDyDp() } catch (_: Throwable) { 2f },
         shadowColor = try { Settings.shadowColor() } catch (_: Throwable) { 0xFF000000.toInt() },
-        shadowAlphaPct = try { Settings.shadowAlpha() } catch (_: Throwable) { 40 },
+        shadowAlphaPct = try { Settings.shadowAlpha() } catch (_: Throwable) { 60 },
         audioBarColors = try {
             AudioBarColorResolver.resolve(Settings.audioBarSpec(), accentColor, paperColor, textColor)
         } catch (_: Throwable) {
@@ -2088,7 +2111,9 @@ class ShinianEditorView @JvmOverloads constructor(
                                 if (blk is MediaBlock && (blk.kind == MediaKind.VIDEO || blk.kind == MediaKind.GIF)) setOf(id) else emptySet()
                             } else emptySet()
                         },
-                        drawAssist = false
+                        drawAssist = false,
+                        searchHighlight = searchHighlightMatch,
+                        searchHighlightColor = searchHighlightColor
                     )
                     canvas.restore()
                     canvas.restoreToCount(save)
@@ -2121,7 +2146,9 @@ class ShinianEditorView @JvmOverloads constructor(
                     if (blk is MediaBlock && (blk.kind == MediaKind.VIDEO || blk.kind == MediaKind.GIF)) setOf(id) else emptySet()
                 } else emptySet()
             },
-            drawAssist = false
+            drawAssist = false,
+            searchHighlight = searchHighlightMatch,
+            searchHighlightColor = searchHighlightColor
         )
         drawRegionHints(canvas)
         drawFlowDiagnostics(canvas, p)

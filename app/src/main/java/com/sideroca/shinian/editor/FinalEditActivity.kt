@@ -64,6 +64,10 @@ import com.sideroca.shinian.WallDrawable
 import com.sideroca.shinian.core.data.ArticleCodec
 import com.sideroca.shinian.core.data.ArticlePlainText
 import com.sideroca.shinian.core.data.LegacyRichTextMigration
+import com.sideroca.shinian.core.edit.ArticleSearch
+import com.sideroca.shinian.core.edit.ArticleSearchMatch
+import com.sideroca.shinian.core.edit.SelectionMath
+import com.sideroca.shinian.core.edit.SelectionQuickTools
 import com.sideroca.shinian.core.edit.TextCleanupMode
 import com.sideroca.shinian.core.model.Article
 import com.sideroca.shinian.core.model.BlockId
@@ -93,6 +97,7 @@ import com.sideroca.shinian.editor.audio.AmbientConfig
 import com.sideroca.shinian.editor.audio.AmbientAudioStore
 import com.sideroca.shinian.editor.audio.AudioRecorder
 import com.sideroca.shinian.editor.panel.EditorPanelController
+import com.sideroca.shinian.editor.panel.EditorPanelSpecs
 import com.sideroca.shinian.editor.scene.FinalSceneActivity
 import com.sideroca.shinian.editor.ui.EditorUiKit
 import com.sideroca.shinian.editor.panel.EditorToolPanel
@@ -131,7 +136,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private val uiPageActions = com.sideroca.shinian.core.ui.UiActionRegistry()
     private var selectionBar: View? = null
     private var selectionLinkChip: TextView? = null
-    private var selectionSearchChip: TextView? = null
+    private var selectionColorRow: LinearLayout? = null
+    private var selectionQuickRow: LinearLayout? = null
+    private var selectionBarWasVisible = false
+    private var activeSearchMatch: ArticleSearchMatch? = null
+    private var activeSearchHighlightColor: Int = 0x66FFD54F.toInt()
+    private var selectionQuickPopup: android.widget.PopupWindow? = null
     private var panelView: EditorToolPanel? = null
     private var lastImeBottomInset = 0
     private var lastImeOpen = false
@@ -912,6 +922,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 flowConfirmBar?.visibility = if (pending) View.VISIBLE else View.GONE
             }
             onArticleChanged = {
+                if (activeSearchMatch != null) {
+                    activeSearchMatch = null
+                    editor.clearSearchHighlight()
+                }
                 ensureAudioStillReferenced()
                 scheduleSave()
                 updateUndoButtons()
@@ -1086,26 +1100,38 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             if (i > 0) lp.marginStart = dp(6f)
             selRow.addView(b, lp)
         }
+        // 选中文字颜色显示（单色/多色都显示，默认色与显式字色分开）。
+        val colorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), dp(5f), dp(12f), dp(1f))
+            setBackgroundColor(themeCard)
+            visibility = View.GONE
+        }
+        selectionColorRow = colorRow
+        // 第一面板常用三按钮（按使用频次/可配置偏好显示 3 个，不再是固定的字距/字体/搜索）。
         val selExtra = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8f), dp(2f), dp(8f), 0)
             setBackgroundColor(themeCard)
         }
-        val spacingChip = EditorUiKit.chip(this, "字距") { showCharSpacingCard() }
-        selExtra.addView(spacingChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        val fontChip = EditorUiKit.chip(this, "字体") { showFontCard() }
-        selExtra.addView(fontChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        selectionQuickRow = quickRow
+        selExtra.addView(quickRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val linkChip = EditorUiKit.chip(this, "打开链接", selected = true) { openSelectedLink() }
-        val searchChip = EditorUiKit.chip(this, "搜索") { searchSelectedText() }
         selExtra.addView(linkChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
-        selExtra.addView(searchChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         linkChip.visibility = View.GONE
-        searchChip.visibility = View.GONE
         selectionLinkChip = linkChip
-        selectionSearchChip = searchChip
+        val quickSettings = EditorUiKit.chip(this, "常用设置") { showSelectionQuickToolsConfig() }
+        selExtra.addView(quickSettings, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         val selHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(themeCard)
+            addView(colorRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(selExtra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(selRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -2034,36 +2060,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private fun handleInlineObjectTap(blockId: BlockId, obj: InlineObject) {
         val s = editor.currentSession() ?: return
         when (obj.kind) {
-            "fold" -> {
-                val title = obj.payload["title"].orEmpty()
-                PageSpecDialogs.choice(
-                    this, "dialog.note.fold_menu",
-                    if (title.isNotEmpty()) "折叠：$title" else "折叠",
-                    listOf("展开内容", "修改标题")
-                ) { which ->
-                    when (which) {
-                        0 -> {
-                            if (s.expandFold(blockId, obj.id)) editor.notifyDocumentMutated()
-                        }
-                        1 -> {
-                            PageSpecDialogs.input(
-                                this, "dialog.note.fold_title", "修改折叠标题",
-                                value = title, hint = "折叠标题"
-                            ) { raw ->
-                                val nt = raw
-                                val b = editor.baseFontPx
-                                val labelLen = if (nt.isNotEmpty()) nt.length else 4
-                                val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
-                                if (s.updateInlineObject(blockId, obj.id) {
-                                        it.copy(payload = it.payload + ("title" to nt), width = width)
-                                    }) {
-                                    editor.notifyDocumentMutated()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            "fold" -> showFoldActionCard(blockId, obj)
             "math" -> showEditFormulaDialog(blockId, obj)
             "link" -> {
                 val target = obj.payload["targetId"]?.toLongOrNull() ?: -1L
@@ -2083,6 +2080,155 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 }
             }
         }
+    }
+
+    internal fun deleteFoldObject(blockId: BlockId, objectId: BlockId) {
+        val s = editor.currentSession() ?: return
+        if (s.removeFoldRestoringContent(blockId, objectId)) {
+            editor.notifyDocumentMutated()
+            Toast.makeText(this, "已删除折叠并还原隐藏内容（可撤销）", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 折叠卡行：无灰线框、浅底圆角，标题 + 说明两层信息。 */
+    private fun foldCardRow(title: String, desc: String, onClick: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 12f * d
+                setColor(withAlphaPct(themeSub, 20))
+            }
+            isClickable = true
+            setOnClickListener { onClick() }
+            com.sideroca.shinian.Touch.press(this, 0.97f)
+            addView(TextView(this@FinalEditActivity).apply {
+                text = title
+                textSize = 15f
+                setTextColor(themeInk)
+                includeFontPadding = false
+            })
+            addView(TextView(this@FinalEditActivity).apply {
+                text = desc
+                textSize = 11.5f
+                setTextColor(withAlphaPct(themeSub, 190))
+                includeFontPadding = false
+                setPadding(0, dp(3f), 0, 0)
+            })
+        }
+
+    /** 点折叠胶囊：展开内容（只预览不删折叠）/ 修改标题 / 删除（唯一删除入口，无取消按钮，点外/返回退出）。 */
+    internal fun showFoldActionCard(blockId: BlockId, obj: InlineObject) {
+        val s = editor.currentSession() ?: return
+        val cur = (s.article.blocks[blockId] as? com.sideroca.shinian.core.model.TextBlock)
+            ?.objects?.firstOrNull { it.id == obj.id } ?: obj
+        val title = cur.payload["title"].orEmpty()
+        var dlg: android.app.Dialog? = null
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(2f), 0, 0)
+            addView(foldCardRow("展开内容", "查看折叠里的内容（不删除折叠）") {
+                dlg?.dismiss()
+                showFoldContentCard(blockId, cur.id)
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(foldCardRow("修改标题", if (title.isBlank()) "给这个折叠/分标题起个名字" else "当前：$title") {
+                dlg?.dismiss()
+                showFoldTitleCard(blockId, cur.id)
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6f) })
+        }
+        dlg = PageSpecDialogs.shellDialog(
+            this, "dialog.note.fold_actions",
+            title = if (title.isBlank()) "折叠" else "折叠 · $title",
+            message = "折叠可作分标题/目录；展开查看不会删除折叠",
+            slots = listOf("actions" to content),
+            actions = listOf(
+                PageSpecDialogs.ShellAction(
+                    label = "删除",
+                    actionId = "dialog.note.fold_actions.delete",
+                    style = "danger"
+                ) { deleteFoldObject(blockId, cur.id) }
+            )
+        )
+    }
+
+    /** 展开内容：只读预览折叠里的隐藏内容（不改 Article/不进撤销/折叠保持原样）；卡片只留一个删除入口。 */
+    internal fun showFoldContentCard(blockId: BlockId, objectId: BlockId) {
+        val s = editor.currentSession() ?: return
+        val obj = (s.article.blocks[blockId] as? com.sideroca.shinian.core.model.TextBlock)
+            ?.objects?.firstOrNull { it.id == objectId } ?: return
+        val title = obj.payload["title"].orEmpty()
+        val text = s.foldPreviewText(blockId, objectId).orEmpty()
+        val body = TextView(this).apply {
+            this.text = if (text.isEmpty()) "（折叠里的内容为空）" else text
+            textSize = 14.5f
+            setTextColor(themeInk)
+            setLineSpacing(3f * d, 1f)
+            setTextIsSelectable(true)
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+        }
+        val scroll = ScrollView(this).apply {
+            addView(body, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        PageSpecDialogs.shellDialog(
+            this, "dialog.note.fold_content",
+            title = if (title.isBlank()) "折叠内容" else "折叠内容 · $title",
+            slots = listOf("content" to scroll),
+            actions = listOf(
+                PageSpecDialogs.ShellAction(
+                    label = "删除",
+                    actionId = "dialog.note.fold_content.delete",
+                    style = "danger"
+                ) { deleteFoldObject(blockId, objectId) }
+            ),
+            windowHeight = (resources.displayMetrics.heightPixels * 0.55f).toInt().coerceAtLeast(dp(180f))
+        )
+    }
+
+    /** 修改折叠标题卡：保存 / 删除（唯一删除入口，无取消；点外/返回退出）。 */
+    internal fun showFoldTitleCard(blockId: BlockId, objectId: BlockId) {
+        val s = editor.currentSession() ?: return
+        val obj = (s.article.blocks[blockId] as? com.sideroca.shinian.core.model.TextBlock)
+            ?.objects?.firstOrNull { it.id == objectId } ?: return
+        val input = EditorUiKit.field(this, obj.payload["title"].orEmpty(), "折叠标题（可留空）")
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(input, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        PageSpecDialogs.shellDialog(
+            this, "dialog.note.fold_rename",
+            title = "修改折叠标题",
+            slots = listOf("input" to wrap),
+            actions = listOf(
+                PageSpecDialogs.ShellAction(
+                    label = "保存",
+                    actionId = "dialog.note.fold_rename.save",
+                    style = "primary"
+                ) {
+                    val nt = input.text?.toString().orEmpty()
+                    val b = editor.baseFontPx
+                    val labelLen = if (nt.isNotEmpty()) nt.length else 4
+                    val width = maxOf(48f * d, labelLen * b * 0.9f + 34f * d)
+                    if (s.updateInlineObject(blockId, objectId) {
+                            it.copy(payload = it.payload + ("title" to nt), width = width)
+                        }) {
+                        editor.notifyDocumentMutated()
+                    }
+                },
+                PageSpecDialogs.ShellAction(
+                    label = "删除",
+                    actionId = "dialog.note.fold_rename.delete",
+                    style = "danger"
+                ) { deleteFoldObject(blockId, objectId) }
+            )
+        )
     }
 
     /** 长按折叠按钮：长度 / 样式图片（取景框）/ 形状预设+参数 JSON。 */
@@ -2163,7 +2309,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             gravity = Gravity.END
             setPadding(0, dp(10f), 0, 0)
         }
-        actionRow.addView(EditorUiKit.chip(this, "取消") { popup?.dismiss() })
+        actionRow.addView(plainActionButton("删除", 0xFFD14343.toInt()) {
+            deleteFoldObject(blockId, obj.id)
+            popup?.dismiss()
+        })
         actionRow.addView(
             EditorUiKit.chip(this, "保存", selected = true) {
                 val wDp = widthField.text?.toString()?.trim()?.toFloatOrNull()
@@ -2285,6 +2434,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 }
             }
             "cleanup" -> showCleanupDialog()
+            "search" -> showSearchCard()
             "new_page" -> {
                 if (!Settings.bookPageMode()) {
                     android.widget.Toast.makeText(this, "请先在操作面板打开「书页」模式", android.widget.Toast.LENGTH_SHORT).show()
@@ -4400,15 +4550,185 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         val has = editor.currentSession()?.hasSelection() == true
         selectionBar?.visibility = if (has) View.VISIBLE else View.GONE
         if (has) {
-            val sel = editor.currentSession()?.selectedTextForCopy()?.trim().orEmpty()
+            val s = editor.currentSession()
+            val sel = s?.selectedTextForCopy()?.trim().orEmpty()
             val kind = com.sideroca.shinian.core.edit.SmartSelection.linkKind(sel)
             selectionLinkChip?.let { chip ->
                 chip.visibility = if (kind != null) View.VISIBLE else View.GONE
                 chip.text = when (kind) { "email" -> "发邮件"; "url" -> "打开链接"; else -> "打开链接" }
             }
-            selectionSearchChip?.visibility = if (sel.isNotEmpty()) View.VISIBLE else View.GONE
+            updateSelectionColorRow()
+            if (!selectionBarWasVisible) rebuildSelectionQuickRow()
+            selectionBarWasVisible = true
+        } else {
+            selectionBarWasVisible = false
+            selectionColorRow?.visibility = View.GONE
         }
         updateEditingChrome(lastImeOpen)
+    }
+
+    /** 长按选区操作条：显示选中文字颜色（默认色 + 所有显式字色，多色全部显示）。 */
+    private fun updateSelectionColorRow() {
+        val row = selectionColorRow ?: return
+        val s = editor.currentSession()
+        val a = s?.selectionAnchor
+        val f = s?.caret
+        if (s == null || a == null || f == null) {
+            row.removeAllViews()
+            row.visibility = View.GONE
+            return
+        }
+        val stats = SelectionMath.textColorStats(s.article, a, f)
+        row.removeAllViews()
+        if (stats.colors.isEmpty()) {
+            row.visibility = View.GONE
+            return
+        }
+        row.visibility = View.VISIBLE
+        val label = TextView(this).apply {
+            text = if (stats.hasMultipleColors) "选中字色（${stats.colors.size} 种）" else "选中字色"
+            textSize = 11.5f
+            setTextColor(withAlphaPct(themeSub, 200))
+            includeFontPadding = false
+        }
+        row.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8f) })
+        for (c in stats.colors) {
+            val swatch = View(this)
+            val fill = c.color ?: themeInk
+            swatch.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(fill)
+                setStroke(dp(1f).coerceAtLeast(1), withAlphaPct(themeSub, 150))
+            }
+            val desc = if (c.isDefault) "默认字色" else String.format("#%06X", (c.color ?: 0) and 0xFFFFFF)
+            swatch.contentDescription = desc
+            swatch.tag = "selection_color_${c.color ?: 0}"
+            row.addView(swatch, LinearLayout.LayoutParams(dp(18f), dp(18f)).apply { marginEnd = dp(6f) })
+        }
+        val detail = stats.colors.joinToString(" · ") { c ->
+            val name = if (c.isDefault) "默认" else String.format("#%06X", (c.color ?: 0) and 0xFFFFFF)
+            "$name×${c.count}"
+        }
+        val detailView = TextView(this).apply {
+            text = detail
+            textSize = 10.5f
+            setTextColor(withAlphaPct(themeSub, 175))
+            includeFontPadding = false
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        row.addView(detailView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
+    private fun toolLabelFor(id: String): String =
+        EditorPanelSpecs.defaultTools().firstOrNull { it.id == id }?.label ?: id
+
+    /** 无灰线框的纯文字按钮（折叠卡删除/配置卡重置等使用）。 */
+    private fun plainActionButton(label: String, color: Int, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 14f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(color)
+            background = null
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            minHeight = dp(42f)
+            isClickable = true
+            setOnClickListener { onClick() }
+            com.sideroca.shinian.Touch.press(this, 0.96f)
+        }
+
+    /** 按当前使用频次/偏好重建选区第一面板常用三按钮。 */
+    private fun rebuildSelectionQuickRow() {
+        val row = selectionQuickRow ?: return
+        val usage = try { Settings.toolUsageCounts() } catch (_: Throwable) { emptyMap() }
+        val preferred = try { Settings.selectionQuickToolsPreferred() } catch (_: Throwable) { emptyList() }
+        val ids = SelectionQuickTools.resolve(usage, preferred)
+        val available = EditorPanelSpecs.defaultTools().map { it.id }.toSet()
+        row.removeAllViews()
+        for ((idx, id) in ids.withIndex()) {
+            if (id !in available) continue
+            val label = toolLabelFor(id)
+            val chip = EditorUiKit.chip(this, label) {
+                panelController?.tapTool(id)
+            }
+            chip.contentDescription = "选区常用:$label"
+            row.addView(chip, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { if (idx > 0) marginStart = dp(6f) })
+        }
+    }
+
+    /** 常用三按钮设置/重置入口：点选最多 3 个工具（顺序即显示顺序），重置清空偏好与使用频次。 */
+    internal fun showSelectionQuickToolsConfig() {
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "选区常用三按钮"))
+        box.addView(EditorUiKit.hint(this, "点选最常用的工具（最多 3 个，顺序即显示顺序）；操作面板里对应按钮仍保留。"))
+        val usage = try { Settings.toolUsageCounts() } catch (_: Throwable) { emptyMap() }
+        val preferred = try { Settings.selectionQuickToolsPreferred() } catch (_: Throwable) { emptyList() }
+        val selected = SelectionQuickTools.resolve(usage, preferred).toMutableList()
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var render: () -> Unit
+        render = {
+            grid.removeAllViews()
+            var line: LinearLayout? = null
+            for ((i, id) in SelectionQuickTools.ELIGIBLE_IDS.withIndex()) {
+                if (i % 4 == 0) {
+                    line = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(0, dp(3f), 0, 0)
+                    }
+                    grid.addView(line, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ))
+                }
+                val order = selected.indexOf(id)
+                val base = toolLabelFor(id)
+                val label = if (order >= 0) "${order + 1}.$base" else base
+                val chip = EditorUiKit.chip(this, label, selected = order >= 0) {
+                    if (selected.contains(id)) {
+                        selected.remove(id)
+                    } else if (selected.size >= SelectionQuickTools.MAX_COUNT) {
+                        Toast.makeText(this, "最多选 3 个常用工具", Toast.LENGTH_SHORT).show()
+                        return@chip
+                    } else {
+                        selected.add(id)
+                    }
+                    try { Settings.setSelectionQuickToolsPreferred(selected) } catch (_: Throwable) {}
+                    render()
+                    rebuildSelectionQuickRow()
+                }
+                line?.addView(chip, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6f) })
+            }
+        }
+        render()
+        box.addView(grid, fieldLp())
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(8f), 0, 0)
+        }
+        row.addView(plainActionButton("重置默认", themeSub) {
+            try { Settings.resetSelectionQuickTools() } catch (_: Throwable) {}
+            selected.clear()
+            selected.addAll(SelectionQuickTools.resolve(emptyMap(), emptyList()))
+            render()
+            rebuildSelectionQuickRow()
+            Toast.makeText(this, "已重置为默认常用三按钮", Toast.LENGTH_SHORT).show()
+        })
+        row.addView(EditorUiKit.chip(this, "完成", selected = true) {
+            rebuildSelectionQuickRow()
+            selectionQuickPopup?.dismiss()
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = dp(8f) })
+        box.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        selectionQuickPopup = EditorUiKit.showCard(this, panelView ?: editor, box, focusable = true)
     }
 
     private fun openSelectedLink() {
@@ -4428,14 +4748,137 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         }
     }
 
-    private fun searchSelectedText() {
-        val text = editor.currentSession()?.selectedTextForCopy()?.trim().orEmpty()
-        if (text.isEmpty()) return
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.baidu.com/s?wd=" + Uri.encode(text))))
-        } catch (_: Throwable) {
-            android.widget.Toast.makeText(this, "没有可用浏览器", android.widget.Toast.LENGTH_SHORT).show()
+    private fun searchHighlightLabel(color: Int): String =
+        String.format("高亮色 #%08X", color)
+
+    internal fun showSearchCard(prefill: String = "") {
+        val s = editor.currentSession() ?: return
+        activeSearchHighlightColor = try { Settings.searchHighlightColor() } catch (_: Throwable) { 0x66FFD54F.toInt() }
+        val box = EditorUiKit.box(this)
+        box.addView(EditorUiKit.title(this, "搜索正文"))
+        val field = EditorUiKit.field(this, prefill, "输入要查找的文字")
+        field.isSingleLine = true
+        box.addView(field, fieldLp())
+        val metaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4f), 0, 0)
         }
+        val colorChip = EditorUiKit.chip(this, searchHighlightLabel(activeSearchHighlightColor))
+        metaRow.addView(colorChip, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        val countLabel = TextView(this).apply {
+            textSize = 12f
+            setTextColor(withAlphaPct(themeSub, 190))
+            includeFontPadding = false
+            setPadding(dp(10f), 0, 0, 0)
+        }
+        metaRow.addView(countLabel, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ))
+        box.addView(metaRow, fieldLp())
+
+        val resultList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val resultScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(resultList, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        box.addView(resultScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(230f)
+        ).apply { topMargin = dp(4f) })
+
+        var popup: android.widget.PopupWindow? = null
+        lateinit var refreshResults: () -> Unit
+        fun makeSnippet(m: ArticleSearchMatch): CharSequence {
+            val ssb = android.text.SpannableStringBuilder()
+            ssb.append("${m.index + 1}. ")
+            val start = ssb.length
+            ssb.append(m.snippet)
+            val r = ArticleSearch.snippetHighlight(m)
+            if (r != null) {
+                ssb.setSpan(
+                    android.text.style.BackgroundColorSpan(activeSearchHighlightColor),
+                    start + r.first, start + r.last + 1,
+                    android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                ssb.setSpan(
+                    android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    start + r.first, start + r.last + 1,
+                    android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+            return ssb
+        }
+        refreshResults = {
+            val q = field.text?.toString().orEmpty()
+            val matches = if (q.isEmpty()) emptyList() else ArticleSearch.findAll(s.article, q)
+            resultList.removeAllViews()
+            countLabel.text = when {
+                q.isEmpty() -> ""
+                matches.isEmpty() -> "没有匹配"
+                else -> "共 ${matches.size} 处"
+            }
+            for (m in matches.take(80)) {
+                val row = TextView(this).apply {
+                    text = makeSnippet(m)
+                    textSize = 13.5f
+                    setTextColor(themeInk)
+                    includeFontPadding = false
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(dp(8f), dp(9f), dp(8f), dp(9f))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 8f * d
+                        setColor(withAlphaPct(themeSub, 14))
+                    }
+                    isClickable = true
+                    setOnClickListener {
+                        jumpToSearchMatch(m)
+                        popup?.dismiss()
+                    }
+                }
+                resultList.addView(row, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4f) })
+            }
+        }
+        colorChip.setOnClickListener {
+            EditorUiKit.showColorPalette(this, "搜索高亮色", activeSearchHighlightColor) { c ->
+                activeSearchHighlightColor = c
+                try { Settings.setSearchHighlightColor(c) } catch (_: Throwable) {}
+                colorChip.text = searchHighlightLabel(c)
+                if (activeSearchMatch != null) editor.setSearchHighlight(activeSearchMatch, c)
+                refreshResults()
+            }
+        }
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { refreshResults() }
+        })
+        popup = EditorUiKit.showCard(this, panelView ?: editor, box, focusable = true)
+        if (prefill.isNotEmpty()) field.setSelection(prefill.length)
+        refreshResults()
+    }
+
+    /** 点搜索片段：切到所在页、选中命中文字、页面高亮关键词（非默认字色文字不高亮覆盖）。 */
+    internal fun jumpToSearchMatch(m: ArticleSearchMatch) {
+        val s = editor.currentSession() ?: return
+        val pair = ArticleSearch.selectionFor(s.article, m) ?: run {
+            Toast.makeText(this, "这段文字已变化，请重新搜索", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (s.pageIndex != m.pageIndex) s.goToPage(m.pageIndex)
+        if (!s.selectTextRange(m.blockId, m.start, m.end)) return
+        activeSearchMatch = m
+        editor.setSearchHighlight(m, activeSearchHighlightColor)
+        updatePageIndicator()
+        panelController?.refresh()
+        refreshSelectionBar()
+        editor.revealCaret()
     }
 
     private fun copySelection() {

@@ -11,6 +11,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
+import com.sideroca.shinian.core.edit.ArticleSearchMatch
 import com.sideroca.shinian.core.edit.EditorSession
 import com.sideroca.shinian.core.edit.SelectionMath
 import com.sideroca.shinian.core.edit.SelectionHandle
@@ -54,6 +55,7 @@ class EditorPageRenderer {
     private val mediaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val mediaEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val searchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val selectionEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val objectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val quoteBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -75,13 +77,17 @@ class EditorPageRenderer {
         inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null,
         inlineObjectFillProvider: ((InlineObject) -> Bitmap?)? = null,
         skipMediaIds: Set<BlockId> = emptySet(),
-        drawAssist: Boolean = true
+        drawAssist: Boolean = true,
+        searchHighlight: ArticleSearchMatch? = null,
+        searchHighlightColor: Int = 0
     ) {
         val d = theme.density
         // 纸底先画：按自然段/连续行合并成整块 + 旧版三层羽化（不是逐字实色矩形）
         drawPaperBackdrops(canvas, article, page, theme)
         // 选区背景先画（在文字下方）
         drawSelection(canvas, article, page, session, theme)
+        // 搜索命中高亮（在文字下方；非默认字色的文字不覆盖，尊重用户字色）
+        if (searchHighlight != null) drawSearchHighlight(canvas, article, page, searchHighlight, searchHighlightColor, theme)
         // 引用竖条与文字（在静态媒体之下：统一媒体在上、文字在下）
         val flowPage = session.flowPageFor(page)
         for (stream in page.streams) {
@@ -474,6 +480,45 @@ class EditorPageRenderer {
         }
     }
 
+    /** 搜索命中高亮：按字形覆盖范围画在文字下方；已有显式字色的文字跳过不覆盖。 */
+    private fun drawSearchHighlight(
+        canvas: Canvas,
+        article: Article,
+        page: PageLayoutResult,
+        match: ArticleSearchMatch,
+        color: Int,
+        theme: EditorRenderTheme
+    ) {
+        if (match.end <= match.start) return
+        searchPaint.color = color
+        for (stream in page.streams) {
+            for (line in stream.lines) {
+                if (line.blockId != match.blockId) continue
+                val block = article.blocks[line.blockId] as? TextBlock ?: continue
+                for (g in line.glyphs) {
+                    if (g.inlineObjectId != null) continue
+                    val gs = maxOf(g.from, match.start)
+                    val ge = minOf(g.to, match.end)
+                    if (ge <= gs) continue
+                    val st = TextStyleOps.styleAt(block, g.from)
+                    if (st.color != null) continue
+                    val denom = (g.to - g.from).coerceAtLeast(1).toFloat()
+                    val l = g.x + g.width * (gs - g.from) / denom
+                    val r = g.x + g.width * (ge - g.from) / denom
+                    if (r <= l) continue
+                    val top = (line.baseline + g.ascent + g.baselineShiftY).coerceAtLeast(line.y)
+                    val bottom = (line.baseline + g.descent + g.baselineShiftY).coerceAtMost(line.bottom)
+                    if (bottom <= top) continue
+                    val pad = 1.5f * theme.density
+                    canvas.drawRoundRect(
+                        RectF(l - pad * 0.5f, top - pad, r + pad * 0.5f, bottom + pad),
+                        3f * theme.density, 3f * theme.density, searchPaint
+                    )
+                }
+            }
+        }
+    }
+
     private fun drawDividerObject(canvas: Canvas, r: RectF, obj: InlineObject, theme: EditorRenderTheme) {
         val d = theme.density
         val style = obj.payload["style"]?.toIntOrNull() ?: 0
@@ -599,9 +644,7 @@ class EditorPageRenderer {
                         canvas.drawRect(r, objectPaint)
                         canvas.restore()
                     }
-                    mediaEdgePaint.color = withAlpha(theme.accentColor, 130)
-                    mediaEdgePaint.strokeWidth = d
-                    canvas.drawPath(path, mediaEdgePaint)
+                    // 折叠主按钮不画主题强化色气泡线框（只保留底色胶囊与主题文字）。
                     textPaint.typeface = theme.baseTypeface
                     textPaint.textSize = theme.baseFontPx * 0.82f
                     textPaint.textSkewX = 0f
@@ -613,7 +656,7 @@ class EditorPageRenderer {
                     val baseline = r.centerY() - (fm.ascent + fm.descent) / 2f
                     val title = obj.payload["title"].orEmpty()
                     canvas.drawText(title, r.left + 10f * d, baseline, textPaint)
-                    textPaint.color = theme.accentColor
+                    textPaint.color = withAlpha(theme.textColor, 170)
                     canvas.drawText("▾", r.right - 14f * d, baseline, textPaint)
                     continue
                 }

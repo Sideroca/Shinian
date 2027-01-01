@@ -2819,6 +2819,71 @@ class EditorSession(
         return true
     }
 
+    /**
+     * 只读读取折叠对象里的隐藏内容（供「展开内容」预览卡/搜索使用）：
+     * 不修改 Article、不移动光标、不进撤销；不是 fold 对象返回 null。
+     */
+    fun foldPreviewText(blockId: BlockId, objectId: BlockId): String? {
+        val block = article.blocks[blockId] as? TextBlock ?: return null
+        val obj = block.objects.firstOrNull { it.id == objectId && it.kind == "fold" } ?: return null
+        val snapshot = obj.payload["hiddenArticle"]
+        if (!snapshot.isNullOrBlank()) {
+            try {
+                val mini = com.sideroca.shinian.core.data.ArticleCodec.decode(snapshot)
+                if (mini != null) {
+                    val tb = mini.blocks.values.firstOrNull { it is TextBlock } as? TextBlock
+                    if (tb != null) return tb.text
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        val raw = obj.payload["hidden"] ?: ""
+        if (raw.trimStart().startsWith("{")) {
+            return try {
+                org.json.JSONObject(raw).optString("t", raw)
+            } catch (_: Throwable) {
+                raw
+            }
+        }
+        return raw
+    }
+
+    /**
+     * 明确删除折叠入口：移除折叠占位对象并把隐藏内容还原回正文（一次撤销）。
+     * 注意：仅供「删除」按钮/退格删除占位符使用；「展开内容」只调用 [foldPreviewText] 预览，绝不删折叠。
+     */
+    fun removeFoldRestoringContent(blockId: BlockId, objectId: BlockId): Boolean =
+        expandFold(blockId, objectId)
+
+    /** 搜索跳转/选区定位用：选中某个文字块的 [start,end) 并切到它所在页（不产生撤销）。 */
+    fun selectTextRange(blockId: BlockId, start: Int, end: Int): Boolean {
+        val block = article.blocks[blockId] as? TextBlock ?: return false
+        val stream = article.streams.firstOrNull { blockId in it.blockIds } ?: return false
+        val len = block.text.length
+        val s = start.coerceIn(0, len)
+        val e = end.coerceIn(s, len)
+        if (e <= s) return false
+        if (pageIndex != stream.pageIndex) pageIndex = stream.pageIndex
+        selectionAnchor = CaretPosition(
+            pageIndex = stream.pageIndex,
+            streamId = stream.id,
+            blockId = blockId,
+            offsetInBlock = s,
+            affinity = CaretAffinity.UPSTREAM,
+            rowHint = -1
+        )
+        caret = CaretPosition(
+            pageIndex = stream.pageIndex,
+            streamId = stream.id,
+            blockId = blockId,
+            offsetInBlock = e,
+            affinity = CaretAffinity.DOWNSTREAM,
+            rowHint = -1
+        )
+        selectedMedia = null
+        return true
+    }
+
     /** 开始一次媒体拖动事务（只在结束时进一次撤销栈）。 */
     fun beginMediaEdit(blockId: BlockId): Boolean {
         if (!article.mediaPlacements.containsKey(blockId)) return false
