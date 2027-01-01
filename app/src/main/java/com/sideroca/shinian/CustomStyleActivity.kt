@@ -39,6 +39,23 @@ class CustomStyleActivity : AppCompatActivity() {
     private var burnState: TextView? = null
     private var videoSoundState: TextView? = null
     private var homeAudioState: TextView? = null
+    private var fullscreenRotateState: TextView? = null
+
+    private val pickFullscreenRotateIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val dest = Settings.fullscreenRotateIconFile(this)
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    dest.outputStream().use { out -> ins.copyTo(out) }
+                } ?: throw java.io.IOException("无法读取图片")
+                Settings.setFullscreenRotateIconPath(dest.absolutePath)
+                refreshFullscreenRotateState()
+                Toast.makeText(this, "已应用全屏旋转按钮图片", Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {
+                Toast.makeText(this, "图片读取失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     private val pickVideoSoundIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -197,6 +214,7 @@ class CustomStyleActivity : AppCompatActivity() {
         buildCardFlipSection(findViewById(R.id.csBody))
         buildBurnSection(findViewById(R.id.csBody))
         buildVideoSoundSection(findViewById(R.id.csBody))
+        buildFullscreenRotateSection(findViewById(R.id.csBody))
         buildHomeAudioIconSection(findViewById(R.id.csBody))
         buildAmbientAutoPlaySection(findViewById(R.id.csBody))
         buildMediaTextGapSection(findViewById(R.id.csBody))
@@ -1726,6 +1744,67 @@ class CustomStyleActivity : AppCompatActivity() {
         body.addView(soundLimitBar)
         body.addView(hint("同一篇笔记里视频超过播放上限时，排在后面的视频显示静态帧不播放；超过有声上限的视频照常播放但自动静音。默认同时播放 8 个、同时有声 8 个（均允许自动多路同时播放声音）。"))
         updateVideoSoundState()
+    }
+
+    private fun refreshFullscreenRotateState() {
+        val tv = fullscreenRotateState ?: return
+        val p = Settings.fullscreenRotateIconPath()
+        tv.text = if (p.isNotBlank() && java.io.File(p).exists()) "当前：自定义图片" else "当前：内置旋转图标"
+    }
+
+    private fun buildFullscreenRotateSection(body: LinearLayout) {
+        body.addView(sectionLabel("全屏媒体 · 横屏按钮"))
+        val state = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            setPadding(0, dp(10f), 0, 0)
+        }
+        fullscreenRotateState = state
+        refreshFullscreenRotateState()
+        body.addView(state)
+
+        val alphaLabel = TextView(this).apply {
+            textSize = 13.5f
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            setPadding(0, dp(10f), 0, dp(1f))
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = 95
+            progress = (Math.round(Settings.fullscreenRotateAlpha() * 100f) - 5).coerceIn(0, 95)
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        }
+        fun syncAlpha(p: Int) {
+            val pct = (5 + p.coerceIn(0, 95)).coerceIn(5, 100)
+            alphaLabel.text = "按钮透明度：$pct%"
+            Settings.setFullscreenRotateAlpha(pct / 100f)
+        }
+        syncAlpha(seek.progress)
+        Ratchet.attach(seek, Math.max(1, 95 / 10), { syncAlpha(seek.progress) })
+        body.addView(alphaLabel)
+        body.addView(seek, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        fun btn(label: String, run: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            setTextColor(Themes.color(this@CustomStyleActivity, R.attr.cInk))
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = ContextCompat.getDrawable(this@CustomStyleActivity, R.drawable.bg_btn_line)
+            setOnClickListener { run() }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10f), 0, 0)
+        }
+        row.addView(btn("导入自定义图片…") { pickFullscreenRotateIcon.launch("image/*") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
+        row.addView(btn("恢复默认图标") {
+            Settings.setFullscreenRotateIconPath("")
+            refreshFullscreenRotateState()
+            Toast.makeText(this, "已恢复默认旋转图标", Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        body.addView(row)
+        body.addView(hint("全屏查看图片/动态图/视频时，右下角出现低透明度旋转按钮，点按在竖屏/横屏之间切换（内容转 90° 铺满横屏视角，再点恢复）。按钮透明度可调（默认 35%）。自定义图片建议用透明背景 PNG；点击热区固定 46dp，不受图片大小影响。"))
     }
 
     private fun sectionLabel(t: String) = TextView(this).apply {

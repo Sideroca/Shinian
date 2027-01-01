@@ -209,6 +209,67 @@ object MediaFullscreenDialog {
         content.setOnTouchListener(touchListener)
         content.children().forEach { it.setOnTouchListener(touchListener) }
 
+        // 右下角全屏横/竖屏切换按钮：低透明度、可自定义图片/透明度（设置项）。
+        var landscape = false
+        val density = activity.resources.displayMetrics.density
+        fun dp(v: Float) = (v * density).toInt()
+        val rotateBtn = FrameLayout(activity).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "切换横屏/竖屏"
+            alpha = try { com.sideroca.shinian.Settings.fullscreenRotateAlpha() } catch (_: Throwable) { 0.35f }
+        }
+        val customIconPath = try { com.sideroca.shinian.Settings.fullscreenRotateIconPath() } catch (_: Throwable) { "" }
+        val customIcon = if (customIconPath.isNotBlank()) File(customIconPath).takeIf { it.exists() && it.length() > 0 } else null
+        if (customIcon != null) {
+            val bmp = try { BitmapFactory.decodeFile(customIcon.absolutePath) } catch (_: Throwable) { null }
+            if (bmp != null) {
+                rotateBtn.addView(ImageView(activity).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setImageBitmap(bmp)
+                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+        }
+        if (rotateBtn.childCount == 0) {
+            rotateBtn.addView(android.widget.TextView(activity).apply {
+                text = "⟳"
+                textSize = 22f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFFFFFFF.toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(0x66000000)
+                    setStroke((1f * density).toInt().coerceAtLeast(1), 0x55FFFFFF)
+                }
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        rotateBtn.setOnClickListener {
+            try {
+                val rw = if (root.width > 0) root.width else activity.resources.displayMetrics.widthPixels
+                val rh = if (root.height > 0) root.height else activity.resources.displayMetrics.heightPixels
+                landscape = !landscape
+                zoom = 1f; tx = 0f; ty = 0f
+                applyTransform()
+                if (landscape) {
+                    // 把 content 交换成横屏逻辑尺寸再整体转 90°：视频/图片按横屏视角重新铺满。
+                    content.layoutParams = FrameLayout.LayoutParams(rh, rw, Gravity.CENTER)
+                    content.rotation = 90f
+                } else {
+                    content.layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER
+                    )
+                    content.rotation = 0f
+                }
+                content.requestLayout()
+                content.post { applyTransform() }
+            } catch (_: Throwable) {}
+        }
+        root.addView(rotateBtn, FrameLayout.LayoutParams(dp(46f), dp(46f), Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = dp(14f)
+            bottomMargin = dp(18f)
+        })
+        root.post { try { rotateBtn.bringToFront() } catch (_: Throwable) {} }
+
         dialog.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.BLACK))

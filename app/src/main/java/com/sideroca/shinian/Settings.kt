@@ -963,6 +963,23 @@ object Settings {
         sp.edit().putString("selection_handle_path", v).apply()
     }
 
+    // ===== 全屏媒体旋转按钮（右下角横竖屏切换；可调透明度 + 导入自定义图片）=====
+    fun fullscreenRotateAlpha(): Float =
+        sp.getFloat("fullscreen_rotate_alpha", 0.35f).coerceIn(0.05f, 1f)
+
+    fun setFullscreenRotateAlpha(v: Float) {
+        sp.edit().putFloat("fullscreen_rotate_alpha", v.coerceIn(0.05f, 1f)).apply()
+    }
+
+    fun fullscreenRotateIconFile(ctx: android.content.Context): java.io.File =
+        java.io.File(ctx.filesDir, "fullscreen_rotate_icon.png")
+
+    fun fullscreenRotateIconPath(): String = sp.getString("fullscreen_rotate_icon_path", "") ?: ""
+
+    fun setFullscreenRotateIconPath(v: String) {
+        sp.edit().putString("fullscreen_rotate_icon_path", v).apply()
+    }
+
     fun burnSound(): String = sp.getString("burn_sound", "default") ?: "default"
 
     fun setBurnSound(v: String) {

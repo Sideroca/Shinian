@@ -50,6 +50,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry("文本删除特效", "自定义外观", "文本删除特效 删除燃烧特效 燃烧 燃烧特效 火焰 冷焰 赤焰 自定义贴图 删除特效 时长 视频 图片 折叠 公式", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("音效", "自定义外观", "音效 点击音 声音效果", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("黑洞", "自定义外观", "黑洞 颜色 大小 位置 隐身 吞噬 吸积盘", activityClass = CustomStyleActivity::class.java),
+        SettingsSearchEntry("全屏旋转按钮", "自定义外观", "全屏 媒体 视频 图片 动态图 横屏 竖屏 旋转 按钮 透明度 自定义图片 导入图片", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("视频声音热区", "自定义外观", "视频 声音 热区 隐形 角落 透明度 图标 自定义图标 停留时间 自动隐藏 常驻 1.2秒", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("视频同时播放上限", "自定义外观", "同时播放 视频 上限 数量 4", activityClass = CustomStyleActivity::class.java),
         SettingsSearchEntry("视频同时有声上限", "自定义外观", "同时有声 声音上限 静音 抢占", activityClass = CustomStyleActivity::class.java),
