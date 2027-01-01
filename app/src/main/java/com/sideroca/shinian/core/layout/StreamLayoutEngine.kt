@@ -55,8 +55,8 @@ internal object StreamLayoutEngine {
             return StreamLayoutResult(streamId, region, emptyList())
         }
         val base = measurer.base(cfg.baseFontPx)
-        val shaper = StreamLineShaper(cfg, measurer)
         val indexCache = TextBlockIndexCache()
+        val shaper = StreamLineShaper(cfg, measurer, indexCache)
         val baseHeight = ((base.descent - base.ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
             .coerceAtLeast(1f)
         var y = max(region.y0, initialMinY ?: region.y0)
@@ -238,8 +238,8 @@ internal object StreamLayoutEngine {
             return StreamLayoutResult(streamId, region, emptyList())
         }
         val base = measurer.base(cfg.baseFontPx)
-        val shaper = StreamLineShaper(cfg, measurer)
         val indexCache = TextBlockIndexCache()
+        val shaper = StreamLineShaper(cfg, measurer, indexCache)
         val baseHeight = ((base.descent - base.ascent) * cfg.lineSpacingMultiplier + cfg.lineSpacingExtra)
             .coerceAtLeast(1f)
         var y = max(region.y0, initialMinY ?: region.y0)
