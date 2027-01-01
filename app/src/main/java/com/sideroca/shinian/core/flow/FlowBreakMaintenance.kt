@@ -83,7 +83,8 @@ object FlowBreakMaintenance {
             val off = b.offset
             if (off <= 0 || off >= len) continue
             if (tb.text[off - 1] == '\n' || tb.text[off] == '\n') continue
-            if (tb.objects.any { it.start == off || it.end == off }) continue
+            // 行内对象边界允许断点（run 开头刚好是公式/折叠/音频时需要它防回流）；只过滤对象内部。
+            if (tb.objects.any { off > it.start && off < it.end }) continue
             out[b.blockId to off] = b
         }
         return out.values.toList()

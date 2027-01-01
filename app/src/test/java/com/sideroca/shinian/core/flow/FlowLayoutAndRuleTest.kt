@@ -90,7 +90,7 @@ class FlowLayoutAndRuleTest {
             objects = listOf(InlineObject(obj, 1, 2, width = 20f, ascent = -12f, descent = 4f, kind = "fold", payload = emptyMap()))
         )
         val article = Article("a", blocks = mapOf(b to block), logicalOrder = listOf(b), streams = emptyList(), mediaPlacements = emptyMap())
-        val region = rect("r", 0f, 0f, 12f, 100f, 0) // 只够放下大字的 1 个行，后续回挂/换行
+        val region = rect("r", 0f, 0f, 300f, 100f, 0) // 足够放下字形与行内对象，验证样式/对象保留
         val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..block.text.length - 1), article, 300f, M(), 10f, 13f)
         val all = res.lines.flatMap { it.glyphs }
         assertTrue(all.any { it.blockId == b && it.from == 0 && it.baselineShiftY > 0f && it.pitchDeg == 20f })

@@ -123,8 +123,8 @@ class FlowBreakMaintenanceTest {
             FlowBreak(b, 0), FlowBreak(b, 2), FlowBreak(b, 3), FlowBreak(b, 4), FlowBreak(b, 7), FlowBreak(b, 99)
         )
         val out = FlowBreakMaintenance.sanitize(raw, mapOf(b to block))
-        // 0、末尾7、贴换行2、贴换行且对象起点3、对象终点4、越界 全过滤
-        assertTrue(out.isEmpty())
+        // 0、末尾7、贴换行2、贴换行且对象起点3、越界 全过滤；4=对象终点边界允许保留
+        assertEquals(listOf(FlowBreak(b, 4)), out)
     }
 
     @Test fun staleBreakIgnoredWhenRegionOnlyHasOneSpan() {
@@ -163,5 +163,44 @@ class FlowBreakMaintenanceTest {
         assertEquals(1, br.size)
         assertEquals(FlowBreak(b1, 2), br[0])
         assertEquals("abkl", (s.article.blocks[b1] as TextBlock).text)
+    }
+
+    @Test fun overflowDoesNotDropCharactersReturnsPending() {
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,20f), FlowPoint(0f,20f)
+        ))), 0, referenceWidth = 300f)
+        val text = "abcdefghijklmnopqrstuvwxyz0123456789"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, 300f, meas, 10f, 13f)
+        assertTrue("区域写不下应 overflow", res.overflow)
+        assertTrue(res.pending.isNotEmpty())
+        // 守恒：每个非换行字符恰好出现在 glyphs 或 pending 一次
+        val fromGlyphs = res.lines.flatMap { it.glyphs }.filter { it.inlineObjectId == null }.map { it.from }.sorted()
+        val fromPending = res.pending.flatMap { fr -> (fr.start until fr.end).toList() }.sorted()
+        val all = (fromGlyphs + fromPending).sorted()
+        assertEquals((0 until text.length).toList(), all)
+        assertEquals(text.length, all.size)
+    }
+
+    @Test fun tooNarrowSpanDoesNotSkipCharacters() {
+        val region = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(5f,0f), FlowPoint(5f,100f), FlowPoint(0f,100f)
+        ))), 0, referenceWidth = 300f)
+        val text = "abcd"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(region))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..3), article, 300f, meas, 10f, 13f)
+        assertTrue(res.overflow)
+        assertEquals(listOf(FlowTextFragment(b, 0, 4)), res.pending)
+        assertTrue(res.lines.flatMap { it.glyphs }.isEmpty())
     }
 }

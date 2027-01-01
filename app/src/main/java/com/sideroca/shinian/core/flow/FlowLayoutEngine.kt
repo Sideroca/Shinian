@@ -69,7 +69,15 @@ data class FlowCaret(
     val lineIndex: Int = 0
 )
 
-data class FlowLayoutResult(val lines: List<FlowLine>, val carets: List<FlowCaret>)
+data class FlowTextFragment(val blockId: BlockId, val start: Int, val end: Int)
+
+/** pending：区域写不下/全部 span 太窄时未排出的文字（不跳过任何非换行字符）；overflow=true 表示需要扩展区域或接下一区域。 */
+data class FlowLayoutResult(
+    val lines: List<FlowLine>,
+    val carets: List<FlowCaret>,
+    val pending: List<FlowTextFragment> = emptyList(),
+    val overflow: Boolean = false
+)
 
 /**
  * 新手画区域排版内核（纯 JVM、无媒体障碍）：
@@ -161,6 +169,7 @@ object FlowLayoutEngine {
                 if (firstBlock == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
                 if (off < firstPiece.start) off = firstPiece.start
                 val estH = estimateLineHeight(article, pieces, pi, off, options, measurer)
+                if (y + estH > b.bottom + 0.5f) break // 区域剩余高度放不下本行：停止，剩余进 pending
                 val spans = FlowRegionGeometry.spansAt(region, y + estH * 0.5f, sx)
                     .filter { it.x1 - it.x0 > 0.01f }
                 if (spans.isEmpty()) { y += estH; continue }
@@ -214,6 +223,11 @@ object FlowLayoutEngine {
                             contentRightEdge = span.x1 >= options.contentWidth - 0.5f,
                             stopBeforeOffset = stopBefore
                         )
+                        val firstG = res.glyphs.firstOrNull()
+                        if (firstG != null && !spanStarted && firstG.width > (span.x1 - span.x0) + 0.5f) {
+                            // shaper 病态兜底会硬塞一个超宽字：区域 span 放不下时不能吞掉它，留给 pending/下一区域
+                            break
+                        }
                         if (res.glyphs.isNotEmpty()) {
                             val rgs = res.glyphs.map { g ->
                                 FlowGlyphBox(
@@ -272,13 +286,23 @@ object FlowLayoutEngine {
                 y += lh
                 if (newlineHit) continue
                 if (!consumed && off == firstPiece.start) {
-                    // 所有 span 都放不下一个字符：强制推进一码点，避免死循环
-                    off = nextCodePointBoundary(firstBlock, off)
-                    if (off >= firstPiece.end) { pi++; off = pieces.getOrNull(pi)?.start ?: 0 }
+                    // 所有 span 都放不下一个字符：绝不跳过该字符；结束当前区域，交给下一区域或 pending。
+                    break
                 }
             }
         }
-        return FlowLayoutResult(lines, carets)
+        // 未排出的文字进入 pending（非换行字符守恒：出现在 glyphs 或 pending 恰好一次）
+        val pendingOut = ArrayList<FlowTextFragment>()
+        if (pi < pieces.size) {
+            val p = pieces[pi]
+            val s = off.coerceIn(p.start, p.end)
+            if (s < p.end) pendingOut.add(FlowTextFragment(p.blockId, s, p.end))
+            for (j in pi + 1 until pieces.size) {
+                val q = pieces[j]
+                if (q.end > q.start) pendingOut.add(FlowTextFragment(q.blockId, q.start, q.end))
+            }
+        }
+        return FlowLayoutResult(lines, carets, pendingOut, pendingOut.isNotEmpty())
     }
 
     private fun styleAt(block: TextBlock, off: Int): TextStyle {
