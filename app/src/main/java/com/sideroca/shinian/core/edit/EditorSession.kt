@@ -1,5 +1,7 @@
 package com.sideroca.shinian.core.edit
 
+import com.sideroca.shinian.core.flow.FlowPageAdapter
+import com.sideroca.shinian.core.flow.FlowPageLayout
 import com.sideroca.shinian.core.layout.ArticleLayout
 import com.sideroca.shinian.core.layout.CaretAffinity
 import com.sideroca.shinian.core.layout.CaretPosition
@@ -79,6 +81,7 @@ class EditorSession(
     private var lastFallback: Map<StreamId, StreamId> = emptyMap()
     private var lastPage: PageLayoutResult? = null
     private var lastPageArticle: Article? = null
+    private var lastFlowPage: FlowPageLayout? = null
     private var glyphPreviewSnapshot: Snapshot? = null
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
@@ -210,6 +213,17 @@ class EditorSession(
         lastLayoutConfig = config
         lastMeasurer = measurer
         lastFallback = fallback
+        if (flowModeActive()) {
+            val fp = FlowPageAdapter.layout(article, pageIndex, config, measurer)
+            if (fp != null) {
+                lastFlowPage = fp
+                lastPage = fp.page
+                lastPageArticle = article
+                caret = FlowPageAdapter.withCaretHints(fp, caret)
+                return fp.page
+            }
+        }
+        lastFlowPage = null
         val page = ArticleLayout.layout(article, pageIndex, config, measurer, fallback)
         // 首次排版时记下每条文字流的原区域 home（只补 null，不改已有 home）。
         // 新语义：home 只存列偏好 x0/x1 + 起始 y0；y1 仅兼容旧数据保存，布局不再用它截断。
@@ -252,6 +266,17 @@ class EditorSession(
         if (cached != null && lastPageArticle === article) return cached
         val cfg = lastLayoutConfig ?: return null
         val measurer = lastMeasurer ?: return null
+        if (flowModeActive()) {
+            val fp = FlowPageAdapter.layout(article, pageIndex, cfg, measurer)
+            if (fp != null) {
+                lastFlowPage = fp
+                lastPage = fp.page
+                lastPageArticle = article
+                caret = FlowPageAdapter.withCaretHints(fp, caret)
+                return fp.page
+            }
+        }
+        lastFlowPage = null
         val fresh = ArticleLayout.layout(article, pageIndex, cfg, measurer, lastFallback)
         lastPage = fresh
         lastPageArticle = article
@@ -261,6 +286,33 @@ class EditorSession(
     private fun invalidateLayoutCache() {
         lastPage = null
         lastPageArticle = null
+        lastFlowPage = null
+    }
+
+    /** 画图 UI/AI 添加手画区域（同一套几何 sanitize/撤销/缓存失效）。 */
+    fun addFlowRegion(region: com.sideroca.shinian.core.flow.FlowRegion): Boolean {
+        val clean = com.sideroca.shinian.core.flow.FlowRegionGeometry.sanitize(region) ?: return false
+        pushUndo()
+        article = article.copy(flowRegions = article.flowRegions + clean)
+        invalidateLayoutCache()
+        return true
+    }
+
+    fun removeFlowRegion(regionId: String): Boolean {
+        if (article.flowRegions.none { it.id == regionId }) return false
+        pushUndo()
+        article = article.copy(flowRegions = article.flowRegions.filterNot { it.id == regionId })
+        invalidateLayoutCache()
+        return true
+    }
+
+    /** 当前页若走手画区域新内核，返回与 page 对应的唯一 flow 排版结果；旧页返回 null。 */
+    fun flowPageFor(page: PageLayoutResult?): FlowPageLayout? {
+        val fp = lastFlowPage ?: return null
+        if (page == null) return fp.takeIf { it.page.pageIndex == pageIndex }
+        if (fp.page === page) return fp
+        if (fp.page.pageIndex == page.pageIndex && lastPage === page) return fp
+        return null
     }
 
     private fun pushUndo() {
@@ -305,7 +357,8 @@ class EditorSession(
 
     /** 点击：设置完整光标或选中媒体；不修改文档，因此不进撤销栈。 */
     fun placeCaretAt(page: PageLayoutResult, x: Float, y: Float): PageHit {
-        val hit = page.hitTest(x, y)
+        val fp = flowPageFor(page)
+        val hit = if (fp != null) FlowPageAdapter.hit(fp, x, y) else page.hitTest(x, y)
         when (hit) {
             is PageHit.Caret -> {
                 val pos = hit.position
@@ -757,6 +810,64 @@ class EditorSession(
         return insertTextInternal(text, page, push = true)
     }
 
+    /** flow 空区域/ghost 首次输入：建 TextBlock + 绑定区域合成 TextStream（同一次 undo 快照），归入本页文字序列。 */
+    private fun insertTextIntoFlowGhost(text: String, pos: CaretPosition, push: Boolean): Boolean {
+        val newId = nextBlockId("t")
+        var block = TextBlock(newId, text)
+        textDefaults?.takeIf { it.isActive }?.let { d ->
+            block = TextStyleOps.applyStyleRange(block, 0, block.text.length) { d.applyTo(it) }
+        }
+        pendingStyle?.let { ps ->
+            block = TextStyleOps.applyStyleRange(block, 0, block.text.length) { ps }
+        }
+        if (push) pushUndo()
+        val newBlocks = LinkedHashMap(article.blocks)
+        newBlocks[newId] = block
+        val existing = article.streams.firstOrNull { it.id == pos.streamId && it.pageIndex == pageIndex }
+        val newStreams = ArrayList<TextStream>()
+        if (existing != null) {
+            for (st in article.streams) {
+                if (st.id == existing.id) newStreams.add(st.copy(blockIds = st.blockIds + newId)) else newStreams.add(st)
+            }
+        } else {
+            newStreams.addAll(article.streams)
+            newStreams.add(
+                TextStream(
+                    id = pos.streamId,
+                    pageIndex = pageIndex,
+                    anchor = StreamAnchor((pos.virtualX ?: 0f) + 1f, (pos.virtualY ?: 0f) + 1f),
+                    blockIds = listOf(newId)
+                )
+            )
+        }
+        val newOrder = article.logicalOrder.toMutableList()
+        if (newId !in newOrder) {
+            val lastInStream = existing?.blockIds?.lastOrNull()
+            val at = if (lastInStream != null) {
+                val idx = newOrder.indexOf(lastInStream)
+                if (idx >= 0) idx + 1 else newOrder.size
+            } else newOrder.size
+            newOrder.add(at.coerceIn(0, newOrder.size), newId)
+        }
+        article = article.copy(blocks = newBlocks, streams = newStreams, logicalOrder = newOrder)
+        caret = pos.copy(
+            streamId = pos.streamId,
+            blockId = newId,
+            offsetInBlock = text.length,
+            affinity = CaretAffinity.DOWNSTREAM,
+            rowHint = -1,
+            virtualY = null,
+            virtualRowIndex = -1,
+            virtualX = null,
+            flowLineIndex = -1,
+            flowRunIndex = -1,
+            flowRunStartOffset = -1
+        )
+        selectionAnchor = null
+        selectedMedia = null
+        return true
+    }
+
     private fun insertTextInternal(text: String, page: PageLayoutResult?, push: Boolean): Boolean {
         if (text.isEmpty()) return false
         if (caret == null) {
@@ -773,6 +884,10 @@ class EditorSession(
         }
         val pos0 = caret!!
         if (pos0.pageIndex != pageIndex) return false
+        val flowPage = flowPageFor(page ?: lastPage)
+        if (pos0.blockId == null && flowPage != null) {
+            return insertTextIntoFlowGhost(text, pos0, push)
+        }
         // 极窄/零宽右光标槽（caretOnly）只用于落光标，不直接建 1px 永久窄列：
         // 输入时回退到紧邻媒体的原插入点（有 anchor 时）或最近已有文字行末尾。
         if (pos0.blockId == null && page != null) {

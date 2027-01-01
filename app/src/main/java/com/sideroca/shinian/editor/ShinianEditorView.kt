@@ -495,6 +495,19 @@ class ShinianEditorView @JvmOverloads constructor(
             val b = m.placement.y + m.placement.occupancyHeight
             if (b > bottom) bottom = b
         }
+        // flow 页：空区域/ghost/延长段即使没有 LineBox 也要撑开页面高度，保证区域可点
+        editorSession?.flowPageFor(p)?.let { fp ->
+            for (l in fp.flow.lines) {
+                val b = l.y + l.height
+                if (b > bottom) bottom = b
+            }
+            for (r in fp.regions) {
+                r.bounds?.let { rb ->
+                    val eb = max(rb.bottom, fp.flow.extensions[r.id]?.extendedBottom ?: rb.bottom)
+                    if (eb > bottom) bottom = eb
+                }
+            }
+        }
         return max(bottom, p.baseLineHeight)
     }
 
