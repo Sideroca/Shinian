@@ -110,6 +110,14 @@ class VideoCropActivity : AppCompatActivity() {
         host.addView(preview, FrameLayout.LayoutParams(dp(100f), dp(100f)))
         frame = preview
         image = img
+        // 预览框尺寸会从初始 100×100 变成卡片实际比例；尺寸一变必须重算矩阵，
+        // 否则 image.post 可能跑在布局前，取景画面按旧 100×100 算完就再也不更新。
+        preview.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) image?.post { applyMatrix() }
+        }
+        img.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) applyMatrix()
+        }
 
         // 必须等 host 真正完成布局再算取景框尺寸：setContentView 之前直接 host.post
         // 会在 attach 时、measure/layout 之前执行，host.width/height 还是 0，导致取景框

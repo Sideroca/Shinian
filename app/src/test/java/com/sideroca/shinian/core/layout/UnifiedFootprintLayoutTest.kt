@@ -33,6 +33,23 @@ class UnifiedFootprintLayoutTest {
     )
     private val m = M()
 
+    private fun assertCovered(article: Article, page: PageLayoutResult) {
+        for ((id, b) in article.blocks) {
+            if (b !is TextBlock) continue
+            val len = b.text.length
+            if (len == 0) continue
+            val intervals = page.streams.asSequence().flatMap { it.lines.asSequence() }
+                .filter { it.blockId == id && it.endOffset > it.startOffset }
+                .map { it.startOffset.coerceIn(0, len) to it.endOffset.coerceIn(0, len) }
+                .toList()
+            for (i in 0 until len) {
+                val ch = b.text[i]
+                if (ch == '\n' || ch == '\r') continue
+                assertTrue("char $i of ${id.value} not covered", intervals.any { i >= it.first && i < it.second })
+            }
+        }
+    }
+
     @Test
     fun uShapeNotchCreatesWritableSpanAndAcceptsText() {
         val b = BlockId("b"); val media = BlockId("m")
@@ -173,6 +190,65 @@ class UnifiedFootprintLayoutTest {
         val page = s.layout(cfg, m)
         val hit = s.placeCaretAt(page, 299f, 5f) as PageHit.Caret
         val vx = hit.position.virtualX ?: -1f
-        assertTrue("太靠右应左夹到能放最小字宽的起点，实际 $vx", vx <= 300f - 7f + 0.5f && vx >= 0f)
+        assertTrue("太靠右应左夹到至少留一个实际字宽，实际 $vx", vx <= 300f - 10f + 0.5f && vx >= 0f)
+    }
+
+    @Test
+    fun q24ClickInsideOldLeftColumnBelowMediaMakesOldColumnYieldAndSupportsUndoRedo() {
+        val old = BlockId("old"); val mid = BlockId("m")
+        val oldText = "a".repeat(80)
+        val article = Article(
+            id = "q24-overlap",
+            blocks = mapOf(old to TextBlock(old, oldText), mid to MediaBlock(mid, MediaKind.IMAGE)),
+            logicalOrder = listOf(old, mid),
+            streams = listOf(TextStream(
+                StreamId("left"), 0, StreamAnchor(1f, 1f), listOf(old),
+                com.sideroca.shinian.core.model.StreamHome(0f, 195f, 0f, 1e7f)
+            )),
+            mediaPlacements = mapOf(mid to MediaPlacement(0, 200f, 0f, 100f, 100f))
+        )
+        val s = EditorSession(article)
+        val page = s.layout(cfg, m)
+        // 点在旧左列 x 范围内（100）、但位于媒体下方空白
+        val hit = s.placeCaretAt(page, 100f, 105f)
+        assertTrue(hit is PageHit.Caret)
+        val pos = (hit as PageHit.Caret).position
+        assertEquals(100f, pos.virtualX ?: -1f, 0.5f)
+        assertTrue(s.insertText("新列", page))
+        assertEquals("article valid", emptyList<String>(), s.article.validate())
+        val newStream = s.article.streams.first { it.id == s.caret!!.streamId && it.id != StreamId("left") }
+        assertEquals(100f, newStream.home!!.x0, 0.5f)
+        assertEquals(300f, newStream.home!!.x1, 0.5f)
+        val p2 = s.layout(cfg, m)
+        // 新列占 100..300；旧左列在点击 y=100 以下只保留 0..95，不能叠字
+        val newLines = p2.streams.filter { it.streamId == newStream.id }.flatMap { it.lines }
+        assertTrue(newLines.isNotEmpty())
+        assertTrue("新列应从 100 开始，实际 ${newLines.map { it.x0 }}", newLines.all { it.x0 >= 99.5f })
+        val oldLinesBelow = p2.streams.first { it.streamId == StreamId("left") }.lines.filter { it.y >= 99.5f }
+        assertTrue("旧列在点击 y 以下应让出被新列占用的部分", oldLinesBelow.all { it.x1 <= 95.6f })
+        // 文字守恒 + 无行重叠
+        assertCovered(s.article, p2)
+        val allLines = p2.streams.flatMap { it.lines }.filter { it.glyphs.isNotEmpty() }
+        for (i in allLines.indices) for (j in i + 1 until allLines.size) {
+            val a = allLines[i]; val b = allLines[j]
+            val overlap = a.y < b.bottom - 0.5f && b.y < a.bottom - 0.5f &&
+                a.x0 < b.x1 - 0.5f && b.x0 < a.x1 - 0.5f
+            assertTrue("新旧列文字行不应重叠", !overlap)
+        }
+        // logicalOrder / 纯文本不能丢字
+        val logicalText = s.article.logicalOrder.mapNotNull { (s.article.blocks[it] as? TextBlock)?.text }.joinToString("")
+        assertTrue(logicalText.contains(oldText) && logicalText.contains("新列"))
+        // 撤销：整体回退新 stream + block，不留空流
+        assertTrue(s.undo())
+        assertEquals("撤销后新列流应消失", 1, s.article.streams.size)
+        assertEquals(oldText, (s.article.blocks[old] as TextBlock).text)
+        assertTrue(s.article.validate().isEmpty())
+        // 重做：流/块/光标回来
+        assertTrue(s.redo())
+        assertEquals(2, s.article.streams.size)
+        assertEquals("新列", (s.article.blocks[s.caret!!.blockId] as TextBlock).text)
+        assertEquals(2, s.caret!!.offsetInBlock)
+        val p3 = s.layout(cfg, m)
+        assertNotNull(p3.resolveCaret(s.caret!!))
     }
 }

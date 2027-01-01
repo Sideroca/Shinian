@@ -128,17 +128,24 @@ internal object ContourArticleLayout {
             }
         }
         if (config.simpleFlow && simpleObstacles != null) {
+            data class ReservedCol(val id: StreamId, val rect: MediaRect, val priorityY: Float, val priorityIndex: Int)
             val reserved = fixedBase.mapNotNull { (id, r) ->
                 val stream = streamById[id]
                 val hasContent = stream?.blockIds?.any { bid ->
                     (article.blocks[bid] as? TextBlock)?.let { it.text.isNotEmpty() || it.objects.isNotEmpty() } == true
                 } == true
                 if (hasContent && !r.caretOnly && r.width > 0.5f && r.width < config.contentWidth - 0.5f) {
-                    id to MediaRect(r.x0, r.y0, r.x1, 1e8f)
+                    val py = stream?.home?.y0 ?: r.y0
+                    ReservedCol(id, MediaRect(r.x0, r.y0, r.x1, 1e8f), py, docIndex[id] ?: 0)
                 } else null
             }
             for ((id, base) in fixedBase) {
-                val others = reserved.filter { it.first != id }.map { it.second }
+                val myY = streamById[id]?.home?.y0 ?: base.y0
+                val myIdx = docIndex[id] ?: 0
+                // 后面的/更晚起始的横向区域优先：旧左列在点击 y 以下让出被新列占用的部分。
+                val others = reserved.filter { it.id != id &&
+                    (it.priorityY > myY + 0.01f || (kotlin.math.abs(it.priorityY - myY) <= 0.01f && it.priorityIndex > myIdx))
+                }.map { it.rect }
                 val obstacles = if (others.isEmpty()) simpleObstacles
                 else MediaObstacles(outlines, config.textMediaGapPx, config.contentWidth, others)
                 regionByStream[id] = extendSimpleRegion(base, obstacles, config)

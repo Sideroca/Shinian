@@ -361,10 +361,28 @@ class CardFlipView @JvmOverloads constructor(
 
     /** 让一整张脸（正面/背面）按圆角裁切子视图，避免视频/图片越过 12dp 圆角。 */
     fun clipFaceToRoundRect(face: View, radiusPx: Float) {
+        clipFaceToShape(face, "roundrect", radiusPx)
+    }
+
+    /** 按卡片实际形状（与取景框 ShapePaths 同一套路径）裁剪卡片正面/背面。 */
+    fun clipFaceToShape(face: View, shape: String, radiusPx: Float) {
         face.clipToOutline = true
         face.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                val w = view.width
+                val h = view.height
+                if (w <= 0 || h <= 0) return
+                try {
+                    if (shape == "roundrect" || shape.isBlank()) {
+                        outline.setRoundRect(0, 0, w, h, radiusPx)
+                    } else {
+                        val path = ShapePaths.path(shape, android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()), radiusPx)
+                        if (android.os.Build.VERSION.SDK_INT >= 30) outline.setPath(path)
+                        else outline.setConvexPath(path)
+                    }
+                } catch (_: Throwable) {
+                    outline.setRoundRect(0, 0, w, h, radiusPx)
+                }
             }
         }
     }

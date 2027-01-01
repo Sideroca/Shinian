@@ -792,6 +792,7 @@ class EditorSession(
             if (region != null) {
                 val topY = pos.virtualY?.coerceAtLeast(region.y0) ?: region.y0
                 val minW = (lastLayoutConfig?.minTextWidth ?: page.config.minTextWidth).coerceAtLeast(0.01f)
+                val minColW = maxOf(minW, page.config.baseFontPx).coerceAtLeast(0.01f)
                 val rawSpans = region.geometry.spansForBand(topY, topY + page.baseLineHeight.coerceAtLeast(1f))
                     .filter { it.width > 0.01f }
                     .ifEmpty { region.geometry.spansAt(topY).filter { it.width > 0.01f } }
@@ -807,12 +808,14 @@ class EditorSession(
                         }
                 } else rawSpans.firstOrNull()
                 if (span != null) {
-                    val maxStart = (span.x1 - minW).coerceAtLeast(span.x0)
+                    // 新横向区域至少保证一个实际字宽（baseFontPx），避免“半个字宽”怪列。
+                    val maxStart = (span.x1 - minColW).coerceAtLeast(span.x0)
                     val desiredX = if (pos.virtualX != null) pos.virtualX.coerceIn(span.x0, maxStart) else span.x0
-                    val farFromSpanLeft = pos.virtualX != null && desiredX > span.x0 + minW * 0.5f
+                    val farFromSpanLeft = pos.virtualX != null && desiredX > span.x0 + minColW * 0.5f
                     val existingHomeX0 = stream?.home?.x0 ?: region.x0
-                    val farFromExistingColumn = kotlin.math.abs(desiredX - existingHomeX0) > minW * 0.5f
-                    if (stream == null || (farFromSpanLeft && farFromExistingColumn)) {
+                    val farFromExistingColumn = kotlin.math.abs(desiredX - existingHomeX0) > minColW * 0.5f
+                    val canWriteNewColumn = span.width >= minColW - 0.01f
+                    if ((stream == null || (farFromSpanLeft && farFromExistingColumn)) && canWriteNewColumn) {
                         if (push && !alreadyPushed) {
                             pushUndo()
                             alreadyPushed = true
@@ -861,9 +864,10 @@ class EditorSession(
                         }
                     }
             } else spansAtY.firstOrNull()
-            val minW = (lastLayoutConfig?.minTextWidth ?: 1f).coerceAtLeast(0.01f)
+            val minW = (lastLayoutConfig?.minTextWidth ?: page.config.minTextWidth).coerceAtLeast(0.01f)
+            val minColW = maxOf(minW, page.config.baseFontPx).coerceAtLeast(0.01f)
             val hx0 = if (span != null && pos.virtualX != null) {
-                val maxStart = (span.x1 - minW).coerceAtLeast(span.x0)
+                val maxStart = (span.x1 - minColW).coerceAtLeast(span.x0)
                 pos.virtualX.coerceIn(span.x0, maxStart)
             } else (span?.x0 ?: region.x0)
             val hx1 = span?.x1 ?: region.x1

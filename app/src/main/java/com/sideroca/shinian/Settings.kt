@@ -595,6 +595,18 @@ object Settings {
 
     fun prefHas(key: String): Boolean = sp.contains(key)
 
+    // ===== 首页笔记卡片外观（每张卡片可独立设置形状/圆角）=====
+    fun noteCardShape(noteId: Long): String =
+        sp.getString("note_card_shape_$noteId", "roundrect")?.takeIf { it.isNotBlank() } ?: "roundrect"
+    fun setNoteCardShape(noteId: Long, shape: String) {
+        sp.edit().putString("note_card_shape_$noteId", shape).apply()
+    }
+    fun noteCardRadiusDp(noteId: Long): Float =
+        sp.getFloat("note_card_radius_$noteId", 12f).coerceIn(0f, 80f)
+    fun setNoteCardRadiusDp(noteId: Long, radiusDp: Float) {
+        sp.edit().putFloat("note_card_radius_$noteId", radiusDp.coerceIn(0f, 80f)).apply()
+    }
+
     // ===== 文件夹按钮外观（形状 / 大小 / 颜色）=====
     fun folderShape(): String = sp.getString("folder_shape", "") ?: ""
 

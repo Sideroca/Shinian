@@ -349,8 +349,14 @@ class PageLayoutResult(
         val allRegions = streams.map { it.region }.distinct()
         val inBand = allRegions.filter { it.coversY(y) }
         val targetRegion = if (config.simpleFlow) {
-            inBand.minWithOrNull(compareBy<TextRegion>({ regionDistance(x, y, it) }, { it.width }))
-                ?: allRegions.minWithOrNull(compareBy<TextRegion>({ rectDistanceSq(x, y, it) }, { it.width }))
+            // simpleFlow 同 x 多区域重叠时：优先更晚起始的区域（媒体下方整行区/新点击列），
+            // 其次更窄列/更近行，避免下方全宽区被旧左列 extended region 吃掉而只能写窄列。
+            inBand.minWithOrNull(compareBy<TextRegion>(
+                { regionDistance(x, y, it) }, { -it.y0 }, { it.width }
+            ))
+                ?: allRegions.minWithOrNull(compareBy<TextRegion>(
+                    { rectDistanceSq(x, y, it) }, { -it.y0 }, { it.width }
+                ))
                 ?: return PageHit.None
         } else {
             inBand.minByOrNull { regionDistance(x, y, it) }
@@ -510,6 +516,26 @@ class PageLayoutResult(
             val virtualY = (aboveLine.bottom + extraRows * lineHeight)
                 .coerceAtLeast(targetRegion.y0.coerceAtLeast(0f))
             val vx = if (config.simpleFlow) blankClickVirtualX(targetRegion, virtualY, x) else null
+            if (config.simpleFlow && vx == null) {
+                val h = baseLineHeight.coerceAtLeast(1f)
+                val rawSpans = targetRegion.geometry.spansForBand(virtualY, virtualY + h)
+                    .ifEmpty { targetRegion.geometry.spansAt(virtualY) }
+                    .filter { it.width > 0.01f }
+                if (rawSpans.isNotEmpty()) {
+                    // 下方有空隙但窄到放不下一个实际字宽：退回最近文字行末尾，不建半个字宽的怪列。
+                    val off = aboveLine.glyphs.lastOrNull()?.to ?: aboveLine.startOffset
+                    return PageHit.Caret(
+                        CaretPosition(
+                            pageIndex = pageIndex,
+                            streamId = aboveStream.streamId,
+                            blockId = aboveLine.blockId,
+                            offsetInBlock = off,
+                            affinity = CaretAffinity.DOWNSTREAM,
+                            rowHint = aboveLine.rowIndex
+                        )
+                    )
+                }
+            }
             return PageHit.Caret(
                 CaretPosition(
                     pageIndex = pageIndex,
@@ -592,8 +618,9 @@ class PageLayoutResult(
     /** simpleFlow 空白落点 x：夹在目标 y 的可用 span 内，且至少留 minTextWidth 可写宽（太靠右自动左夹）。 */
     private fun blankClickVirtualX(region: TextRegion, y: Float, clickX: Float): Float? {
         val h = baseLineHeight.coerceAtLeast(1f)
+        val minCol = maxOf(config.minTextWidth, config.baseFontPx).coerceAtLeast(0.01f)
         val spans = region.geometry.spansForBand(y, y + h).ifEmpty { region.geometry.spansAt(y) }
-            .filter { it.width >= config.minTextWidth - 0.01f }
+            .filter { it.width >= minCol - 0.01f }
         if (spans.isEmpty()) return null
         val chosen = spans.firstOrNull { clickX >= it.x0 - 0.5f && clickX <= it.x1 + 0.5f }
             ?: spans.minByOrNull { s ->
@@ -603,7 +630,7 @@ class PageLayoutResult(
                     else -> 0f
                 }
             } ?: return null
-        val maxStart = (chosen.x1 - config.minTextWidth).coerceAtLeast(chosen.x0)
+        val maxStart = (chosen.x1 - minCol).coerceAtLeast(chosen.x0)
         return clickX.coerceIn(chosen.x0, maxStart)
     }
 

@@ -2303,7 +2303,7 @@ class MainActivity : AppCompatActivity() {
         val rawCardBg: android.graphics.drawable.Drawable? = when {
             bmp != null -> CardWallDrawable(
                 bmp,
-                dp(12f).toFloat(),
+                dp(HomeCardSpec.radiusDpFor(n.id)).toFloat(),
                 scrimColor,
                 Themes.color(this@MainActivity, R.attr.cLine),
                 dp(1f).toFloat(),
@@ -2312,7 +2312,7 @@ class MainActivity : AppCompatActivity() {
                 fillBounds = true
             )
             wallIdx != null -> Settings.presetDrawable(wallIdx, "note").apply {
-                cornerRadius = dp(12f).toFloat()
+                cornerRadius = dp(HomeCardSpec.radiusDpFor(n.id)).toFloat()
                 setStroke(dp(1f), Themes.color(this@MainActivity, R.attr.cLine))
             }
             else -> ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
@@ -2336,8 +2336,10 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_home_note_card)
                 ?.mutate() ?: android.graphics.drawable.GradientDrawable()
             )
-        block.clipFaceToRoundRect(block.front, dp(12f).toFloat())
-        block.clipFaceToRoundRect(block.back, dp(12f).toFloat())
+        val cardShapeNow = HomeCardSpec.shapeFor(n.id)
+        val cardRadiusPxNow = dp(HomeCardSpec.radiusDpFor(n.id)).toFloat()
+        block.clipFaceToShape(block.front, cardShapeNow, cardRadiusPxNow)
+        block.clipFaceToShape(block.back, cardShapeNow, cardRadiusPxNow)
         block.back.addView(
             CardFlipBackContent.build(this, n),
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -2719,9 +2721,9 @@ class MainActivity : AppCompatActivity() {
         homeVideoCropResult.launch(
             Intent(this, VideoCropActivity::class.java)
                 .putExtra("video", file.absolutePath)
-                .putExtra("aspect", if (cardShape) HomeCardSpec.ASPECT else DynamicWall.windowAspect(this))
-                .putExtra("shape", if (cardShape) HomeCardSpec.SHAPE else "rect")
-                .putExtra("radiusDp", if (cardShape) HomeCardSpec.RADIUS_DP else 0f)
+                .putExtra("aspect", if (cardShape) HomeCardSpec.aspectFor(noteId) else DynamicWall.windowAspect(this))
+                .putExtra("shape", if (cardShape) HomeCardSpec.shapeFor(noteId) else "rect")
+                .putExtra("radiusDp", if (cardShape) HomeCardSpec.radiusDpFor(noteId) else 0f)
                 .putExtra("focusX", focusX)
                 .putExtra("focusY", focusY)
                 .putExtra("zoom", zoom)
