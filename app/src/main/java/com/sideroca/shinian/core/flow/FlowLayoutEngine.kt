@@ -37,7 +37,8 @@ data class FlowLineRun(
     val blockId: BlockId? = null,
     val startOffset: Int = 0,
     val endOffset: Int = 0,
-    val glyphs: List<FlowGlyphBox> = emptyList()
+    val glyphs: List<FlowGlyphBox> = emptyList(),
+    val lineIndex: Int = 0
 )
 
 data class FlowLine(
@@ -49,7 +50,10 @@ data class FlowLine(
     val startOffset: Int,
     val endOffset: Int,
     val regionId: String,
-    val order: Int
+    val order: Int,
+    val lineIndex: Int = 0,
+    /** 空行/空区域光标兜底 x（使用该行第一个可用 span 的 x0，而不是页面 0）。 */
+    val fallbackX: Float = 0f
 )
 
 data class FlowCaret(
@@ -61,7 +65,8 @@ data class FlowCaret(
     val x: Float,
     val top: Float,
     val bottom: Float,
-    val affinity: CaretAffinity = CaretAffinity.DOWNSTREAM
+    val affinity: CaretAffinity = CaretAffinity.DOWNSTREAM,
+    val lineIndex: Int = 0
 )
 
 data class FlowLayoutResult(val lines: List<FlowLine>, val carets: List<FlowCaret>)
@@ -141,6 +146,7 @@ object FlowLayoutEngine {
         if (pieces.isEmpty()) return FlowLayoutResult(lines, carets)
         var pi = 0
         var off = pieces[0].start
+        var globalLineIndex = 0
         for (region in sequence) {
             if (pi >= pieces.size) break
             val b = region.bounds ?: continue
@@ -158,8 +164,8 @@ object FlowLayoutEngine {
                 if (spans.isEmpty()) { y += estH; continue }
                 // 空段落：生成一个无 run 的空行占位
                 if (off >= firstPiece.end) {
-                    lines.add(FlowLine(y, estH, emptyList(), emptyList(), firstPiece.blockId, firstPiece.start, firstPiece.end, region.id, region.order))
-                    carets.add(FlowCaret(region.id, region.order, 0, firstPiece.blockId, firstPiece.end, spans.first().x0, y, y + estH))
+                    lines.add(FlowLine(y, estH, emptyList(), emptyList(), firstPiece.blockId, firstPiece.start, firstPiece.end, region.id, region.order, globalLineIndex, spans.first().x0))
+                    carets.add(FlowCaret(region.id, region.order, 0, firstPiece.blockId, firstPiece.end, spans.first().x0, y, y + estH, CaretAffinity.DOWNSTREAM, globalLineIndex))
                     y += estH
                     pi++
                     off = pieces.getOrNull(pi)?.start ?: 0
@@ -204,7 +210,8 @@ object FlowLayoutEngine {
                             val gEnd = rgs.maxOfOrNull { it.x + it.width } ?: curLeft
                             runsRaw.add(FlowLineRun(
                                 region.id, region.order, runIndex, curLeft, span.x1, y, estH,
-                                blockId = piece.blockId, startOffset = off, endOffset = res.off, glyphs = rgs
+                                blockId = piece.blockId, startOffset = off, endOffset = res.off, glyphs = rgs,
+                                lineIndex = globalLineIndex
                             ))
                             glyphsAll.addAll(rgs)
                             lineAscent = minOf(lineAscent, res.ascent)
@@ -238,10 +245,13 @@ object FlowLayoutEngine {
                     runs.firstOrNull()?.blockId ?: firstPiece.blockId,
                     runs.firstOrNull()?.startOffset ?: off,
                     runs.lastOrNull()?.endOffset ?: off,
-                    region.id, region.order
+                    region.id, region.order,
+                    globalLineIndex,
+                    spans.first().x0
                 )
                 lines.add(line)
                 carets.addAll(buildCarets(line))
+                globalLineIndex++
                 y += lh
                 if (newlineHit) continue
                 if (!consumed && off == firstPiece.start) {
@@ -303,15 +313,15 @@ object FlowLayoutEngine {
     private fun buildCarets(line: FlowLine): List<FlowCaret> {
         val out = ArrayList<FlowCaret>()
         if (line.runs.isEmpty()) {
-            out.add(FlowCaret(line.regionId, line.order, 0, line.blockId, line.startOffset, 0f, line.y, line.y + line.height))
+            out.add(FlowCaret(line.regionId, line.order, 0, line.blockId, line.startOffset, line.fallbackX, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex))
             return out
         }
         for (r in line.runs) {
             val gs = r.glyphs
             val x0 = gs.firstOrNull()?.x ?: r.x0
             val x1 = gs.lastOrNull()?.let { it.x + it.width } ?: r.x1
-            out.add(FlowCaret(line.regionId, line.order, r.runIndex, r.blockId, r.startOffset, x0, line.y, line.y + line.height, CaretAffinity.UPSTREAM))
-            out.add(FlowCaret(line.regionId, line.order, r.runIndex, r.blockId, r.endOffset, x1, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM))
+            out.add(FlowCaret(line.regionId, line.order, r.runIndex, r.blockId, r.startOffset, x0, line.y, line.y + line.height, CaretAffinity.UPSTREAM, line.lineIndex))
+            out.add(FlowCaret(line.regionId, line.order, r.runIndex, r.blockId, r.endOffset, x1, line.y, line.y + line.height, CaretAffinity.DOWNSTREAM, line.lineIndex))
         }
         return out
     }
@@ -334,9 +344,14 @@ object FlowEditRules {
         blockId: BlockId,
         offset: Int,
         preferredRunIndex: Int? = null,
-        affinity: CaretAffinity = CaretAffinity.DOWNSTREAM
+        affinity: CaretAffinity = CaretAffinity.DOWNSTREAM,
+        preferredLineIndex: Int? = null
     ): FlowCaret? {
-        val candidates = result.carets.filter { it.blockId == blockId && it.offset == offset }
+        var candidates = result.carets.filter { it.blockId == blockId && it.offset == offset }
+        if (preferredLineIndex != null) {
+            val lineCandidates = candidates.filter { it.lineIndex == preferredLineIndex }
+            if (lineCandidates.isNotEmpty()) candidates = lineCandidates
+        }
         if (candidates.isEmpty()) return null
         preferredRunIndex?.let { pr ->
             candidates.firstOrNull { it.runIndex == pr && it.affinity == affinity }?.let { return it }
@@ -346,19 +361,20 @@ object FlowEditRules {
     }
 
     /** 给定行内 run 的线性区间；用于退格/删除边界判断。 */
-    fun runAt(result: FlowLayoutResult, regionId: String, runIndex: Int): FlowLineRun? =
+    fun runAt(result: FlowLayoutResult, regionId: String, lineIndex: Int, runIndex: Int): FlowLineRun? =
         result.lines.asSequence().flatMap { it.runs.asSequence() }
-            .firstOrNull { it.regionId == regionId && it.runIndex == runIndex }
+            .firstOrNull { it.regionId == regionId && it.lineIndex == lineIndex && it.runIndex == runIndex }
 
     /** 输入位置归属：返回必须插入的 run；即使前一个 run 有空余，也不允许回流。 */
     fun runForInsertion(
         result: FlowLayoutResult,
         blockId: BlockId,
         offset: Int,
-        preferredRunIndex: Int?
+        preferredRunIndex: Int?,
+        preferredLineIndex: Int? = null
     ): Int? {
-        val caret = resolveCaret(result, blockId, offset, preferredRunIndex, CaretAffinity.UPSTREAM)
-            ?: resolveCaret(result, blockId, offset, preferredRunIndex, CaretAffinity.DOWNSTREAM)
+        val caret = resolveCaret(result, blockId, offset, preferredRunIndex, CaretAffinity.UPSTREAM, preferredLineIndex)
+            ?: resolveCaret(result, blockId, offset, preferredRunIndex, CaretAffinity.DOWNSTREAM, preferredLineIndex)
             ?: return null
         return caret.runIndex
     }

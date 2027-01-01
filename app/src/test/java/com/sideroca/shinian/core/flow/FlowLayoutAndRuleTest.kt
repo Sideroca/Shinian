@@ -190,4 +190,33 @@ class FlowLayoutAndRuleTest {
         // 编辑后 runIndex 失效必须重算
         assertTrue(FlowEditRules.recomputeRunIndexAfterEdit(1, geometryChanged = true))
     }
+
+    @Test fun runAtDistinguishesSameRunIndexOnDifferentLines() {
+        // 区域带洞且高度够两行：每行两个 run(0/1)，runAt 必须按 lineIndex 区分
+        val outer = FlowRing(listOf(FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,80f), FlowPoint(0f,80f)))
+        val hole = FlowRing(listOf(FlowPoint(100f,0f), FlowPoint(200f,0f), FlowPoint(200f,80f), FlowPoint(100f,80f)))
+        val region = FlowRegion("r", 0, listOf(outer, hole), 0, referenceWidth = 300f)
+        val b = BlockId("b")
+        val text = "0123456789".repeat(4) // 40字=两行(每行左10+右10)
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b), streams = emptyList(), mediaPlacements = emptyMap())
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..(text.length - 1)), article, 300f, M(), 10f, 13f)
+        val multi = res.lines.filter { it.runs.size >= 2 }
+        assertTrue("应至少两行多 run，实际 ${multi.map { it.runs.map { r -> r.runIndex } }}", multi.size >= 2)
+        val l0 = multi[0].lineIndex; val l1 = multi[1].lineIndex
+        assertTrue(l0 != l1)
+        val r1Line1 = FlowEditRules.runAt(res, "r", l1, 1)
+        assertNotNull(r1Line1)
+        assertEquals(l1, r1Line1!!.lineIndex)
+        assertTrue(r1Line1.y > FlowEditRules.runAt(res, "r", l0, 1)!!.y)
+    }
+
+    @Test fun emptyRegionCaretUsesSpanLeftNotPageZero() {
+        val region = rect("r", 100f, 0f, 220f, 60f, 0)
+        val b = BlockId("b")
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "")), logicalOrder = listOf(b), streams = emptyList(), mediaPlacements = emptyMap())
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), listOf(b to 0..0), article, 300f, M(), 10f, 13f)
+        val caret = res.carets.firstOrNull()
+        assertNotNull(caret)
+        assertEquals(100f, caret!!.x, 0.5f)
+    }
 }
