@@ -35,6 +35,25 @@ internal object ContourArticleLayout {
             }
             .sortedBy { orderIndex[it.blockId] ?: Int.MAX_VALUE }
 
+        // 块级媒体：插在空段落(blank paragraph)上的媒体独占该段高度，后续段落从媒体底部+间距开始；
+        // 同一段内部的媒体不加 break，继续正常左右绕排。不触碰媒体面积/位置求解。
+        val blockMediaBreaks = if (config.simpleFlow) pageMedia.mapNotNull { pm ->
+            val pl = pm.placement
+            val ab = pl.anchorBlockId ?: return@mapNotNull null
+            val b = article.blocks[ab] as? TextBlock ?: return@mapNotNull null
+            val off = pl.anchorOffset
+            if (off < 0 || off > b.text.length) return@mapNotNull null
+            val prevBreak = off == 0 || b.text[off - 1] == '\n'
+            val nextBreak = off >= b.text.length || b.text[off] == '\n'
+            if (!prevBreak || !nextBreak) return@mapNotNull null
+            BlockMediaBreak(
+                blockId = ab,
+                anchorOffset = off,
+                bottomY = pl.y + pl.occupancyHeight,
+                gap = config.mediaVerticalPad.coerceAtLeast(0f)
+            )
+        } else emptyList()
+
         val outlines = pageMedia.map { pm ->
             val pl = pm.placement
             val custom = if (pl.layoutContour == LayoutContourMode.OCCUPANCY_SHAPE || config.useDisplayShapeContour) {
@@ -269,7 +288,8 @@ internal object ContourArticleLayout {
                         fragments = frags,
                         initialMinY = startY,
                         cfg = config,
-                        measurer = measurer
+                        measurer = measurer,
+                        blockMediaBreaks = blockMediaBreaks
                     )
                     if (res.lines.isNotEmpty()) {
                         val baseRow = accLines.size
@@ -303,7 +323,8 @@ internal object ContourArticleLayout {
                 fragments = all,
                 initialMinY = initialMin,
                 cfg = config,
-                measurer = measurer
+                measurer = measurer,
+                blockMediaBreaks = blockMediaBreaks
             )
             results[id] = res
             if (res.lines.isNotEmpty()) {
@@ -388,7 +409,8 @@ internal object ContourArticleLayout {
                     fragments = missing,
                     initialMinY = yStart,
                     cfg = config,
-                    measurer = measurer
+                    measurer = measurer,
+                    blockMediaBreaks = blockMediaBreaks
                 )
                 if (res.lines.isNotEmpty()) {
                     realWithOverflow.add(

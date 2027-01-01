@@ -251,4 +251,41 @@ class UnifiedFootprintLayoutTest {
         val p3 = s.layout(cfg, m)
         assertNotNull(p3.resolveCaret(s.caret!!))
     }
+
+    @Test
+    fun a7a8MediaOnBlankParagraphPushesFollowingParagraphBelowVideoWithoutMovingMedia() {
+        val b = BlockId("b"); val mid = BlockId("m")
+        val txt = "url\n\n134697979\n\n111111"
+        val off = 4 // 空行起点（前后都是换行）
+        val article = Article(
+            id = "a7a8",
+            blocks = mapOf(b to TextBlock(b, txt)),
+            logicalOrder = listOf(b),
+            streams = listOf(TextStream(StreamId("main"), 0, StreamAnchor(1f, 1f), listOf(b))),
+            mediaPlacements = emptyMap()
+        )
+        val s = EditorSession(article, CaretPosition(0, StreamId("main"), b, off))
+        val page0 = s.layout(cfg, m)
+        val slot = com.sideroca.shinian.core.media.SimpleMediaAreaSolver.solve(page0, s.caret!!, 240f, 240f, 300f, 5f)!!
+        // 媒体不是满宽，右侧仍有可用 span（才会复现旧 bug：后续段落绕到视频右侧顶部）
+        assertTrue(slot.width < 295f)
+        val pl = MediaPlacement(0, slot.x, slot.y, slot.width, slot.height, anchorBlockId = b, anchorOffset = off)
+        val beforeW = pl.width; val beforeH = pl.height; val beforeX = pl.x; val beforeY = pl.y
+        assertTrue(s.insertMedia(MediaBlock(mid, MediaKind.VIDEO), pl, 300f, 7f, 5f))
+        val after = s.article.mediaPlacements[mid]!!
+        // 1) 媒体尺寸/比例/位置完全不变
+        assertEquals(beforeX, after.x, 0.01f); assertEquals(beforeY, after.y, 0.01f)
+        assertEquals(beforeW, after.width, 0.01f); assertEquals(beforeH, after.height, 0.01f)
+        val page = s.layout(cfg, m)
+        val lines = page.stream(StreamId("main"))!!.lines
+        val line134 = lines.first { it.startOffset == 5 && it.endOffset == 14 }
+        // 2) 后续段落从视频底部之后开始，而不是在视频右侧顶部
+        assertTrue("后续段落应在视频底部之下：y=${line134.y} bottom=${after.y + after.occupancyHeight}",
+            line134.y >= after.y + after.occupancyHeight - 0.5f)
+        assertEquals(0f, line134.x0, 0.5f)
+        // 空行由媒体独占，不再留一条 ghost 行
+        assertTrue(lines.none { it.startOffset == 4 && it.endOffset == 4 })
+        // 文字都不丢
+        assertCovered(s.article, page)
+    }
 }

@@ -12,6 +12,14 @@ import kotlin.math.min
  * 单条文字流的排版：完全独立，不知道其他流的存在。
  * 输入是本流要写的段落片段；输出视觉行 + 放不下的片段（由上层交给回退流）。
  */
+/** 独占空段的块级媒体：空段本身由媒体占用，后续段落从媒体底部+间距之后开始。 */
+internal data class BlockMediaBreak(
+    val blockId: com.sideroca.shinian.core.model.BlockId,
+    val anchorOffset: Int,
+    val bottomY: Float,
+    val gap: Float
+)
+
 internal object StreamLayoutEngine {
 
     private const val MAX_INFINITY_HALF = Float.MAX_VALUE / 2f
@@ -23,14 +31,15 @@ internal object StreamLayoutEngine {
         fragments: List<TextFragment>,
         initialMinY: Float?,
         cfg: StreamLayoutConfig,
-        measurer: TextMeasurer
+        measurer: TextMeasurer,
+        blockMediaBreaks: List<BlockMediaBreak> = emptyList()
     ): StreamLayoutResult {
         // 默认总开关：旧矩形路径完全沿用旧实现，保证旧笔记逐行逐坐标不变。
         // simpleFlow 使用 RegionGeometry 路径（横向区域固定 x 范围向下，按障碍跳过遮挡）。
         if (cfg.layoutMode == LayoutMode.LEGACY_RECT && !cfg.simpleFlow) {
             return layoutLegacy(article, streamId, region, fragments, initialMinY, cfg, measurer)
         }
-        return layoutGeometry(article, streamId, region, fragments, initialMinY, cfg, measurer)
+        return layoutGeometry(article, streamId, region, fragments, initialMinY, cfg, measurer, blockMediaBreaks)
     }
 
     private fun layoutLegacy(
@@ -221,7 +230,8 @@ internal object StreamLayoutEngine {
         fragments: List<TextFragment>,
         initialMinY: Float?,
         cfg: StreamLayoutConfig,
-        measurer: TextMeasurer
+        measurer: TextMeasurer,
+        blockMediaBreaks: List<BlockMediaBreak>
     ): StreamLayoutResult {
         if (fragments.isEmpty()) {
             return StreamLayoutResult(streamId, region, emptyList())
@@ -320,6 +330,13 @@ internal object StreamLayoutEngine {
 
             // 空段落（包括刚回车出的空行）：仍占一个视觉行，供光标站立。
             if (frag.start == frag.end) {
+                val brk = blockMediaBreaks.firstOrNull { it.blockId == block.id && it.anchorOffset == frag.start }
+                if (brk != null) {
+                    // 块级媒体独占这个空段：跳过空行本身，后续段落直接从媒体底部+间距开始（不再绕到视频右侧顶部）。
+                    y = maxOf(y, brk.bottomY + brk.gap.coerceAtLeast(0f))
+                    fi++
+                    continue
+                }
                 var span: XSpan? = spanFor(y, baseHeight)
                 var advanceTries = 0
                 while (span == null && advanceTries++ < 64) {
