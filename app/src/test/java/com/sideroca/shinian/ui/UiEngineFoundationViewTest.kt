@@ -75,6 +75,7 @@ class UiEngineFoundationViewTest {
             setOnClickListener { clicks++ }
         }
         root.addView(btn, FrameLayout.LayoutParams(120, 80))
+        activity.setContentView(root)
         layout(root, 400, 400)
         btn.layout(0, 0, 120, 80)
         val actions = UiActionRegistry()
@@ -135,6 +136,25 @@ class UiEngineFoundationViewTest {
         UiControlApplier.apply(root, UiControlRegistry(descs.associateBy { it.controlId }, emptyMap()), app.filesDir)
         assertEquals(1f, a.alpha, 0.001f)
         assertEquals(0f, a.translationZ, 0.001f)
+    }
+
+    @Test
+    fun hideTextOverrideHidesLabelAndRestores() {
+        val root = FrameLayout(activity)
+        val tv = TextView(activity).apply {
+            UiControlTags.tag(this, "t.text")
+            text = "按钮文字"
+            setTextColor(Color.BLACK)
+        }
+        root.addView(tv, FrameLayout.LayoutParams(120, 40))
+        layout(root, 200, 100)
+        val descs = listOf(UiControlDescriptor("t.text", page = "t"))
+        val ov = UiControlOverride("t.text", visual = UiVisualSpec(hideText = true))
+        UiControlApplier.apply(root, UiControlRegistry(descs.associateBy { it.controlId }, mapOf(ov.controlId to ov)), app.filesDir)
+        assertEquals("删除文字后布局/文本仍在但不可见", 0, Color.alpha(tv.currentTextColor))
+        assertEquals("按钮文字", tv.text.toString())
+        UiControlApplier.apply(root, UiControlRegistry(descs.associateBy { it.controlId }, emptyMap()), app.filesDir)
+        assertEquals(Color.BLACK, tv.currentTextColor)
     }
 
     @Test

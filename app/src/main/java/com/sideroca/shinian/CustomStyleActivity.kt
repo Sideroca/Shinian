@@ -201,6 +201,45 @@ class CustomStyleActivity : AppCompatActivity() {
             Settings.setCursorStyle("default")
             updateCursor()
         }
+        // #2 光标策略：默认开启火把；可跟随系统（系统移除动画时退回系统默认光标）或关闭
+        try {
+            val btnRow = findViewById<View>(R.id.btnCursorDefault).parent as? ViewGroup
+            val host = btnRow?.parent as? ViewGroup
+            if (btnRow != null && host != null) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(8f), 0, 0)
+                }
+                val cInk2 = Themes.color(this, R.attr.cInk)
+                val cAccent2 = Themes.color(this, R.attr.cAccent)
+                val chips = LinkedHashMap<String, TextView>()
+                fun refresh() {
+                    val cur = Settings.cursorPolicy()
+                    for ((k, tv) in chips) {
+                        val on = k == cur
+                        tv.background = ContextCompat.getDrawable(this, if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+                        tv.setTextColor(if (on) cAccent2 else cInk2)
+                    }
+                }
+                for ((k, label) in listOf("on" to "火把：开启（默认）", "system" to "跟随系统", "off" to "关闭")) {
+                    val tv = TextView(this).apply {
+                        text = label
+                        textSize = 12.5f
+                        gravity = Gravity.CENTER
+                        setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+                        isClickable = true
+                        setOnClickListener { Settings.setCursorPolicy(k); refresh(); updateCursor() }
+                    }
+                    Touch.press(tv)
+                    chips[k] = tv
+                    row.addView(tv, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(6f) })
+                }
+                host.addView(row, host.indexOfChild(btnRow) + 1)
+                refresh()
+            }
+        } catch (_: Throwable) {}
         findViewById<TextView>(R.id.btnSoundPreview).setOnClickListener { BurnSound.play(this, true) }
         findViewById<TextView>(R.id.btnSoundImport).setOnClickListener { pickSound.launch("audio/*") }
         findViewById<TextView>(R.id.btnSoundDefault).setOnClickListener {
@@ -346,6 +385,46 @@ class CustomStyleActivity : AppCompatActivity() {
         body.addView(sectionLabel("文本删除特效"))
         val cInk = Themes.color(this, R.attr.cInk)
         val cAccent = Themes.color(this, R.attr.cAccent)
+
+        // #2 燃烧特效/音效策略：默认开启；可切换“跟随系统”（系统移除动画/系统音效开关）或关闭
+        fun addPolicyRow(title: String, opts: List<Pair<String, String>>, get: () -> String, set: (String) -> Unit) {
+            body.addView(TextView(this).apply {
+                text = title
+                textSize = 13f
+                setTextColor(cInk)
+                setPadding(0, dp(8f), 0, dp(2f))
+            })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val chips = LinkedHashMap<String, TextView>()
+            fun refresh() {
+                val cur = get()
+                for ((k, tv) in chips) {
+                    val on = k == cur
+                    tv.background = ContextCompat.getDrawable(this, if (on) R.drawable.bg_chip_on else R.drawable.bg_btn_line)
+                    tv.setTextColor(if (on) cAccent else cInk)
+                }
+            }
+            for ((k, label) in opts) {
+                val tv = TextView(this).apply {
+                    text = label
+                    textSize = 12.5f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+                    isClickable = true
+                    setOnClickListener { set(k); refresh() }
+                }
+                Touch.press(tv)
+                chips[k] = tv
+                row.addView(tv, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6f) })
+            }
+            body.addView(row)
+            refresh()
+        }
+        val policyOpts = listOf("on" to "开启（默认）", "system" to "跟随系统", "off" to "关闭")
+        addPolicyRow("燃烧特效", policyOpts, { Settings.burnEffectPolicy() }, { Settings.setBurnEffectPolicy(it) })
+        addPolicyRow("燃烧音效", policyOpts, { Settings.burnSoundPolicy() }, { Settings.setBurnSoundPolicy(it) })
 
         val styleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

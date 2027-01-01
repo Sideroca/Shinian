@@ -52,8 +52,8 @@ object CustomHomePageSpec {
                     actionId = "custom.edit", controlId = "custom.entry.edit", style = "card"
                 ),
                 UiNode.ActionRef(
-                    label = "页面结构编辑器（设置页层级）",
-                    desc = "重排分组/折叠/标签页、校验 PageSpec、预览布局；写进 UiPack.pages.look",
+                    label = "页面结构 / 界面文字总入口",
+                    desc = "改设置页/卡片/弹窗等 PageSpec 页面的文字、重排分组/折叠/标签页、校验与预览；覆盖任意按钮文案",
                     actionId = "custom.page_spec", controlId = "custom.entry.page_spec", style = "card"
                 ),
                 UiNode.Text(text = "批量修改 · 三种方式", style = "subtitle"),
