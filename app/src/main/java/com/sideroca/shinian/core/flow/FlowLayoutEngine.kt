@@ -809,12 +809,50 @@ object FlowEditRules {
             val lineCandidates = candidates.filter { it.lineIndex == preferredLineIndex }
             if (lineCandidates.isNotEmpty()) candidates = lineCandidates
         }
-        if (candidates.isEmpty()) return null
-        preferredRunIndex?.let { pr ->
-            candidates.firstOrNull { it.runIndex == pr && it.affinity == affinity }?.let { return it }
-            candidates.firstOrNull { it.runIndex == pr }?.let { return it }
+        if (candidates.isNotEmpty()) {
+            preferredRunIndex?.let { pr ->
+                candidates.firstOrNull { it.runIndex == pr && it.affinity == affinity }?.let { return it }
+                candidates.firstOrNull { it.runIndex == pr }?.let { return it }
+            }
+            return candidates.firstOrNull { it.affinity == affinity } ?: candidates.last()
         }
-        return candidates.firstOrNull { it.affinity == affinity } ?: candidates.last()
+        // 任意字符间 offset（不在 run 首尾）：直接按对应 run 的 glyph 盒插值出精确槽位
+        val exact = ArrayList<FlowCaret>()
+        for (line in result.lines) {
+            for (run in line.runs) {
+                if (run.blockId != blockId || offset < run.startOffset || offset > run.endOffset) continue
+                val gs = run.glyphs
+                val x: Float = when {
+                    gs.isEmpty() -> run.x0
+                    offset <= gs.first().from -> gs.first().x
+                    else -> {
+                        var vx = gs.last().let { it.x + it.width }
+                        for (g in gs) {
+                            if (offset < g.from) { vx = g.x; break }
+                            if (offset <= g.to) {
+                                vx = if (offset == g.from) g.x
+                                else if (offset >= g.to) g.x + g.width
+                                else g.x + g.width * (offset - g.from) / (g.to - g.from).coerceAtLeast(1)
+                                break
+                            }
+                        }
+                        vx
+                    }
+                }
+                exact.add(FlowCaret(line.regionId, line.order, run.runIndex, blockId, offset,
+                    x, line.y, line.y + line.height, affinity, line.lineIndex))
+            }
+        }
+        if (exact.isEmpty()) return null
+        preferredLineIndex?.let { li ->
+            val byLine = exact.filter { it.lineIndex == li }
+            if (byLine.isNotEmpty()) {
+                preferredRunIndex?.let { pr -> byLine.firstOrNull { it.runIndex == pr }?.let { return it } }
+                return byLine.first()
+            }
+        }
+        preferredRunIndex?.let { pr -> exact.firstOrNull { it.runIndex == pr }?.let { return it } }
+        return exact.first()
     }
 
     /** 给定行内 run 的线性区间；用于退格/删除边界判断。 */
