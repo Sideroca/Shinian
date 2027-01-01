@@ -10,7 +10,7 @@ import com.sideroca.shinian.core.model.TextStyle
  * - 规范有序且不重叠的 spans/objects 走前缀起点二分，避免每个字符线性扫全部区间；
  * - 非规范数据（乱序/重叠）仍走原始线性合并逻辑，结果与原实现完全一致。
  */
-internal class BlockTextIndex(val block: TextBlock) {
+class BlockTextIndex(val block: TextBlock) {
     private val spans = block.spans
     private val objects = block.objects
     private val canonicalSpans: Boolean

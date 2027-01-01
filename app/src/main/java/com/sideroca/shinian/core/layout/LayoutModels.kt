@@ -193,6 +193,17 @@ class PageLayoutResult(
         ((baseMetrics.descent - baseMetrics.ascent) * config.lineSpacingMultiplier + config.lineSpacingExtra)
             .coerceAtLeast(1f)
 
+    /** 当前页是否存在带上下偏移/俯仰/旋转的字形；命中/绘制前先判断，避免每次点击扫全页字形。 */
+    val hasShiftedGlyphs: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        streams.any { st ->
+            st.lines.any { ln ->
+                ln.glyphs.any { g ->
+                    abs(g.baselineShiftY) >= 0.01f || abs(g.pitchDeg) >= 0.01f || abs(g.rotationDeg) >= 0.01f
+                }
+            }
+        }
+    }
+
     fun stream(id: StreamId): StreamLayoutResult? = streams.firstOrNull { it.streamId == id }
 
     /**
@@ -350,18 +361,20 @@ class PageLayoutResult(
         if (streams.isEmpty()) return PageHit.None
 
         // 有上下偏移的字形可能越出本行 y 区间：先按 PageVisualMap 的视觉盒命中它们，再走普通行命中。
-        val shiftedHit = PageVisualMap(this).hitShiftedGlyph(x, y)
-        if (shiftedHit != null) {
-            return PageHit.Caret(
-                CaretPosition(
-                    pageIndex = pageIndex,
-                    streamId = shiftedHit.streamId,
-                    blockId = shiftedHit.blockId,
-                    offsetInBlock = shiftedHit.offset,
-                    affinity = shiftedHit.affinity,
-                    rowHint = shiftedHit.rowIndex
+        if (hasShiftedGlyphs) {
+            val shiftedHit = PageVisualMap(this).hitShiftedGlyph(x, y)
+            if (shiftedHit != null) {
+                return PageHit.Caret(
+                    CaretPosition(
+                        pageIndex = pageIndex,
+                        streamId = shiftedHit.streamId,
+                        blockId = shiftedHit.blockId,
+                        offsetInBlock = shiftedHit.offset,
+                        affinity = shiftedHit.affinity,
+                        rowHint = shiftedHit.rowIndex
+                    )
                 )
-            )
+            }
         }
 
         // 先确定点击所在/最近的文字区域（同一区域可能临时栈式排列多条流，也可能有一条流跨多个区域续排）。

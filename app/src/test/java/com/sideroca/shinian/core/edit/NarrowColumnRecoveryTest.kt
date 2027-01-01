@@ -116,6 +116,16 @@ class NarrowColumnRecoveryTest {
     }
 
     @Test
+    fun selectingOnlyWideStreamNeverMergesNarrowIntoItOrPushesUndo() {
+        val s = EditorSession(article())
+        s.layout(config(), fixedMeasurer)
+        val res = s.recoverNarrowColumns(listOf(sMain))
+        assertFalse("只选最宽流不应反向把窄列并进来", res.changed)
+        assertEquals(0, s.undoDepth)
+        assertEquals(3, s.article.streams.size)
+    }
+
+    @Test
     fun noCandidatesIsNoopWithoutUndo() {
         val a = Article(
             id = "a",

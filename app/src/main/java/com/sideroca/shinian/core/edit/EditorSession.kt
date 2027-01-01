@@ -916,6 +916,20 @@ class EditorSession(
     /** 删除当前选区（文字与中间媒体）；可跨文字流/跨媒体，撤销一次恢复。 */
     fun deleteSelection(): Boolean {
         if (!hasSelection()) return false
+        // 选区恰好只选中一个折叠占位符：还原隐藏内容而不是删掉折叠（一次撤销）。
+        val selectedRanges = selectedTextRanges()
+        if (selectedRanges.size == 1) {
+            val r = selectedRanges.single()
+            val b = article.blocks[r.blockId] as? TextBlock
+            val fold = b?.objects?.firstOrNull { it.kind == "fold" && it.start == r.start && it.end == r.end }
+            if (fold != null) {
+                val ok = expandFold(r.blockId, fold.id)
+                if (ok) {
+                    selectionAnchor = null
+                    return true
+                }
+            }
+        }
         pushUndo()
         val ok = deleteSelectionInternal()
         if (!ok) {
@@ -1666,6 +1680,10 @@ class EditorSession(
             }
             val start = moveBackCodePoints(block.text, at, count.coerceAtLeast(1))
             if (start == at) return false
+            // 折叠占位符退格：按“删除占位符还原隐藏内容”展开折叠，绝不丢弃隐藏文字（一次撤销）。
+            block.objects.firstOrNull { it.kind == "fold" && it.start == start && it.end == at }?.let { fold ->
+                return expandFold(bid, fold.id)
+            }
             val removed = at - start
             val newText = block.text.removeRange(start, at)
             val newBlock = block.copy(
@@ -1772,6 +1790,9 @@ class EditorSession(
         val at = pos.offsetInBlock.coerceIn(0, block.text.length)
         if (at < block.text.length) {
             val end = moveForwardCodePoints(block.text, at, count.coerceAtLeast(1))
+            block.objects.firstOrNull { it.kind == "fold" && it.start == at && it.end == end }?.let { fold ->
+                return expandFold(bid, fold.id)
+            }
             val newText = block.text.removeRange(at, end)
             val newBlock = block.copy(
                 text = newText,

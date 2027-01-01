@@ -99,15 +99,11 @@ object NarrowColumnRecovery {
         val streams = article.streams.filter { it.pageIndex == pageIndex && !it.id.value.startsWith("__") }
         if (streams.size < 2) return null
         val wanted = streamIds.toSet()
+        // 目标始终取同页最宽流（绝不能把更宽的流反向并进窄列）
+        val target = streams.maxByOrNull { inferredWidth(it, contentWidth) } ?: return null
         val toMerge = streams.filter { it.id in wanted }
-        if (toMerge.isEmpty()) return null
-        val remaining = streams.filter { it.id !in wanted }
-        val pool = if (remaining.isNotEmpty()) remaining else streams
-        val target = pool.maxByOrNull { inferredWidth(it, contentWidth) } ?: return null
-        if (target.id in wanted && streams.all { it.id in wanted }) {
-            // 全部都被选中时至少保留最宽的作为目标
-        }
         val mergeIds = toMerge.map { it.id }.filter { it != target.id }
+        if (mergeIds.isEmpty()) return null
         val allBlocks = LinkedHashSet<BlockId>()
         allBlocks.addAll(target.blockIds)
         for (st in toMerge) if (st.id != target.id) allBlocks.addAll(st.blockIds)

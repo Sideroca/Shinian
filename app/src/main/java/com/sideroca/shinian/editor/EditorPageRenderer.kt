@@ -22,6 +22,7 @@ import com.sideroca.shinian.core.flow.FlowCaret
 import com.sideroca.shinian.core.flow.FlowEditRules
 import com.sideroca.shinian.core.flow.FlowGlyphBox
 import com.sideroca.shinian.core.flow.FlowPageLayout
+import com.sideroca.shinian.core.layout.BlockTextIndex
 import com.sideroca.shinian.core.layout.GlyphBox
 import com.sideroca.shinian.core.layout.PageLayoutResult
 import com.sideroca.shinian.core.layout.StreamLayoutResult
@@ -82,18 +83,20 @@ class EditorPageRenderer {
         searchHighlightColor: Int = 0
     ) {
         val d = theme.density
+        // 一次绘制内按文字块复用样式二分索引（避免逐字/逐行线性扫全部 spans）。
+        val styleCache = HashMap<BlockId, BlockTextIndex>()
         // 纸底先画：按自然段/连续行合并成整块 + 旧版三层羽化（不是逐字实色矩形）
-        drawPaperBackdrops(canvas, article, page, theme)
+        drawPaperBackdrops(canvas, article, page, theme, styleCache)
         // 选区背景先画（在文字下方）
         drawSelection(canvas, article, page, session, theme)
         // 搜索命中高亮（在文字下方；非默认字色的文字不覆盖，尊重用户字色）
-        if (searchHighlight != null) drawSearchHighlight(canvas, article, page, searchHighlight, searchHighlightColor, theme)
+        if (searchHighlight != null) drawSearchHighlight(canvas, article, page, searchHighlight, searchHighlightColor, theme, styleCache)
         // 引用竖条与文字（在静态媒体之下：统一媒体在上、文字在下）
         val flowPage = session.flowPageFor(page)
         for (stream in page.streams) {
-            drawQuoteBars(canvas, article, stream, theme)
+            drawQuoteBars(canvas, article, stream, theme, styleCache)
             for (line in stream.lines) {
-                drawLine(canvas, article, line, theme, inlineObjectBitmapProvider, inlineObjectFillProvider, flowPage)
+                drawLine(canvas, article, line, theme, inlineObjectBitmapProvider, inlineObjectFillProvider, flowPage, styleCache)
             }
         }
         // 静态媒体：与视频/GIF 统一属于媒体层，压在正文之上
@@ -333,16 +336,20 @@ class EditorPageRenderer {
      * 纸底：把同一流里连续、同色/同高度的纸底字符合并为一块，再用旧版 PaperBackdropPainter 的三层羽化圆角画出来。
      * 这样纸底是“笼罩整行/整段”的柔雾块，而不是压在字下面的逐字实色小方块。
      */
+    private fun styleOf(cache: MutableMap<BlockId, BlockTextIndex>, block: TextBlock, offset: Int): TextStyle =
+        cache.getOrPut(block.id) { BlockTextIndex(block) }.styleAt(offset)
+
     private fun drawPaperBackdrops(
         canvas: Canvas,
         article: Article,
         page: PageLayoutResult,
-        theme: EditorRenderTheme
+        theme: EditorRenderTheme,
+        styleCache: MutableMap<BlockId, BlockTextIndex>
     ) {
         // 自动可读性纸底（可选、缓存；旧笔记默认关）：只画文字下方的羽化底，不改排版。
         val auto = theme.autoPaper
         if (auto != null && auto.profile.enabled) {
-            drawAutoPaperBackdrops(canvas, article, page, theme, auto)
+            drawAutoPaperBackdrops(canvas, article, page, theme, auto, styleCache)
         }
         data class Run(
             val color: Int, val pct: Int,
@@ -362,7 +369,7 @@ class EditorPageRenderer {
                 val perKey = LinkedHashMap<Pair<Int, Int>, FloatArray>()
                 for (g in line.glyphs) {
                     if (g.inlineObjectId != null) continue
-                    val st = TextStyleOps.styleAt(block, g.from)
+                    val st = styleOf(styleCache, block, g.from)
                     val pc = st.paperColor ?: continue
                     val key = pc to st.paperHeightPct.coerceIn(0, 100)
                     val b = perKey[key]
@@ -404,7 +411,8 @@ class EditorPageRenderer {
         article: Article,
         page: PageLayoutResult,
         theme: EditorRenderTheme,
-        auto: PaperAutoRenderSpec
+        auto: PaperAutoRenderSpec,
+        styleCache: MutableMap<BlockId, BlockTextIndex>
     ) {
         val profile = auto.profile
         if (!profile.enabled || profile.strength <= 0f) return
@@ -439,7 +447,7 @@ class EditorPageRenderer {
                     val line = lines[k]
                     for (g in line.glyphs) {
                         if (g.inlineObjectId != null) continue
-                        val st = TextStyleOps.styleAt(block, g.from)
+                        val st = styleOf(styleCache, block, g.from)
                         if (st.paperColor != null || st.paperAutoExclude) {
                             skip = true
                             break
@@ -519,7 +527,8 @@ class EditorPageRenderer {
         page: PageLayoutResult,
         match: ArticleSearchMatch,
         color: Int,
-        theme: EditorRenderTheme
+        theme: EditorRenderTheme,
+        styleCache: MutableMap<BlockId, BlockTextIndex>
     ) {
         if (match.end <= match.start) return
         searchPaint.color = color
@@ -532,7 +541,7 @@ class EditorPageRenderer {
                     val gs = maxOf(g.from, match.start)
                     val ge = minOf(g.to, match.end)
                     if (ge <= gs) continue
-                    val st = TextStyleOps.styleAt(block, g.from)
+                    val st = styleOf(styleCache, block, g.from)
                     if (st.color != null) continue
                     val denom = (g.to - g.from).coerceAtLeast(1).toFloat()
                     val l = g.x + g.width * (gs - g.from) / denom
@@ -590,12 +599,18 @@ class EditorPageRenderer {
         }
     }
 
-    private fun drawQuoteBars(canvas: Canvas, article: Article, stream: StreamLayoutResult, theme: EditorRenderTheme) {
+    private fun drawQuoteBars(
+        canvas: Canvas,
+        article: Article,
+        stream: StreamLayoutResult,
+        theme: EditorRenderTheme,
+        styleCache: MutableMap<BlockId, BlockTextIndex>
+    ) {
         val d = theme.density
         for (line in stream.lines) {
             val first = line.glyphs.firstOrNull() ?: continue
             val block = article.blocks[line.blockId] as? TextBlock ?: continue
-            val st = TextStyleOps.styleAt(block, first.from)
+            val st = styleOf(styleCache, block, first.from)
             if (st.quoteIndent <= 0f) continue
             quoteBarPaint.color = if (theme.quoteBarColor == 0) withAlpha(theme.accentColor, 150) else theme.quoteBarColor
             val left = max(0f, line.x0 - theme.quoteGapDp * d)
@@ -615,7 +630,8 @@ class EditorPageRenderer {
         theme: EditorRenderTheme,
         inlineObjectBitmapProvider: ((InlineObject, Int, Float) -> Bitmap?)? = null,
         inlineObjectFillProvider: ((InlineObject) -> Bitmap?)? = null,
-        flowPage: FlowPageLayout? = null
+        flowPage: FlowPageLayout? = null,
+        styleCache: MutableMap<BlockId, BlockTextIndex> = HashMap()
     ) {
         val block = article.blocks[line.blockId] as? TextBlock ?: return
         val d = theme.density
@@ -710,9 +726,10 @@ class EditorPageRenderer {
                 }
                 continue
             }
-            val text = block.text.substring(g.from.coerceIn(0, block.text.length), g.to.coerceIn(g.from, block.text.length))
-            if (text.isEmpty()) continue
-            val st = TextStyleOps.styleAt(block, g.from)
+            val textStart = g.from.coerceIn(0, block.text.length)
+            val textEnd = g.to.coerceIn(textStart, block.text.length)
+            if (textEnd <= textStart) continue
+            val st = styleOf(styleCache, block, g.from)
             val glyphBase = line.baseline + g.baselineShiftY
             applyTextStyle(st, theme)
             if (st.quoteIndent > 0f && theme.quoteTextAlphaPct < 100) {
@@ -721,7 +738,7 @@ class EditorPageRenderer {
             }
             if (fg != null) {
                 // 非默认流向（竖排/斜向/ribbon）：使用 FlowGlyphBox 页面中心/旋转角逐字定位，保持原字号/样式/画质。
-                drawFramedGlyph(canvas, text, g, fg, st, theme)
+                drawFramedGlyph(canvas, block.text, textStart, textEnd, g, fg, st, theme)
                 continue
             }
             val pitch = g.pitchDeg
@@ -740,10 +757,10 @@ class EditorPageRenderer {
                     glyphCamera.restore()
                     canvas.concat(glyphMatrix)
                 }
-                canvas.drawText(text, g.x - cx, glyphBase - cy, textPaint)
+                canvas.drawText(block.text, textStart, textEnd, g.x - cx, glyphBase - cy, textPaint)
                 canvas.restore()
             } else {
-                canvas.drawText(text, g.x, glyphBase, textPaint)
+                canvas.drawText(block.text, textStart, textEnd, g.x, glyphBase, textPaint)
             }
             if (st.underline || st.strike) {
                 val right = g.x + g.width
@@ -775,7 +792,9 @@ class EditorPageRenderer {
     /** 非默认流向逐字绘制：以 FlowGlyphBox 页面中心定位，rotationDeg（含 frame 切线）绕字中心旋转。 */
     private fun drawFramedGlyph(
         canvas: Canvas,
-        text: String,
+        srcText: String,
+        textStart: Int,
+        textEnd: Int,
         g: GlyphBox,
         fg: FlowGlyphBox,
         st: TextStyle,
@@ -786,7 +805,7 @@ class EditorPageRenderer {
         val cy = fg.pageCenterY + g.baselineShiftY
         val fm = textPaint.fontMetrics
         val baselineRel = -(fm.ascent + fm.descent) / 2f
-        val textW = textPaint.measureText(text)
+        val textW = textPaint.measureText(srcText, textStart, textEnd)
         val rotation = g.rotationDeg
         val pitch = g.pitchDeg
         canvas.save()
@@ -799,7 +818,7 @@ class EditorPageRenderer {
             glyphCamera.restore()
             canvas.concat(glyphMatrix)
         }
-        canvas.drawText(text, -textW / 2f, baselineRel, textPaint)
+        canvas.drawText(srcText, textStart, textEnd, -textW / 2f, baselineRel, textPaint)
         if (st.underline || st.strike) {
             if (st.underline) {
                 decorationPaint.color = st.underlineColor ?: textPaint.color
