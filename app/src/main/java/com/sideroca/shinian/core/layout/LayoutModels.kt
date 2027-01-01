@@ -392,7 +392,18 @@ class PageLayoutResult(
                     )
                 )
             if (directLine != null) {
-                return contentHitAtLine(directLine, x)
+                if (directLine.glyphs.isNotEmpty()) {
+                    val last = directLine.glyphs.last()
+                    val lastRight = last.x + last.width
+                    val farBlankRight = x > lastRight + config.baseFontPx
+                    if (farBlankRight) {
+                        // 同一行文字右侧远处空白：不当作行尾，走下面的空白横向区域落点。
+                    } else {
+                        return contentHitAtLine(directLine, x)
+                    }
+                } else {
+                    return contentHitAtLine(directLine, x)
+                }
             }
         }
 
@@ -425,6 +436,30 @@ class PageLayoutResult(
         // 点击在最后一行下方 → 用虚拟光标定位到对应的空白行（以后输入会自然生成新段）；
         // 区域里完全没有文字时 → 区域第 1 行最左。
         val allRegionLines = streamLines.flatMap { (st, ls) -> ls.map { st to it } }
+        if (config.simpleFlow) {
+            // 同一行已有短文字：点它右边远处空白 → 保留点击 x 建虚拟落点（不吸回行尾/行首）。
+            val farRightLine = allRegionLines.filter { (_, line) ->
+                y >= line.y - 0.01f && y < line.bottom && line.glyphs.isNotEmpty() &&
+                    x > line.glyphs.last().x + line.glyphs.last().width + config.baseFontPx
+            }.minByOrNull { kotlin.math.abs(y - (it.second.y + it.second.height / 2f)) }
+            if (farRightLine != null) {
+                val (st, line) = farRightLine
+                val vx = blankClickVirtualX(targetRegion, line.y, x) ?: return contentHitAtLine(line, x, st.streamId)
+                return PageHit.Caret(
+                    CaretPosition(
+                        pageIndex = pageIndex,
+                        streamId = st.streamId,
+                        blockId = null,
+                        offsetInBlock = 0,
+                        affinity = CaretAffinity.DOWNSTREAM,
+                        rowHint = -1,
+                        virtualY = line.y,
+                        virtualRowIndex = line.rowIndex,
+                        virtualX = vx
+                    )
+                )
+            }
+        }
         if (allRegionLines.isEmpty()) {
             val virtualStream = streams.firstOrNull { sameRegion(it.region, targetRegion) }
                 ?: streams.firstOrNull { it.region.coversY(targetRegion.y0.coerceAtLeast(0f)) }
@@ -435,6 +470,7 @@ class PageLayoutResult(
                 ((y.coerceAtLeast(baseY) - baseY) / baseLineHeight).toInt().coerceAtLeast(0)
             } else 0
             val virtualY = if (config.simpleFlow) baseY + rowFromClick * baseLineHeight else baseY
+            val vx = if (config.simpleFlow) blankClickVirtualX(targetRegion, virtualY, x) else null
             return PageHit.Caret(
                 CaretPosition(
                     pageIndex = pageIndex,
@@ -444,7 +480,8 @@ class PageLayoutResult(
                     affinity = CaretAffinity.DOWNSTREAM,
                     rowHint = -1,
                     virtualY = virtualY,
-                    virtualRowIndex = rowFromClick
+                    virtualRowIndex = rowFromClick,
+                    virtualX = vx
                 )
             )
         }
@@ -472,6 +509,7 @@ class PageLayoutResult(
             val extraRows = ((y - aboveLine.bottom) / lineHeight).toInt().coerceAtLeast(0)
             val virtualY = (aboveLine.bottom + extraRows * lineHeight)
                 .coerceAtLeast(targetRegion.y0.coerceAtLeast(0f))
+            val vx = if (config.simpleFlow) blankClickVirtualX(targetRegion, virtualY, x) else null
             return PageHit.Caret(
                 CaretPosition(
                     pageIndex = pageIndex,
@@ -481,7 +519,8 @@ class PageLayoutResult(
                     affinity = CaretAffinity.DOWNSTREAM,
                     rowHint = -1,
                     virtualY = virtualY,
-                    virtualRowIndex = aboveLine.rowIndex + 1 + extraRows
+                    virtualRowIndex = aboveLine.rowIndex + 1 + extraRows,
+                    virtualX = vx
                 )
             )
         }
@@ -548,6 +587,24 @@ class PageLayoutResult(
             }
         }
         return last.to to CaretAffinity.DOWNSTREAM
+    }
+
+    /** simpleFlow 空白落点 x：夹在目标 y 的可用 span 内，且至少留 minTextWidth 可写宽（太靠右自动左夹）。 */
+    private fun blankClickVirtualX(region: TextRegion, y: Float, clickX: Float): Float? {
+        val h = baseLineHeight.coerceAtLeast(1f)
+        val spans = region.geometry.spansForBand(y, y + h).ifEmpty { region.geometry.spansAt(y) }
+            .filter { it.width >= config.minTextWidth - 0.01f }
+        if (spans.isEmpty()) return null
+        val chosen = spans.firstOrNull { clickX >= it.x0 - 0.5f && clickX <= it.x1 + 0.5f }
+            ?: spans.minByOrNull { s ->
+                when {
+                    clickX < s.x0 -> s.x0 - clickX
+                    clickX > s.x1 -> clickX - s.x1
+                    else -> 0f
+                }
+            } ?: return null
+        val maxStart = (chosen.x1 - config.minTextWidth).coerceAtLeast(chosen.x0)
+        return clickX.coerceIn(chosen.x0, maxStart)
     }
 
     private fun sameRegion(a: TextRegion, b: TextRegion): Boolean =

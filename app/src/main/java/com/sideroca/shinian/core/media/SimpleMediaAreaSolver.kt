@@ -124,17 +124,23 @@ object SimpleMediaAreaSolver {
      * 求解媒体插入位置/尺寸。无有效插入点返回 null。
      * 注意：此处 mediaX 已是“媒体左缘”，行中/行尾由锚点带 gap 计算。
      */
+    /**
+     * minShortSidePx / minLongSidePx：极小的退化保护（业务口径：短边<2dp 或长边<4dp 视为本 span 无解，
+     * 才向下一可用 span 重试；默认 0 兼容旧测试；View 按 density 传 px）。只判最终结果，不改变右区优先。
+     */
     fun solve(
         page: PageLayoutResult,
         caret: CaretPosition?,
         naturalWidth: Float,
         naturalHeight: Float,
         contentWidth: Float,
-        gap: Float
+        gap: Float,
+        minShortSidePx: Float = 0f,
+        minLongSidePx: Float = 0f
     ): Result? {
         if (caret == null) return null
         val anchor = anchorFor(page, caret, gap) ?: return null
-        return solveFromAnchor(page, anchor, naturalWidth, naturalHeight, contentWidth, gap)
+        return solveFromAnchor(page, anchor, naturalWidth, naturalHeight, contentWidth, gap, minShortSidePx, minLongSidePx)
     }
 
     private fun solveFromAnchor(
@@ -143,7 +149,9 @@ object SimpleMediaAreaSolver {
         naturalWidth: Float,
         naturalHeight: Float,
         contentWidth: Float,
-        gap: Float
+        gap: Float,
+        minShortSidePx: Float,
+        minLongSidePx: Float
     ): Result? {
         val cw = contentWidth.coerceAtLeast(1f)
         val nw = naturalWidth.coerceAtLeast(EPS)
@@ -154,7 +162,7 @@ object SimpleMediaAreaSolver {
         val firstMediaX = anchor.mediaX
         solveOnSpan(
             page, anchor.spanLeft, anchor.spanRight, firstMediaX,
-            anchor.lineTop, nw, nh, cw, gapSafe
+            anchor.lineTop, nw, nh, cw, gapSafe, minShortSidePx, minLongSidePx
         )?.let { return it }
 
         // 2) 当前 span 连正尺寸都放不下/完全冲突：只向同一列的下一个可用 span 重试。
@@ -169,7 +177,7 @@ object SimpleMediaAreaSolver {
                 val chosen = chooseSpan(spans, prevLeft)
                 val res = solveOnSpan(
                     page, chosen.x0, chosen.x1, chosen.x0.coerceAtLeast(0f),
-                    y, nw, nh, cw, gapSafe
+                    y, nw, nh, cw, gapSafe, minShortSidePx, minLongSidePx
                 )
                 if (res != null) return res
                 prevLeft = chosen.x0
@@ -195,7 +203,9 @@ object SimpleMediaAreaSolver {
         nw: Float,
         nh: Float,
         cw: Float,
-        gap: Float
+        gap: Float,
+        minShortSidePx: Float,
+        minLongSidePx: Float
     ): Result? {
         val x = mediaX
         if (!x.isFinite() || x < -EPS || x >= cw) return null
@@ -235,6 +245,10 @@ object SimpleMediaAreaSolver {
         val w = nw * sMax
         val h = nh * sMax
         if (w <= EPS || h <= EPS) return null
+        val shortSide = min(w, h)
+        val longSide = max(w, h)
+        if ((minShortSidePx > 0f && shortSide < minShortSidePx) ||
+            (minLongSidePx > 0f && longSide < minLongSidePx)) return null
         if (x + w > cw + 0.05f) return null
         return Result(
             x = x,

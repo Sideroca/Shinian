@@ -407,7 +407,9 @@ internal object ContourArticleLayout {
         }
         val synthetic = regions.filter { r ->
             if (!overlapsClaimed(r)) true
-            else config.simpleFlow && r.y1 < Float.MAX_VALUE / 4f && !sameWidthClaimed(r)
+            // simpleFlow：允许“媒体下方整行区”(y1=MAX) 生成独立合成流；否则左/右窄列流派生区域
+            // 永远覆盖不到媒体下方整宽区域，用户点媒体下方会被强制送回原列最左，无法在那里输入。
+            else config.simpleFlow && !sameWidthClaimed(r)
         }.mapIndexed { idx, r ->
             val sid = StreamId("__empty_${pageIndex}_c${idx}")
             val reg = if (config.simpleFlow && simpleObstacles != null)

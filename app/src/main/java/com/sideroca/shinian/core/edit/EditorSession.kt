@@ -6,6 +6,7 @@ import com.sideroca.shinian.core.layout.CaretPosition
 import com.sideroca.shinian.core.layout.LayoutMode
 import com.sideroca.shinian.core.layout.LineBox
 import com.sideroca.shinian.core.media.MediaCaretDeletionRule
+import com.sideroca.shinian.core.media.MediaCollisionSolver
 import com.sideroca.shinian.core.media.MediaDeleteDirection
 import com.sideroca.shinian.core.media.MediaFit
 import com.sideroca.shinian.core.media.MediaInsertionRule
@@ -782,9 +783,61 @@ class EditorSession(
                 return insertTextInternal(text, page, push)
             }
         }
-        val pos = pos0
+        var pos = pos0
         var stream = article.streams.firstOrNull { it.id == pos.streamId }
         var alreadyPushed = false
+        // simpleFlow 空白点击带 virtualX：从点击 x 建立固定横向区域（home.x0=点击x，向右到可用 span 右缘）。
+        if (pos.blockId == null && page != null && simpleFlowNow()) {
+            val region = page.stream(pos.streamId)?.region
+            if (region != null) {
+                val topY = pos.virtualY?.coerceAtLeast(region.y0) ?: region.y0
+                val minW = (lastLayoutConfig?.minTextWidth ?: page.config.minTextWidth).coerceAtLeast(0.01f)
+                val rawSpans = region.geometry.spansForBand(topY, topY + page.baseLineHeight.coerceAtLeast(1f))
+                    .filter { it.width > 0.01f }
+                    .ifEmpty { region.geometry.spansAt(topY).filter { it.width > 0.01f } }
+                val span = if (pos.virtualX != null) {
+                    val vx = pos.virtualX
+                    rawSpans.firstOrNull { vx >= it.x0 - 0.5f && vx <= it.x1 + 0.5f }
+                        ?: rawSpans.minByOrNull { s ->
+                            when {
+                                vx < s.x0 -> s.x0 - vx
+                                vx > s.x1 -> vx - s.x1
+                                else -> 0f
+                            }
+                        }
+                } else rawSpans.firstOrNull()
+                if (span != null) {
+                    val maxStart = (span.x1 - minW).coerceAtLeast(span.x0)
+                    val desiredX = if (pos.virtualX != null) pos.virtualX.coerceIn(span.x0, maxStart) else span.x0
+                    val farFromSpanLeft = pos.virtualX != null && desiredX > span.x0 + minW * 0.5f
+                    val existingHomeX0 = stream?.home?.x0 ?: region.x0
+                    val farFromExistingColumn = kotlin.math.abs(desiredX - existingHomeX0) > minW * 0.5f
+                    if (stream == null || (farFromSpanLeft && farFromExistingColumn)) {
+                        if (push && !alreadyPushed) {
+                            pushUndo()
+                            alreadyPushed = true
+                        }
+                        val newId = if (stream == null) pos.streamId else nextStreamId()
+                        val startY = topY
+                        val newStream = TextStream(
+                            id = newId,
+                            pageIndex = pageIndex,
+                            anchor = StreamAnchor(desiredX + 1f, startY + 1f),
+                            blockIds = emptyList(),
+                            home = com.sideroca.shinian.core.model.StreamHome(
+                                desiredX, span.x1, startY,
+                                if (region.y1 > 1e7f) 1e7f else region.y1
+                            )
+                        )
+                        article = article.copy(streams = article.streams + newStream)
+                        stream = newStream
+                        pos = pos.copy(streamId = newId, virtualY = startY, virtualX = desiredX)
+                    } else {
+                        pos = pos.copy(virtualX = desiredX)
+                    }
+                }
+            }
+        }
         if (stream == null) {
             // 该光标来自空区域合成流：先按该区域锚点建真正文字流，再物化内容块。
             if (pos.blockId != null) return false
@@ -808,7 +861,11 @@ class EditorSession(
                         }
                     }
             } else spansAtY.firstOrNull()
-            val hx0 = span?.x0 ?: region.x0
+            val minW = (lastLayoutConfig?.minTextWidth ?: 1f).coerceAtLeast(0.01f)
+            val hx0 = if (span != null && pos.virtualX != null) {
+                val maxStart = (span.x1 - minW).coerceAtLeast(span.x0)
+                pos.virtualX.coerceIn(span.x0, maxStart)
+            } else (span?.x0 ?: region.x0)
             val hx1 = span?.x1 ?: region.x1
             val startY = if (virtualSimple) topY else region.y0.coerceAtLeast(0f)
             stream = TextStream(
@@ -2183,19 +2240,18 @@ class EditorSession(
         return true
     }
 
-    /** 拖动过程中的实时更新：不入撤销栈，不改其他数据。 */
+    /** 拖动过程中的实时更新：不入撤销栈，不改其他数据。移动重叠时拒绝（停在上一合法位置）。 */
     fun updateMediaPlacementDuringGesture(
         blockId: BlockId,
         transform: (com.sideroca.shinian.core.model.MediaPlacement) -> com.sideroca.shinian.core.model.MediaPlacement
     ): Boolean {
         if (mediaGestureBlock != blockId) return false
         val old = article.mediaPlacements[blockId] ?: return false
-        val next = transform(old)
-        if (next.width <= 0f || next.height <= 0f ||
-            next.occupancyWidth <= 0f || next.occupancyHeight <= 0f || next == old) return false
-        val map = LinkedHashMap(article.mediaPlacements)
-        map[blockId] = next
-        article = article.copy(mediaPlacements = squeezeRightNeighborsAfterGrow(blockId, old, next, map))
+        val rawNext = transform(old)
+        if (rawNext.width <= 0f || rawNext.height <= 0f ||
+            rawNext.occupancyWidth <= 0f || rawNext.occupancyHeight <= 0f || rawNext == old) return false
+        val guarded = guardMediaPlacementEdit(blockId, old, rawNext) ?: return false
+        article = article.copy(mediaPlacements = guarded)
         invalidateLayoutCache()
         return true
     }
@@ -2239,12 +2295,98 @@ class EditorSession(
         if (next.width <= 0f || next.height <= 0f ||
             next.occupancyWidth <= 0f || next.occupancyHeight <= 0f) return false
         if (next == old) return false
+        val guarded = guardMediaPlacementEdit(blockId, old, next) ?: return false
         pushUndo()
-        val newPlacements = LinkedHashMap(article.mediaPlacements)
-        newPlacements[blockId] = next
-        article = article.copy(mediaPlacements = squeezeRightNeighborsAfterGrow(blockId, old, next, newPlacements))
+        article = article.copy(mediaPlacements = guarded)
         rebalanceStreamsForMedia(lastLayoutConfig)
         return true
+    }
+
+    /**
+     * 媒体移动/缩放统一碰撞：
+     * - 移动：超出内容宽/与已有媒体（footprint+gap）冲突时返回 null（调用方保持上一合法位置）；
+     * - 缩放：先沿用“右侧邻居让位”；仍冲突则从旧尺寸向目标尺寸二分，取最大合法占位尺寸；
+     * - 只旋转/改形状不改位置尺寸：不拦截（仍在原占位框内）。
+     */
+    private fun guardMediaPlacementEdit(
+        blockId: BlockId,
+        old: com.sideroca.shinian.core.model.MediaPlacement,
+        next: com.sideroca.shinian.core.model.MediaPlacement
+    ): Map<BlockId, com.sideroca.shinian.core.model.MediaPlacement>? {
+        val cfg = lastLayoutConfig ?: return LinkedHashMap<BlockId, com.sideroca.shinian.core.model.MediaPlacement>(article.mediaPlacements).also { it[blockId] = next }
+        val cw = cfg.contentWidth.coerceAtLeast(1f)
+        val gap = cfg.textMediaGapPx.coerceAtLeast(0f)
+        val moved = kotlin.math.abs(next.x - old.x) > 0.01f || kotlin.math.abs(next.y - old.y) > 0.01f
+        val resized = kotlin.math.abs(next.occupancyWidth - old.occupancyWidth) > 0.01f ||
+            kotlin.math.abs(next.occupancyHeight - old.occupancyHeight) > 0.01f
+        val others = article.mediaPlacements.filterKeys { it != blockId }.values
+        if (moved) {
+            val maxX = (cw - next.occupancyWidth).coerceAtLeast(0f)
+            val cand = next.copy(
+                x = next.x.coerceIn(0f, maxX),
+                y = next.y.coerceAtLeast(0f)
+            )
+            if (MediaCollisionSolver.collides(
+                    cand, others.filter { it.pageIndex == cand.pageIndex }, cand.pageIndex, gap
+                )
+            ) return null
+            // 移动不触发缩放/挤压其他媒体，保持位置独立。
+            val out = LinkedHashMap(article.mediaPlacements)
+            out[blockId] = cand
+            return out
+        }
+        if (resized) {
+            val grew = next.occupancyWidth > old.occupancyWidth + 0.01f ||
+                next.occupancyHeight > old.occupancyHeight + 0.01f
+            val tempMap = LinkedHashMap(article.mediaPlacements)
+            tempMap[blockId] = next
+            val squeezed = squeezeRightNeighborsAfterGrow(blockId, old, next, tempMap)
+            val samePageOthers = squeezed.filterKeys { it != blockId }
+                .values.filter { it.pageIndex == next.pageIndex }
+            if (!MediaCollisionSolver.collides(next, samePageOthers, next.pageIndex, gap)) {
+                return squeezed
+            }
+            if (!grew) {
+                // 缩小/保持尺寸不因旧重叠被拒绝，但也不应引入新碰撞（通常缩小只会更安全）。
+                val plainOthers = others.filter { it.pageIndex == next.pageIndex }
+                if (MediaCollisionSolver.collides(next, plainOthers, next.pageIndex, gap)) return null
+                val out = LinkedHashMap(article.mediaPlacements)
+                out[blockId] = next
+                return out
+            }
+            // 目标尺寸冲突（例如上方/下方/左侧媒体）：保持锚点 x/y，从旧尺寸向目标二分。
+            val plainOthers = others.filter { it.pageIndex == next.pageIndex }
+            var lo = 0f
+            var hi = 1f
+            var best: com.sideroca.shinian.core.model.MediaPlacement? = null
+            repeat(16) {
+                val mid = (lo + hi) / 2f
+                val tw = (old.occupancyWidth + (next.occupancyWidth - old.occupancyWidth) * mid).coerceAtLeast(0.01f)
+                val th = (old.occupancyHeight + (next.occupancyHeight - old.occupancyHeight) * mid).coerceAtLeast(0.01f)
+                val test = old.withOccupancy(tw, th).copy(
+                    shape = next.shape,
+                    cornerRadius = next.cornerRadius,
+                    rotationDeg = next.rotationDeg,
+                    customShapePath = next.customShapePath,
+                    customPolygonPoints = next.customPolygonPoints,
+                    footprint = next.footprint,
+                    layoutContour = next.layoutContour
+                )
+                if (!MediaCollisionSolver.collides(test, plainOthers, test.pageIndex, gap)) {
+                    best = test
+                    lo = mid
+                } else {
+                    hi = mid
+                }
+            }
+            val accepted = best ?: return null
+            val out = LinkedHashMap(article.mediaPlacements)
+            out[blockId] = accepted
+            return out
+        }
+        val out = LinkedHashMap(article.mediaPlacements)
+        out[blockId] = next
+        return out
     }
 
     /**

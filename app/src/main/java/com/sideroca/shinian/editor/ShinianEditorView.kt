@@ -855,7 +855,9 @@ class ShinianEditorView @JvmOverloads constructor(
                 naturalWidth = mediaWidth.coerceAtLeast(0.01f),
                 naturalHeight = mediaHeight.coerceAtLeast(0.01f),
                 contentWidth = cw,
-                gap = gap
+                gap = gap,
+                minShortSidePx = 2f * density,
+                minLongSidePx = 4f * density
             ) ?: return null
             if (solved.width <= 0.01f || solved.height <= 0.01f) return null
             return MediaInsertPlacement(
