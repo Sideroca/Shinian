@@ -1,6 +1,9 @@
 package com.sideroca.shinian.core.flow
 
 import org.junit.Assert.*
+import com.sideroca.shinian.core.layout.TextMeasurer
+import com.sideroca.shinian.core.layout.TextMetrics
+import com.sideroca.shinian.core.model.*
 import org.junit.Test
 
 class FlowAnchorPlanTest {
@@ -100,5 +103,34 @@ class FlowAnchorPlanTest {
         ))), 0, referenceWidth = 300f, anchors = listOf(FlowAnchor("low", "r", 0f, 15f, 1)))
         val res = FlowAnchorPlan.plan(r, 300f, 13f)
         assertTrue(res.errors.any { it.contains("low") })
+    }
+
+    @Test fun layoutEngineUsesAnchorsFirstThenNaturalTailAndGhostAtFirstAnchor() {
+        val b = BlockId("b")
+        // 3 行区域，每行可放 3 字；锚点顺序 行2→行1；行3 未认领走尾部自然流
+        val r = FlowRegion("r", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(30f,0f), FlowPoint(30f,39f), FlowPoint(0f,39f)
+        ))), 0, referenceWidth = 30f, anchors = listOf(
+            FlowAnchor("a1", "r", 0f, 13f, 1),
+            FlowAnchor("a2", "r", 0f, 0f, 2)
+        ))
+        val text = "123456789"
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, text)), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val opt = FlowLayoutEngine.Options(30f, 10f, defaultLineHeight = 13f, autoGrowLastRegion = false)
+        val res = FlowLayoutEngine.layoutSequence(listOf(r), listOf(b to 0..8), article, opt, meas)
+        assertTrue(res.anchorErrors.toString(), res.anchorErrors.isEmpty())
+        val nonEmpty = res.lines.filter { it.glyphs.isNotEmpty() }
+        // 行顺序：锚点1(y=13) → 锚点2(y=0) → 尾部自然流(y=26)
+        assertEquals(listOf(13f, 0f, 26f), nonEmpty.take(3).map { it.y })
+        val lineTexts = nonEmpty.take(3).map { ln -> ln.glyphs.joinToString("") { g -> text.substring(g.from, g.to) } }
+        assertEquals(listOf("123", "456", "789"), lineTexts)
+        // 空区域 ghost 落在首锚点 y=13
+        val empty = FlowLayoutEngine.layoutSequence(listOf(r), emptyList(), article, opt, meas)
+        assertEquals(13f, empty.lines.first().y, 0.01f)
     }
 }

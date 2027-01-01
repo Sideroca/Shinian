@@ -93,7 +93,8 @@ data class FlowLayoutResult(
     val overflow: Boolean = false,
     /** AUTO_GROW 策略下最后区域实际向下延长到的底部；null=未延长。 */
     val autoExtendedBottom: Float? = null,
-    val extensions: Map<String, FlowRegionExtension> = emptyMap()
+    val extensions: Map<String, FlowRegionExtension> = emptyMap(),
+    val anchorErrors: List<String> = emptyList()
 ) {
     /** 含 AUTO_GROW 延长段的有效横向 spans（页内命中/光标/IME 用）。 */
     fun spansAt(region: FlowRegion, y: Float, contentWidth: Float): List<XSpan> {
@@ -227,14 +228,27 @@ object FlowLayoutEngine {
     ): FlowLayoutResult {
         val lines = ArrayList<FlowLine>()
         val carets = ArrayList<FlowCaret>()
+        val anchorErrors = ArrayList<String>()
         if (sequence.isEmpty()) return FlowLayoutResult(lines, carets)
         if (fragments.isEmpty()) {
             var li = 0
             for (region in sequence) {
+                if (region.anchors.isNotEmpty()) {
+                    val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
+                    if (!plan.ok) { anchorErrors.addAll(plan.errors); continue }
+                    val ch = plan.chunks.firstOrNull { it.claimedByAnchor } ?: plan.chunks.firstOrNull() ?: continue
+                    val sp = ch.spans.firstOrNull() ?: continue
+                    val line = FlowLine(ch.y, options.defaultLineHeight, emptyList(), emptyList(), null, 0, 0,
+                        region.id, region.order, li, sp.x0, sp.x1)
+                    lines.add(line)
+                    carets.add(FlowCaret(region.id, region.order, 0, null, 0, sp.x0, ch.y, ch.y + options.defaultLineHeight,
+                        CaretAffinity.DOWNSTREAM, li))
+                    li++; continue
+                }
                 val (line, caret) = ghostLineFor(region, options, li) ?: continue
                 lines.add(line); carets.add(caret); li++
             }
-            return FlowLayoutResult(lines, carets)
+            return FlowLayoutResult(lines, carets, anchorErrors = anchorErrors)
         }
         val cfg = StreamLayoutConfig(
             contentWidth = options.contentWidth,
@@ -280,6 +294,17 @@ object FlowLayoutEngine {
         val breaks = article.flowBreaks.map { it.blockId to it.offset }.toHashSet()
         val consumedBreaks = HashSet<Pair<BlockId, Int>>()
         for (region in sequence) {
+            if (region.anchors.isNotEmpty()) {
+                val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
+                if (!plan.ok) {
+                    anchorErrors.addAll(plan.errors)
+                    continue
+                }
+                val c = layoutAnchoredRegion(region, plan.chunks, pieces, pi, off, article, options, measurer, shaper, lines, carets, globalLineIndex)
+                pi = c.pi; off = c.off; globalLineIndex = c.lineIndex
+                if (pi >= pieces.size) break
+                continue
+            }
             if (pi >= pieces.size) break
             val b = region.bounds ?: continue
             val sx = options.contentWidth / region.referenceWidth.coerceAtLeast(1f)
@@ -442,6 +467,18 @@ object FlowLayoutEngine {
         var ghostLineIndex = globalLineIndex
         for (region in sequence) {
             if (region.id in existingRegionIds) continue
+            if (region.anchors.isNotEmpty()) {
+                val plan = FlowAnchorPlan.plan(region, options.contentWidth, options.defaultLineHeight)
+                if (!plan.ok) { anchorErrors.addAll(plan.errors); continue }
+                val ch = plan.chunks.firstOrNull { it.claimedByAnchor } ?: plan.chunks.firstOrNull() ?: continue
+                val sp = ch.spans.firstOrNull() ?: continue
+                val line = FlowLine(ch.y, options.defaultLineHeight, emptyList(), emptyList(), null, 0, 0,
+                    region.id, region.order, ghostLineIndex, sp.x0, sp.x1)
+                lines.add(line)
+                carets.add(FlowCaret(region.id, region.order, 0, null, 0, sp.x0, ch.y, ch.y + options.defaultLineHeight,
+                    CaretAffinity.DOWNSTREAM, ghostLineIndex))
+                ghostLineIndex++; continue
+            }
             val (line, caret) = ghostLineFor(region, options, ghostLineIndex) ?: continue
             lines.add(line); carets.add(caret); ghostLineIndex++
         }
@@ -460,7 +497,8 @@ object FlowLayoutEngine {
         return FlowLayoutResult(
             lines, carets, pendingOut, pendingOut.isNotEmpty(),
             lastExt?.extendedBottom,
-            extensions
+            extensions,
+            anchorErrors
         )
     }
 
@@ -485,6 +523,82 @@ object FlowLayoutEngine {
         val caret = FlowCaret(region.id, region.order, 0, null, 0, lx, b.top, b.top + options.defaultLineHeight,
             CaretAffinity.DOWNSTREAM, lineIndex)
         return line to caret
+    }
+
+    private data class AnchorCursor(val pi: Int, val off: Int, val lineIndex: Int)
+
+    /** 有锚点区域：严格按 FlowAnchorPlan chunks（锚点优先 + 未认领自然流尾部）逐行排字。 */
+    private fun layoutAnchoredRegion(
+        region: FlowRegion, chunks: List<FlowChunk>,
+        pieces: List<Piece>, startPi: Int, startOff: Int, article: Article,
+        options: Options, measurer: TextMeasurer, shaper: StreamLineShaper,
+        lines: MutableList<FlowLine>, carets: MutableList<FlowCaret>, startLineIndex: Int
+    ): AnchorCursor {
+        var pi = startPi
+        var off = startOff
+        var li = startLineIndex
+        for (chunk in chunks) {
+            if (pi >= pieces.size) break
+            val spans = chunk.spans.filter { it.x1 - it.x0 > 0.01f }
+            if (spans.isEmpty()) continue
+            val runsRaw = ArrayList<FlowLineRun>()
+            val glyphsAll = ArrayList<FlowGlyphBox>()
+            var runIndex = 0
+            var lineAscent = Float.MAX_VALUE
+            var lineDescent = -Float.MAX_VALUE
+            var newlineHit = false
+            for (span in spans) {
+                if (pi >= pieces.size || newlineHit) break
+                var curLeft = span.x0
+                while (pi < pieces.size && !newlineHit) {
+                    val piece = pieces[pi]
+                    val block = article.blocks[piece.blockId] as? TextBlock
+                    if (block == null) { pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue }
+                    if (off < piece.start) off = piece.start
+                    if (off >= piece.end) {
+                        if (piece.newlineAfter) { newlineHit = true; pi++; off = pieces.getOrNull(pi)?.start ?: 0; break }
+                        pi++; off = pieces.getOrNull(pi)?.start ?: 0; continue
+                    }
+                    val res = shaper.shapeLine(
+                        block, TextFragment(piece.blockId, off, piece.end), off,
+                        curLeft, span.x1, contentRightEdge = false
+                    )
+                    if (res.glyphs.isNotEmpty()) {
+                        val rgs = res.glyphs.map { g ->
+                            FlowGlyphBox(g.blockId, g.from, g.to, g.x, g.width, g.ascent, g.descent,
+                                runIndex, region.id, g.inlineObjectId, g.baselineShiftY, g.pitchDeg, g.rotationDeg, g.hang)
+                        }
+                        runsRaw.add(FlowLineRun(region.id, region.order, runIndex, curLeft, span.x1, chunk.y, chunk.lineHeight,
+                            blockId = piece.blockId, startOffset = off, endOffset = res.off, glyphs = rgs, lineIndex = li))
+                        glyphsAll.addAll(rgs)
+                        lineAscent = minOf(lineAscent, res.ascent)
+                        lineDescent = maxOf(lineDescent, res.descent)
+                        off = res.off
+                        curLeft = maxOf(curLeft, rgs.maxOfOrNull { it.x + it.width } ?: curLeft)
+                        runIndex++
+                    }
+                    if (off >= piece.end) {
+                        if (piece.newlineAfter) { newlineHit = true; pi++; off = pieces.getOrNull(pi)?.start ?: 0; break }
+                        pi++; off = pieces.getOrNull(pi)?.start ?: 0
+                        if (curLeft >= span.x1 - 0.01f) break
+                        continue
+                    }
+                    break
+                }
+            }
+            val lh = if (runsRaw.isEmpty()) chunk.lineHeight else maxOf(chunk.lineHeight,
+                (lineDescent - lineAscent) * options.lineSpacingMultiplier + options.lineSpacingExtra)
+            val runs = runsRaw.map { it.copy(height = lh) }
+            val line = FlowLine(chunk.y, lh, runs, glyphsAll,
+                runs.firstOrNull()?.blockId, runs.firstOrNull()?.startOffset ?: off,
+                runs.lastOrNull()?.endOffset ?: off, region.id, region.order, li,
+                spans.first().x0, spans.first().x1)
+            lines.add(line)
+            carets.addAll(buildCarets(line))
+            li++
+            if (newlineHit) continue
+        }
+        return AnchorCursor(pi, off, li)
     }
 
     private fun styleAt(block: TextBlock, off: Int): TextStyle {

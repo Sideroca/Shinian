@@ -82,7 +82,8 @@ object FlowAnchorPlan {
             for (sp in band) {
                 var pieces = listOf(sp)
                 for ((cy, cs) in claimed) {
-                    if (abs(cy - y) > lineHeight + 0.5f) continue
+                    // 只扣与当前自然行带 [y,y+lineHeight) 真正纵向相交的锚点区间；相邻行不算重叠
+                    if (cy >= y + lineHeight - 0.01f || cy + lineHeight <= y + 0.01f) continue
                     val np = ArrayList<XSpan>()
                     for (pc in pieces) {
                         if (cs.x1 <= pc.x0 + 0.01f || cs.x0 >= pc.x1 - 0.01f) { np.add(pc); continue }
