@@ -8,7 +8,9 @@ import com.sideroca.shinian.core.model.TextBlock
 object FlowBreakMaintenance {
     fun afterEdit(
         breaks: List<FlowBreak>, blockId: BlockId,
-        start: Int, end: Int, insertedLen: Int
+        start: Int, end: Int, insertedLen: Int,
+        /** 插入点正好在旧断点处时：true=光标属于断点右侧(run N 开头)，旧断点留在原位；false=左侧，断点后移。 */
+        breakAtStartStays: Boolean = false
     ): List<FlowBreak> {
         val s = start.coerceAtLeast(0)
         val e = end.coerceAtLeast(s)
@@ -19,7 +21,7 @@ object FlowBreakMaintenance {
             val off = b.offset
             val next: Int? = when {
                 off < s -> off
-                off == s -> if (e == s) s + insertedLen else s // 断点处插入留在插入前；删到断点则保留边
+                off == s -> if (e == s) (if (breakAtStartStays) s else s + insertedLen) else s
                 off > e -> off + delta
                 off == e -> s + insertedLen
                 else -> null // 严格位于被删区间内 → 断点消失
@@ -33,9 +35,19 @@ object FlowBreakMaintenance {
         breaks: List<FlowBreak>, blockId: BlockId,
         ranges: List<IntRange>, newLen: Int
     ): List<FlowBreak> {
+        if (ranges.isEmpty()) return sanitizeWithLen(breaks, blockId, newLen)
+        // 先合并重叠/相邻区间，避免重复位移
+        val sorted = ranges.map { it.first.coerceAtLeast(0) to (it.last + 1).coerceAtLeast(it.first + 1) }
+            .sortedBy { it.first }
+        val merged = ArrayList<Pair<Int, Int>>()
+        for (r in sorted) {
+            val last = merged.lastOrNull()
+            if (last != null && r.first <= last.second) {
+                merged[merged.size - 1] = last.first to maxOf(last.second, r.second)
+            } else merged.add(r)
+        }
         var cur = breaks
-        // 从后往前删，避免偏移连锁
-        for (r in ranges.sortedByDescending { it.first }) cur = afterEdit(cur, blockId, r.first, r.last + 1, 0)
+        for ((a, b) in merged.sortedByDescending { it.first }) cur = afterEdit(cur, blockId, a, b, 0)
         return sanitizeWithLen(cur, blockId, newLen)
     }
 

@@ -940,16 +940,13 @@ class EditorSession(
             newBlock = TextStyleOps.applyStyleRange(newBlock, at, at + text.length) { ps }
         }
         val editRow = rowHintForEdit(pos, page)
+        val addBreak = flowModeActive() && pos.flowRunIndex > 0 && pos.flowRunStartOffset == at
         if (push) pushUndo()
         replaceBlock(newBlock)
-        adjustMediaAnchorsForBlockEdit(block.id, at, at, text.length)
-        if (flowModeActive()) {
-            // 已有断点已在 adjustMediaAnchorsForBlockEdit 中随插入平移；这里只补新断点。
-            val addBreak = pos.flowRunIndex > 0 && pos.flowRunStartOffset == at
-            if (addBreak) {
-                val added = com.sideroca.shinian.core.flow.FlowBreakMaintenance.addBreak(article.flowBreaks, block.id, at)
-                article = article.copy(flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(added, article.blocks))
-            }
+        adjustMediaAnchorsForBlockEdit(block.id, at, at, text.length, keepFlowBreakAtStart = addBreak)
+        if (addBreak) {
+            val added = com.sideroca.shinian.core.flow.FlowBreakMaintenance.addBreak(article.flowBreaks, block.id, at)
+            article = article.copy(flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(added, article.blocks))
         }
         caret = pos.copy(
             offsetInBlock = at + text.length,
@@ -1680,11 +1677,32 @@ class EditorSession(
         val newStreams = article.streams.map { st ->
             st.copy(blockIds = st.blockIds.filter { id -> id !in removed })
         }
+        // 跨块选区删除：首块保留 <=firstStart 断点；末块 >=lastEnd 断点映射到合并块；中间/媒体块断点丢弃。
+        val newFlowBreaks = ArrayList<com.sideroca.shinian.core.flow.FlowBreak>()
+        for (br in article.flowBreaks) {
+            when {
+                br.blockId == firstBlock.id -> {
+                    if (br.offset <= firstStart) newFlowBreaks.add(br)
+                }
+                br.blockId == lastBlock.id -> {
+                    if (br.offset >= lastEnd) {
+                        newFlowBreaks.add(com.sideroca.shinian.core.flow.FlowBreak(
+                            firstBlock.id,
+                            (prefix.text.length + (br.offset - lastEnd)).coerceIn(0, merged.text.length)
+                        ))
+                    }
+                }
+                br.blockId in removed -> {}
+                else -> newFlowBreaks.add(br)
+            }
+        }
+        val sanitizedBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(newFlowBreaks, newBlocks)
         article = article.copy(
             blocks = newBlocks,
             logicalOrder = newOrder,
             streams = newStreams,
-            mediaPlacements = newPlacements
+            mediaPlacements = newPlacements,
+            flowBreaks = sanitizedBreaks
         )
         article = normalizeAfterMediaRemoved(article)
         val finalStream = article.streams.firstOrNull { firstBlock.id in it.blockIds }
@@ -2777,9 +2795,9 @@ class EditorSession(
     }
 
     /** 文本块内插入/删除/替换后，同步所有指向该块的媒体 anchorOffset（撤销快照仍保存旧值）。 */
-    private fun adjustMediaAnchorsForBlockEdit(blockId: BlockId, start: Int, end: Int, insertedLen: Int) {
+    private fun adjustMediaAnchorsForBlockEdit(blockId: BlockId, start: Int, end: Int, insertedLen: Int, keepFlowBreakAtStart: Boolean = false) {
         if (article.flowBreaks.isNotEmpty()) {
-            val shifted = com.sideroca.shinian.core.flow.FlowBreakMaintenance.afterEdit(article.flowBreaks, blockId, start, end, insertedLen)
+            val shifted = com.sideroca.shinian.core.flow.FlowBreakMaintenance.afterEdit(article.flowBreaks, blockId, start, end, insertedLen, breakAtStartStays = keepFlowBreakAtStart)
             article = article.copy(flowBreaks = com.sideroca.shinian.core.flow.FlowBreakMaintenance.sanitize(shifted, article.blocks))
         }
         if (article.mediaPlacements.isEmpty()) return
