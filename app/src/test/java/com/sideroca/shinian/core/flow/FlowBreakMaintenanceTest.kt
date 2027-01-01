@@ -390,4 +390,41 @@ class FlowBreakMaintenanceTest {
         assertEquals(1, leftHalf.offset)
         assertEquals(CaretAffinity.UPSTREAM, leftHalf.affinity)
     }
+
+    @Test fun secondEmptyRegionStillHasGhostLineWhenFirstRegionHasText() {
+        val b = BlockId("b")
+        val r1 = FlowRegion("r1", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(300f,40f), FlowPoint(0f,40f)
+        ))), 0, FlowRegionMode.CHAINED, referenceWidth = 300f)
+        val r2 = FlowRegion("r2", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,100f), FlowPoint(300f,100f), FlowPoint(300f,160f), FlowPoint(0f,160f)
+        ))), 1, FlowRegionMode.CHAINED, referenceWidth = 300f)
+        val article = Article("a", blocks = mapOf(b to TextBlock(b, "abc")), logicalOrder = listOf(b),
+            streams = emptyList(), mediaPlacements = emptyMap(), flowRegions = listOf(r1, r2))
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(r1, r2), listOf(b to 0..2), article, 300f, meas, 10f, 13f)
+        assertTrue(res.lines.any { it.regionId == "r1" && it.glyphs.isNotEmpty() })
+        assertTrue("第二个空区域也必须有 ghost line", res.lines.any { it.regionId == "r2" })
+        val hit = res.hitCaretAt("r2", 120f, 105f, 300f)
+        assertNotNull("第二个空区域应能点出光标", hit)
+    }
+
+    @Test fun tinyTriangleGhostUsesRealSpanNotBoundingBox() {
+        val region = FlowRegion("tri", 0, listOf(FlowRing(listOf(
+            FlowPoint(0f,0f), FlowPoint(300f,0f), FlowPoint(0f,5f)
+        ))), 0, referenceWidth = 300f)
+        val article = Article("a", blocks = emptyMap(), logicalOrder = emptyList(), streams = emptyList(), mediaPlacements = emptyMap())
+        val meas = object : TextMeasurer {
+            override fun base(fontSizePx: Float) = TextMetrics(0f, -fontSizePx, fontSizePx * 0.3f)
+            override fun measure(codePoint: Int, fontSizePx: Float, style: TextStyle) = TextMetrics(10f, -10f, 3f)
+        }
+        val res = FlowLayoutEngine.layoutSequence(listOf(region), emptyList(), article, 300f, meas, 10f, 13f)
+        val line = res.lines.firstOrNull { it.regionId == "tri" }
+        assertNotNull(line)
+        // 三角形底部很窄：ghost span 右缘不应是整个外接框 300
+        assertTrue("ghost 应使用真实 span 不是 bounding box，right=${line!!.fallbackRight}", line.fallbackRight < 300f)
+    }
 }

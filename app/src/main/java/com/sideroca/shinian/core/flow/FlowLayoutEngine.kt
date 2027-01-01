@@ -229,20 +229,10 @@ object FlowLayoutEngine {
         val carets = ArrayList<FlowCaret>()
         if (sequence.isEmpty()) return FlowLayoutResult(lines, carets)
         if (fragments.isEmpty()) {
-            // 空区域也必须可点击落光标：为每个区域合成一条 ghost FlowLine + FlowCaret
             var li = 0
             for (region in sequence) {
-                val b = region.bounds ?: continue
-                val sx = options.contentWidth / region.referenceWidth.coerceAtLeast(1f)
-                val spans = FlowRegionGeometry.spansAt(region, b.top + options.defaultLineHeight * 0.5f, sx)
-                val lx = spans.firstOrNull()?.x0 ?: b.left
-                val rx = spans.firstOrNull()?.x1 ?: b.right
-                val line = FlowLine(b.top, options.defaultLineHeight, emptyList(), emptyList(), null, 0, 0,
-                    region.id, region.order, li, lx, rx)
-                lines.add(line)
-                carets.add(FlowCaret(region.id, region.order, 0, null, 0, lx, b.top, b.top + options.defaultLineHeight,
-                    CaretAffinity.DOWNSTREAM, li))
-                li++
+                val (line, caret) = ghostLineFor(region, options, li) ?: continue
+                lines.add(line); carets.add(caret); li++
             }
             return FlowLayoutResult(lines, carets)
         }
@@ -447,6 +437,14 @@ object FlowLayoutEngine {
                 }
             }
         }
+        // 部分区域没分到文字（或文字已在前面区域耗尽）：仍要补 ghost line/caret，用户才能点进去开始写
+        val existingRegionIds = lines.map { it.regionId }.toHashSet()
+        var ghostLineIndex = globalLineIndex
+        for (region in sequence) {
+            if (region.id in existingRegionIds) continue
+            val (line, caret) = ghostLineFor(region, options, ghostLineIndex) ?: continue
+            lines.add(line); carets.add(caret); ghostLineIndex++
+        }
         // 未排出的文字进入 pending（非换行字符守恒：出现在 glyphs 或 pending 恰好一次）
         val pendingOut = ArrayList<FlowTextFragment>()
         if (pi < pieces.size) {
@@ -464,6 +462,29 @@ object FlowLayoutEngine {
             lastExt?.extendedBottom,
             extensions
         )
+    }
+
+    /** 空区域 ghost：在区域真实 span 内取可点 x 范围（夹到区域高度内、扫描找最宽 span，不用外接矩形糊弄凹形）。 */
+    private fun ghostLineFor(region: FlowRegion, options: Options, lineIndex: Int): Pair<FlowLine, FlowCaret>? {
+        val b = region.bounds ?: return null
+        if (b.height <= 0.01f || b.width <= 0.01f) return null
+        val sx = options.contentWidth / region.referenceWidth.coerceAtLeast(1f)
+        var bestSpan: XSpan? = null
+        // 先测默认行中心（夹在区域顶底内），再从上到下扫 8 条线找最宽 span
+        val sampleYs = ArrayList<Float>()
+        sampleYs.add((b.top + options.defaultLineHeight * 0.5f).coerceIn(b.top + 0.001f, (b.bottom - 0.001f).coerceAtLeast(b.top + 0.001f)))
+        for (i in 1..8) sampleYs.add(b.top + b.height * i / 9f)
+        for (sy in sampleYs) {
+            val sp = FlowRegionGeometry.spansAt(region, sy, sx).maxByOrNull { it.x1 - it.x0 } ?: continue
+            if (bestSpan == null || (sp.x1 - sp.x0) > (bestSpan.x1 - bestSpan.x0)) bestSpan = sp
+        }
+        val sp = bestSpan ?: return null
+        val lx = sp.x0; val rx = sp.x1
+        val line = FlowLine(b.top, options.defaultLineHeight, emptyList(), emptyList(), null, 0, 0,
+            region.id, region.order, lineIndex, lx, rx)
+        val caret = FlowCaret(region.id, region.order, 0, null, 0, lx, b.top, b.top + options.defaultLineHeight,
+            CaretAffinity.DOWNSTREAM, lineIndex)
+        return line to caret
     }
 
     private fun styleAt(block: TextBlock, off: Int): TextStyle {
