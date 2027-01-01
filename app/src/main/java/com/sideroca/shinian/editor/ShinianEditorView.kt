@@ -1782,6 +1782,24 @@ class ShinianEditorView @JvmOverloads constructor(
         val caret = s.caret ?: return null
         if (s.flowModeActive() && s.isCaretBetweenCharsInParagraph(caret.blockId?.let { s.article.blocks[it] as? com.sideroca.shinian.core.model.TextBlock }, caret.offsetInBlock)) return null
         val gap = 3f * density
+        if (s.flowModeActive()) {
+            // 手画区域 flow 页：媒体独立于文字区域，按整页内容宽度保持自然尺寸（不放大，不因小画区/小 span 缩成小块）
+            val geo = p.resolveCaret(caret)
+            val existing = s.article.mediaPlacements.values.filter { it.pageIndex == s.pageIndex }
+            val startX = 0f
+            val startY = (geo?.top ?: 0f).coerceAtLeast(0f)
+            val fitted = com.sideroca.shinian.core.media.FlowMediaInsertFit.fit(
+                naturalWidth = mediaWidth.coerceAtLeast(0.01f),
+                naturalHeight = mediaHeight.coerceAtLeast(0.01f),
+                contentWidth = cw,
+                gap = gap,
+                startX = startX,
+                startY = startY,
+                existing = existing
+            ) ?: return null
+            if (fitted.width <= 0.01f || fitted.height <= 0.01f) return null
+            return MediaInsertPlacement(fitted.x, fitted.y, fitted.width, fitted.height)
+        }
         if (p.config.simpleFlow) {
             val solved = com.sideroca.shinian.core.media.SimpleMediaAreaSolver.solve(
                 page = p,
