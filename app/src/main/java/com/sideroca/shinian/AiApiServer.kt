@@ -165,7 +165,9 @@ object AiApiServer {
                 .put("flow.state").put("flow.list").put("flow.layout").put("flow.create_region")
                 .put("flow.update_region").put("flow.delete_region").put("flow.set_order")
                 .put("flow.set_anchors").put("flow.create_anchor").put("flow.assign_block").put("flow.set_caret")
-                .put("flow.set_correction").put("flow.set_markers").put("flow.hidden_vertices"))
+                .put("flow.set_correction").put("flow.set_markers").put("flow.hidden_vertices")
+                .put("flow.clear_breaks").put("flow.sanitize")
+                .put("media.set_clip_shape").put("media.draw_clip_shape").put("media.get_clip_shape"))
     }
 
     private fun notesList(app: Application, query: String = ""): JSONObject {

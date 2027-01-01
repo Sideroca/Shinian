@@ -2531,7 +2531,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                             "invoke_tool" -> aiAction("invoke_tool", args)
                             "measure_text" -> aiAction("measure_text", args)
                             "newspaper_row" -> aiAction("newspaper_row", args)
-                            else -> if (name.startsWith("flow.")) aiAction(name, args)
+                            else -> if (name.startsWith("flow.") || name.startsWith("media.")) aiAction(name, args)
                             else org.json.JSONObject().put("ok", false).put("error", "unknown_tool")
                         }
                         res.toString()
@@ -5247,6 +5247,12 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             if (action.startsWith("flow.")) {
                 val sess = s ?: return out.put("ok", false).put("error", "no_note_open")
                 val res = com.sideroca.shinian.core.flow.FlowCommandHandler.execute(sess, action, args)
+                if (res.optBoolean("ok", false)) editor.notifyDocumentMutated()
+                return res
+            }
+            if (action.startsWith("media.")) {
+                val sess = s ?: return out.put("ok", false).put("error", "no_note_open")
+                val res = com.sideroca.shinian.core.media.MediaCommandHandler.execute(sess, action, args)
                 if (res.optBoolean("ok", false)) editor.notifyDocumentMutated()
                 return res
             }
