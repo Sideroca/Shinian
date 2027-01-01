@@ -74,6 +74,7 @@ class EditorPerformanceTest {
     private fun measureAndLayout(v: ShinianEditorView, width: Int = 360) {
         // 与既有 UI 测试一致：首次 measure 时 View.width 还是 0，第二次按真实宽度重排并稳定高度
         repeat(2) {
+            v.forceLayout()
             v.measure(
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -192,7 +193,7 @@ class EditorPerformanceTest {
         EditorPerfCounters.reset()
         assertTrue(v.insertPlainText("d"))
         assertEquals(
-            "同一行内输入页面高度未变，不应 requestLayout (calls=${EditorPerfCounters.requestLayoutCalls}, skipped=${EditorPerfCounters.requestLayoutSkipped}, measured=${v.measuredHeight}, desired=${v.lastDocumentDesiredHeight})",
+            "同一行内输入页面高度未变，不应 requestLayout (calls=${EditorPerfCounters.requestLayoutCalls}, skipped=${EditorPerfCounters.requestLayoutSkipped})",
             0L, EditorPerfCounters.requestLayoutCalls
         )
         assertEquals(1L, EditorPerfCounters.requestLayoutSkipped)
