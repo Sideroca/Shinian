@@ -19,20 +19,26 @@ sealed class UiNode {
         val id: String = "",
         val children: List<UiNode> = emptyList(),
         val spacingDp: Float = 6f,
-        val paddingDp: Float = 0f
+        val paddingDp: Float = 0f,
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     data class Row(
         val id: String = "",
         val children: List<UiNode> = emptyList(),
-        val spacingDp: Float = 6f
+        val spacingDp: Float = 6f,
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     data class Grid(
         val id: String = "",
         val columns: Int = 4,
         val children: List<UiNode> = emptyList(),
-        val spacingDp: Float = 8f
+        val spacingDp: Float = 8f,
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     data class Card(
@@ -40,7 +46,9 @@ sealed class UiNode {
         val children: List<UiNode> = emptyList(),
         val collapsible: Boolean = false,
         val title: String = "",
-        val paddingDp: Float = 12f
+        val paddingDp: Float = 12f,
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     data class Section(
@@ -50,13 +58,16 @@ sealed class UiNode {
         val defaultOpen: Boolean = true,
         val children: List<UiNode> = emptyList(),
         /** 可选稳定控件 id（分区容器可被 UiPack.overrides 改样式/可见性/命中区）。 */
-        val controlId: String = ""
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     data class Tabs(
         val id: String = "",
         val tabs: List<UiTabSpec> = emptyList(),
-        val defaultTab: Int = 0
+        val defaultTab: Int = 0,
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     data class Text(
@@ -123,12 +134,16 @@ sealed class UiNode {
         val id: String = "",
         val actionId: String = "",
         val whenSelected: Boolean = true,
-        val children: List<UiNode> = emptyList()
+        val children: List<UiNode> = emptyList(),
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     data class Stack(
         val id: String = "",
-        val children: List<UiNode> = emptyList()
+        val children: List<UiNode> = emptyList(),
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     /** 通用外壳节点：给任意子树加背景/渐变/圆角/边框/阴影/内边距/透明度，不改子树节点类型。 */
@@ -155,7 +170,9 @@ sealed class UiNode {
 
     data class Free(
         val id: String = "",
-        val children: List<UiNode> = emptyList()
+        val children: List<UiNode> = emptyList(),
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     data class ActionRef(
@@ -187,7 +204,9 @@ sealed class UiNode {
         val id: String = "",
         val templateId: String = "",
         val count: Int = 0,
-        val children: List<UiNode> = emptyList()
+        val children: List<UiNode> = emptyList(),
+        val controlId: String = "",
+        val hidden: Boolean = false
     ) : UiNode()
 
     data class Spacer(val heightDp: Float = 8f) : UiNode()
@@ -240,26 +259,37 @@ object UiPageCodec {
         when (n) {
             is UiNode.Column -> {
                 put("type", "Column"); put("id", n.id); put("spacingDp", n.spacingDp.toDouble()); put("paddingDp", n.paddingDp.toDouble())
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
                 put("children", childrenToJson(n.children))
             }
             is UiNode.Row -> {
                 put("type", "Row"); put("id", n.id); put("spacingDp", n.spacingDp.toDouble()); put("children", childrenToJson(n.children))
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
             }
             is UiNode.Grid -> {
                 put("type", "Grid"); put("id", n.id); put("columns", n.columns); put("spacingDp", n.spacingDp.toDouble())
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
                 put("children", childrenToJson(n.children))
             }
             is UiNode.Card -> {
                 put("type", "Card"); put("id", n.id); put("title", n.title); put("collapsible", n.collapsible)
                 put("paddingDp", n.paddingDp.toDouble()); put("children", childrenToJson(n.children))
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
             }
             is UiNode.Section -> {
                 put("type", "Section"); put("id", n.id); put("title", n.title); put("collapsible", n.collapsible)
                 put("defaultOpen", n.defaultOpen); put("children", childrenToJson(n.children))
                 if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
             }
             is UiNode.Tabs -> {
                 put("type", "Tabs"); put("id", n.id); put("defaultTab", n.defaultTab)
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
                 put("tabs", JSONArray().apply {
                     for (t in n.tabs) put(JSONObject().apply {
                         put("id", t.id); put("label", t.label); put("children", childrenToJson(t.children))
@@ -299,9 +329,13 @@ object UiPageCodec {
             is UiNode.Condition -> {
                 put("type", "Condition"); put("id", n.id); put("actionId", n.actionId)
                 put("whenSelected", n.whenSelected); put("children", childrenToJson(n.children))
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
             }
             is UiNode.Stack -> {
                 put("type", "Stack"); put("id", n.id); put("children", childrenToJson(n.children))
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
             }
             is UiNode.Styled -> {
                 put("type", "Styled"); put("id", n.id)
@@ -325,6 +359,8 @@ object UiPageCodec {
             }
             is UiNode.Free -> {
                 put("type", "Free"); put("id", n.id); put("children", childrenToJson(n.children))
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
             }
             is UiNode.ActionRef -> {
                 put("type", "ActionRef"); put("id", n.id); put("label", n.label); put("desc", n.desc)
@@ -340,6 +376,8 @@ object UiPageCodec {
             is UiNode.Repeat -> {
                 put("type", "Repeat"); put("id", n.id); put("templateId", n.templateId); put("count", n.count)
                 put("children", childrenToJson(n.children))
+                if (n.controlId.isNotBlank()) put("controlId", n.controlId)
+                if (n.hidden) put("hidden", true)
             }
             is UiNode.Spacer -> {
                 put("type", "Spacer"); put("heightDp", n.heightDp.toDouble())
@@ -358,25 +396,29 @@ object UiPageCodec {
         return when (o.optString("type", "Column")) {
             "Column" -> UiNode.Column(
                 o.optString("id", ""), childrenFromJson(o.optJSONArray("children")),
-                o.optDouble("spacingDp", 6.0).toFloat(), o.optDouble("paddingDp", 0.0).toFloat()
+                o.optDouble("spacingDp", 6.0).toFloat(), o.optDouble("paddingDp", 0.0).toFloat(),
+                o.optString("controlId", ""), o.optBoolean("hidden", false)
             )
             "Row" -> UiNode.Row(
                 o.optString("id", ""), childrenFromJson(o.optJSONArray("children")),
-                o.optDouble("spacingDp", 6.0).toFloat()
+                o.optDouble("spacingDp", 6.0).toFloat(),
+                o.optString("controlId", ""), o.optBoolean("hidden", false)
             )
             "Grid" -> UiNode.Grid(
                 o.optString("id", ""), o.optInt("columns", 4), childrenFromJson(o.optJSONArray("children")),
-                o.optDouble("spacingDp", 8.0).toFloat()
+                o.optDouble("spacingDp", 8.0).toFloat(),
+                o.optString("controlId", ""), o.optBoolean("hidden", false)
             )
             "Card" -> UiNode.Card(
                 o.optString("id", ""), childrenFromJson(o.optJSONArray("children")),
                 o.optBoolean("collapsible", false), o.optString("title", ""),
-                o.optDouble("paddingDp", 12.0).toFloat()
+                o.optDouble("paddingDp", 12.0).toFloat(),
+                o.optString("controlId", ""), o.optBoolean("hidden", false)
             )
             "Section" -> UiNode.Section(
                 o.optString("id", ""), o.optString("title", ""), o.optBoolean("collapsible", true),
                 o.optBoolean("defaultOpen", true), childrenFromJson(o.optJSONArray("children")),
-                o.optString("controlId", "")
+                o.optString("controlId", ""), o.optBoolean("hidden", false)
             )
             "Tabs" -> {
                 val tabs = ArrayList<UiTabSpec>()
@@ -385,7 +427,10 @@ object UiPageCodec {
                     val t = arr.optJSONObject(i) ?: continue
                     tabs.add(UiTabSpec(t.optString("id", ""), t.optString("label", ""), childrenFromJson(t.optJSONArray("children"))))
                 }
-                UiNode.Tabs(o.optString("id", ""), tabs, o.optInt("defaultTab", 0))
+                UiNode.Tabs(
+                    o.optString("id", ""), tabs, o.optInt("defaultTab", 0),
+                    o.optString("controlId", ""), o.optBoolean("hidden", false)
+                )
             }
             "Text" -> UiNode.Text(
                 o.optString("id", ""), o.optString("text", ""), o.optString("style", "body"),
@@ -423,10 +468,17 @@ object UiPageCodec {
             }
             "Condition" -> UiNode.Condition(
                 o.optString("id", ""), o.optString("actionId", ""),
-                o.optBoolean("whenSelected", true), childrenFromJson(o.optJSONArray("children"))
+                o.optBoolean("whenSelected", true), childrenFromJson(o.optJSONArray("children")),
+                o.optString("controlId", ""), o.optBoolean("hidden", false)
             )
-            "Stack" -> UiNode.Stack(o.optString("id", ""), childrenFromJson(o.optJSONArray("children")))
-            "Free" -> UiNode.Free(o.optString("id", ""), childrenFromJson(o.optJSONArray("children")))
+            "Stack" -> UiNode.Stack(
+                o.optString("id", ""), childrenFromJson(o.optJSONArray("children")),
+                o.optString("controlId", ""), o.optBoolean("hidden", false)
+            )
+            "Free" -> UiNode.Free(
+                o.optString("id", ""), childrenFromJson(o.optJSONArray("children")),
+                o.optString("controlId", ""), o.optBoolean("hidden", false)
+            )
             "Styled" -> UiNode.Styled(
                 o.optString("id", ""),
                 UiShapeStyle.fromJson(o.optJSONObject("shapeStyle")),
@@ -455,7 +507,8 @@ object UiPageCodec {
             "NativeSlot" -> UiNode.NativeSlot(o.optString("id", ""), o.optString("slotId", ""), o.optString("kind", ""))
             "Repeat" -> UiNode.Repeat(
                 o.optString("id", ""), o.optString("templateId", ""), o.optInt("count", 0),
-                childrenFromJson(o.optJSONArray("children"))
+                childrenFromJson(o.optJSONArray("children")),
+                o.optString("controlId", ""), o.optBoolean("hidden", false)
             )
             "Spacer" -> UiNode.Spacer(o.optDouble("heightDp", 8.0).toFloat())
             "Divider" -> UiNode.Divider(o.optString("id", ""))

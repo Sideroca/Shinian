@@ -101,7 +101,11 @@ object ClickSoundRuntime {
         }
     }
 
-    internal fun onRootTouch(root: View, activity: Activity?, pageHint: String?, event: MotionEvent) {
+    /**
+     * 窗口/浮层根触摸统一入口：先处理点击音判定，再走 UiHitOverlay 的覆盖命中路由。
+     * @return true 表示本次 UP 已被覆盖动作消费（调用方不要继续把 UP 分发给原 View）。
+     */
+    internal fun onRootTouch(root: View, activity: Activity?, pageHint: String?, event: MotionEvent): Boolean {
         try {
             val tracker = trackers.getOrPut(root) {
                 val slop = ViewConfiguration.get(root.context).scaledTouchSlop.toFloat()
@@ -113,6 +117,11 @@ object ClickSoundRuntime {
                 }
             }
         } catch (_: Throwable) {
+        }
+        return try {
+            UiHitOverlay.dispatchTouch(root, event)
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -346,7 +355,9 @@ object ClickSoundRuntime {
                 val root = try { window?.decorView } catch (_: Throwable) { null }
                     ?: try { (delegate as? Activity)?.window?.decorView } catch (_: Throwable) { null }
                     ?: try { activity?.window?.decorView } catch (_: Throwable) { null }
-                if (root != null) onRootTouch(root, activity, pageHint, ev)
+                if (root != null && onRootTouch(root, activity, pageHint, ev)) {
+                    return true
+                }
             }
             return delegate.dispatchTouchEvent(event)
         }
@@ -385,7 +396,7 @@ class ClickSoundFrameLayout @JvmOverloads constructor(
     var clickSoundPageHint: String? = null
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        ClickSoundRuntime.onRootTouch(this, context as? Activity, clickSoundPageHint, ev)
+        if (ClickSoundRuntime.onRootTouch(this, context as? Activity, clickSoundPageHint, ev)) return true
         return super.dispatchTouchEvent(ev)
     }
 }

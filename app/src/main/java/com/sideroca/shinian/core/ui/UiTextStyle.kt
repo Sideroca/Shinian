@@ -21,6 +21,25 @@ data class UiTextStyle(
     val maxLines: Int? = null,
     val ellipsize: String? = null // end / start / middle / marquee
 ) {
+    /** 作为增量补丁叠加到 base 文字样式：非空字段覆盖，空字段跟随 base。 */
+    fun mergePatchOnto(base: UiTextStyle?): UiTextStyle {
+        val b = base
+        return UiTextStyle(
+            fontFamily = fontFamily.ifBlank { b?.fontFamily.orEmpty() },
+            fontSizeSp = fontSizeSp ?: b?.fontSizeSp,
+            fontWeight = fontWeight ?: b?.fontWeight,
+            italic = italic ?: b?.italic,
+            skewXDeg = skewXDeg ?: b?.skewXDeg,
+            textColor = textColor ?: b?.textColor,
+            letterSpacing = letterSpacing ?: b?.letterSpacing,
+            lineSpacingMult = lineSpacingMult ?: b?.lineSpacingMult,
+            lineSpacingAddDp = lineSpacingAddDp ?: b?.lineSpacingAddDp,
+            gravity = gravity ?: b?.gravity,
+            maxLines = maxLines ?: b?.maxLines,
+            ellipsize = ellipsize ?: b?.ellipsize
+        )
+    }
+
     fun toJson(): JSONObject = JSONObject().apply {
         if (fontFamily.isNotBlank()) put("fontFamily", fontFamily)
         UiJsonNumbers.putOpt(this, "fontSizeSp", fontSizeSp)

@@ -93,7 +93,12 @@ class UiPageSpecRenderer(
 
     fun render(page: UiPageSpec): View {
         currentPageId = page.pageId
-        val root = renderNode(page.root)
+        val root = try {
+            UiControlCatalogStore.beginBatch()
+            renderNode(page.root)
+        } finally {
+            try { UiControlCatalogStore.endBatch() } catch (_: Throwable) {}
+        }
         root.tag = "ui_page_spec:${page.pageId}@${page.version}"
         page.enterMotion?.let { motion ->
             if (motion.type != "none" && motion.durationMs > 0) {
@@ -123,8 +128,8 @@ class UiPageSpecRenderer(
             is UiNode.InputField -> nodes.renderInputField(node)
             is UiNode.ChoiceList -> nodes.renderChoiceList(node)
             is UiNode.Condition -> nodes.renderCondition(node)
-            is UiNode.Stack -> containers.renderStackish(node.children)
-            is UiNode.Free -> containers.renderStackish(node.children)
+            is UiNode.Stack -> containers.renderStackish(node.children, node.controlId, node.hidden, node.id)
+            is UiNode.Free -> containers.renderStackish(node.children, node.controlId, node.hidden, node.id)
             is UiNode.Styled -> containers.renderStyled(node)
             is UiNode.ActionRef -> nodes.renderAction(node)
             is UiNode.ControlRef -> nodes.renderControlRef(node)

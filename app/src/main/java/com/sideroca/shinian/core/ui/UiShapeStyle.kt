@@ -28,6 +28,31 @@ data class UiShapeStyle(
     val alpha: Float? = null,
     val visible: Boolean? = null
 ) {
+    /** 作为增量补丁叠加到 base 外形样式：非空字段覆盖，空字段跟随 base。 */
+    fun mergePatchOnto(base: UiShapeStyle?): UiShapeStyle {
+        val b = base
+        return UiShapeStyle(
+            fillColor = fillColor ?: b?.fillColor,
+            imagePath = imagePath.ifBlank { b?.imagePath.orEmpty() },
+            imageFit = if (imagePath.isNotBlank() || imageFit != UiImageFit.FIT_CENTER) imageFit
+                else (b?.imageFit ?: UiImageFit.FIT_CENTER),
+            gradientStartColor = gradientStartColor ?: b?.gradientStartColor,
+            gradientEndColor = gradientEndColor ?: b?.gradientEndColor,
+            gradientAngleDeg = if (gradientStartColor != null || gradientEndColor != null) gradientAngleDeg
+                else (b?.gradientAngleDeg ?: 0f),
+            cornerRadiusDp = cornerRadiusDp ?: b?.cornerRadiusDp,
+            cornerRadiiDp = cornerRadiiDp ?: b?.cornerRadiiDp,
+            strokeColor = strokeColor ?: b?.strokeColor,
+            strokeWidthDp = strokeWidthDp ?: b?.strokeWidthDp,
+            elevationDp = elevationDp ?: b?.elevationDp,
+            paddingDp = paddingDp ?: b?.paddingDp,
+            paddingHorizontalDp = paddingHorizontalDp ?: b?.paddingHorizontalDp,
+            paddingVerticalDp = paddingVerticalDp ?: b?.paddingVerticalDp,
+            alpha = alpha ?: b?.alpha,
+            visible = visible ?: b?.visible
+        )
+    }
+
     fun toJson(): JSONObject = JSONObject().apply {
         fillColor?.let { put("fillColor", String.format("#%08X", it)) }
         if (imagePath.isNotBlank()) {

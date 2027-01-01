@@ -156,9 +156,9 @@ object UiControlRuntime {
         } catch (_: Throwable) {}
         root.put("packSchema", JSONObject().apply {
             put("formatVersion", 1)
-            put("overrides", "map controlId -> {removed,hidden,actionId,zIndex,visual,hit,clickSound}")
+            put("overrides", "map controlId -> 增量补丁 {removed,hidden,actionId,zIndex,visual,hit,clickSound}；空/未写字段跟随默认基线；兼容旧整份快照")
             put("visual", "normalImage/pressedImage/selectedImage/disabledImage/fit/alpha/scaleX/scaleY/rotationDeg/offsetX/offsetY/tintColor/fillColor/visible/effectJson/textStyle/shapeStyle/backgroundOnly/spriteSheet/lottie")
-            put("hit", "kind RECT|OVAL|POLYGON|NONE, x,y,width,height,rotationDeg,points[,enabled]")
+            put("hit", "本地坐标(控件左上为原点) kind RECT|OVAL|POLYGON|NONE, x,y,width,height,rotationDeg,points[,enabled]；width/height=0沿用控件尺寸")
             put("clickSound", "单控件专属点击音效路径；空=跟随 actionId/页面/全局默认")
             val cardPages = com.sideroca.shinian.core.ui.UiCardSpecs.allDefaultSpecs()
                 .map { it.pageId }.distinct().joinToString("/")

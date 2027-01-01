@@ -56,6 +56,7 @@ object BurnSound {
 
     fun play(c: Context, force: Boolean = false) {
         try {
+            if (!force && !Settings.burnSoundEnabled()) return
             val now = System.currentTimeMillis()
             if (!force && now - last < 140) return
             last = now

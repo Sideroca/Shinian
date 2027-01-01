@@ -28,9 +28,9 @@ object UiControlRegistryBuilder {
         val desc = LinkedHashMap<String, UiControlDescriptor>()
         for (d in descriptors) if (d.controlId.isNotBlank()) desc[d.controlId] = d
         val out = LinkedHashMap<String, UiControlOverride>()
-        // 显式 override 永远优先，且只保留当前页已登记控件
+        // 显式 override 永远优先；未登记控件也保留（弹窗/动态发现的控件、旧 pack/AI 包在登记前不被丢弃）。
         for ((id, ov) in overrides) {
-            if (desc.containsKey(id)) out[id] = ov
+            if (id.isNotBlank()) out[id] = ov
         }
         // 批量涂装只填充没有显式 override 的控件
         for (d in desc.values) {

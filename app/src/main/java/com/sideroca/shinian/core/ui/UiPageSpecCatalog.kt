@@ -37,15 +37,15 @@ object UiPageSpecCatalog {
                     add(n.controlId, n.id, "")
                     n.children.forEach { walk(it) }
                 }
-                is UiNode.Column -> n.children.forEach { walk(it) }
-                is UiNode.Row -> n.children.forEach { walk(it) }
-                is UiNode.Grid -> n.children.forEach { walk(it) }
-                is UiNode.Card -> n.children.forEach { walk(it) }
-                is UiNode.Tabs -> n.tabs.forEach { tab -> tab.children.forEach { walk(it) } }
-                is UiNode.Repeat -> n.children.forEach { walk(it) }
-                is UiNode.Condition -> n.children.forEach { walk(it) }
-                is UiNode.Stack -> n.children.forEach { walk(it) }
-                is UiNode.Free -> n.children.forEach { walk(it) }
+                is UiNode.Column -> { add(n.controlId, n.id, ""); n.children.forEach { walk(it) } }
+                is UiNode.Row -> { add(n.controlId, n.id, ""); n.children.forEach { walk(it) } }
+                is UiNode.Grid -> { add(n.controlId, n.id, ""); n.children.forEach { walk(it) } }
+                is UiNode.Card -> { add(n.controlId, n.title.ifBlank { n.id }, ""); n.children.forEach { walk(it) } }
+                is UiNode.Tabs -> { add(n.controlId, n.id, ""); n.tabs.forEach { tab -> tab.children.forEach { walk(it) } } }
+                is UiNode.Repeat -> { add(n.controlId, n.templateId.ifBlank { n.id }, ""); n.children.forEach { walk(it) } }
+                is UiNode.Condition -> { add(n.controlId, n.actionId.ifBlank { n.id }, ""); n.children.forEach { walk(it) } }
+                is UiNode.Stack -> { add(n.controlId, n.id, ""); n.children.forEach { walk(it) } }
+                is UiNode.Free -> { add(n.controlId, n.id, ""); n.children.forEach { walk(it) } }
                 else -> {}
             }
         }

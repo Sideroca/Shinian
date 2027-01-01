@@ -37,13 +37,25 @@ internal class UiPageSpecContainerAdapter(
     private val density: Float = ctx.resources.displayMetrics.density
     private fun dp(v: Float): Int = UiPageLayoutMath.dp(v, density)
 
+    private fun tagContainer(view: View, controlId: String, hidden: Boolean, label: String) {
+        if (hidden) view.visibility = View.GONE
+        if (controlId.isBlank()) return
+        controlTag?.invoke(view, controlId)
+        if (currentPageId().isNotBlank()) controlDiscovered?.invoke(controlId, label.ifBlank { controlId })
+    }
+
     private fun linearParams(s: UiPageLayoutMath.ChildLayout): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(s.width, s.height, s.weight).apply {
             marginStart = s.marginStart
             topMargin = s.marginTop
         }
 
-    fun renderStackish(children: List<UiNode>): View {
+    fun renderStackish(
+        children: List<UiNode>,
+        controlId: String = "",
+        hidden: Boolean = false,
+        label: String = ""
+    ): View {
         val box = FrameLayout(ctx)
         val anchored = ArrayList<Pair<View, Pair<Float?, Float?>>>()
         for (child in children) {
@@ -76,6 +88,7 @@ internal class UiPageSpecContainerAdapter(
                 }
             }
         }
+        tagContainer(box, controlId, hidden, label)
         return box
     }
 
@@ -133,6 +146,7 @@ internal class UiPageSpecContainerAdapter(
             val s = UiPageLayoutMath.columnChild(child, i, dp(node.spacingDp), density)
             box.addView(v, linearParams(s))
         }
+        tagContainer(box, node.controlId, node.hidden, node.id)
         return box
     }
 
@@ -146,6 +160,7 @@ internal class UiPageSpecContainerAdapter(
             val s = UiPageLayoutMath.rowChild(child, i, dp(node.spacingDp), density)
             row.addView(v, linearParams(s))
         }
+        tagContainer(row, node.controlId, node.hidden, node.id)
         return row
     }
 
@@ -164,6 +179,7 @@ internal class UiPageSpecContainerAdapter(
             val s = UiPageLayoutMath.gridChild(child, i, cols, dp(node.spacingDp), density)
             row?.addView(v, linearParams(s))
         }
+        tagContainer(box, node.controlId, node.hidden, node.id)
         return box
     }
 
@@ -191,6 +207,7 @@ internal class UiPageSpecContainerAdapter(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(4f) })
         }
+        tagContainer(card, node.controlId, node.hidden, node.title.ifBlank { node.id })
         return card
     }
 
@@ -221,12 +238,7 @@ internal class UiPageSpecContainerAdapter(
         content.visibility = if (!node.collapsible || node.defaultOpen) View.VISIBLE else View.GONE
         content.tag = RevealTag("section", header)
         box.addView(content)
-        if (node.controlId.isNotBlank()) {
-            controlTag?.invoke(box, node.controlId)
-            if (currentPageId().isNotBlank()) {
-                controlDiscovered?.invoke(node.controlId, node.title.ifBlank { node.controlId })
-            }
-        }
+        tagContainer(box, node.controlId, node.hidden, node.title.ifBlank { node.id })
         return box
     }
 
@@ -292,6 +304,7 @@ internal class UiPageSpecContainerAdapter(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         refreshTabs()
+        tagContainer(box, node.controlId, node.hidden, node.id)
         return box
     }
 }

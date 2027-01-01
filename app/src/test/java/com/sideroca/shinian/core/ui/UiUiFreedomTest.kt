@@ -146,7 +146,8 @@ class UiUiFreedomTest {
         ov.getJSONObject("visual").getJSONObject("shapeStyle").put("cornerRadiusDp", 18.0)
         ov.getJSONObject("visual").getJSONObject("textStyle").put("fontSizeSp", 16.0)
         ov.getJSONObject("visual").put("visible", true)
-        ov.getJSONObject("hit").put("kind", "OVAL").put("width", 120.0).put("height", 60.0)
+        val hitObj = ov.optJSONObject("hit") ?: JSONObject().also { ov.put("hit", it) }
+        hitObj.put("kind", "OVAL").put("width", 120.0).put("height", 60.0)
         // 再加一个气泡按钮 override
         json.getJSONObject("overrides").put(
             "look.settings_bg.choose",

@@ -43,6 +43,13 @@ internal class UiPageSpecNodeAdapter(
     private val density: Float = ctx.resources.displayMetrics.density
     private fun dp(v: Float): Int = UiPageLayoutMath.dp(v, density)
 
+    private fun tagContainer(view: View, controlId: String, hidden: Boolean, label: String) {
+        if (hidden) view.visibility = View.GONE
+        if (controlId.isBlank()) return
+        controlTag?.invoke(view, controlId)
+        if (currentPageId().isNotBlank()) controlDiscovered?.invoke(controlId, label.ifBlank { controlId })
+    }
+
     fun renderSlider(node: UiNode.Slider): View {
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -203,6 +210,7 @@ internal class UiPageSpecNodeAdapter(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(2f) })
         }
+        tagContainer(box, node.controlId, node.hidden, node.actionId.ifBlank { node.id })
         return box
     }
 
@@ -353,6 +361,7 @@ internal class UiPageSpecNodeAdapter(
                 ).apply { topMargin = dp(4f) })
             }
         }
+        tagContainer(box, node.controlId, node.hidden, node.templateId.ifBlank { node.id })
         return box
     }
 
