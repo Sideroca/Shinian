@@ -37,6 +37,9 @@ internal class UiPageSpecContainerAdapter(
     private val density: Float = ctx.resources.displayMetrics.density
     private fun dp(v: Float): Int = UiPageLayoutMath.dp(v, density)
 
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
+
     private fun tagContainer(view: View, controlId: String, hidden: Boolean, label: String) {
         if (hidden) view.visibility = View.GONE
         if (controlId.isBlank()) return
@@ -189,7 +192,7 @@ internal class UiPageSpecContainerAdapter(
             setPadding(dp(node.paddingDp), dp(node.paddingDp), dp(node.paddingDp), dp(node.paddingDp))
             background = GradientDrawable().apply {
                 cornerRadius = dp(theme.cardRadius).toFloat()
-                setColor(Color.argb(18, 0, 0, 0))
+                setColor(withAlpha(ink(), 18))
             }
             elevation = dp(theme.elev).toFloat()
         }
@@ -260,7 +263,7 @@ internal class UiPageSpecContainerAdapter(
                 chip.setTextColor(if (active) accent() else sub())
                 chip.background = GradientDrawable().apply {
                     cornerRadius = dp(15f).toFloat()
-                    setColor(if (active) Color.argb(34, Color.red(accent()), Color.green(accent()), Color.blue(accent())) else Color.TRANSPARENT)
+                    setColor(if (active) withAlpha(accent(), 34) else Color.TRANSPARENT)
                     if (active) setStroke(dp(1.2f), accent())
                 }
             }

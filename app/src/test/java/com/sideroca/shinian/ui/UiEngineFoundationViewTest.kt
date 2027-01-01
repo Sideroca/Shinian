@@ -19,6 +19,7 @@ import com.sideroca.shinian.core.ui.UiHitRegion
 import com.sideroca.shinian.core.ui.UiNode
 import com.sideroca.shinian.core.ui.UiPack
 import com.sideroca.shinian.core.ui.UiPageSpec
+import com.sideroca.shinian.core.ui.UiSurfaceSpec
 import com.sideroca.shinian.core.ui.UiVisualSpec
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -178,6 +179,17 @@ class UiEngineFoundationViewTest {
         assertNotNull("Column 容器应按 controlId 打 tag", box)
         assertEquals(View.GONE, box!!.visibility)
         assertNotNull("Row 容器应按 controlId 打 tag", UiPageSpecViewQuery.find(box, "box.row"))
+    }
+
+    @Test
+    fun surfaceRendererAppliesFillAndVisibility() {
+        val v = View(activity)
+        UiSurfaceRenderer.apply(v, UiSurfaceSpec(source = "theme", fillColor = 0xFF123456.toInt()), app.filesDir)
+        assertEquals(View.VISIBLE, v.visibility)
+        val bg = v.background as android.graphics.drawable.ColorDrawable
+        assertEquals(0xFF123456.toInt(), bg.color)
+        UiSurfaceRenderer.apply(v, UiSurfaceSpec(source = "override", visible = false), app.filesDir)
+        assertEquals(View.GONE, v.visibility)
     }
 
     @Test
