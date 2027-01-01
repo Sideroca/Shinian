@@ -302,7 +302,9 @@ data class Article(
     val blocks: Map<BlockId, ContentBlock>,
     val logicalOrder: List<BlockId>,
     val streams: List<TextStream>,
-    val mediaPlacements: Map<BlockId, MediaPlacement>
+    val mediaPlacements: Map<BlockId, MediaPlacement>,
+    /** 手画文字流动区域（新模型；旧笔记为空 = 继续走 legacy 排版）。 */
+    val flowRegions: List<com.sideroca.shinian.core.flow.FlowRegion> = emptyList()
 ) {
     /**
      * 结构自检：给编辑命令/迁移器使用。返回空列表才算结构完整。

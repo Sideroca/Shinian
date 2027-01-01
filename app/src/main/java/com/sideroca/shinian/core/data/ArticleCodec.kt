@@ -123,6 +123,9 @@ object ArticleCodec {
             media.put(o)
         }
         root.put("media", media)
+        if (article.flowRegions.isNotEmpty()) {
+            root.put("flowRegions", JSONArray(com.sideroca.shinian.core.flow.FlowRegionCodec.encode(article.flowRegions)))
+        }
         return root.toString()
     }
 
@@ -208,7 +211,10 @@ object ArticleCodec {
                     footprint = parseFootprint(o.optJSONObject("footprint"))
                 )
             }
-            Article(id, title, blocks, order, streams, placements)
+            Article(
+                id, title, blocks, order, streams, placements,
+                flowRegions = com.sideroca.shinian.core.flow.FlowRegionCodec.decode(root.optJSONArray("flowRegions"))
+            )
         } catch (_: Throwable) {
             null
         }
