@@ -314,6 +314,7 @@ class ShinianEditorView @JvmOverloads constructor(
     private var searchHighlightColor: Int = 0x66FFD54F.toInt()
     /** 测试用：自定义 RecordingCanvas 拦截绘制指令时禁用 Picture 静态层缓存，保证能观察到真实 draw 调用。 */
     internal var pictureCacheDisabled = false
+    internal var lastDocumentDesiredHeight: Int = -1
     /** 正文静态层全分辨率矢量录制缓存（Picture；不降采样）。光标/选区/IME 辅助层与诊断/Hints 仍独立绘制。 */
     private var pageContentPicture: android.graphics.Picture? = null
     private var picturePage: PageLayoutResult? = null
@@ -3841,11 +3842,14 @@ class ShinianEditorView @JvmOverloads constructor(
         resetBlink()
         // 页面高度未变（常见：同一行内输入/删字）不 requestLayout，避免每次按键整页 measure/layout。
         val p = buildPageIfNeeded()
+        var desiredForDiag = -1
         val needLayout = if (p != null && width > 0) {
             val desired = (paddingTop + paddingBottom + pageContentHeight(p) + 0.5f).toInt()
                 .coerceAtLeast(minimumHeight).coerceAtLeast(1)
+            desiredForDiag = desired
             desired != measuredHeight
         } else true
+        lastDocumentDesiredHeight = desiredForDiag
         if (needLayout) {
             requestLayout()
         } else if (EditorPerfCounters.enabled) {

@@ -191,7 +191,10 @@ class EditorPerformanceTest {
         measureAndLayout(v)
         EditorPerfCounters.reset()
         assertTrue(v.insertPlainText("d"))
-        assertEquals("同一行内输入页面高度未变，不应 requestLayout", 0L, EditorPerfCounters.requestLayoutCalls)
+        assertEquals(
+            "同一行内输入页面高度未变，不应 requestLayout (calls=${EditorPerfCounters.requestLayoutCalls}, skipped=${EditorPerfCounters.requestLayoutSkipped}, measured=${v.measuredHeight}, desired=${v.lastDocumentDesiredHeight})",
+            0L, EditorPerfCounters.requestLayoutCalls
+        )
         assertEquals(1L, EditorPerfCounters.requestLayoutSkipped)
 
         assertTrue(v.insertPlainText("\n"))
