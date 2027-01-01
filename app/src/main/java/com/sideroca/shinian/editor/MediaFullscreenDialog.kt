@@ -33,7 +33,13 @@ object MediaFullscreenDialog {
     fun show(activity: Activity, media: MediaBlock, onDismiss: () -> Unit = {}) {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) }
-        val content = FrameLayout(activity).apply { clipChildren = false }
+        // 注意：TextureView 在 Android N+ 上 setBackgroundColor/setBackgroundDrawable 会直接抛
+        // UnsupportedOperationException（"TextureView doesn't support displaying a background drawable"）。
+        // 黑底统一放在父容器上，绝不给 TextureView 设 background。
+        val content = FrameLayout(activity).apply {
+            clipChildren = false
+            setBackgroundColor(Color.BLACK)
+        }
         root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         var releaseVideo: (() -> Unit)? = null
         var gifDrawable: Drawable? = null
@@ -42,7 +48,6 @@ object MediaFullscreenDialog {
             // 全屏也用 TextureView + MediaPlayer + 显式旋转矩阵（与页内视频层同一套数学）：
             // 不用 VideoView/SurfaceView.setRotation，避免旋转 SurfaceView 在部分 ROM 上变成黑屏只剩声音。
             val tv = TextureView(activity)
-            tv.setBackgroundColor(Color.BLACK)
             content.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                 gravity = Gravity.CENTER
             })
