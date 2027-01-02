@@ -25,8 +25,14 @@ jobs:
           python3 tools/code_index.py index --check
           python3 tools/code_index.py check --strict
           python3 tools/test_code_index.py
-          if [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
-            python3 tools/code_index.py check --base "${{ github.event.before }}"
+          BEFORE="${{ github.event.before }}"
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            git fetch --quiet --no-tags --depth=1 origin "$BEFORE" || true
+            if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              python3 tools/code_index.py check --base "$BEFORE"
+            else
+              echo "skip base check: $BEFORE not available in shallow checkout"
+            fi
           fi
 
       - name: Set up JDK 17
