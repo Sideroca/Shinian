@@ -11,7 +11,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
-/** 配色主题：拾念原纸色 + 接入《夕汀前端规范》的 64 套色板（assets/palettes.json）。 */
+/** 配色主题：默认茶文化·竹青 + 接入《夕汀前端规范》的 64 套色板（assets/palettes.json）。 */
 class ThemeActivity : AppCompatActivity() {
 
     private val d by lazy { resources.displayMetrics.density }
@@ -62,15 +62,15 @@ class ThemeActivity : AppCompatActivity() {
             setPadding(dp(18f), dp(4f), dp(18f), dp(36f))
         }
 
-        body.addView(sectionLabel("拾念原纸色（默认）"))
+        body.addView(sectionLabel("茶文化 · 竹青（默认）"))
         body.addView(themeRow(
-            name = "拾念原纸色",
-            meta = "暖纸底 · 原版拾念",
-            colors = intArrayOf(0xFFF6F2E8.toInt(), 0xFFFFFDF7.toInt(), 0xFFB08D4F.toInt(), 0xFF23201A.toInt()),
+            name = "茶文化 · 竹青（默认）",
+            meta = "默认主题 · 茶文化竹青",
+            colors = intArrayOf(0xFFEFF3EA.toInt(), 0xFFF6F7F4.toInt(), 0xFF789262.toInt(), 0xFF3B4634.toInt()),
             selected = curId.isEmpty()
         ) {
             Themes.select(this, "")
-            Toast.makeText(this, "已恢复：拾念原纸色", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已恢复：茶文化·竹青", Toast.LENGTH_SHORT).show()
             reloadKeepingScroll()
         })
 

@@ -118,3 +118,13 @@ python3 tools/test_code_index.py               # 工具自检/单测（无需 Gr
 - UI 引擎/前端负责：`core-ui-data.yaml`、`ui-runtime.yaml`、`ui-editor-pack.yaml`、`appui-host.yaml`、`frontend-root.yaml`；
 - 排版/编辑器负责：核心排版/编辑器/画区/媒体/数据/纸底/特效等模块 YAML（按同一 schema 新增；文件名 stem == module id）；
 - 新增模块后必须运行 `code_index.py index` 重新生成 `INDEX.md`。
+
+## 主题色维护自检
+
+默认主题已改为茶文化·竹青（11 语义槽）；改默认色/主题槽后运行：
+
+```bash
+python3 tools/theme_audit.py --strict --hardcoded
+```
+
+它扫描主界面残留的旧默认纸色/旧金色并列出硬编码颜色 top 文件；实验页/黑洞/无限画布/固定调色盘在允许清单里跳过，笔记纸张/正文旧默认与「米白」预设按任务约定保留。

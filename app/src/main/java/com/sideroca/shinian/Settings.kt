@@ -1536,9 +1536,9 @@ object Settings {
     }
 
     private fun baseColor(target: String): Int {
-        if (themeActive()) return sp.getInt("theme_bg", 0xFFF6F2E8.toInt())
-        // 笔记默认纸色：用户确认的冷白 #F4F6F9；页面仍为原暖纸色。
-        return if (target == "note") 0xFFF4F6F9.toInt() else 0xFFF6F2E8.toInt()
+        if (themeActive()) return sp.getInt("theme_bg", 0xFFEFF3EA.toInt())
+        // 笔记默认纸色保持用户确认的冷白 #F4F6F9（不改笔记纸张）；页面默认底改用茶文化·竹青 #EFF3EA。
+        return if (target == "note") 0xFFF4F6F9.toInt() else 0xFFEFF3EA.toInt()
     }
 
     private fun gradientOf(idx: Int, target: String): GradientDrawable {
@@ -1574,8 +1574,8 @@ object Settings {
         sel: Boolean,
         density: Float,
         target: String = "page",
-        lineColor: Int = 0xFFE6DDC6.toInt(),
-        accentColor: Int = 0xFFB08D4F.toInt()
+        lineColor: Int = 0xFFC5D1BC.toInt(),
+        accentColor: Int = 0xFF789262.toInt()
     ): GradientDrawable {
         val d = gradientOf(idx, target)
         d.cornerRadius = 16 * density

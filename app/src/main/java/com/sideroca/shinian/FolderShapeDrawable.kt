@@ -23,7 +23,7 @@ class FolderShapeDrawable(
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0xFFE6DDC6.toInt()
+        color = 0xFFC5D1BC.toInt()
         strokeWidth = if (strokePx > 0f) strokePx else 1f
     }
     private var alphaMul = 255
@@ -46,7 +46,7 @@ class FolderShapeDrawable(
                     r, r, Path.Direction.CW
                 )
             }
-            val c = if (paper) 0xFFFFFDF7.toInt() else fillColor
+            val c = if (paper) 0xFFF6F7F4.toInt() else fillColor
             fill.color = c
             fill.alpha = (alphaMul * 0.40f).toInt()
             canvas.drawPath(back, fill)
@@ -63,7 +63,7 @@ class FolderShapeDrawable(
         val inset = if (paper) stroke.strokeWidth / 2f else 0f
         val pb = RectF(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
         val p = pathFor(pb)
-        fill.color = if (paper) 0xFFFFFDF7.toInt() else fillColor
+        fill.color = if (paper) 0xFFF6F7F4.toInt() else fillColor
         fill.alpha = alphaMul
         canvas.drawPath(p, fill)
         if (paper) {
@@ -322,11 +322,11 @@ object FolderStyle {
 
     /** 自动文字色：浅底 → 墨色；深底 → 纸白。（fill == 0：素笺，用墨色） */
     fun textColor(fill: Int): Int {
-        if (fill == 0) return 0xFF23201A.toInt()
+        if (fill == 0) return 0xFF3B4634.toInt()
         val r = (fill shr 16) and 0xFF
         val g = (fill shr 8) and 0xFF
         val b = fill and 0xFF
         val lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
-        return if (lum > 0.62) 0xFF23201A.toInt() else 0xFFFFFDF7.toInt()
+        return if (lum > 0.62) 0xFF3B4634.toInt() else 0xFFF6F7F4.toInt()
     }
 }

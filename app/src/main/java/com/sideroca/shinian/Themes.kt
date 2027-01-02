@@ -135,7 +135,7 @@ object Themes {
         return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
-    /** 选中一套主题并写入持久化颜色槽；传空字符串 = 恢复拾念原纸色。 */
+    /** 选中一套主题并写入持久化颜色槽；传空字符串 = 恢复默认主题（茶文化·竹青）。 */
     fun select(ctx: Context, id: String) {
         if (id.isEmpty()) {
             Settings.clearTheme()
@@ -143,20 +143,20 @@ object Themes {
             return
         }
         val p = byId(ctx, id) ?: return
-        val accent = p.color("accent", 0xFFB08D4F.toInt())
+        val accent = p.color("accent", 0xFF789262.toInt())
         val ratio = if (p.isDark) 0.10f else 0.07f
-        val card = blend(p.color("card", 0xFFFFFDF7.toInt()), accent, ratio)
-        val panel = blend(p.color("panelBg", p.color("card", 0xFFFBF8F0.toInt())), accent, ratio)
-        val ink = p.color("text", 0xFF23201A.toInt())
-        val sub = p.color("subText", 0xFF8D8370.toInt())
+        val card = blend(p.color("card", 0xFFF6F7F4.toInt()), accent, ratio)
+        val panel = blend(p.color("panelBg", p.color("card", 0xFFF6F7F4.toInt())), accent, ratio)
+        val ink = p.color("text", 0xFF3B4634.toInt())
+        val sub = p.color("subText", 0xFF9E8368.toInt())
         Settings.setThemePalette(
             id = p.id,
-            bg = p.color("bg", 0xFFF6F2E8.toInt()),
+            bg = p.color("bg", 0xFFEFF3EA.toInt()),
             card = card,
             accent = accent,
             ink = ink,
             sub = sub,
-            line = p.color("cardStroke", 0xFFE6DDC6.toInt()),
+            line = p.color("cardStroke", 0xFFC5D1BC.toInt()),
             panel = panel
         )
         // 完整 11 语义色槽：面板/底栏色也跟随主题，供新 UI 皮肤解析器使用

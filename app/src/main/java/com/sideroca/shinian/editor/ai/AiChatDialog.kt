@@ -85,7 +85,7 @@ class AiChatDialog(
     private fun ink() = EditorUiKit.ink(activity)
     private fun sub() = EditorUiKit.sub(activity)
     private fun accent() = EditorUiKit.accent(activity)
-    private fun cardBg() = EditorUiKit.color(activity, R.attr.cCard, 0xFFF7F4EC.toInt())
+    private fun cardBg() = EditorUiKit.color(activity, R.attr.cCard, 0xFFF6F7F4.toInt())
     private fun surfaceBg() = EditorUiKit.panel(activity)
     private fun stroke() = EditorUiKit.cardStroke(activity)
 

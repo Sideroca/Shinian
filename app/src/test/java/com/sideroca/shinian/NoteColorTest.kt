@@ -20,9 +20,9 @@ class NoteColorTest {
     }
 
     @Test
-    fun noteDefaultIsConfirmedCoolWhitePageStaysWarmPaper() {
+    fun noteDefaultStaysCoolWhiteAndPageUsesTeaDefault() {
         assertEquals(0xFFF4F6F9.toInt(), Settings.paperColor("note"))
-        assertEquals(0xFFF6F2E8.toInt(), Settings.paperColor("page"))
+        assertEquals(0xFFEFF3EA.toInt(), Settings.paperColor("page"))
     }
 
     @Test
@@ -41,7 +41,7 @@ class NoteColorTest {
         val noteBox = Settings.boxDrawable(0, false, 3f, "note") as GradientDrawable
         assertEquals(0xFFF4F6F9.toInt(), noteBox.color?.defaultColor)
         val pageBox = Settings.boxDrawable(0, false, 3f, "page") as GradientDrawable
-        assertEquals(0xFFF6F2E8.toInt(), pageBox.color?.defaultColor)
+        assertEquals(0xFFEFF3EA.toInt(), pageBox.color?.defaultColor)
     }
 
     @Test

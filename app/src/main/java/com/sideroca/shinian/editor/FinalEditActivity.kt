@@ -151,11 +151,16 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
     private var magicPaperView: com.sideroca.shinian.magic.MagicPaperView? = null
     private var lastBarsBottomInset = 0
     private var videoLayer: EditorVideoLayer? = null
-    private var themeBg: Int = 0xFFFBF8F0.toInt()
-    private var themeInk: Int = 0xFF26231F.toInt()
-    private var themeSub: Int = 0xFF6F675C.toInt()
-    private var themeAccent: Int = 0xFF9C7A54.toInt()
-    private var themeCard: Int = 0xFFF7F4EC.toInt()
+    private var themeBg: Int = 0xFFEFF3EA.toInt()
+    internal var themeInk: Int = 0xFF3B4634.toInt()
+    private var themeSub: Int = 0xFF9E8368.toInt()
+    private var themeAccent: Int = 0xFF789262.toInt()
+    private var themeCard: Int = 0xFFF6F7F4.toInt()
+    private var themePanel: Int = 0xFFF6F7F4.toInt()
+    private var themePanelText: Int = 0xFF3B4634.toInt()
+    private var themePanelSub: Int = 0xFF9E8368.toInt()
+    private var themeBarBg: Int = 0xFFF0C239.toInt()
+    private var themeBarText: Int = 0xFF3B4634.toInt()
     private var bgImageView: ImageView? = null
     private var aiChatDialog: AiChatDialog? = null
     private var audioRecorder: AudioRecorder? = null
@@ -435,12 +440,24 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
 
     private fun loadThemeColors() {
         fun c(attr: Int, fallback: Int): Int = try { Themes.color(this, attr) } catch (_: Throwable) { fallback }
-        themeBg = c(R.attr.cBg, 0xFFFBF8F0.toInt())
-        themeInk = c(R.attr.cInk, 0xFF26231F.toInt())
-        themeSub = c(R.attr.cSub, 0xFF6F675C.toInt())
-        themeAccent = c(R.attr.cAccent, 0xFF9C7A54.toInt())
-        themeCard = c(R.attr.cCard, 0xFFF7F4EC.toInt())
+        themeBg = c(R.attr.cBg, 0xFFEFF3EA.toInt())
+        themeInk = c(R.attr.cInk, 0xFF3B4634.toInt())
+        themeSub = c(R.attr.cSub, 0xFF9E8368.toInt())
+        themeAccent = c(R.attr.cAccent, 0xFF789262.toInt())
+        themeCard = c(R.attr.cCard, 0xFFF6F7F4.toInt())
+        themePanel = c(R.attr.cPanel, 0xFFF6F7F4.toInt())
+        themePanelText = c(R.attr.cPanelText, themeInk)
+        themePanelSub = c(R.attr.cPanelSub, themeSub)
+        themeBarBg = c(R.attr.cBarBg, themeAccent)
+        themeBarText = c(R.attr.cBarText, themeInk)
     }
+
+    /** 默认主题（未选 64 套）下，笔记纸张/正文保持旧默认，不跟随竹青 UI 主题改动。 */
+    private fun notePaperColor(): Int =
+        if (try { Settings.themeId().isEmpty() } catch (_: Throwable) { true }) 0xFFF6F2E8.toInt() else themeBg
+
+    private fun noteInkColor(): Int =
+        if (try { Settings.themeId().isEmpty() } catch (_: Throwable) { true }) 0xFF23201A.toInt() else themeInk
 
     /** 媒体矩形换算到 outerRoot 坐标（用于燃烧/黑洞吞噬局部动画）。 */
     private fun mediaRectInOuter(blockId: BlockId): android.graphics.RectF? {
@@ -874,9 +891,9 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             } catch (_: Throwable) { 15f }
             baseFontPx = com.sideroca.shinian.SpUtil.spToPx(resources.displayMetrics, baseSp.coerceIn(8f, 48f))
             lineSpacingExtraPx = try { Settings.flowLineSpacingExtraDp().toFloat() * d } catch (_: Throwable) { 6f * d }
-            paperColor = themeBg
+            paperColor = notePaperColor()
             val textPct = try { Settings.noteTextAlpha(noteId).coerceIn(0, 100) } catch (_: Throwable) { 100 }
-            textColor = withAlphaPct(themeInk, textPct)
+            textColor = withAlphaPct(noteInkColor(), textPct)
             accentColor = themeAccent
             caretColor = themeAccent
             mediaPlaceholderColor = themeCard
@@ -987,7 +1004,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                                                 oldLive = oldLive,
                                                 newLive = newLive,
                                                 durationMs = if (next) 420L else 380L,
-                                                paperColor = themeBg
+                                                paperColor = notePaperColor()
                                             )
                                         )
                                     } catch (_: Throwable) {
@@ -1130,7 +1147,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         selExtra.addView(quickSettings, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         val selHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(themeCard)
+            setBackgroundColor(themePanel)
             addView(colorRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(selExtra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(selRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1143,7 +1160,10 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         panelView = panel
         com.sideroca.shinian.ui.UiControlTags.tag(panel, "note.surface.panel")
         val cardPct = try { Settings.cardOpacity("note").coerceIn(0, 100) } catch (_: Throwable) { 100 }
-        panel.applyTheme(withAlphaPct(themeCard, cardPct), themeInk, themeAccent)
+        panel.applyTheme(
+            withAlphaPct(themePanel, cardPct), themePanelText, themeAccent,
+            panelSub = themePanelSub, barBg = themeBarBg, barText = themeBarText
+        )
         try {
             if (Settings.hasPanelWallpaper(this)) {
                 Settings.decode(Settings.panelWallpaperFile(this).absolutePath, 1600)?.let { panel.setPanelWallpaper(it) }
@@ -1365,7 +1385,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
             if (!f.exists() || f.length() <= 0) {
                 scrim.visibility = View.GONE
                 editor.drawPaperBackground = true
-                editor.paperColor = themeBg
+                editor.paperColor = notePaperColor()
                 refreshAutoPaper()
                 return
             }
@@ -1415,7 +1435,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
         if (drawable == null) {
             scrim.visibility = View.GONE
             editor.drawPaperBackground = true
-            editor.paperColor = themeBg
+            editor.paperColor = notePaperColor()
             refreshAutoPaper()
             return
         }
@@ -1530,7 +1550,7 @@ class FinalEditActivity : AppCompatActivity(), AiEditorHost {
                 bgVideoView?.visibility = View.GONE
                 if (::editor.isInitialized) {
                     editor.drawPaperBackground = true
-                    editor.paperColor = themeBg
+                    editor.paperColor = notePaperColor()
                 }
                 true
             }

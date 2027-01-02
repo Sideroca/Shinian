@@ -80,7 +80,7 @@ class ShinianEditorView @JvmOverloads constructor(
     /** 自动可读性纸底缓存上下文（由页面层在壁纸/主题/设置变化时更新；绘制只做轻量采样）。 */
     private var autoPaperContext: PaperAutoContext? = null
     var caretColor: Int = 0xFFD65A31.toInt()
-    var accentColor: Int = 0xFF9C7A54.toInt()
+    var accentColor: Int = 0xFF789262.toInt()
     var mediaPlaceholderColor: Int = 0xFFE7E1D7.toInt()
     /** 有整页壁纸时由页面层关闭，避免不透明纸色盖住壁纸。 */
     var drawPaperBackground: Boolean = true

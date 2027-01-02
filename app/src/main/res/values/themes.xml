@@ -18,6 +18,10 @@
         <item name="cSub">@color/sub</item>
         <item name="cLine">@color/line</item>
         <item name="cPanel">@color/panel</item>
+        <item name="cPanelText">@color/ink</item>
+        <item name="cPanelSub">@color/sub</item>
+        <item name="cBarBg">@color/bar_bg</item>
+        <item name="cBarText">@color/bar_text</item>
         <item name="cNoteInk">@color/note_ink</item>
         <item name="cRed">@color/red</item>
         <item name="android:colorBackground">@color/bg</item>

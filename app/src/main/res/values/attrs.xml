@@ -8,6 +8,10 @@
     <attr name="cSub" format="color" />
     <attr name="cLine" format="color" />
     <attr name="cPanel" format="color" />
+    <attr name="cPanelText" format="color" />
+    <attr name="cPanelSub" format="color" />
+    <attr name="cBarBg" format="color" />
+    <attr name="cBarText" format="color" />
     <attr name="cNoteInk" format="color" />
     <attr name="cRed" format="color" />
 </resources>

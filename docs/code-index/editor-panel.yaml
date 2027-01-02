@@ -66,6 +66,9 @@ files:
   invariants:
   - 不写业务规则；不关闭键盘；按钮顺序/状态由 controller 提供
   - 结构：垂直 LinearLayout；barScroll 单行格式栏+drawer 抽屉(4x5/分页 HorizontalScrollView+grip 拖拽收缩+圆点)；bind(specs,onTap,onLongPress,onReorder) 重建按钮；refreshStates 更新 selected/enabled；长按拖动交换回调 onReorder；面板自身不写业务规则，不关闭键盘，壁纸/主题由 applyTheme/setPanelWallpaper 处理
+  pitfalls:
+  - 默认色已改竹青；applyTheme 新签名可传 panelSub/barBg/barText（尾部默认参数保持旧 3 参调用兼容）；抽屉顶部把手使用 barBg、分页圆点未选中使用 panelSub。
+
   tests:
   - FrontendPolishUiTest
   status: verified

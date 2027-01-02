@@ -1,6 +1,7 @@
 package com.sideroca.shinian.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -77,11 +78,14 @@ internal class UiPageSpecNodeAdapter(
             max = range
             progress = UiPageNodeMath.sliderProgress(initialValue, node.min, node.max)
             setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+            // 强调条：填充进度用 barBg；底轨用 cardStroke
+            progressTintList = ColorStateList.valueOf(theme.barBg)
+            progressBackgroundTintList = ColorStateList.valueOf(theme.cardStroke)
         }
         UiSeekRatchet.attach(
             sb = seek,
             step = UiSeekRatchet.defaultStep(range),
-            inkColor = ink(),
+            inkColor = theme.barBg,
             onChanged = {
                 val v = UiPageNodeMath.sliderValueAt(seek.progress, node.min, node.max)
                 label.text = UiPageNodeMath.sliderLabel(title, v, node.unit, node.valueScale, node.valueDecimals)
@@ -264,8 +268,11 @@ internal class UiPageSpecNodeAdapter(
                         if (node.style == "primary" && !theme.solidBtn) {
                             setColor(Color.TRANSPARENT)
                             setStroke(dp(1.5f), accent())
+                        } else if (node.style == "primary") {
+                            setColor(accent())
                         } else {
-                            setColor(if (node.style == "primary") accent() else withAlpha(ink(), 22))
+                            setColor(theme.card)
+                            setStroke(dp(1f), theme.cardStroke)
                         }
                     }
                 }
@@ -288,7 +295,8 @@ internal class UiPageSpecNodeAdapter(
                     setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(theme.cardRadius).toFloat()
-                        setColor(withAlpha(ink(), 18))
+                        setColor(theme.card)
+                        setStroke(dp(1f), theme.cardStroke)
                     }
                 }
             }

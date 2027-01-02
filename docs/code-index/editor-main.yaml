@@ -57,6 +57,10 @@ files:
   - AI 宿主：AiEditorHost.aiState 返回 page/caret/selection/article/flow 等；aiAction 支持 actions/invoke_tool/insert_text/measure_text/newspaper_row/flow.*（FlowCommandHandler）/media.*（MediaCommandHandler）；AiApiBridge attach/detach；AiChatDialog 插入回调 editor.insertPlainText
   - 缩略：搜索卡 showSearchCard 用 ArticleSearch.findAll、颜色读 Settings.searchHighlightColor、点片段 jumpToSearchMatch→selectTextRange+editor.setSearchHighlight；折叠卡 showFoldActionCard/ContentCard/TitleCard/deleteFoldObject；选区颜色条 SelectionMath.textColorStats；常用三按钮 SelectionQuickTools + Settings.toolUsageCounts/selectionQuickToolsPreferred
   - 键盘/面板：updateEditingChrome 只有光标+键盘可见才显示面板；onBackPressed 先关抽屉/取消选区等；Ime insets 改面板 bottomMargin
+  pitfalls:
+  - 默认主题=竹青后，UI 槽读 cBg/cInk/cSub/cAccent/cCard 及新增 cPanel/cPanelText/cPanelSub/cBarBg/cBarText；底部面板走 panel* + barBg/barText 传给 EditorToolPanel.applyTheme（不再用旧 themeCard 给面板）。
+  - 笔记例外：未选 64 主题（themeId 空）时 notePaperColor() 保持旧纸色 #F6F2E8、noteInkColor() 保持旧正文 #23201A；改主题加载时不要把 editor.paperColor/textColor 改回 themeBg/themeInk，否则会违背“笔记纸张/正文不修改”。
+
   tests:
   - SmokeTest
   - EditorSelectionFoldSearchUiTest
@@ -93,6 +97,9 @@ files:
   - IME/输入：onCreateInputConnection 初始 selection 来自 session.imeCursorOffsets；imeCommit 清 composition→insertAutoPairedText；imeSetComposing 只暂存 composingText；imeFinishComposing 提交；imeDelete 先处理行首闭标点回挂→ notifyTextDeleteFx 燃烧→deleteBackwardUtf16/deleteForwardUtf16（codePoints 则 deleteBackward(n)）；imeNewline 先提交 composing 再 insertNewline；dropComposingTail 按 UTF-16/码点从 composing 尾部删；notifyImeSelection 调 IMM.updateSelection
   - 文字出现动画/纸面/自动纸底/搜索高亮 setSearchHighlight(revealCaret)/region hints：PaperSurface 由 Activity 注入；autoPaperContext 保存 PaperAutoContext 由 theme() 生成 spec；选中文本颜色/选区高亮由 PageRenderer 根据 SelectionHighlight 画
   - 工具：mediaInsertionPlacement 根据 flow/simpleFlow 分流（flow→FlowMediaInsertFit；simpleFlow→SimpleMediaAreaSolver 带 2dp/4dp 退化保护；否则旧 MediaInsertionAnchorResolver+MediaPlacementSolver）；insertMediaAtCaret 后插入光标 Core caretAfterMedia；insertPlainText 传当前 page 后 afterDocumentChanged；bigSpaceMaxCount 用 span 右缘与 baseFontPx 量空格宽、0.01 容差；flowRegion 编辑后 refreshAfterFlowRegionEdit
+  pitfalls:
+  - accentColor 默认 fallback 已改竹青 #789262；textColor/paperColor 的旧值 fallback 属笔记默认保留（实际由 FinalEditActivity 按 notePaperColor/noteInkColor 注入）。
+
   tests:
   - ShinianEditorViewTest
   - ShinianEditorViewLayoutModeTest

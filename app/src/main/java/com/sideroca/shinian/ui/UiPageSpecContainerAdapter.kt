@@ -192,7 +192,8 @@ internal class UiPageSpecContainerAdapter(
             setPadding(dp(node.paddingDp), dp(node.paddingDp), dp(node.paddingDp), dp(node.paddingDp))
             background = GradientDrawable().apply {
                 cornerRadius = dp(theme.cardRadius).toFloat()
-                setColor(withAlpha(ink(), 18))
+                setColor(theme.card)
+                setStroke(dp(1f), theme.cardStroke)
             }
             elevation = dp(theme.elev).toFloat()
         }
@@ -260,11 +261,12 @@ internal class UiPageSpecContainerAdapter(
         fun refreshTabs() {
             chips.forEachIndexed { i, chip ->
                 val active = i == selected
-                chip.setTextColor(if (active) accent() else sub())
+                // 选中标签=强调条：底 barBg + 字 barText（11 语义槽之一）；未选中用次文字色
+                chip.setTextColor(if (active) theme.barText else sub())
                 chip.background = GradientDrawable().apply {
                     cornerRadius = dp(15f).toFloat()
-                    setColor(if (active) withAlpha(accent(), 34) else Color.TRANSPARENT)
-                    if (active) setStroke(dp(1.2f), accent())
+                    setColor(if (active) theme.barBg else Color.TRANSPARENT)
+                    if (active) setStroke(dp(1.2f), theme.barBg)
                 }
             }
             tabContents.forEachIndexed { i, v -> v.visibility = if (i == selected) View.VISIBLE else View.GONE }

@@ -137,7 +137,7 @@ class LookBar(
         val lab = TextView(activity).apply {
             text = "预览"
             textSize = 10f
-            setTextColor(0xFFFFFDF7.toInt())
+            setTextColor(0xFFF6F7F4.toInt())
             alpha = 0.85f
             setShadowLayer(3f, 0f, 1f, 0x88000000.toInt())
         }
@@ -478,7 +478,7 @@ class LookBar(
         rd.cornerRadius = 16 * d
         rd.setColor(0x00000000)
         val rw = if (sel) (2.5f * d).toInt() else (1 * d).toInt()
-        rd.setStroke(rw, if (sel) 0xFFB08D4F.toInt() else 0xFFE6DDC6.toInt())
+        rd.setStroke(rw, if (sel) 0xFF789262.toInt() else 0xFFC5D1BC.toInt())
         rim.background = rd
         return rim
     }

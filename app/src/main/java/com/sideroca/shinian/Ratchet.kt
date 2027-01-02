@@ -18,7 +18,7 @@ object Ratchet {
         onStartTracking: (() -> Unit)? = null,
         onUserChanged: (() -> Unit)? = null
     ) {
-        val ink = try { Themes.color(sb.context, R.attr.cInk) } catch (_: Throwable) { 0xFF3A342B.toInt() }
+        val ink = try { Themes.color(sb.context, R.attr.cInk) } catch (_: Throwable) { 0xFF3B4634.toInt() }
         UiSeekRatchet.attach(
             sb = sb,
             step = step,

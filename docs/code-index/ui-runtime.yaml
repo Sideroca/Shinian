@@ -486,6 +486,7 @@ files:
   - UiEngineFoundationViewTest
   status: verified
   pitfalls:
+  - Card 容器背景改用 theme.card+theme.cardStroke（替换旧 ink alpha 18）；Tabs 选中 chip=barBg/barText（强调条）；改卡片样式需跑 UiPageSpecRendererTest。
   - 容器 controlId/hidden：hidden=GONE，controlId 非空才 controlTag/controlDiscovered；Section 已有 RevealTag('section',header) 不能被覆盖；Tabs 所有 tab 内容都保留在树中（隐藏），供 UiPageReveal 搜索切换。
   - 布局参数走 UiPageLayoutMath（依赖 UiNode 类型与 Styled 字段）；改动要同步纯 JVM 测试 UiPageLayoutMathTest。
   impact: 联动 UiPageLayoutMath/UiPageReveal/页面渲染测试。
@@ -535,6 +536,7 @@ files:
   - UiPageSpecRendererTest
   status: verified
   pitfalls:
+  - ActionRef 非主按钮/card 样式改用 theme.card+cardStroke（不再 ink alpha 18/22）；PageSpec 滑条进度与棘轮 thumb 用 barBg、底轨用 cardStroke（强调条语义）。
   - Slider/Switch 初值优先 actions.state(actionId)，没有回退 node.value/checked；ActionRef 点击后只刷新 isSelected，label/enabled 不动态重绘。
   - ActionRef 样式 button/primary/danger/pill/bubble/card/entry/dangerEntry 的最小高度/居中/主题透明底是 B232 统一约定，改样式要跑 UiPageSpecRendererTest/UiFreedomContractTest。
   - Slider 通过 UiSeekRatchet.attach 写入 action 参数 value；Switch 写 checked；ChoiceList 写 index+item；SearchField IME_ACTION_SEARCH 写 query；InputField 目前不回调 action（仅做输入框）。
@@ -659,6 +661,7 @@ files:
   - LookPageSpecViewTest
   status: verified
   pitfalls:
+  - 无 themeId 的 R.attr 分支现在也读全 11 槽（panelBg/panelText/panelSub/barBg/barText/cardStroke）；新增 cPanelText/cPanelSub/cBarBg/cBarText attr 后需同步本适配器与 UiThemeTokens 默认值。
   - token 优先级：SkinStore 覆盖 > 64 palette（UiThemeTokens.fromPalette）> R.attr 回退；derived 色未被使用；多数原生页面仍直读 Themes attr，改主题 token 不会自动改所有原生色。
   impact: 修改会影响所有 PageSpec 渲染与卡片主题色；联动 LookPageSpecViewTest/UiPageSpecRenderer 测试。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiThemeAudio.kt

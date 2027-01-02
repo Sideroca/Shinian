@@ -21,14 +21,24 @@ fun Context.shinianUiThemeTokens(): UiThemeTokens {
             )
         )
     } else {
+        val ink = Themes.color(this, R.attr.cInk)
+        val sub = Themes.color(this, R.attr.cSub)
+        val accent = Themes.color(this, R.attr.cAccent)
+        val line = Themes.color(this, R.attr.cLine)
         UiThemeTokens(
-            ink = Themes.color(this, R.attr.cInk),
-            sub = Themes.color(this, R.attr.cSub),
-            accent = Themes.color(this, R.attr.cAccent),
-            line = Themes.color(this, R.attr.cLine),
+            ink = ink,
+            sub = sub,
+            accent = accent,
+            line = line,
             danger = try { Themes.color(this, R.attr.cRed) } catch (_: Throwable) { 0xFFB33A3A.toInt() },
             surface = Themes.color(this, R.attr.cBg),
             card = Themes.color(this, R.attr.cCard),
+            panelBg = Themes.color(this, R.attr.cPanel),
+            panelText = Themes.color(this, R.attr.cPanelText),
+            panelSub = Themes.color(this, R.attr.cPanelSub),
+            barBg = Themes.color(this, R.attr.cBarBg),
+            barText = Themes.color(this, R.attr.cBarText),
+            cardStroke = line,
             cardRadius = 12f, btnRadius = 12f, elev = 0f, solidBtn = true
         )
     }

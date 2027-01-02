@@ -38,6 +38,9 @@ files:
   - 颜色盘色块完整 7 列不截断；Popup 可点外关闭
   - 'dp/color/ink/sub/accent/panel/cardStroke：优先 SkinStore.resolveColor(theme attr fallback)；box 统一 padding；chip=bg_btn_line/bg_chip_on；actionButton 最小高度44dp；showCard 居中弹窗+ScrollView 内容最大屏高62%+root 点击关闭；showTwoPageCard tabs 自动测量；showColorPalette: 传统色+64主题色分页、ColorSwatchGridView 7列30dp gap4、Alpha SeekBar、Hex输入/预览、选色回调'
   - sliderRowWithTracking 用 Ratchet.attach 棘轮步进，onStartTracking 降低 ClickSoundFrameLayout alpha0.18，onStop 恢复1；不直接改业务数据
+  pitfalls:
+  - 新增 panelText/panelSub/barBg/barText 读取函数；ink/sub/accent/panel/cardStroke fallback 改竹青。
+
   tests:
   - FrontendPolishUiTest
   - UiCardHostViewTest

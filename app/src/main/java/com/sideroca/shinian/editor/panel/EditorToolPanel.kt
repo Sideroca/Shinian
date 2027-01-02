@@ -57,10 +57,13 @@ class EditorToolPanel @JvmOverloads constructor(
     private val pages = ArrayList<LinearLayout>()
     private val dots = ArrayList<TextView>()
     private var specs: List<PanelToolSpec> = emptyList()
-    private var surfaceColor: Int = 0xFFF7F4EC.toInt()
+    private var surfaceColor: Int = 0xFFF6F7F4.toInt()
     private var panelWallBitmap: android.graphics.Bitmap? = null
-    private var inkColor: Int = 0xFF3A342B.toInt()
-    private var accentColor: Int = 0xFF9C7A54.toInt()
+    private var inkColor: Int = 0xFF3B4634.toInt()
+    private var accentColor: Int = 0xFF789262.toInt()
+    private var panelSubColor: Int = 0xFF9E8368.toInt()
+    private var barBgColor: Int = 0xFFF0C239.toInt()
+    private var barTextColor: Int = 0xFF3B4634.toInt()
     private var onTap: ((PanelToolSpec) -> Unit)? = null
     private var onLong: ((PanelToolSpec) -> Unit)? = null
     private var onReorder: ((String, String) -> Unit)? = null
@@ -126,8 +129,8 @@ class EditorToolPanel @JvmOverloads constructor(
             }
         }
         if (::grip.isInitialized) {
-            // 把手颜色跟随 64 主题的 accent 槽（也受主题混搭 accent 覆盖控制），不再固定灰
-            (grip.getChildAt(0)?.background as? GradientDrawable)?.setColor(withAlpha(accentColor, 155))
+            // 顶部把手=强调条（barBg）；没有单独 barBg 时回退 accent
+            (grip.getChildAt(0)?.background as? GradientDrawable)?.setColor(withAlpha(barBgColor, 155))
         }
     }
 
@@ -157,7 +160,7 @@ class EditorToolPanel @JvmOverloads constructor(
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(2f).toFloat()
-                setColor(withAlpha(accentColor, 155))
+                setColor(withAlpha(barBgColor, 155))
             }
         }
         // 居中放在 24dp 把手区域（之前用 TOP+margin 导致偏上不居中）
@@ -716,10 +719,16 @@ class EditorToolPanel @JvmOverloads constructor(
         return super.dispatchTouchEvent(ev)
     }
 
-    fun applyTheme(surface: Int, ink: Int, accent: Int) {
+    fun applyTheme(
+        surface: Int, ink: Int, accent: Int,
+        panelSub: Int = ink, barBg: Int = accent, barText: Int = ink
+    ) {
         surfaceColor = surface
         inkColor = ink
         accentColor = accent
+        panelSubColor = panelSub
+        barBgColor = barBg
+        barTextColor = barText
         updateSurface()
         refreshStates(lastStates)
     }
@@ -751,7 +760,7 @@ class EditorToolPanel @JvmOverloads constructor(
             val tv = TextView(context).apply {
                 text = if (on) "●" else "○"
                 textSize = 10f
-                setTextColor(if (on) accentColor else withAlpha(inkColor, 120))
+                setTextColor(if (on) accentColor else withAlpha(panelSubColor, 160))
                 setPadding(dp(8f), 0, dp(8f), 0)
                 isClickable = true
                 isFocusable = false

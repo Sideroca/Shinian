@@ -27,7 +27,7 @@ tests:
 - name: 根目录前端/卡片/黑洞/设置/绘制相关测试（总契约）
   paths:
   - app/src/test/java/com/sideroca/shinian/*.kt
-  contract: 根目录 14 个测试文件：设置默认/页面 profile/卡片翻转/画布/黑洞/视频矩阵/封面/对话框等；部分未逐文件通读（unverified 组，待补强）
+  contract: 根目录 15 个测试文件：设置默认/页面 profile/卡片翻转/画布/黑洞/视频矩阵/封面/对话框等；含 ThemeTeaDefaultTest（默认竹青 11 槽/恢复默认/笔记纸底正文保留）；部分未逐文件通读（unverified 组，待补强）
   status: unverified
 notes:
 - 根目录仍有大量前端/数据/AI/备份/实验文件未由 UI 代理通读，已按文件登记为 unverified 占位；后续应按系统迁移入口或补读。
@@ -238,6 +238,9 @@ files:
   role: 文件夹内页面 Activity：文件夹内笔记卡片列表/新建/整理/返回；与 MainActivity 共用部分卡片逻辑。
   entry:
   - FolderActivity
+  pitfalls:
+  - 卡片壁纸蒙层底色读当前主题 cCard 的 RGB（不再写死旧纸色 #FBF8F0）。
+
   status: unverified
   todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
 - path: app/src/main/java/com/sideroca/shinian/FolderPalette.kt
@@ -249,6 +252,9 @@ files:
   role: 文件夹按钮形状 Drawable（圆角/圆/自定义路径/颜色）。
   entry:
   - FolderShapeDrawable
+  pitfalls:
+  - 文件夹形状默认纸底/墨色/描边 fallback 已改竹青；自动明度对比仍按亮度选墨/纸。
+
   status: partial
 - path: app/src/main/java/com/sideroca/shinian/Fonts.kt
   role: 正文字体：系统三档 + 内置三款（已裁剪常用字集）。
@@ -387,6 +393,9 @@ files:
   - LookBar
   invariants:
   - 回调写 Settings wall 并刷新父页面；预览用壁纸缓存/矩阵
+  pitfalls:
+  - 壁纸条默认 fallback 颜色已改竹青（card/accent/line）；壁纸预览底色不要写死旧默认纸色。
+
   status: partial
 - path: app/src/main/java/com/sideroca/shinian/MainActivity.kt
   role: 首页 Activity：自由画布/卡片与文件夹拖拽缩放、页面标签/壁纸/黑洞集成、HomePageSpec chrome 切片渲染与 UiControl apply/overlay；#37 媒体位置滑条的 UI 隐身/半透明与点击先收起逻辑。
@@ -451,6 +460,9 @@ files:
   todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
 - path: app/src/main/java/com/sideroca/shinian/Ratchet.kt
   role: 拾念主题适配的滑条棘轮卡位：实际逻辑在 UI 引擎通用 `ui/UiSeekRatchet`，
+  pitfalls:
+  - 滑条默认墨水 fallback 已改竹青 text #3B4634；实际优先 Themes cInk。
+
   status: unverified
   todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
   split_suggestion: UI 代理未通读；待相应系统负责人补全职责/入口/不变量（占位条目，可整体移交给更合适模块）
@@ -504,6 +516,8 @@ files:
   status: partial
   split_suggestion: 1843 行，建议按域拆 Settings 扩展/迁移常量
   pitfalls:
+  - 默认主题/恢复默认：themeId 为空时使用 Theme.Shinian（茶文化·竹青 UI 槽）；baseColor 页面默认 #EFF3EA，笔记纸张仍走 #F4F6F9；改默认主题不要把笔记纸底/正文强行并入。
+  - 11 语义槽持久化：setThemePalette 存 7 槽，setThemeExtraColors 存 panelText/panelSub/barBg/barText；clearTheme 必须一起清 11 槽，新加语义槽要同步这里与 Themes/gen_palettes。
   - 全局 SharedPreferences 'shinian'，旧数据兼容优先：新增 key 独立命名与默认值；init 里做一次性迁移（壁纸/光标默认等）不可乱改；#2 策略默认 on/system 生效函数见 cursorStyle/burnSoundEnabled/burnEffectEnabled。
   - 很多外观项尚未并入 UiPack/导出方案（光标/燃烧/手柄/点击音/卡片翻转/纸底/卡片形状等）——外部 AI 只改 UiPack 不会改这些。
   impact: 1843 行；改默认值会影响 SettingsStyleDefaultsTest/SettingsPageProfileTest/EditorPolishSettingsTest 和所有旧用户行为。
@@ -560,6 +574,9 @@ files:
   - ThemeActivity
   invariants:
   - 选择后持久化 themeId 并刷新
+  pitfalls:
+  - 主题列表默认预览色已从旧纸色/金色改为竹青；新增主题预览色不要回退旧默认。
+
   status: partial
 - path: app/src/main/java/com/sideroca/shinian/ThemeMixActivity.kt
   role: 主题混搭页：PageSpec theme_mix（五 Tab NativeSlot）+ SkinStore 色槽/组件皮肤编辑 + 高级编辑入口。
@@ -580,6 +597,8 @@ files:
   - UiControlModelTest? 间接
   status: partial
   pitfalls:
+  - 默认 Theme.Shinian 已改为竹青（bg #EFF3EA/card·panel #F6F7F4/accent #789262/text #3B4634/subText #9E8368/cardStroke #C5D1BC）；64 套样式由 tools/gen_palettes.py 生成，改槽位字段要同步生成器与 themes_palettes.xml。
+  - ThemeTeaDefaultTest 验证默认 11 槽、恢复默认与笔记旧默认；改颜色值需同步该测试与 NoteColorTest。
   - 64 套配色从 assets/palettes.json 读，Themes.select 持久化 themeId 并刷新主题版本；Themes.color(ctx,R.attr) 是原生页面主要取色方式，与 UiThemeTokens/SkinStore 形成三层主题来源。
   impact: 改主题读取会波及所有原生 Activity 与 PageSpec UiThemeAdapter。
 - path: app/src/main/java/com/sideroca/shinian/Touch.kt

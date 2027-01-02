@@ -69,7 +69,7 @@ object AiProviderSettingsDialog {
         val ink = EditorUiKit.ink(activity)
         val sub = EditorUiKit.sub(activity)
         val accent = EditorUiKit.accent(activity)
-        val cardBg = EditorUiKit.color(activity, R.attr.cCard, 0xFFF7F4EC.toInt())
+        val cardBg = EditorUiKit.color(activity, R.attr.cCard, 0xFFF6F7F4.toInt())
         val surface = EditorUiKit.panel(activity)
         val stroke = EditorUiKit.cardStroke(activity)
 
@@ -351,7 +351,7 @@ object AiProviderSettingsDialog {
         val ink = EditorUiKit.ink(activity)
         val sub = EditorUiKit.sub(activity)
         val accent = EditorUiKit.accent(activity)
-        val cardBg = EditorUiKit.color(activity, R.attr.cCard, 0xFFF7F4EC.toInt())
+        val cardBg = EditorUiKit.color(activity, R.attr.cCard, 0xFFF6F7F4.toInt())
         val surface = EditorUiKit.panel(activity)
         val stroke = EditorUiKit.cardStroke(activity)
 

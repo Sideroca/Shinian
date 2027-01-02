@@ -259,7 +259,7 @@ class FolderActivity : AppCompatActivity() {
         card.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, cardH)
         val look = cardLook(n)
         // 文字色随「壁纸 + 蒙层」的明度自动选：深底 → 纸白；浅底 → 墨
-        val inkC = if (look.dark) 0xFFFFFDF7.toInt() else Themes.color(this@FolderActivity, R.attr.cInk)
+        val inkC = if (look.dark) 0xFFF6F7F4.toInt() else Themes.color(this@FolderActivity, R.attr.cInk)
         val subC = if (look.dark) 0xCCFFFDF7.toInt() else Themes.color(this@FolderActivity, R.attr.cSub)
         val bg = look.bg ?: ContextCompat.getDrawable(this, R.drawable.bg_card)
         if (bg != null) {
@@ -420,7 +420,8 @@ class FolderActivity : AppCompatActivity() {
 
         // 蒙层浓度可调（默认 35%，与 v0.35 的写死值一致 → 观感没变）
         val a = (Settings.cardScrim(wallKey) * 255 / 100).coerceIn(0, 255)
-        val scrim = (a shl 24) or 0xFBF8F0
+        // 蒙层底色跟随当前主题卡片槽，不再写死旧默认纸色
+        val scrim = (a shl 24) or (Themes.color(this, R.attr.cCard) and 0x00FFFFFF)
         val oi = Settings.openIndex(w)
         val custom = File(filesDir, "wallnote_" + n.id + ".jpg")
 
