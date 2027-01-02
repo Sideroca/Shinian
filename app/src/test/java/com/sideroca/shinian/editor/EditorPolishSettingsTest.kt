@@ -75,6 +75,21 @@ class EditorPolishSettingsTest {
     }
 
     @Test
+    fun panelSecondPageKeepsFourRowsInsteadOfStretchingFirstPage() {
+        val tools = com.sideroca.shinian.editor.panel.EditorPanelSpecs.defaultTools()
+        val second = tools.size - 20
+        val cols = com.sideroca.shinian.editor.panel.panelGridSecondColumns(second)
+        assertTrue("第二页应存在", second > 0)
+        assertTrue("第二页列数应在 1..5", cols in 1..5)
+        assertTrue("第二页最多 4 行，不能长于第一页", (second + cols - 1) / cols <= 4)
+        // 原 12 个工具保持 3 列；现在 14 个工具应为 4 列（4×4=16 容量）
+        assertEquals(3, com.sideroca.shinian.editor.panel.panelGridSecondColumns(12))
+        assertEquals(4, com.sideroca.shinian.editor.panel.panelGridSecondColumns(14))
+        assertEquals(5, com.sideroca.shinian.editor.panel.panelGridSecondColumns(17))
+        assertEquals(0, com.sideroca.shinian.editor.panel.panelGridSecondColumns(0))
+    }
+
+    @Test
     fun panelSpecAddsSearchEntryKeepingExistingTools() {
         val tools = com.sideroca.shinian.editor.panel.EditorPanelSpecs.defaultTools()
         val ids = tools.map { it.id }

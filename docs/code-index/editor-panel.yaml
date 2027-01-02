@@ -68,6 +68,7 @@ files:
   - 结构：垂直 LinearLayout；barScroll 单行格式栏+drawer 抽屉(4x5/分页 HorizontalScrollView+grip 拖拽收缩+圆点)；bind(specs,onTap,onLongPress,onReorder) 重建按钮；refreshStates 更新 selected/enabled；长按拖动交换回调 onReorder；面板自身不写业务规则，不关闭键盘，壁纸/主题由 applyTheme/setPanelWallpaper 处理
   pitfalls:
   - 默认色已改竹青；applyTheme 新签名可传 panelSub/barBg/barText（尾部默认参数保持旧 3 参调用兼容）；抽屉顶部把手使用 barBg、分页圆点未选中使用 panelSub。
+  - 抽屉分页布局：第1页 20 个固定 5 列×4 行；第2页列数由 panelGridSecondColumns(count) 按“最多 4 行”反推（12 个→3 列、14 个→4 列），不要再写死 3 列，否则工具超过 32 个后第2页变 5 行、第1页底部多出一行空白。
 
   tests:
   - FrontendPolishUiTest

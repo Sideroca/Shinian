@@ -44,6 +44,12 @@ import kotlin.math.max
  * 抽屉从底栏位置向上展开，无悬浮空隙）、bg_btn_line/bg_chip_on 卡片式按钮、页码圆点。
  * 业务仍走 EditorPanelController 与 EditorAction；长按拖拽排序/SkinStore 控件图片覆盖保留。
  */
+/** 抽屉第二页的列数：保持与第一页相同的 4 行高度，列数随工具数在 1..5 之间自适应。 */
+internal fun panelGridSecondColumns(count: Int, gridColumns: Int = 5, maxRows: Int = 4): Int {
+    if (count <= 0) return 0
+    return ((count + maxRows - 1) / maxRows).coerceIn(1, gridColumns)
+}
+
 class EditorToolPanel @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
@@ -87,7 +93,7 @@ class EditorToolPanel @JvmOverloads constructor(
     private companion object {
         const val FIRST_PAGE_SIZE = 20
         const val GRID_COLUMNS = 5
-        const val SECOND_PAGE_COLUMNS = 3
+        const val MAX_GRID_ROWS = 4
     }
 
     val isDrawerOpen: Boolean get() = drawerOpen
@@ -306,7 +312,9 @@ class EditorToolPanel @JvmOverloads constructor(
         val first = specs.take(FIRST_PAGE_SIZE)
         val second = specs.drop(FIRST_PAGE_SIZE)
         addPage(first, GRID_COLUMNS, pageWidth)
-        if (second.isNotEmpty()) addPage(second, SECOND_PAGE_COLUMNS, pageWidth)
+        // 第二页列数按“最多 4 行”反推（12 个→3 列，14 个→4 列），
+        // 避免固定 3 列时工具变多后长到 5 行、把第 1 页底部撑出一整行空白。
+        if (second.isNotEmpty()) addPage(second, panelGridSecondColumns(second.size), pageWidth)
         updateDots()
         pageDots.visibility = if (pages.size > 1) View.VISIBLE else View.GONE
 
