@@ -162,6 +162,8 @@ class CodeIndexToolTest(unittest.TestCase):
         subprocess.run(["git", "-C", str(git_dir), "init", "-q"], check=True)
         subprocess.run(["git", "-C", str(git_dir), "config", "user.email", "t@example.com"], check=True)
         subprocess.run(["git", "-C", str(git_dir), "config", "user.name", "t"], check=True)
+        # 刻意关闭 status 默认未跟踪展示，验证 ls-files --others 兜底（不受本机/全局 git 配置影响）
+        subprocess.run(["git", "-C", str(git_dir), "config", "status.showUntrackedFiles", "no"], check=True)
         subprocess.run(["git", "-C", str(git_dir), "add", "-A"], check=True)
         subprocess.run(["git", "-C", str(git_dir), "commit", "-q", "-m", "base"], check=True)
         base = subprocess.check_output(["git", "-C", str(git_dir), "rev-parse", "HEAD"], text=True).strip()

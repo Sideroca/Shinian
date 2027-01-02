@@ -46,11 +46,11 @@ STATUSES = {"verified", "partial", "unverified"}
 ALLOWED_MODULE_KEYS = {
     "module", "title", "status", "verified_against", "scope", "depends_on",
     "forbidden", "entry_points", "tests", "files", "lifecycle", "flow",
-    "warnings", "notes", "owner", "forbidden_imports",
+    "warnings", "notes", "owner", "forbidden_imports", "pitfalls", "impact",
 }
 ALLOWED_FILE_KEYS = {
     "path", "role", "entry", "invariants", "tests", "status", "verified_against",
-    "risk", "split_suggestion", "notes", "todo", "depends_on",
+    "risk", "split_suggestion", "notes", "todo", "depends_on", "pitfalls", "impact",
 }
 ALLOWED_TEST_KEYS = {"name", "paths", "contract", "notes", "status", "verified_against"}
 ALLOWED_SCOPE_KEYS = {"summary", "owns", "owns_tests", "excludes"}
@@ -147,6 +147,8 @@ class Module:
         self.notes = [str(x) for x in as_list(data.get("notes"))]
         self.lifecycle = data.get("lifecycle")
         self.flow = data.get("flow")
+        self.pitfalls = [str(x) for x in as_list(data.get("pitfalls"))]
+        self.impact = data.get("impact")
         self.flags: list[str] = []
 
     def fields(self) -> dict:
@@ -442,6 +444,12 @@ def render_index(mods: list[Module], root: Path) -> str:
             lines.append("- 生命周期 / 关键流程：" + _fmt_val(m.lifecycle))
         if m.flow:
             lines.append("- 关键流程：" + _fmt_val(m.flow))
+        if m.impact:
+            lines.append("- 修改影响面：" + _fmt_val(m.impact))
+        if m.pitfalls:
+            lines.append("- 常见坑/反例（改前必读）：")
+            for pf in m.pitfalls:
+                lines.append(f"  - {pf}")
         if m.tests:
             lines.append("- 测试契约：")
             for t in m.tests:
@@ -470,6 +478,10 @@ def render_index(mods: list[Module], root: Path) -> str:
                 bits.append(f"依赖：{_fmt_val(f.get('depends_on'))}")
             if f.get("risk"):
                 bits.append(f"风险/边界：{_fmt_val(f.get('risk'))}")
+            if f.get("pitfalls"):
+                bits.append(f"常见坑：{_fmt_val(f.get('pitfalls'))}")
+            if f.get("impact"):
+                bits.append(f"修改影响：{_fmt_val(f.get('impact'))}")
             if f.get("split_suggestion"):
                 bits.append(f"拆分建议：{_fmt_val(f.get('split_suggestion'))}")
             if f.get("todo"):
@@ -547,6 +559,7 @@ def lookup(root: Path, file_q: str | None = None, module_q: str | None = None,
                         "status": f.get("status", m.status), "role": f.get("role", ""),
                         "entry": f.get("entry"), "invariants": f.get("invariants"),
                         "tests": f.get("tests"), "risk": f.get("risk"),
+                        "pitfalls": f.get("pitfalls"), "impact": f.get("impact"),
                         "depends_on": f.get("depends_on"), "todo": f.get("todo"),
                     })
     if text_q:
@@ -610,6 +623,10 @@ def lookup(root: Path, file_q: str | None = None, module_q: str | None = None,
                 print(f"- 测试：{_fmt_val(h['tests'])}")
             if h.get("risk"):
                 print(f"- 风险/边界：{_fmt_val(h['risk'])}")
+            if h.get("pitfalls"):
+                print(f"- 常见坑：{_fmt_val(h['pitfalls'])}")
+            if h.get("impact"):
+                print(f"- 修改影响：{_fmt_val(h['impact'])}")
             if h.get("depends_on"):
                 print(f"- 依赖：{_fmt_val(h['depends_on'])}")
             if h.get("todo"):
@@ -638,14 +655,21 @@ def _diff_changes(root: Path, base: str) -> tuple[dict[str, str], str | None]:
                 out[parts[2].strip()] = "A"
         elif len(parts) >= 2:
             out[parts[1].strip()] = st[0]
-    # 工作树里的未跟踪新文件不在 git diff 里，补查（CI 干净工作树无影响）
-    st = _git(root, ["status", "--porcelain", "--untracked-files=all"])
-    if st.returncode == 0:
-        for line in st.stdout.splitlines():
-            if line.startswith("?? "):
-                p = line[3:].strip()
-                if p and p not in out:
-                    out[p] = "A"
+    # 工作树里的未跟踪新文件不在 git diff 里，补查（CI 干净工作树无影响）。
+    # 优先用 ls-files -z（不受 status.showUntrackedFiles / core.quotepath 配置影响），再用 porcelain 兜底。
+    untracked: list[str] = []
+    r2 = _git(root, ["ls-files", "--others", "--exclude-standard", "-z"])
+    if r2.returncode == 0:
+        untracked.extend(x for x in r2.stdout.split("\0") if x)
+    else:
+        st = _git(root, ["status", "--porcelain", "--untracked-files=all"])
+        if st.returncode == 0:
+            for line in st.stdout.splitlines():
+                if line.startswith("?? "):
+                    untracked.append(line[3:].strip())
+    for p in untracked:
+        if p and p not in out:
+            out[p] = "A"
     return out, None
 
 
