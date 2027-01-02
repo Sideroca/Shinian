@@ -1,0 +1,30 @@
+module: core-proto
+title: v3 排版原型内核（实验室试玩，不接主线）
+status: unverified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 实验室 v3 排版原型纯 JVM 试验代码：独立 BlockId/Point 与排版/媒体/重叠模型，不接旧编辑器数据/存储/主线。仅核对文件头。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/proto/*.kt
+  owns_tests: []
+  excludes:
+  - 不参与主线排版（core/layout）与编辑器
+depends_on:
+- 仅 Kotlin stdlib
+forbidden:
+- 不得被主线 editor/core 引用
+- 不 import android.*
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/proto/ProtoV3.kt
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/proto/ProtoV3.kt
+  role: v3 原型数据模型与排版试验（左右独立段/段中插媒体/重叠/形状占位等）。
+  entry:
+  - ProtoV3
+  status: unverified
+  verified_against: B237
+  todo: 未逐行读；仅核对文件头与使用入口 labs/ProtoV3LabActivity。
+  split_suggestion: 972 行 / 62 顶层声明 / 27 顶层类：原型把数据模型、排版、媒体/重叠、命中/渲染试验放在一个文件；当前不接主线，若未来 v3 转正建议按 model/layout/media/hit 拆分（本轮不改代码）。
+notes:
+- 实验室原型，不纳入主线；如需后续重做 v3 排版再补详细登记。

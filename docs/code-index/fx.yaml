@@ -1,0 +1,58 @@
+module: fx
+title: 删除燃烧特效（文字/媒体/折叠/公式 + 音效/自定义贴图）
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 删除燃烧特效：文字字身燃烧/媒体折叠公式从下往上 bitmap 燃烧、粒子/火焰线、自定义贴图管理与音效播放（节流）；画质/特效不因性能降级。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/fx/*.kt
+  owns_tests: []
+depends_on:
+- Android Canvas/Bitmap/SoundPool
+- 根目录 Settings/BurnSound 配置
+forbidden:
+- 不参与排版/数据删除正确性（只负责视觉/音效）
+entry_points:
+- app/src/main/java/com/sideroca/shinian/fx/BurnFx.kt
+- app/src/main/java/com/sideroca/shinian/fx/BurnEffect.kt
+- app/src/main/java/com/sideroca/shinian/fx/BurnSound.kt
+- app/src/main/java/com/sideroca/shinian/fx/BurnOverlayView.kt
+tests:
+- name: 相关 UI/特效冒烟
+  paths:
+  - app/src/test/java/com/sideroca/shinian/ui/UiFullResetTest.kt
+  contract: 燃烧配置/重置边界；特效像素无独立单测。
+  status: partial
+files:
+- path: app/src/main/java/com/sideroca/shinian/fx/BurnFx.kt
+  role: 删除燃烧粒子/火焰核心：文字燃烧白热变色上飘+火星/烟/灰烬；媒体/折叠/公式位图从下往上烧；经典/冷焰/赤焰/自定义贴图。
+  entry:
+  - BurnFx.fire/fireAt/fireRect
+  - BurnFx.GlyphPos
+  invariants:
+  - 特效不改变数据/布局；系统关闭动画时按策略跳过（BurnEffectEnabled）
+  status: partial
+  verified_against: B237
+  todo: 未逐行读粒子/绘制实现。
+- path: app/src/main/java/com/sideroca/shinian/fx/BurnEffect.kt
+  role: 燃烧自定义贴图管理：导入/缓存/宽泛图片格式（GIF 首帧）与贴图加载。
+  entry:
+  - BurnEffect
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/fx/BurnOverlayView.kt
+  role: 删除燃烧覆盖层 View：传入已捕获屏幕位图与烧除矩形，从下往上烧，结束移除。
+  entry:
+  - BurnOverlayView.start
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/fx/BurnSound.kt
+  role: 删除燃烧音效：内置/自定义音频、SoundPool 懒加载、140ms 节流、系统静音/策略判断。
+  entry:
+  - BurnSound.play/warmUp
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。

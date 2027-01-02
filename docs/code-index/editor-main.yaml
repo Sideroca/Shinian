@@ -1,0 +1,301 @@
+module: editor-main
+title: 笔记编辑页 Android 主链（FinalEditActivity/ShinianEditorView/Renderer/IME/媒体层）
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: Android 笔记编辑页：FinalEditActivity 页面宿主（加载/保存/界面接线/媒体与音频/flow 面板/AI 宿主）；ShinianEditorView 手势/触摸/选区/IME 桥/画区编辑/Picture 缓存/requestLayout 控制；EditorPageRenderer 绘制正文/辅助层/纸底/搜索高亮/折叠/媒体/表单公式；EditorInputConnection IME 桥；视频/GIF 覆盖层与媒体缓存/形状裁切/全屏/多边形编辑器；笔记加载入口。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/editor/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/editor/*.kt
+  excludes:
+  - editor/panel、editor/ui、editor/ai、editor/audio、editor/scene 子模块
+  - core/* 纯核心
+depends_on:
+- core/model/layout/edit/flow/media/data/action/paper/ui
+- Android SDK / AndroidX
+- editor/panel/ui/ai/audio
+- 根目录 Settings/Repo/Themes/Fonts/AudioNotePlayer/VideoNormalizer 等
+forbidden:
+- 业务规则不下沉到 Activity/View（应回 core）
+- 不直接改 core/ui、ui/、appui 引擎代码
+entry_points:
+- app/src/main/java/com/sideroca/shinian/editor/FinalEditActivity.kt
+- app/src/main/java/com/sideroca/shinian/editor/ShinianEditorView.kt
+- app/src/main/java/com/sideroca/shinian/editor/EditorPageRenderer.kt
+- app/src/main/java/com/sideroca/shinian/editor/NoteArticleLoader.kt
+lifecycle: FinalEditActivity.onCreate → NoteArticleLoader.load（v2 decode 或旧 RichText migrate → VideoMediaNormalizer → ArticleGeometryNormalizer）→ ShinianEditorView.setArticle 建 EditorSession → configFor(simpleFlow=true, POLYGON_V2) layout → EditorPageRenderer.draw 绘制（Picture 静态层缓存 + EditorChromeView 辅助层）→ 触摸/IME 经 ShinianEditorView 改 EditorSession → afterDocumentChanged（同高度不 requestLayout/刷新 chrome/通知 Activity 保存）→ scheduleSave/flushSave ArticleCodec.encode 写 Repo。
+tests:
+- name: 编辑器 View/Renderer/IME/选区/画区/性能 UI 测试
+  paths:
+  - app/src/test/java/com/sideroca/shinian/editor/*.kt
+  contract: View 触摸/长按/选区手柄、IME 配对/边界、页渲染样式/纸底/折叠/搜索高亮、性能计数/Picture 缓存、画区 UI 交互、无崩溃/行为回归（Robolectric）。
+files:
+- path: app/src/main/java/com/sideroca/shinian/editor/FinalEditActivity.kt
+  role: 笔记编辑页 Activity 宿主（约 5700 行）：加载/保存/自动保存/撤销重做按钮、顶部栏与标题、页面背景/壁纸/纸底/自动纸底、底部面板接线、媒体图片/视频/GIF/音频选择与插入、媒体卡片/全屏/多边形编辑/折叠样式卡/手画区域列表与编辑面板、搜索卡/选区颜色+常用三按钮、AI 对话宿主/AiEditorHost/AI flow 命令入口、燃烧删除/黑洞删除、页面切换/翻页/书页模式。
+  entry:
+  - FinalEditActivity.onCreate
+  - loadArticle
+  - flushSave
+  - showMediaCard
+  - showFlowRegionListPanel
+  - aiAction/aiState
+  - showSearchCard
+  invariants:
+  - 进入/切后台/退出前 flushSave 不丢正文；保存前文字骤减留底 pre_shrink_backup
+  - 媒体插入先走 blockMediaInsertIfTextSelected/MediaInsertionRule
+  - flow 区域面板操作走 EditorSession 事务/撤销
+  - 页面背景/纸底/主题读 Settings/主题语义色
+  tests:
+  - SmokeTest
+  - EditorSelectionFoldSearchUiTest
+  - EditorPolishSettingsTest
+  - FrontendPolishUiTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 5735 行超大职责混杂：建议按 1) Activity基础设施/生命周期与标题 2) 背景/壁纸/纸底 3) 媒体/音频插入与卡片 4) 手画区域面板 5) 搜索/选区/常用面板 6) AI 宿主 拆分；先抽纯/半纯 UI 构建器与回调，避免 Activity 持有全部状态。
+- path: app/src/main/java/com/sideroca/shinian/editor/ShinianEditorView.kt
+  role: 编辑器视图控制器（约 3860 行）：持有 EditorSession/PageLayoutResult/Picture 静态层缓存；configFor 传 simpleFlow=true+POLYGON_V2；触摸点击/长按选词/选区手柄/媒体拖动/音频条 seek/翻页手势；IME 桥与 onCheckIsTextEditor；画区矩形/多边形/锚点/纠正预览/编辑模式/顶点与区域变换；文本删除燃烧回调；requestLayout 同高跳过与 invalidateAssistOnly。
+  entry:
+  - ShinianEditorView.setArticle
+  - configFor
+  - onTouchEvent
+  - mediaInsertionPlacement
+  - insertMediaAtCaret
+  - insertPlainText
+  - imeCommit/imeDelete/imeNewline
+  - startFlowRegionDrawMode/confirmPendingFlowRegion
+  - onDraw
+  invariants:
+  - 所有编辑只经 EditorSession；view 不复制文档真相
+  - 'configFor: simpleFlow=true、POLYGON_V2、useDisplayShapeContour；布局模式可被测试覆盖'
+  - 光标闪烁只 invalidateAssistOnly；Picture 静态层按 page/article/theme/selection/search/宽高校验，出现动画/媒体拖动预览直绘
+  - 输入法 composing 先提交不丢字；同行空白点击转行尾不建窄列
+  tests:
+  - ShinianEditorViewTest
+  - ShinianEditorViewLayoutModeTest
+  - FlowRegionUiInteractionTest
+  - LongPressSelectionViewTest
+  - ImeAutoPairViewTest
+  - ImeBoundaryViewTest
+  - EditorPerformanceTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 3867 行超大：建议按触摸状态机(点击/长按/拖媒体/拖手柄/翻页)、IME 输入桥、画区绘制与编辑、布局/缓存/主题 四块拆出辅助类；保留 ShinianEditorView 作为协调者。
+- path: app/src/main/java/com/sideroca/shinian/editor/EditorPageRenderer.kt
+  role: 纯绘制器：纸底/自动纸底/选区/搜索高亮/引用条/行内对象（公式/音频/折叠/分割线/跳转）/文字样式(粗斜/阴影/下划线/中划线/字距/旋转俯仰)/静态媒体按 footprint 裁切；drawAssistLayer 光标/组字/选区手柄/媒体选择框；跨绘制 TextBlockIndexCache 样式索引与免逐字 substring。
+  entry:
+  - EditorPageRenderer.draw
+  - drawAssistLayer
+  - drawFramedComposing
+  invariants:
+  - 不处理触摸/输入法/撤销；绘制不改文档
+  - 所有媒体裁切用 MediaShapeRender/pageFootprint 同一轮廓；文字在媒体下、辅助层在视频/GIF 上
+  - 非默认字色文字跳过搜索高亮覆盖；虚拟/真实光标统一高度
+  tests:
+  - EditorPageRendererStyleTest
+  - PaperAutoEditorTest
+  - EditorPerformanceTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 1160 行：可拆 drawLine/字形、媒体绘制、行内对象（音频/折叠/公式/分割线）、纸底/自动纸底；保持现状也可，注意已临近 1200 行警告。
+- path: app/src/main/java/com/sideroca/shinian/editor/EditorInputConnection.kt
+  role: IME BaseInputConnection 桥：commitText/setComposingText/finishComposingText/deleteSurroundingText(UTF-16/codePoint)/sendKeyEvent(DEL/FORWARD_DEL/ENTER)/前后文/选区读写，全部转 ShinianEditorView/EditorSession。
+  entry:
+  - EditorInputConnection
+  invariants:
+  - 不把 Editable 当文档真相；deleteSurroundingText 按 UTF-16 码元交 view 换算码点；按键只处理编辑键
+  tests:
+  - ImeAutoPairViewTest
+  - ImeBoundaryViewTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/EditorChromeView.kt
+  role: 顶层编辑辅助层 View：在视频/GIF 浮层之上调用 editor.drawChromeOverlay 绘制光标/组字/选区手柄/媒体框；不消费触摸。
+  entry:
+  - EditorChromeView
+  invariants:
+  - onTouchEvent=false 不挡正文触摸；只绘制辅助层
+  tests:
+  - EditorPerformanceTest
+  - SelectionHandleStyleTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/EditorRenderTheme.kt
+  role: 渲染主题数据类：字号/行距/颜色/透明度/光标 drawable/中划线/阴影/音频条配色/自动纸底/引用条/折叠浓度等。
+  entry:
+  - EditorRenderTheme
+  invariants:
+  - 只外观参数，不含文档/排版状态；data class 作为 Picture 缓存 key 之一
+  tests:
+  - EditorPageRendererStyleTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/NoteArticleLoader.kt
+  role: 真实笔记唯一加载入口：v2 JSON decode（损坏走 ArticleRecovery）或旧 RichText migrate → VideoMediaNormalizer 方向归一化 → ArticleGeometryNormalizer 统一几何。
+  entry:
+  - NoteArticleLoader.load
+  invariants:
+  - 新 v2 损坏绝不回落旧迁移成空文章，先恢复纯文本；所有加载入口统一面积/轮廓规范化；不丢文字
+  tests:
+  - LegacyRichTextMigrationTest
+  - MigrationGapsTest
+  - SmokeTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/AndroidTextMeasurer.kt
+  role: TextMeasurer 的 Android TextPaint 实现：base/measure 按 fontSize/typeface（fontFamily）返回宽度/ascent/descent。
+  entry:
+  - AndroidTextMeasurer
+  invariants:
+  - 测量与绘制使用同一字体/字号；不改变 Paint 全局状态外部
+  tests:
+  - EditorPerformanceTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/AndroidWordSegmenter.kt
+  role: Android ICU 词典分词 WordSegmenter 实现，供 SmartSelection 长按选词。
+  entry:
+  - AndroidWordSegmenter
+  invariants:
+  - 异常安全回退 null（由 SmartSelection 回退单字）
+  tests:
+  - SmartSelectionTest
+  - LongPressSelectionViewTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/AndroidLegacyMediaSize.kt
+  role: 旧 RichText 迁移时的媒体像素高度提供器（图片 bounds/视频 MMR+旋转交换）。
+  entry:
+  - AndroidLegacyMediaSizeProvider
+  invariants:
+  - 只服务旧迁移；缺文件/失败返回 null
+  tests:
+  - LegacyRichTextMigrationTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/EditorMediaCache.kt
+  role: 编辑器媒体位图缓存：图片/GIF 首帧（最长边 1280 降采样）、视频代表帧按显式旋转，LRU 字节预算 64MB/最多14张，失败集合。
+  entry:
+  - EditorMediaCache.bitmapFor
+  invariants:
+  - 按源 key 缓存不每帧解码；不把降采样当保存数据（用于页内显示）；失败键上限 256 清理
+  tests:
+  - PaperAutoEditorTest
+  status: verified
+  verified_against: B237
+  todo: 解码缓存内部细节仅读主要路径；无独立单测。
+- path: app/src/main/java/com/sideroca/shinian/editor/EditorFormulaCache.kt
+  role: 离线 KaTeX 公式位图缓存/异步渲染回调（复用 MathRenderer/assets/katex），渲染后通知编辑视图重绘；LaTeX 原文仍在对象 payload。
+  entry:
+  - EditorFormulaCache.bitmapFor/peek/destroy
+  invariants:
+  - 公式图片不入文档数据；缓存随 Activity destroy 释放
+  tests:
+  - InlineObjectInsertTest
+  status: partial
+  verified_against: B237
+  todo: 未逐行读缓存键/异步回调实现。
+- path: app/src/main/java/com/sideroca/shinian/editor/EditorVideoLayer.kt
+  role: 页内实时视频覆盖层：TextureView+MediaPlayer，多个视频同一坐标链（取 mediaOverlaySpecs）；旋转/裁切矩阵、声音按钮热区、同时播放/有声上限、声音图标闪现。
+  entry:
+  - EditorVideoLayer.sync/onPause/onResume/release
+  - setMuted/isAudible
+  invariants:
+  - 与文字/静态媒体同 padding 坐标；不消费编辑器触摸（MediaMaskedFrameLayout onTouch false）；静音/声源策略由 Settings 限制
+  tests:
+  - VideoMatrixTest
+  - EditorPerformanceTest
+  status: partial
+  verified_against: B237
+  todo: 仅读几何/同步/上限主路径，未逐行读音频焦点/图标绘制。
+- path: app/src/main/java/com/sideroca/shinian/editor/EditorGifLayer.kt
+  role: 页内 GIF/动态 WebP/APNG 覆盖层：AnimatedImageDrawable 播放，按 MediaOverlaySpec 定位/旋转/缩放/轮廓裁切。
+  entry:
+  - EditorGifLayer.sync/onPause/onResume/release
+  invariants:
+  - 与静态媒体/视频同一坐标链与轮廓；不消费触摸；暂停/恢复同步
+  tests:
+  - UiImageFormatTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/MediaMaskedFrameLayout.kt
+  role: 支持任意轮廓（凹边/洞）裁切的媒体覆盖层容器：dispatchDraw 用 MediaShapeRender.footprintLocalPath clipPath；不消费触摸。
+  entry:
+  - MediaMaskedFrameLayout.setMaskPlacement
+  invariants:
+  - 路径与静态渲染/命中同一 MediaFootprint；onTouchEvent=false 触摸穿透
+  tests:
+  - MediaFootprintTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/MediaShapeRender.kt
+  role: 统一 MediaFootprint 的 Android 绘制/裁切适配：pathFor/clip/footprintPagePath/footprintLocalPath/applyViewClip（Video/GIF Outline）；shapeKey 缓存键。
+  entry:
+  - MediaShapeRender.pathFor
+  - footprintPagePath
+  - footprintLocalPath
+  - applyViewClip
+  - shapeKey
+  invariants:
+  - 只消费 MediaGeometry.footprintOf/pageFootprint；显式 footprint 优先；不另读旧 shape 字段
+  tests:
+  - MediaFootprintTest
+  - MediaClipShapeBinderTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/MediaFullscreenDialog.kt
+  role: 全屏媒体查看：纯黑沉浸、单击关闭、双击2.5×/复位、双指缩放1–8×、单指平移、视频循环/横竖屏旋转按钮与显式旋转矩阵。
+  entry:
+  - MediaFullscreenDialog.show
+  invariants:
+  - 全屏保持原比例/与页内显式旋转一致；视频独立音频通道；不改文档
+  tests:
+  - VideoMatrixTest
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头/关键动作，未逐行读手势矩阵。
+- path: app/src/main/java/com/sideroca/shinian/editor/MediaNaturalSize.kt
+  role: 新媒体插入原先尺寸：图片 BitmapFactory bounds、视频 MMR 宽高+显式 rotation 交换；带缓存。
+  entry:
+  - MediaNaturalSize.forImage/forVideo
+  invariants:
+  - 视频按显式 rotation 只交换一次；无文件/失败返回 null
+  tests:
+  - MediaInsertionContourEdgeTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/VideoMediaNormalizer.kt
+  role: 视频方向统一入口：加载时把带 rotation metadata 视频无损重封装成 .rot0.mp4，真实方向写 baseRotationDeg；normalize 不再改 placement 高度。
+  entry:
+  - VideoMediaNormalizer.normalize
+  - normalizeDeg
+  - totalRotation
+  invariants:
+  - 真实方向显式存 block.baseRotationDeg；加载不静默缩放媒体尺寸；静态/视频/全屏共用 totalRotation
+  tests:
+  - VideoMatrixTest
+  - LegacyRichTextMigrationTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/MediaPolygonEditorView.kt
+  role: 媒体卡片自定义多边形点编辑器 View：归一化四点、拖顶点（凹多边形/吸附合并）、点边加点、删点/最长边加点/恢复矩形、实时裁切预览。
+  entry:
+  - MediaPolygonEditorView.setPoints/deleteSelectedPoint/insertPointOnLongestEdge/restoreRect
+  invariants:
+  - 至少3点；坐标夹 0..1；松手回调 MediaPolygonGeometry 结果；只改显示形状
+  tests:
+  - MediaPolygonGeometryTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/RegionGrowRenderer.kt
+  role: 新横向区域生长框装饰绘制器（两条折线生长/淡出，纯装饰不参与命中/布局）。
+  entry:
+  - RegionGrowRenderer.draw
+  invariants:
+  - 只画装饰；不改变文字/区域几何
+  tests:
+  - RegionGrowHintTest
+  status: verified
+  verified_against: B237

@@ -50,7 +50,8 @@ def strip_comments(lines):
 
 def parse_file(path):
     try:
-        lines = open(path, 'r', encoding='utf-8', errors='ignore').read().splitlines()
+        with open(path, 'r', encoding='utf-8', errors='ignore') as fh:
+            lines = fh.read().splitlines()
     except OSError:
         lines = []
     cleaned = strip_comments(lines)
@@ -78,13 +79,24 @@ def parse_file(path):
             'imports': imports, 'symbols': symbols}
 
 
-def build(root):
-    src = os.path.join(root, 'app', 'src', 'main', 'java')
-    files = []
-    for dp, _, names in os.walk(src):
-        for n in sorted(names):
-            if n.endswith('.kt'):
-                files.append(parse_file(os.path.join(dp, n)))
+def iter_kotlin_files(root, include_tests=False):
+    """按稳定顺序列出仓库里的 Kotlin 源文件（main；可选 test）。"""
+    bases = [os.path.join(root, 'app', 'src', 'main', 'java')]
+    if include_tests:
+        bases.append(os.path.join(root, 'app', 'src', 'test', 'java'))
+    out = []
+    for src in bases:
+        if not os.path.isdir(src):
+            continue
+        for dp, _, names in os.walk(src):
+            for n in sorted(names):
+                if n.endswith('.kt'):
+                    out.append(os.path.join(dp, n))
+    return out
+
+
+def build(root, include_tests=False):
+    files = [parse_file(p) for p in iter_kotlin_files(root, include_tests=include_tests)]
     by_path = {os.path.relpath(f['path'], root): f for f in files}
     pkg_files = defaultdict(list)
     sym_to_file = {}
@@ -136,9 +148,10 @@ def main():
     ap.add_argument('--file')
     ap.add_argument('--impact')
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--tests', action='store_true', help='同时扫描 app/src/test（默认只 main，保持旧行为）')
     args = ap.parse_args()
     root = args.root
-    by_path, deps, rev, impact_count = build(root)
+    by_path, deps, rev, impact_count = build(root, include_tests=args.tests)
 
     def find(rel):
         rel = os.path.relpath(os.path.abspath(rel), root) if os.path.isabs(rel) else rel

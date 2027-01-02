@@ -1,0 +1,149 @@
+module: core-media
+title: 媒体面积/插入/碰撞/删除规则与 media 命令
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 媒体位置/面积纯几何规则：simpleFlow 唯一求解器 SimpleMediaAreaSolver（右区优先/自然尺寸上限/只向下/不读行高）；flow 页 FlowMediaInsertFit（整页内容宽/避让已有媒体）；媒体↔媒体轮廓碰撞 MediaCollisionSolver；插入选区禁令 MediaInsertionRule；退格/Delete 紧邻媒体判定；legacy 求解器 MediaPlacementSolver/MediaFit；media.set/draw/get_clip_shape 命令层。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/media/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/media/*.kt
+  excludes:
+  - core/model 媒体几何/轮廓
+  - core/edit EditorSession 媒体事务
+depends_on:
+- core/model
+- core/layout
+- core/edit（MediaCommandHandler 调用 EditorSession）
+- org.json（MediaCommandHandler）
+forbidden:
+- 不 import android.*
+- SimpleMediaAreaSolver 不因 FlowRegion/媒体形状修改；越界/布局不反向写回
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/media/SimpleMediaAreaSolver.kt
+- app/src/main/java/com/sideroca/shinian/core/media/FlowMediaInsertFit.kt
+- app/src/main/java/com/sideroca/shinian/core/media/MediaCollisionSolver.kt
+- app/src/main/java/com/sideroca/shinian/core/media/MediaCommandHandler.kt
+tests:
+- name: 媒体求解/插入/避让/命令纯核心
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/media/*.kt
+  contract: simpleFlow 求解契约（不放大/只向下/右区优先/退化保护/tail 光标）、flow 媒体自然尺寸避让、真实 footprint 碰撞、删除判定、clip shape 命令。
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/media/SimpleMediaAreaSolver.kt
+  role: simpleFlow 专用媒体面积/位置唯一求解器：anchorFor 解析行/虚拟插入锚点，solveOnSpan 以 mediaX 固定、单一 s∈(0,1] 等比缩放、右侧 gap 单份、避开已有媒体；失败仅向同列下一个 span 重试；caretAfterMedia 计算右侧光标槽。
+  entry:
+  - SimpleMediaAreaSolver.solve
+  - anchorFor
+  - caretAfterMedia
+  invariants:
+  - 自然尺寸上限不放大；x 由 mediaX 固定不横向跳列；不读 hasTextBelow/行高/ghost 高度
+  - 当前 span 能出正尺寸就采用（不因下方更宽下移）；仅无正尺寸/完全冲突向下重试；无解返回 null
+  - 极窄/零宽 caretOnly 槽只落光标，直接输入回退不建永久窄列
+  - anchorFor(page,caret,gap)：caret 必须在 pageIndex 内且 resolveCaret 非空；findLine 同 stream/rowIndex 优先；atStart=ghost||caret<=line.startOffset||geo.x<=spanLeft+0.5；caretX=ghost?spanLeft:clamp(geo.x); mediaX=atStart?spanLeft:max(spanLeft,caretX+gap)；虚拟光标 top=max(geo.top,region.y0)，h=max(geo.bottom-geo.top,baseLineHeight)
+  - solveOnSpan：x=mediaX 固定；rightEdge=min(spanRight,cw)，仅 rightEdge>=cw-0.5 时再扣 gap，否则 spanRight 已含 gap；availW=rightLimit-x；sMax=min(1,availW/nw)；对每个已有媒体：b.bottom<=y 或 b.right<=x 忽略；横向分离 sHoriz=(b.left-x)/nw 与纵向分离 sVert=(b.top-y)/nh 取可行较大；无可行解当前 span 返回 null
+  - 尺度保护：s<=0或w/h<=EPS(0.01)返回 null；minShortSidePx/minLongSidePx 只作极小退化保护（View 传 2dp/4dp），不是最小面积拒绝；返回 Result(x=mediaX,y=lineTop,w,h,s,spanLeft,spanRight)
+  - 向下重试：仅当前 span null 时从 anchor.line.bottom 或虚拟行下一个 y 开始，spansForLine(region,y,lineHeight)（过滤 >EPS）、chooseSpan 优先包含 prevLeft 否则最近，最多 MAX_DOWN_TRIES=64；nextStartY 不前进则停；绝不向上/横向跳列
+  - caretAfterMedia(page,mediaId)：寻找 x0>=mediaRight-0.5 且 coversY(probeY)（probeY=min(y+occH*0.5, y+baseLine*0.5)）的流；优先该流 probeY 行行首，否则空流虚拟槽（spansAt probeY/slotY 过滤 x0>=mediaRight-0.5 取最左，virtualX=span.x0?:max(region.x0,mediaRight)）；无右区返回 null。caretOnly 槽仅光标，输入由 EditorSession.narrowSlotFallbackCaret 回退
+  tests:
+  - SimpleMediaAreaSolverTest
+  - SimpleFlowTest
+  - UnifiedFootprintLayoutTest
+  - MediaInsertionSelectionGuardTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/media/FlowMediaInsertFit.kt
+  role: flow 页（手画区域）媒体插入尺寸：自然尺寸上限，仅超整页内容宽等比缩小，与已有媒体框冲突向下让位；不挤压文字。
+  entry:
+  - FlowMediaInsertFit.fit
+  invariants:
+  - 不因小画区/小 span 缩小；不修改文字/区域；maxDownTries 保护
+  - 只受整页内容宽约束：avail=(cw-gap).coerceAtLeast(1)，scale=min(1,avail/nw)，w/h=natural*scale；x=clamp(startX,0,cw-w)；y=max(0,startY)
+  - 避让已有媒体：overlapX=x+w+g>b.left && x<b.right+g，overlapY=y+h+g>b.top && y<b.bottom+g，冲突则 y=max(b.bottom+g)；最多64次，失败返回 null
+  tests:
+  - FlowMediaInsertFitTest
+  - FlowMediaNoSqueezeTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/media/MediaCollisionSolver.kt
+  role: 媒体移动/缩放碰撞：用 MediaGeometry.pageFootprint 真实轮廓（含洞/凹形）判断多边形重叠或边距 < gap。
+  entry:
+  - MediaCollisionSolver.collides
+  invariants:
+  - 只用真实轮廓不按整占位矩形；gap 外扩；不负责挪位（由调用方拒绝/二分）
+  - 先用 MediaPageFootprint.bounds+gap 做 AABB 快速分离；再 polygonsOverlap（边相交/任一顶点在对方 even-odd 轮廓内）；gap>0 再 edgesWithinGap（边-边距离<=gap+0.01 判冲突）
+  - 只用真实轮廓，不允许退回完整占位矩形近似；调用方负责移动拒绝停原位置、缩放二分
+  tests:
+  - MediaCollisionAndMinAreaTest
+  - MediaGestureTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/media/MediaInsertionRule.kt
+  role: 插入媒体纯规则：有文字选区禁止插入媒体并保留选区；折叠不是媒体放行；flow 页段中两字之间禁止插媒体。
+  entry:
+  - MediaInsertionRule.allowsMediaInsert
+  - allowsMediaInsertInFlow
+  - allowsInlineInsert
+  invariants:
+  - 拒插必须在任何状态变更前发生；音频算媒体，折叠不算
+  tests:
+  - MediaInsertionSelectionGuardTest
+  - FlowMediaNoSqueezeTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/media/MediaCaretDeletionRule.kt
+  role: 退格/向前删除紧邻媒体的纯判定：光标所在行带内、媒体边与光标之间无文字 glyph/别的媒体才允许删。
+  entry:
+  - MediaCaretDeletionRule.adjacentMedia
+  - MediaDeleteDirection
+  invariants:
+  - 不要求媒体独占一行；夹文字/对象不删；Backspace/Delete 同规则反向
+  tests:
+  - MediaCaretDeletionRuleTest
+  - MediaDeleteFlowTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/media/MediaPlacementSolver.kt
+  role: 旧（simpleFlow=false）媒体插入求解器：有效插入锚点、宽度优先/等比/只向下、旧空行下方文字限高与推挤特例；仅兼容旧模式/旧测试。
+  entry:
+  - MediaInsertionAnchorResolver.resolve
+  - MediaPlacementSolver.solve
+  invariants:
+  - simpleFlow 生产路径不得调用（统一走 SimpleMediaAreaSolver）
+  tests:
+  - MediaPlacementSolverTest
+  - MediaPlaceholderShapeTest
+  - LayoutGoldenCompatibilityTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/media/MediaFit.kt
+  role: 旧媒体摆放辅助：同高度带找空隙缩进/下移，以及 squeezeRightNeighbors 右侧邻居让位（媒体面积变大时）。
+  entry:
+  - MediaFit.fit
+  - MediaFit.squeezeRightNeighbors
+  invariants:
+  - 不参与 simpleFlow 插入（规范禁止）；挤右邻仅媒体↔媒体几何
+  - 旧测试 MediaFitTest 保兼容
+  tests:
+  - MediaFitTest
+  - MediaCollisionAndMinAreaTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/media/MediaCommandHandler.kt
+  role: 媒体表现形状 AI/脚本命令层：media.set_clip_shape（预设/归一化/页面手绘/clear）、media.draw_clip_shape（页面环裁回归一化）、media.get_clip_shape（只读概要）；支持 expectedRevision。
+  entry:
+  - MediaCommandHandler.execute
+  invariants:
+  - 只经 MediaClipShapeBinder 写唯一 footprint；不改位置/面积/旋转；非法输入/过期 revision 不改文章；写操作一次 undo
+  - 'media.set_clip_shape args: mediaId/id/blockId；preset RECT/TRIANGLE/CIRCLE/ELLIPSE 或 clear/none/restore 或 outer/points/polygon + space normalized(默认)/page + holes/crop；POLYGON 要手绘点走 points; 非法返回 invalid_shape'
+  - media.draw_clip_shape 默认 space=page，outer 必填；media.get_clip_shape 只读返回 hasExplicitFootprint/ringCount/area/shape/rings/crop
+  - 写前校验 expectedRevision（stale_revision 返回当前 revision）；通过 EditorSession.updateMediaPlacement 写（一次 undo），不改框/面积/旋转；next==old 返回 changed=false 不推撤销
+  tests:
+  - MediaCommandHandlerTest
+  - FlowCorrectionCommandTest
+  status: verified
+  verified_against: B237
+notes:
+- simpleFlow 媒体插入唯一规则源 = SimpleMediaAreaSolver（规范 docs/设计规范/媒体面积与插入位置计算规范.md）；MediaPlacementSolver/MediaFit 仅 simpleFlow=false 旧兼容，禁止让 simpleFlow 调用。
+- flow 页媒体由 FlowMediaInsertFit 管（不挤压文字、不受小画区限制）；两类求解都不改文字区域，媒体↔媒体碰撞统一用 MediaCollisionSolver 的 pageFootprint 真实轮廓+gap。

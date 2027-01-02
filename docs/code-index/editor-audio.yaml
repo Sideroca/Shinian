@@ -1,0 +1,35 @@
+module: editor-audio
+title: 氛围音频服务与录音器（editor/audio）
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 笔记/首页氛围音乐配置存储与播放控制器（独立于正文内容块）；轻量 m4a 录音器（插入内联音频条）。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/editor/audio/*.kt
+  owns_tests: []
+depends_on:
+- Android MediaPlayer/MediaRecorder
+- 根目录 AudioNotePlayer/Settings
+forbidden:
+- 氛围音乐不作为正文媒体块显示；不改正文排版
+entry_points:
+- app/src/main/java/com/sideroca/shinian/editor/audio/AmbientAudio.kt
+- app/src/main/java/com/sideroca/shinian/editor/audio/AudioRecorder.kt
+files:
+- path: app/src/main/java/com/sideroca/shinian/editor/audio/AmbientAudio.kt
+  role: AmbientConfig/AmbientAudioStore 配置持久化与 AmbientAudioController 播放（前台持续/离开页面切曲/后台暂停保进度/关闭停止）。
+  entry:
+  - AmbientConfig
+  - AmbientAudioStore
+  - AmbientAudioController
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头/主要入口，未逐行读播放状态机。
+- path: app/src/main/java/com/sideroca/shinian/editor/audio/AudioRecorder.kt
+  role: 轻量录音器：开始/停止输出 m4a(AAC) 与时长/标题。
+  entry:
+  - AudioRecorder.start/stop
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。

@@ -1,0 +1,213 @@
+module: core-model
+title: 核心数据模型（文章/样式/媒体几何/装饰数学）
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 文章与样式的不可变数据模型（Article/TextBlock/InlineObject/TextStyle/TextDefaults/GlyphDefaults）；媒体占位框/显示框统一几何与 MediaFootprint 轮廓；媒体形状手绘写入 MediaClipShapeBinder、多边形点工具 MediaPolygonGeometry；删除线/阴影纯数学 TextDecorationMath。纯 JVM、不依赖 Android。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/model/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/model/*.kt
+  excludes:
+  - core/layout 排版几何
+  - core/data JSON 编解码
+depends_on:
+- 仅 Kotlin stdlib；被 core/layout、core/edit、core/flow、core/media、core/data、editor 依赖
+forbidden:
+- 不 import android.*
+- 不反向依赖 core/layout、core/edit、core/flow、editor
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/model/Article.kt
+- app/src/main/java/com/sideroca/shinian/core/model/MediaGeometry.kt
+- app/src/main/java/com/sideroca/shinian/core/model/MediaFootprint.kt
+- app/src/main/java/com/sideroca/shinian/core/model/MediaClipShapeBinder.kt
+tests:
+- name: 媒体轮廓/形状/多边形/装饰数学纯 JVM 测试
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/model/*.kt
+  contract: MediaFootprint/MediaClipShapeOps/MediaClipShapeBinder/MediaPolygonGeometry/TextDecorationMath 的几何、容错与往返一致；不依赖 Android。
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/model/Article.kt
+  role: 文章/文字流/文字块/行内对象/TextStyle/MediaPlacement/MediaBlock/PageBreak/StreamHome 数据模型与 Article.validate 结构自检，是 v2 文档唯一数据真相。
+  entry:
+  - Article
+  - TextBlock
+  - InlineObject
+  - TextStyle
+  - MediaPlacement
+  - Article.validate
+  invariants:
+  - 逻辑顺序 logicalOrder 唯一且覆盖 blocks；文字块样式/对象区间不越界
+  - TextStyle 为纯区间字段，不改写原文
+  - MediaPlacement.x/y/width/height 为占位框；旧 show/placeholder 字段兼容但 unifiedArea 后合一
+  - flowRegions/flowBreaks/flowBlockRegions 默认空，旧笔记零变化
+  - Article.logicalOrder 必须无重复并覆盖 blocks；blocks 里所有 text/media 必须进入 logicalOrder；streams 中只能放 TextBlock 且 block 不可被多流引用；MediaPlacement 必须对应 MediaBlock 且宽高/占位/缩放为正
+  - TextStyle 字段：fontScale/quoteIndent/bold/italicSkew/underline/strike/shadow/color/alpha/paragraphSizeHint/paperColor/paperHeightPct/paperAutoExclude/paragraphGapPx/glyphAdjust/fontFamily/underlineColor/underlineOffsetEm/underlineWidthEm；isDefault 判断全部默认
+  - 'MediaPlacement: x/y 为占位框左上；shape 只裁切；rotationDeg 视觉旋转；anchorBlockId/anchorOffset 用于 simpleFlow 删媒体后光标还原；footprint 是唯一显式轮廓源'
+  - InlineObject 占原文 1 个占位字符（折叠/公式/跳转/音频/分割线）；payload 携带隐藏内容/LaTeX/目标 id/音频路径等；排版按对象宽高盒消费
+  tests:
+  - ArticleModelTest
+  - ArticleCodecTest
+  - ArticleLayoutTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/ArticleGeometryNormalizer.kt
+  role: 所有加载入口的统一媒体几何规范化（幂等）：unifiedArea 合一显示/占位框，非法显式 footprint 丢弃回退。
+  entry:
+  - ArticleGeometryNormalizer.normalize
+  invariants:
+  - 不改文字/流；只收敛 MediaPlacement 几何；重复调用结果不变
+  tests:
+  - MediaFootprintTest
+  - LegacyV2JsonBackCompatTest
+  - UnifiedFootprintLayoutTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/GlyphAdjust.kt
+  role: 单字视觉微调数据（em 间距/XY 偏移/上下俯仰/平面旋转/回挂开关）；只影响视觉与命中，不参与换行判定。
+  entry:
+  - GlyphAdjust
+  - GlyphAdjust.normalized
+  invariants:
+  - 单位 em、随字号缩放；isDefault 归一为 null；不改变行宽/行高
+  - spaceBeforeEm/spaceAfterEm 只视觉、不参与换行；offsetXEm/offsetYEm 只改绘制/命中盒；pitchDeg 立体俯仰、rotationDeg 平面旋转；hangToPrevLine 强制行首闭标点回挂开关
+  - 'normalized(): 全部默认返回 null；isDefault 判断包含全部字段'
+  tests:
+  - GlyphAdjustTest
+  - GlyphAdjustCodecTest
+  - PunctuationHangLayoutTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/GlyphDefaults.kt
+  role: 按字符类别（8 类）保存默认视觉间距，并内置中英文冒号 0.15em 默认左右间距；用户显式按码点/类别配置优先。
+  entry:
+  - GlyphCategory
+  - GlyphDefaults
+  - GlyphDefaults.forCodePoint
+  invariants:
+  - 优先级 byCodePoint > byCategory > 内置冒号默认 > 无
+  - 只改视觉位置，不改换行
+  - 字符类别由 GlyphCategory.of(cp) 分：空白/大写/小写/数字/汉字(含扩展/UnicodeScript HAN)/中文标点(3000-303F FF00-FF65 FE30-FE4F)/英文标点/其他
+  - forCodePoint 顺序：byCodePoint 非默认 → byCategory 非默认 → 内置冒号(：/:) 0.15em 左右 → null；用户配置永远覆盖内置默认
+  tests:
+  - CoreMalignantBugTest
+  - GlyphAdjustTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/MediaClipShapeBinder.kt
+  role: 媒体手绘/预设形状写入 MediaPlacement.footprint 的唯一入口：先裁占位框、逆旋转/缩放、裁显示框并归一化；只改 footprint 不改框/位置。
+  entry:
+  - MediaClipShapeBinder.applyPreset
+  - applyNormalizedShape
+  - applyPolygonPoints
+  - applyPageStroke
+  - clearFootprint
+  invariants:
+  - 唯一轮廓真相是 footprint；非法/自交/孔越界返回 null 且不改 placement
+  - 不修改 x/y/width/height/占位覆盖/旋转；crop=null 保留原 crop
+  - 写入前先裁进占位框(occ) → 逆旋转/逆 visualRotationScale 回到显示框本地 → 再裁显示框并归一化 0..1；只 copy(footprint=...)
+  - 'applyPreset: RECT/TRIANGLE/CIRCLE/ELLIPSE；POLYGON 返回 null；applyPolygonPoints≥3 点；applyPageStroke 自动裁框；clearFootprint 仅置 null'
+  - 非法/自交/洞越界/退化统一由 MediaFootprint.sanitized 拒绝且原 placement 不变；crop=null 保留原 footprint.crop
+  tests:
+  - MediaClipShapeBinderTest
+  - MediaFootprintTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/MediaClipShapeOps.kt
+  role: 媒体形状纯几何操作：页面环裁进占位框、归一化、预设轮廓（矩形/三角/圆/椭圆）、面积与 even-odd 包含。
+  entry:
+  - MediaClipPreset
+  - MediaClipShapeOps
+  invariants:
+  - 归一化 rings 0..1；洞在外环内；非法/退化返回 null
+  tests:
+  - MediaClipShapeOpsTest
+  - MediaFootprintTest
+  - MediaPolygonGeometryTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/MediaFootprint.kt
+  role: 归一化媒体轮廓模型（rings+洞、crop、fillRule），sanitized 去非法/自交/洞校验，MediaPageFootprint 页内 even-odd 命中。
+  entry:
+  - MediaFootprint
+  - MediaFootprint.sanitized
+  - MediaPageFootprint.contains
+  invariants:
+  - 外环+洞 even-odd；最多 4096 点；crop 归一化 0..1 且宽高>0.001
+  - rings[0] 外环，rings[1..] 洞；even-odd；最多 4096 点/环；自交/无面积/洞越界返回 null；point (0..1) 坐标夹紧
+  - MediaCropRect.sanitized：宽高>0.001 否则回退 0..1 全图；MediaPageFootprint.contains 边界 eps=0.01 也算命中
+  tests:
+  - MediaFootprintTest
+  - MediaClipShapeOpsTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/MediaGeometry.kt
+  role: 媒体几何统一规则：unifiedArea、occupancyBox/displayBox、rotatedOccupancyBounds（旋转不涨行高）、visualRotationScale、footprintOf/pageFootprint 统一轮廓、圆角半径。
+  entry:
+  - MediaGeometry.unifiedArea
+  - occupancyBox
+  - displayBox
+  - pageFootprint
+  - footprintContains
+  - visualRotationScale
+  invariants:
+  - unifiedArea 后显示框==占位框，形状只裁切不缩框
+  - 旋转只视觉：在占位框内等比缩放裁切，不向上/外扩布局框
+  - 渲染/命中/碰撞/绕排共用 pageFootprint 同一份轮廓
+  - unifiedArea：仅给单边 placeholder 时按原显示宽高比补齐另一边；清 placeholder*/placeholderFixed/shapeAspectRatio，保留 shape/rotation/位置
+  - rotatedOccupancyBounds(pl) 直接返回 occupancyBox（不再按旋转 AABB 扩高）；visualRotationScale 只缩不放（<=1）保证旋转视觉留在占位框内
+  - displayBox：无占位覆盖/宽高比时等于原 width/height 框；有 shapeAspectRatio>0 时在占位框内按比例居中缩放；footprintOf 旧 shape 派生：CIRCLE 在非方框里是居中正圆（短边半径），OVAL 才是铺满框椭圆
+  - pageFootprint 变换顺序：显示框归一化 → 绕占位框中心旋转 → visualRotationScale → clip 进占位框；footprintContains 按 even-odd 真轮廓（空角/凹口/洞不算媒体）
+  tests:
+  - MediaFootprintTest
+  - UnifiedFootprintLayoutTest
+  - MediaPlaceholderShapeTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/MediaPolygonGeometry.kt
+  role: 媒体卡片多边形点编辑器纯几何：默认四角、点拖动/吸附合并、边上插点、删点、最长边、clamp 与合法性校验。
+  entry:
+  - MediaPolygonPoint
+  - MediaPolygonGeometry
+  invariants:
+  - 归一化 0..1；至少 3 点；拖点吸附阈值内合并到相邻点
+  - 默认矩形四角；movePoint 拖到另一顶点吸附半径内合并(4→3等)；insertPointOnEdge 至少3点；deletePoint 不能少于3点；clamp 0..1；isValid 面积/自交校验
+  - 只负责显示形状归一化点，不写 MediaPlacement（写入走 MediaClipShapeBinder）
+  tests:
+  - MediaPolygonGeometryTest
+  - MediaClipShapeOpsTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/TextDecorationMath.kt
+  role: 删除线（粗细/基线偏移/颜色）与文字阴影（模糊/偏移/浓度 ARGB）纯 JVM 计算，供 EditorPageRenderer 映射 Settings。
+  entry:
+  - TextDecorationMath
+  invariants:
+  - 删除线 0.5–4dp 至少 1px；颜色 0=跟随文字；阴影 alpha%=0..100 映射 ARGB
+  - 'strikeWidthPx: widthDp 夹 0.5..4 * density 至少 1px；strikeY = glyphBase - textSize*0.30 + textSize*(posPct/100)（posPct -30..30 正下移）'
+  - strikeColor override=0 跟随文字；shadowLayerColor alphaPct 0..100 -> ARGB alpha；shadowPx = dp*density
+  tests:
+  - TextDecorationMathTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/model/TextDefaults.kt
+  role: 新输入文字持久化默认样式状态机（字号/透明/B/I/U/中划线/阴影/引用缩进/段距/字色）；null 字段不覆盖继承。
+  entry:
+  - TextDefaults
+  - TextDefaults.applyTo
+  invariants:
+  - 只覆盖非 null 字段；underlineColor null不覆盖/-1跟随文字/其他具体色
+  - 数值范围夹紧（fontScale 0.5..3 等）
+  - applyTo 只覆盖非 null 字段并夹紧范围：fontScale 0.5..3、alpha 0..255、bold 0..1.8、italicSkew 0..0.8、quoteIndent 0..200、paragraphGapPx -60..120；underline=false 清下划线颜色/偏移/粗细
+  - 'underlineColor: null 不覆盖 / -1 强制跟随文字色(null) / 其它具体色；TextDefaults 是持久默认状态机，不等于 TextStyle 最终值'
+  tests:
+  - TextDefaultsTest
+  - CoreMalignantBugTest
+  - BugfixRegressionTest
+  status: verified
+  verified_against: B237
+notes:
+- 不可变数据原则：Article/TextBlock/TextStyle/MediaPlacement 全部 data class；EditorSession 每次编辑 copy 生成新 Article，不就地改。BlockId/StreamId 是稳定字符串编号，不要用列表下标。
+- 样式叠加语义：TextStyle.merged(overlay) 只覆盖 overlay 的非默认字段；粗体/斜体/字号/颜色/纸底/字距都可以被 span 叠层；glyphAdjust 只视觉不改换行。
+- '媒体双框旧数据兼容：MediaPlacement.occupancyWidth=placeholderWidth ?: width*placeholderScale；unifiedArea 后 displayBox==occupancyBox；渲染/命中/排版/碰撞不要直接读 width/height 当排版框，必须用 occupancy/footprint。'

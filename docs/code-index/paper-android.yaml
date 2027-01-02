@@ -1,0 +1,63 @@
+module: paper-android
+title: 纸底 Android 适配（采样/绘制/标题/翻页烘焙/可读性实验室）
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: paper/ Android 实现：壁纸亮度采样（AutoPaperSampler）、局部纸底羽化绘制（PaperBackdropPainter）、标题自动纸底（PaperTitleEditText）、翻页纸页烘焙（PagePaperBaker）、可读性实验室预览（ReadabilityLabView）。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/paper/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/paper/*.kt
+depends_on:
+- core/paper（PaperReadability/AutoPaperCache）
+- Android Bitmap/Canvas/Drawable/VideoFrameDecoder
+forbidden:
+- 不直接改正文数据/排版；只采样与绘制
+entry_points:
+- app/src/main/java/com/sideroca/shinian/paper/AutoPaperSampler.kt
+- app/src/main/java/com/sideroca/shinian/paper/PaperBackdropPainter.kt
+- app/src/main/java/com/sideroca/shinian/paper/PaperTitleEditText.kt
+tests:
+- name: 自动纸底采样与编辑器纸底渲染
+  paths:
+  - app/src/test/java/com/sideroca/shinian/paper/*.kt
+  contract: AutoPaperSampler 来源/key/首帧采样；纸底绘制在文字下方不挡字。
+files:
+- path: app/src/main/java/com/sideroca/shinian/paper/AutoPaperSampler.kt
+  role: 自动纸底背景来源（图片/动态图首帧/预览 override）与采样器：壁纸/主题变化才采样一次，输出亮度图缓存。
+  entry:
+  - AutoPaperSource
+  - AutoPaperSampler
+  status: partial
+  verified_against: B237
+  todo: 未逐行读采样实现。
+- path: app/src/main/java/com/sideroca/shinian/paper/PaperBackdropPainter.kt
+  role: 局部纸底公共绘制：按行窗口映射壁纸 centerCrop 5×3 采样 WCAG、三层羽化圆角块；正文/标题共用。
+  entry:
+  - PaperBackdropPainter.drawFeathered
+  - drawAuto
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头与渲染调用。
+- path: app/src/main/java/com/sideroca/shinian/paper/PagePaperBaker.kt
+  role: 翻页纸页烘焙：透明页内容位图+纸色/背景图/视频帧/蒙层烘成不透明纸页位图供翻页 GL 纹理。
+  entry:
+  - PagePaperBaker.bake
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/paper/PaperTitleEditText.kt
+  role: 笔记标题 EditText：额外支持与正文一致的自动局部纸底。
+  entry:
+  - PaperTitleEditText
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/paper/ReadabilityLabView.kt
+  role: 可读性实验室预览画布（四种模式：局部纸色/自动字明度/轻字影/组合），不碰正式笔记。
+  entry:
+  - ReadabilityLabView
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。

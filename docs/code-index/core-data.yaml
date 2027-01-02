@@ -1,0 +1,104 @@
+module: core-data
+title: 存档/迁移/恢复/纯文本/备份保留策略
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: Article v2 JSON 编解码（含 footprint/anchor/flowRegions/flowBreaks/flowBlockRegions）；旧 RichText JSON 一次性无损迁移；损坏文章纯文本恢复；摘要/搜索/分享纯文本导出；自动备份只留最新策略。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/data/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/data/*.kt
+  excludes:
+  - 根目录 Backup/Sweep 文件/Media 存储（由 frontend-root 模块负责）
+  - core/model 数据定义
+depends_on:
+- core/model
+- core/flow（Codec 解析）
+- org.json（Android 自带 JSON）
+forbidden:
+- 不 import android.*（仅 org.json）
+- 迁移/恢复不得丢失可读文字；损坏不把整段 JSON 当正文
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/data/ArticleCodec.kt
+- app/src/main/java/com/sideroca/shinian/core/data/LegacyRichTextMigration.kt
+- app/src/main/java/com/sideroca/shinian/core/data/ArticleRecovery.kt
+tests:
+- name: 编解码/迁移/恢复/纯文本/兼容
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/data/*.kt
+  contract: v2 roundtrip、旧 v2 兼容、旧 RichText 迁移不丢字、纯文本含折叠/公式/媒体占位、非法/损坏回退。
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/data/ArticleCodec.kt
+  role: 终局保存格式 v2 唯一编解码：Article/blocks(text+spans+objects/media/pageBreak)/streams(home)/mediaPlacement(含 footprint/anchor)/flowRegions/flowBlockRegions/flowBreaks；decode 时 sanitize 断点与归属。
+  entry:
+  - ArticleCodec.encode
+  - ArticleCodec.decode
+  invariants:
+  - formatVersion=2；旧字段缺失给默认值；坏 JSON 返回 null 不崩
+  - decode 清理不存在/非法引用；不丢可解析文字
+  - encode 根字段：formatVersion=2,id,title,order,blocks(按 order 再补未在 order 的 blocks),streams(anchor/home/blockIds),media(placement 全字段; footprint 非空才写; anchorBlock/offset 非空才写)，非空才写 flowRegions(FlowRegionCodec)、flowBlockRegions、flowBreaks
+  - encodeStyle 写 fontScale/quoteIndent/bold/italicSkew/underline/strike/shadow/color(null写成JSONObject.NULL)/alpha/paragraphSizeHint/paperColor/paperHeightPct/paperAutoExclude/paragraphGapPx/fontFamily/underlineColor/underlineOffsetEm/underlineWidthEm/glyphAdjust 非默认字段
+  - decode 时 blocks 以 id 建 LinkedHashMap；stream 缺 homeX0/X1 则 home=null；media 缺省值同旧版；flowBlockRegions 用 FlowBlockRegionMaintenance.sanitize；flowBreaks 用 FlowBreakMaintenance.sanitize；flowRegions 由 FlowRegionCodec.decode 过滤非法
+  - parseFootprint 读 fillRule/crop[4]/rings[[[x,y]...]]，sanitized 失败返回 null
+  tests:
+  - ArticleCodecTest
+  - LegacyV2JsonBackCompatTest
+  - FlowBlockRegionCodecTest
+  - ContourCodecTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/data/LegacyRichTextMigration.kt
+  role: 旧 RichText JSON → Article 一次性只读迁移：文字/样式/媒体/折叠/公式/链接/音频/多页迁移；坏 span 跳过不吞全文。
+  entry:
+  - LegacyRichTextMigration.migrate
+  - Options
+  - MediaSizeProvider
+  invariants:
+  - 正文绝不丢；旧媒体缺空间信息给默认位置；单条 span 损坏不影响其余
+  - 支持多页 \f 拆页与页内对象迁移
+  - 空 legacyJson 返回 emptyArticle（单流空块）；多页文本用 \f(换页符)拆页并偏移/裁剪 span 到页内；单条坏 span 只跳过该条，不能吞整篇
+  - 能识别：文本+样式区段、媒体（旧 width/lines/源路径）、折叠/公式/链接/音频 object、分页；旧媒体缺尺寸用 MediaSizeProvider 补像素高度，否则给默认占位
+  tests:
+  - LegacyRichTextMigrationTest
+  - MigrationGapsTest
+  - LegacyV2JsonBackCompatTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 477 行迁移规则集中；后续可拆多页/行内对象/媒体子函数，但属一次性兼容保持稳定。
+- path: app/src/main/java/com/sideroca/shinian/core/data/ArticlePlainText.kt
+  role: 从 Article 生成摘要/搜索/分享纯文本：按 logicalOrder 输出文字块（展开折叠隐藏内容、公式 $tex$、跳转标签、音频标题）+ 媒体/分页占位；不用于保存。
+  entry:
+  - ArticlePlainText.plain
+  invariants:
+  - 不修改文档；折叠/公式内容可搜索/导出；媒体有可识别占位
+  - 按 logicalOrder 输出：TextBlock 逐 object 替换——fold 输出 hidden（若像 JSON 取 optString(t)）；math 行内 $tex$/块级 $$ tex $$；link 输出 label；audio 输出 title；media_fold 按 kind 输出媒体占位；其它 title/label/text/▢
+  - MediaBlock 输出 ［图片］/［动态图］/［视频］/［音频］；PageBreakBlock 输出换行；不用于保存/不修改 Article
+  tests:
+  - ArticlePlainTextTest
+  - BugfixRegressionTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/data/ArticleRecovery.kt
+  role: v2 JSON 损坏/版本不支持时纯数据恢复：解析 blocks 中 text 块拼纯文本，失败用正则捞 text 字段；兜底提示而非显示 JSON。
+  entry:
+  - ArticleRecovery.recoverPlainText
+  invariants:
+  - 尽量保住文字；恢复结果为单流文章；不抛异常
+  tests:
+  - LegacyV2JsonBackCompatTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/data/AutoBackupRetention.kt
+  role: 自动备份保留策略：按最新优先只保留第 1 份，删除其余索引。
+  entry:
+  - AutoBackupRetention.keepIndexes
+  invariants:
+  - 最新 1 份永远保留；空列表安全；纯函数
+  tests: []
+  status: verified
+  verified_against: B237
+  todo: 自动备份保留策略由根目录 Backup 流程调用；当前无独立单测，后续可补。
+notes:
+- v2 是唯一保存格式（含格式版本 formatVersion=2）；ArticleCodec.decode 坏 JSON/版本不符返回 null，绝不当旧格式乱迁移；NoteArticleLoader 负责 v2 失败→ArticleRecovery 纯文本恢复并保留原 raw 备份。
+- 文字守恒优先于样式：迁移/恢复/解码不能因坏 span/坏对象/未知字段丢整段文字；测试用 LegacyV2JsonBackCompatTest/ArticleCodecTest/ArticlePlainTextTest 守住。

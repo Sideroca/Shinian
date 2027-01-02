@@ -1,0 +1,638 @@
+module: frontend-root
+title: 拾念前端 / 主题 / 首页 / 设置 / 卡片与根目录 Activity 群（com.sideroca.shinian 根包）
+status: partial
+verified_against: B237 / 2027-01-02
+owner: ui-engine
+scope:
+  summary: 首页/外观页/自定义外观/主题混搭/卡片与文件夹形状/旧 UiEdit 狙击镜/壁纸与视频取景/设置搜索等前端界面与根目录入口；根目录其余非 UI 文件以 unverified 占位登记，待逐系统补全或移交。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/*.kt
+depends_on:
+- core/ui + ui 引擎（PageSpec/主题/覆盖/方案）
+- Settings/Themes/SkinStore/UiEdit（旧自定义层）
+- core/model|layout|edit 等核心（经 Activity 调用）
+forbidden:
+- 本模块是根目录前端/Activity 群；不要把 core/ui、ui/ 的规则搬进 Activity（新逻辑优先 core/ui 或独立系统文件夹）
+- 实验室入口保留不删，但不纳入 UI 自由度主线
+entry_points:
+- app/src/main/java/com/sideroca/shinian/MainActivity.kt
+- app/src/main/java/com/sideroca/shinian/LookActivity.kt
+- app/src/main/java/com/sideroca/shinian/Settings.kt
+- app/src/main/java/com/sideroca/shinian/Themes.kt
+- app/src/main/java/com/sideroca/shinian/UiEdit.kt
+- app/src/main/java/com/sideroca/shinian/ScopeEditSession.kt
+tests:
+- name: 根目录前端/卡片/黑洞/设置/绘制相关测试（总契约）
+  paths:
+  - app/src/test/java/com/sideroca/shinian/*.kt
+  contract: 根目录 14 个测试文件：设置默认/页面 profile/卡片翻转/画布/黑洞/视频矩阵/封面/对话框等；部分未逐文件通读（unverified 组，待补强）
+  status: unverified
+notes:
+- 根目录仍有大量前端/数据/AI/备份/实验文件未由 UI 代理通读，已按文件登记为 unverified 占位；后续应按系统迁移入口或补读。
+- MainActivity/Settings/CustomStyleActivity/ScopeEditSession 为超大/混杂文件，已写拆分建议；本轮不做业务重构。
+- 旧 UiEdit（狙击镜）与 UiPack 两套自定义数据尚未统一；UiEdit 的 JSON 导出包含 raw prefs + layoutProfiles + screen。
+files:
+- path: app/src/main/java/com/sideroca/shinian/AiApiServer.kt
+  role: 本地 AI 接口（127.0.0.1:8791）：capabilities/notes/palettes/assets/state/snapshot/action/media upload；AiEditorHost/AiApiBridge；当前大多数动作要求 FinalEditActivity 前台。
+  entry:
+  - AiApiServer
+  - AiEditorHost
+  - AiApiBridge
+  invariants:
+  - 只监听 127.0.0.1；内容限制 128MB；无 token；/v1/state 仅当前打开笔记；/v1/notes 不返回正文；无 UI/主题包接口
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/App.kt
+  role: 黑匣子：任何崩溃都把堆栈存下来，下次打开 App 时展示（方便截图反馈）
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+  split_suggestion: UI 代理未通读；待相应系统负责人补全职责/入口/不变量（占位条目，可整体移交给更合适模块）
+- path: app/src/main/java/com/sideroca/shinian/AppearanceActivity.kt
+  role: 外观/设置相关 Activity（待确认具体路由；与 LookActivity/主题行为相关，未全文通读）。
+  entry:
+  - AppearanceActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/AudioLinkOverlay.kt
+  role: 首页声音按钮连线覆盖层绘制/动画（按 HomeAudioLinkStyle/Settings）。
+  entry:
+  - AudioLinkOverlay
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/AudioNotePlayer.kt
+  role: 笔记内音频条/音频胶囊播放器（MediaPlayer 状态/进度通知）。
+  entry:
+  - AudioNotePlayer
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/AudioNoteService.kt
+  role: 笔记音频前台服务（切后台/锁屏继续播放音频条）。
+  entry:
+  - AudioNoteService
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/BackNoteStore.kt
+  role: 卡片背面笔记内容存储辅助。
+  entry:
+  - BackNoteStore
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/Backup.kt
+  role: 备份/恢复 ZIP（自动备份只纯文本、导出全量清临时 zip）。
+  entry:
+  - Backup
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/ButtonStyleActivity.kt
+  role: 文件夹按钮外观设置（形状/大小/颜色/预览），写 Settings/FolderPalette/ShapePaths 相关字段。
+  entry:
+  - ButtonStyleActivity
+  invariants:
+  - 预览与首页文件夹共用 ShapePaths/FolderShapeDrawable
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/CanvasMath.kt
+  role: 画布坐标/缩放/边界数学纯函数。
+  entry:
+  - CanvasMath
+  tests:
+  - CanvasMathTest
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/CanvasView.kt
+  role: 首页自由画布视图/卡片容器（拖拽/缩放/滚动/点击代理）。
+  entry:
+  - CanvasView
+  tests:
+  - CanvasViewTest
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/CanvasViewport.kt
+  role: 画布视口变换（缩放/偏移/适配）。
+  entry:
+  - CanvasViewport
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/CardFlipBackContent.kt
+  role: 卡片背面粉色自由纸卡内容与渲染辅助。
+  entry:
+  - CardFlipBackContent
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/CardFlipMath.kt
+  role: 卡片翻转物理/角度/吸附数学（纯逻辑）。
+  entry:
+  - CardFlipMath
+  invariants:
+  - 拖过半阈值吸附/甩动惯性/多圈衰减
+  tests:
+  - CardFlipMathTest
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/CardFlipView.kt
+  role: 首页卡片翻转视图/两面内容/翻转动画与裁剪形状（CardFlipView + clipFaceToShape）。
+  entry:
+  - CardFlipView
+  invariants:
+  - 翻转角度与触摸手势；正反面切换不清数据
+  tests:
+  - CardFlipViewTest
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/CardWallDrawable.kt
+  role: 卡片壁纸背景 Drawable。
+  entry:
+  - CardWallDrawable
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/Cleanup.kt
+  role: 文本清理工具（去空行/空白/格式清理等）。
+  entry:
+  - Cleanup
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/CropActivity.kt
+  role: 图片裁剪取景 Activity（壁纸/封面等；UiEditHost 排除该页）。
+  entry:
+  - CropActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/CropOverlayView.kt
+  role: 取景框形状：默认 rect；首页卡片取景传 roundrect/circle/...（与卡片本体同一套 ShapePaths）
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+  split_suggestion: UI 代理未通读；待相应系统负责人补全职责/入口/不变量（占位条目，可整体移交给更合适模块）
+- path: app/src/main/java/com/sideroca/shinian/Cursors.kt
+  role: 光标样式：预览 Drawable、旧 EditText setTextCursorDrawable 兼容、导入自定义光标图（缩到高<=132/宽<=72）写 cursor_custom.png。
+  entry:
+  - Cursors
+  invariants:
+  - 'Settings.cursorStyle() 含 #2 策略生效样式；自定义图缺失回退 null/系统'
+  tests:
+  - SelectionHandleStyleTest? 非直接
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/CustomStyleActivity.kt
+  role: '自定义外观页：光标（含 #2 策略 chips/导入）、燃烧音效/特效（预设/时长/自定义素材/#2 策略）、点击音（全局/空白/光标/音量）、选区手柄样式、卡片翻转、黑洞颜色等。'
+  entry:
+  - CustomStyleActivity
+  invariants:
+  - 设置项写 Settings；#2 策略 on/system/off；色盘/预览即时刷新
+  tests:
+  - SmokeTest
+  - ClickSoundSettingsUiTest? 非直接
+  status: partial
+  split_suggestion: 1919 行，建议拆成光标/燃烧/点击音/选区手柄/卡片翻转分节
+- path: app/src/main/java/com/sideroca/shinian/Db.kt
+  role: SQLite 数据库初始化/迁移与 DAO 辅助。
+  entry:
+  - Db
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/Diagnostics.kt
+  role: 运行诊断/事件/不变量检查辅助。
+  entry:
+  - Diagnostics
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/DiagnosticsActivity.kt
+  role: 诊断信息/日志查看 Activity。
+  entry:
+  - DiagnosticsActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/Doc.kt
+  role: 文档/文件导出辅助。
+  entry:
+  - Doc
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/DynamicWall.kt
+  role: 动态壁纸（GIF/视频/图片）文件/kind/矩阵/壁纸页资源辅助（wallValue/kind/pageFile/copyUri/imageViewCropMatrix/videoMatrix/windowAspect）。
+  entry:
+  - DynamicWall
+  invariants:
+  - 动态图/视频按取景 focus/zoom/pan 矩阵；原动画保留
+  tests:
+  - VideoMatrixTest
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/EditorSpans.kt
+  role: 编辑器自定义 Span（行内对象等旧辅助？与 core/model 关系待核）。
+  entry:
+  - EditorSpans
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/ExperimentActivity.kt
+  role: 实验室：物理实验。
+  entry:
+  - ExperimentActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/FolderActivity.kt
+  role: 文件夹内页面 Activity：文件夹内笔记卡片列表/新建/整理/返回；与 MainActivity 共用部分卡片逻辑。
+  entry:
+  - FolderActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/FolderPalette.kt
+  role: 文件夹按钮调色板/预设颜色。
+  entry:
+  - FolderPalette
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/FolderShapeDrawable.kt
+  role: 文件夹按钮形状 Drawable（圆角/圆/自定义路径/颜色）。
+  entry:
+  - FolderShapeDrawable
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/Fonts.kt
+  role: 正文字体：系统三档 + 内置三款（已裁剪常用字集）。
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+  split_suggestion: UI 代理未通读；待相应系统负责人补全职责/入口/不变量（占位条目，可整体移交给更合适模块）
+- path: app/src/main/java/com/sideroca/shinian/Geo.kt
+  role: 几何计算辅助工具。
+  entry:
+  - Geo
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/GlowLabActivity.kt
+  role: 实验室：发光效果实验室。
+  entry:
+  - GlowLabActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/GlyphLabels.kt
+  role: 字形/符号标签辅助。
+  entry:
+  - GlyphLabels
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/GravityLens.kt
+  role: 引力透镜效果数学/渲染辅助。
+  entry:
+  - GravityLens
+  tests:
+  - GravityLensLegacyTest
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/HoleEatView.kt
+  role: 黑洞吞噬删除动画覆盖视图。
+  entry:
+  - HoleEatView
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/HoleFx.kt
+  role: 首页黑洞特效/渲染逻辑。
+  entry:
+  - HoleFx
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/HolePreviewView.kt
+  role: 黑洞外观预览视图（设置/实验页）。
+  entry:
+  - HolePreviewView
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/HoleVideoProtoActivity.kt
+  role: M14 黑洞视频皮肤原型（实验入口，保留不删；不纳入 UI 自由度主线）。
+  entry:
+  - HoleVideoProtoActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/HoleVideoView.kt
+  role: 黑洞视频皮肤视图。
+  entry:
+  - HoleVideoView
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/HoleView.kt
+  role: 首页黑洞主视图。
+  entry:
+  - HoleView
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/HomeAudioLinkStyle.kt
+  role: 首页声音连线样式配置解析（粗细/透明度/发光/图片）。
+  entry:
+  - HomeAudioLinkStyle
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/HomeCardSpec.kt
+  role: 首页笔记卡片默认比例/形状/圆角读取约定（Settings.noteCardShape/Radius -> 默认值）。
+  entry:
+  - HomeCardSpec
+  invariants:
+  - 每卡形状/圆角来自 Settings，供 CardFlipView/取景共用
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/InlineVideoSound.kt
+  role: 行内视频声音按钮状态/绘制辅助。
+  entry:
+  - InlineVideoSound
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/LabActivity.kt
+  role: 实验室总入口 PageSpec lab（7 个实验入口；按用户要求不纳入自由度主线）。
+  entry:
+  - LabActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/LayoutPreviewActivity.kt
+  role: 实验室：版式预览（实验室入口保留，不纳入自由度主线）。
+  entry:
+  - LayoutPreviewActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/LayoutView.kt
+  role: 布局预览/排版实验辅助视图。
+  entry:
+  - LayoutView
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/LogActivity.kt
+  role: 运行日志 Activity（设置→运行日志入口）。
+  entry:
+  - LogActivity
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/Logs.kt
+  role: 运行日志落盘/读取/导出辅助。
+  entry:
+  - Logs
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/LookActivity.kt
+  role: '外观设置页 Activity：标题/完成/搜索、LookBar 壁纸遮罩、PageSpec look 渲染与 pageActions 注册、设置页背景/操作面板壁纸、壁纸边缘平移弹窗（含 #37 滑条 UI 模式选项）、首页氛围/声音连线/布局方案等入口。'
+  entry:
+  - LookActivity
+  - panSpeedDialog
+  - applySettingsPageBackground
+  invariants:
+  - look 主体来自 UiPack.pages.look；编辑 JSON/旧 NativeSlot 迁移；搜索不命中时结果区替换正文；修改背景/主题后 onResume recreate/refresh
+  tests:
+  - LookPageSpecViewTest
+  - SettingsPageProfileTest
+  status: partial
+  split_suggestion: 1994 行，建议拆出设置页入口/背景/搜索/弹窗 action 注册
+- path: app/src/main/java/com/sideroca/shinian/LookBar.kt
+  role: 首页/设置页壁纸条控件：壁纸选择/预设/相册/动态图视频取景/遮罩浓度/卡片浓度/顶部实时预览。
+  entry:
+  - LookBar
+  invariants:
+  - 回调写 Settings wall 并刷新父页面；预览用壁纸缓存/矩阵
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/MainActivity.kt
+  role: 首页 Activity：自由画布/卡片与文件夹拖拽缩放、页面标签/壁纸/黑洞集成、HomePageSpec chrome 切片渲染与 UiControl apply/overlay；#37 媒体位置滑条的 UI 隐身/半透明与点击先收起逻辑。
+  entry:
+  - MainActivity
+  - dispatchTouchEvent
+  - showWallControlsOnTap
+  - setWallSliderUiActive
+  - hideWallPanSlider
+  invariants:
+  - 首页动态卡片画布不 PageSpec 化；滑条显示时按设置隐藏/降透明 mainContent/pageBar/bottomBar；滑条/喇叭按钮始终可见；点击先收起滑条并吞掉该手势防误触；旧笔记文字不丢
+  tests:
+  - SmokeTest
+  - CanvasViewTest
+  - BlackHoleHiddenTest（未全通读）
+  status: partial
+  split_suggestion: 5473 行巨型文件，职责混杂（首页/画布/卡片/黑洞/滑条/设置入口/快捷键），后续按系统拆分首页画布、卡片视图、壁纸/滑条控制器
+- path: app/src/main/java/com/sideroca/shinian/MathRenderer.kt
+  role: 公式渲染辅助（LaTeX → 绘制/缓存）。
+  entry:
+  - MathRenderer
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/MathSpan.kt
+  role: 行内公式 Span 绘制。
+  entry:
+  - MathSpan
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/PageTurnOverlayView.kt
+  role: 书页翻页覆盖视图（magic/翻页动画配合）。
+  entry:
+  - PageTurnOverlayView
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/Pager.kt
+  role: 笔记分页辅助工具。
+  entry:
+  - Pager
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/PaintMeasurer.kt
+  role: Pager.Measurer 的 Paint 实现。字号在每次测量前同步。
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+  split_suggestion: UI 代理未通读；待相应系统负责人补全职责/入口/不变量（占位条目，可整体移交给更合适模块）
+- path: app/src/main/java/com/sideroca/shinian/Palette.kt
+  role: 通用色彩/调色板常量工具（与 64 主题/UiPalette 不同层的旧工具）。
+  entry:
+  - Palette
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/PaletteStyles.kt
+  role: 调色板样式辅助。
+  entry:
+  - PaletteStyles
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/Ratchet.kt
+  role: 拾念主题适配的滑条棘轮卡位：实际逻辑在 UI 引擎通用 `ui/UiSeekRatchet`，
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+  split_suggestion: UI 代理未通读；待相应系统负责人补全职责/入口/不变量（占位条目，可整体移交给更合适模块）
+- path: app/src/main/java/com/sideroca/shinian/ReadabilityLabActivity.kt
+  role: 实验室：可读性实验室。
+  entry:
+  - ReadabilityLabActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/Repo.kt
+  role: 笔记/文件夹数据仓库（Repo：创建/读取/更新/列表/删除/排序/字段）。
+  entry:
+  - Repo
+  invariants:
+  - 笔记内容含 ArticleCodec/RichText；删除为回收站语义
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/RichText.kt
+  role: 旧富文本字符串 ↔ 纯文本/span 转换（Article 新格式之前/兼容用）。
+  entry:
+  - RichText
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/ScopeEditSession.kt
+  role: 旧版自定义模式（狙击镜）交互会话：选中 View、拖动偏移/缩放/旋转/透明/隐藏/文字/文字色、范围编辑与清理，写 UiEdit；布局方案隔离。
+  entry:
+  - ScopeEditSession
+  invariants:
+  - 输入框 EditText 不改文字；操作映射到 UiEdit keys；退出/重建恢复
+  tests:
+  - ScopeEditSession手测
+  status: partial
+  split_suggestion: 1159 行，建议按手势/面板/文字编辑拆分或随旧 UiEdit 一起收口
+- path: app/src/main/java/com/sideroca/shinian/SearchEditText.kt
+  role: 首页搜索框：键盘弹起时系统返回键会先交给 IME（只收键盘，Activity.onBackPressed 收不到），
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+  split_suggestion: UI 代理未通读；待相应系统负责人补全职责/入口/不变量（占位条目，可整体移交给更合适模块）
+- path: app/src/main/java/com/sideroca/shinian/Settings.kt
+  role: '全局设置门面（SharedPreferences "shinian"）：外观/主题/字号/字色/纸底/壁纸/面板/滑条与 #2 策略、点击音、燃烧、选区手柄、卡片形状、默认文字样式、搜索索引辅助等。'
+  entry:
+  - Settings
+  invariants:
+  - 字段默认值保持旧行为；新增项只往末尾或独立 key；#2 策略默认 on；旧数据未保存沿用默认
+  tests:
+  - SettingsPageProfileTest
+  - SettingsStyleDefaultsTest
+  - EditorPolishSettingsTest
+  status: partial
+  split_suggestion: 1843 行，建议按域拆 Settings 扩展/迁移常量
+- path: app/src/main/java/com/sideroca/shinian/SettingsSearchIndex.kt
+  role: 设置搜索索引：条目 title/category/activityClass/scrollText 的静态列表与搜索匹配。
+  entry:
+  - SettingsSearchIndex
+  - search
+  invariants:
+  - 搜索子串/多词/大小写不敏感；结果点击跳 Activity 或滚动高亮
+  tests:
+  - SettingsPageProfileTest? 间接
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/SettingsSearchUi.kt
+  role: 设置搜索滚动定位/高亮：scrollToText 在 View 树中找文本并滚动/闪烁高亮。
+  entry:
+  - SettingsSearchUi
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/ShapePaths.kt
+  role: 首页卡片/文件夹形状 Path 生成与裁剪公共工具。
+  entry:
+  - ShapePaths
+  invariants:
+  - 所有卡片/文件夹/封面裁剪共用同一形状路径
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/ShapePreviewLayout.kt
+  role: 形状选择预览布局（卡片/文件夹形状小预览）。
+  entry:
+  - ShapePreviewLayout
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/SpUtil.kt
+  role: sp → px 统一入口（兼容 Android 14+ 非线性字体缩放）：
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+  split_suggestion: UI 代理未通读；待相应系统负责人补全职责/入口/不变量（占位条目，可整体移交给更合适模块）
+- path: app/src/main/java/com/sideroca/shinian/Sweep.kt
+  role: 清理无主媒体/临时文件；解析失败整轮跳过。
+  entry:
+  - Sweep
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/TextPalette.kt
+  role: 正文/字色中国传统色板：8 常用色 + 35 传统色（7 行×5 列）。
+  entry:
+  - TextPalette
+  invariants:
+  - 传统色按 35 固定，不混白色；供字色调色板使用
+  tests:
+  - NoteColorTest? 间接
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/ThemeActivity.kt
+  role: 64 套配色主题选择页（Themes.select），按分组展示色板。
+  entry:
+  - ThemeActivity
+  invariants:
+  - 选择后持久化 themeId 并刷新
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/ThemeMixActivity.kt
+  role: 主题混搭页：PageSpec theme_mix（五 Tab NativeSlot）+ SkinStore 色槽/组件皮肤编辑 + 高级编辑入口。
+  entry:
+  - ThemeMixActivity
+  invariants:
+  - 改 SkinStore 并刷新；主题包导入导出走 UiPack
+  tests:
+  - ThemeMixActivity手测
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/Themes.kt
+  role: 64 套主题/配色读取与 R.attr 映射（Themes.palettes/select/color/applyTheme/byId）及主题版本号。
+  entry:
+  - Themes
+  invariants:
+  - 主题资源来自 assets/palettes.json；主题切换需 refresh/recreate；语义色与 SkinStore 可叠加
+  tests:
+  - UiControlModelTest? 间接
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/Touch.kt
+  role: 统一触感：按下缩一点、影子收拢；松手带过冲弹回来（回弹感）
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+  split_suggestion: UI 代理未通读；待相应系统负责人补全职责/入口/不变量（占位条目，可整体移交给更合适模块）
+- path: app/src/main/java/com/sideroca/shinian/TrashActivity.kt
+  role: 回收站 Activity（恢复/彻底删除笔记）。
+  entry:
+  - TrashActivity
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/UiEdit.kt
+  role: 旧版 UiEdit 通用持久化：任意 View 文字/偏移/alpha/隐藏/缩放/旋转/文字缩放/文字色，key 按 id/路径/布局方案，JSON 导出导入（原始 prefs entries + layoutProfiles + screen）。
+  entry:
+  - UiEdit
+  - exportJson
+  - importJson
+  - applyAll
+  - keyFor
+  invariants:
+  - EditText 永不改文字；布局方案前缀 layout:<方案>/；导入清空旧 entries 后重放；偏移按设计宽 1440 归一化
+  tests:
+  - UiEdit? 无独立测试；手测
+  status: partial
+  split_suggestion: 注：本模块是旧自定义层，与 UiPack 未统一（见代码索引 UI 架构缺口报告）
+- path: app/src/main/java/com/sideroca/shinian/UiEditBall.kt
+  role: 自定义模式悬浮球（可拖动/长按隐藏/位置恢复）。
+  entry:
+  - UiEditBall
+  invariants:
+  - 位置存 Settings；不抢占触摸
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/UiEditHost.kt
+  role: 狙击镜跨页面宿主：所有 AppCompatActivity onResume 挂悬浮球/重放 UiEdit.applyAll，进入 ScopeEditSession，返回键先退模式。
+  entry:
+  - UiEditHost
+  - install
+  - startScope
+  - finishIfEditing
+  invariants:
+  - 只支持 AppCompatActivity（CropActivity 除外）；onPause 结束 session；不改页面业务
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/VideoCropActivity.kt
+  role: 视频/动态图取景 Activity（focusX/Y/zoom 返回给调用方）。
+  entry:
+  - VideoCropActivity
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/VideoFrameDecoder.kt
+  role: 视频首帧/关键帧解码辅助。
+  entry:
+  - VideoFrameDecoder
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/VideoMatrixMath.kt
+  role: 视频/动图取景矩阵纯数学（fit/zoom/pan/focus），被 DynamicWall/VideoCrop 共用。
+  entry:
+  - VideoMatrixMath
+  tests:
+  - VideoMatrixTest
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/VideoNormalizer.kt
+  role: 视频导入规范化（旋转/编码/尺寸）与结果缓存，供插入媒体/拍摄视频。
+  entry:
+  - VideoNormalizer
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/VideoPlayback.kt
+  role: 视频播放辅助（MediaPlayer/TextureView 等）。
+  entry:
+  - VideoPlayback
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+- path: app/src/main/java/com/sideroca/shinian/VideoSoundOverlayView.kt
+  role: 视频全屏/卡片右下角声音按钮方块覆盖层（只命中按钮区域，其余触摸穿透）。
+  entry:
+  - VideoSoundOverlayView
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/WallDrawable.kt
+  role: 壁纸 Drawable 辅助（位图/裁剪/变换）。
+  entry:
+  - WallDrawable
+  status: unverified
+  todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）

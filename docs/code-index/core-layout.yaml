@@ -1,0 +1,270 @@
+module: core-layout
+title: 排版内核（legacy/simpleFlow/轮廓几何/光标命中）
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 文章文字排版几何：媒体切出的文字区域、行/字形、光标槽与点击命中；旧 LEGACY_RECT 与 POLYGON_V2/simpleFlow 固定横向列、保留列让位、pending 恢复流；媒体轮廓障碍扫描。纯 JVM。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/layout/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/layout/*.kt
+  excludes:
+  - core/flow 手画区域排版（有自己的 FlowLayoutEngine）
+  - core/media 插入面积求解
+depends_on:
+- core/model
+- core/edit 仅部分工具/计数（TextStyleOps/EditorPerfCounters）
+- 被 core/edit/flow/editor 使用
+forbidden:
+- 不 import android.*
+- 不反向依赖 editor/core.flow？FlowLayoutEngine 复用 StreamLineShaper 属允许方向
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/layout/ArticleLayout.kt
+- app/src/main/java/com/sideroca/shinian/core/layout/LayoutModels.kt
+- app/src/main/java/com/sideroca/shinian/core/layout/StreamLayoutEngine.kt
+- app/src/main/java/com/sideroca/shinian/core/layout/StreamLineShaper.kt
+lifecycle: 排版入口：ArticleLayout.layout（LEGACY_RECT 或转 ContourArticleLayout）→ TextRegions/ContourRegions 生成区域 → StreamLayoutEngine 逐流排版（StreamLineShaper 行 shaping，TextBlockIndex 查样式/对象，MemoizingTextMeasurer 测量）→ PageLayoutResult（hitTest/caretSlots/resolveCaret）。
+tests:
+- name: 布局/轮廓/simpleFlow/保守兼容
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/layout/*.kt
+  contract: 排版几何、文字守恒、光标解析/命中、字幕轮廓/旋转不涨行高、虚拟光标与真实光标同高；不依赖 Android。
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/layout/ArticleLayout.kt
+  role: 文章多流排版入口：媒体切区域/文字流归属/home 识别/回退拓扑/续排链；simpleFlow 固定列、reserved 保留列让位、pending __recover 恢复流；LEGACY 兜底 __overflow 流。
+  entry:
+  - ArticleLayout.layout
+  - ArticleBuilder.singleStream
+  invariants:
+  - 文字不丢：非 simpleFlow 兜底 overflow；simpleFlow pending 有全宽恢复流
+  - simpleFlow 同 x 列栈式向下不重叠、reserved 列仅非空白内容才挤压
+  - 旧 LEGACY_RECT 坐标逐值兼容
+  - simpleFlow 固定列：home 有 x0/x1 时以 home x 范围为 base；没有 home 用 region；reserved 列只统计有非空白文字/对象的流，且 0.5<width<contentWidth-0.5；列优先级按 home.y0/起始 y 与文档顺序，后列/更晚起始列优先占位，旧整行流给右侧列让 x 空间
+  - simpleFlow 同 x0/x1 多流用 stackKey 栈式向下，不能叠同 y；非 simpleFlow 才有 continuationRegions 顶部整行→侧列→下方整行链与 __overflow 兜底
+  - simpleFlow 不生成 __overflow；若仍有 pending 用满宽 __recover_<page>_<block> 流排到全页底部；simpleFlow 会为未被 Claim 的区域生成 __empty_<page>_... 合成空流（点击空白有虚拟光标）
+  - 满宽媒体仅在 !simpleFlow 时强制 x=0；simpleFlow 改面积保持媒体 x/y 不动
+  - blockMediaBreaks 只在 ContourArticleLayout 传：媒体 anchorBlockId 指向块且 anchorOffset 恰在空段落(前后都是换行/块边界)时独占该空段，后续段落从 bottomY+video gap 开始
+  tests:
+  - ArticleLayoutTest
+  - SimpleFlowTest
+  - LayoutGoldenCompatibilityTest
+  - CoreMalignantBugTest
+  - TextFlowConservationTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 与 ContourArticleLayout 有大段公共逻辑（区域分配/回退/拓扑/兜底/合成流），建议抽共享 ArticleLayoutCore；569 行尚可但重复维护风险高。
+- path: app/src/main/java/com/sideroca/shinian/core/layout/ContourArticleLayout.kt
+  role: POLYGON_V1/V2 排版入口：ContourRegions + MediaOutline 障碍，复用 simpleFlow 固定列/保留列/恢复流与 blockMediaBreaks 块级媒体断点。
+  entry:
+  - ContourArticleLayout.layout
+  invariants:
+  - 与 ArticleLayout simpleFlow 语义一致；不默认生成旧 overflow 流（simpleFlow）
+  - 轮廓模式(layoutMode!=LEGACY_RECT)入口；媒体障碍来自 MediaOutlines.fromPlacement（若 OCCUPANCY_SHAPE 或 useDisplayShapeContour）否则 rotatedOccupancyBounds 矩形；ContourRegions 按 y 切带
+  - simpleFlow 固定列/reserved/stack/__recover/__empty 语义与 ArticleLayout 对齐（两文件有大量共享逻辑，改一处必须同步另一处或抽公共）；synthetic 空流 id 是 __empty_<page>_c<idx>
+  tests:
+  - IrregularLayoutTest
+  - IrregularLayoutFuzzTest
+  - ContourCodecAndInsertionTest
+  - PolygonEdgeCasesTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 与 ArticleLayout 大量重复，建议合并共享同列/保留列/兜底逻辑。
+- path: app/src/main/java/com/sideroca/shinian/core/layout/ContourRegions.kt
+  role: 轮廓区域几何与区域生成：ContourRegionGeometry 按 MediaObstacles 查询 spans/nextStartY；ContourRegions 按轮廓临界 y 切带、bandEnvelopes、合并走廊，右缘窄缝保留 caretOnly。
+  entry:
+  - ContourRegionGeometry
+  - ContourRegions.compute
+  invariants:
+  - 行带可用 span 已包含 gap；斜边带取多采样包络；太窄缝仅右缘保留 caretOnly
+  - ContourRegions.compute 按轮廓 critical y 切带；每带 freeSpansAt(midY) 与 bandEnvelopes 多采样(y0+eps/mid/y1-eps)取 x 包络；>=minW 正常区，右缘不足 minW 为 caretOnly；贴右非满宽零宽槽；mergeCells 上下 y 相接(<=0.05)且 x 重叠>=maxWidth*75% 合并
+  - 'ContourRegionGeometry: spansForBand/At 先 intersect obstacles 与 bounds；非 caretOnly 过滤 width>=minTextWidth；nextStartY 只在 criticalYs 找下一个可起行 y'
+  tests:
+  - IrregularLayoutTest
+  - ContourEditorFuzzTest
+  - PolygonEdgeCasesTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/layout/LayoutModels.kt
+  role: 排版核心类型与命中：StreamLayoutConfig、TextMetrics/TextMeasurer、GlyphBox/LineBox、CaretPosition/Affinity/CaretGeometry、PageHit、PageLayoutResult(hitTest/caretSlots/resolveCaret/hasShiftedGlyphs)。
+  entry:
+  - StreamLayoutConfig
+  - PageLayoutResult.hitTest
+  - PageLayoutResult.resolveCaret
+  - PageLayoutResult.caretSlots
+  invariants:
+  - simpleFlow 命中优先级：真字形>目标区域>非空行>更窄列>更近行；同行右侧远处空白转行尾（不建新列）
+  - 虚拟光标高度=最近行字形自然高（不含行距额外量/段距），与真实光标同口径
+  - hasShiftedGlyphs 懒判断后才扫偏移字形
+  - 'StreamLayoutConfig: baseLineHeight=((descent-ascent)*multiplier+extra).coerceAtLeast(1)；simpleFlow 固定横向列、不自动回退；layoutMode 默认 LEGACY_RECT'
+  - 'CaretPosition: blockId=null+virtualY 才是虚拟光标；flowLineIndex/flowRunIndex/flowRunStartOffset 是派生 hints 不落盘'
+  - 'caretSlots: 按 blockId 在全页所有流查含 offset 的行（含 startOffset/endOffset 两端）；simpleFlow 下同一行光标高度取该行 glyph 最小 ascent/最大 descent；hang 标点槽 x 收在 line.x0..x1；多槽按 rowHint→flowRunIndex→affinity(UPSTREAM=first/DOWNSTREAM=last) 选'
+  - resolveCaret 虚拟分支：top=max(virtualY,region.y0)，x=virtualX 夹 0..contentWidth（LEGACY 用 region.x0，否则 geometry.spansAt(top).x0）；虚拟高度=B237 后取最近行字形自然高(descent-ascent)，无字形用 baseMetrics 自然高（绝不再用含 lineSpacingExtra 的 LineBox.height）
+  - hitTest 顺序：媒体 footprint 逆序遍历优先（空角/洞落文字）→ hasShiftedGlyphs 为 true 才走 PageVisualMap.hitShiftedGlyph → 选 targetRegion（simpleFlow 按 distance→-y0→width）→ simpleFlow directLine 排序：该 x 有字形优先 >属于目标region >非空行 >更窄列 >y中心近 >rowIndex；同一行右侧远处空白(lastRight+baseFontPx 之外)不落行尾而走空白横向区域逻辑；非 simpleFlow 走首条命中行
+  - 空白落点：allRegionLines 为空用 baseLineHeight 按 rowFromClick 生成虚拟行(LEGACY baseY)；有行则在 firstLine 上方落第一行行首；否则取 bottom<=y 的最近上方行 + extraRows=(y-bottom)/above.height 生成虚拟行，并用 blankClickVirtualX(span 内留 minColW=max(minTextWidth,baseFontPx))；simpleFlow 若点击 x 不在该 y 可用 span，会沿 nextStartY 向下找 32 次避免硬夹回窄列；窄到无可用 span 退回 aboveLine 行尾
+  tests:
+  - CaretSlotsModelTest
+  - VirtualCaretSizeTest
+  - SimpleFlowTest
+  - UnifiedFootprintLayoutTest
+  - CoreMalignantBugTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 727 行 / 96 顶层声明：混合配置、排版数据类型、CaretPosition/CaretGeometry 与 PageLayoutResult 的 hitTest/caretSlots/resolveCaret；建议把类型与命中解析拆到 PageLayoutTypes.kt / PageHitTester.kt（本轮不改代码）。
+  risk: simpleFlow 命中/光标规则是所有编辑器点击、选区、IME、删除的基础；任何改动要用 SimpleFlowTest/UnifiedFootprintLayoutTest/CoreMalignantBugTest/VirtualCaretSizeTest 回归，并检查同高 blank 落点/ghost/right blank 不建窄列。
+- path: app/src/main/java/com/sideroca/shinian/core/layout/MediaOutline.kt
+  role: 媒体布局轮廓与障碍：MediaOutline 扫描线点内/临界 y；MediaOutlines.fromRect/fromPlacement（用 MediaGeometry.pageFootprint 统一轮廓）；MediaObstacles freeSpans 扣除 gap 与额外保留列。
+  entry:
+  - MediaOutline
+  - MediaOutlines.fromPlacement
+  - MediaObstacles.freeSpans
+  invariants:
+  - 行带采样只算开区间内部，贴边不误伤上下行；障碍外扩 gap 单份
+  - MediaOutline.scanlineSpans 用 even-odd 多边形扫描线；MediaOutlines.fromPlacement 按 MediaGeometry.pageFootprint 生成轮廓，非法返回 null 由调用方回退矩形；bounds 为轮廓包围盒
+  - MediaObstacles.freeSpans(yTop,yBottom) 行带采样避开上下边界 eps=0.001，criticalYs 包含外环+extraRects 边界，采样临界 y+中点；obstacles 用 gap 外扩，extraRects(其他流保留列)也按 gap 外扩；freeSpans 返回补集
+  tests:
+  - MediaInsertionContourEdgeTest
+  - IrregularLayoutTest
+  - MediaFootprintTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/layout/MemoizingTextMeasurer.kt
+  role: TextMeasurer 有界 LRU 缓存包装（key 码点+字号 bits+TextStyle；base 独立缓存），跨 layout 复用减少 Android Paint 测量；带命中/未命中计数。
+  entry:
+  - MemoizingTextMeasurer
+  invariants:
+  - 缓存上限默认 16384；不改变任何测量结果/画质
+  - MeasureKey=(codePoint,fontSizePx.toRawBits(),TextStyle 全字段 data class equality)；BaseKey=fontSize bits；LRU accessOrder=true 上限默认16384；base 单独缓存
+  - 缓存不改变测量结果；命中/未命中计入 EditorPerfCounters（enabled 才计数）
+  tests:
+  - CoreMalignantBugTest
+  - EditorPerformanceTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/layout/PageVisualMap.kt
+  role: 纸面视觉位置↔原文位置查询：带 baselineShiftY/俯仰/旋转字形的保守视觉包围盒与偏移字形命中。
+  entry:
+  - PageVisualMap.hitShiftedGlyph
+  - glyphVisualBounds
+  invariants:
+  - 偏移字形越出行 y 带仍可命中；仅命中字形盒内
+  - 只处理有 baselineShiftY/pitchDeg/rotationDeg 的字形；glyphVisualBounds 对旋转取 AABB，pitch 保守 1.6 倍半高*1.08 半宽；hitShiftedGlyph 按 x 在字形中心左右决定 from/to 与 UPSTREAM/DOWNSTREAM
+  tests:
+  - GlyphAdjustTest
+  - TextStyleLookupPerfTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/layout/PunctuationRules.kt
+  role: 闭合标点集合与可回挂规则（纯数据）：句号/逗号/问号/括号/引号/英文标点等。
+  entry:
+  - PunctuationRules.isClosingPunctuation
+  - isHangable
+  invariants:
+  - 关闭标点行首可挂上一行；不依赖 ICU/Android
+  - 'CLOSING 集合：。，、；：？！…—· ）】》」』〕〗”’ )]}\"'' . , ; : ! ? 等；isHangable 当前=isClosing'
+  tests:
+  - PunctuationHangLayoutTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/layout/RegionGeometry.kt
+  role: 区域几何接口与退化矩形实现：XSpan/RegionBounds/RegionGeometry/RectRegionGeometry/XSpans 交并补/最近 span。
+  entry:
+  - RegionGeometry
+  - RectRegionGeometry
+  - XSpan
+  - XSpans
+  invariants:
+  - span 闭区间；矩形退化与旧 TextRegion 逐值等价
+  - 'XSpan 左闭右闭、width=x1-x0、valid>x0+0.01；XSpans.intersect 双指针；complement 合并占用区间后返回补集；RectRegionGeometry.spansForBand 在 canStartLine 时固定返回整 region（x 不随 y 收缩）；canStartLine: y1>=MAX/4 或 yTop<y1-0.5'
+  tests:
+  - SimpleFlowTest
+  - IrregularLayoutTest
+  - PolygonEdgeCasesTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/layout/RegionGrowHint.kt
+  role: 新横向区域生长框装饰参数（RegionGrowStyle）与纯几何（HintRect/HintPath/frameRect/paths）；不参与命中/布局。
+  entry:
+  - RegionGrowStyle
+  - RegionGrowHint
+  invariants:
+  - 只识别铺满内容宽的横向区域；无限高区域画框截到 maxHeightDp
+  - isHorizontalRegion 只认 !caretOnly && x0<=tolerance && x1>=contentWidth-tolerance；frameRect 高度 clamp 到 maxHeightDp*density（默认160dp）；paths 两条左上→右边缘→右下折线；仅装饰不参与布局
+  tests:
+  - RegionGrowHintTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/layout/StreamLayoutEngine.kt
+  role: 单条文字流排版：LEGACY_RECT 旧路径与几何路径（每行查 spans、按实际字形行高、段距、FlowBreak/块级媒体断点、软边界 pending）；与 StreamLineShaper 共用 TextBlockIndexCache。
+  entry:
+  - StreamLayoutEngine.layout
+  invariants:
+  - fragments 字符守恒（glyphs 或 pending 恰好一次）
+  - 行高按实际字形/字号；软越界进 pending
+  - simpleFlow 使用 RegionGeometry spans/跳过障碍
+  - LEGACY_RECT 且 !simpleFlow 才走 layoutLegacy；否则 layoutGeometry（even simpleFlow+LEGACY_RECT 也走几何）
+  - 空段落(含回车空行)占一个视觉行；empty line 高度按 styleAt(offset-1) 的字体 metrics + lineSpacingExtra + paragraphGap?；softOverflow 在 region.y1 有限且 bottom>y1 时把后续片段进 pending 并停止
+  - layoutGeometry 每行先 shapeLine，再最多 2 次用实际行高重查 spanFor(y,h) 重新 shape（防止行高变化改变可用 span）；chooseSpan 优先延续上一行 lastSpan.x0 所在 span，否则最左 span；行宽过滤 span.width>=minTextWidth-0.01 除非 caretOnly
+  - blockMediaBreaks 命中时跳过空段并 y=max(y, bottomY+gap)，不会给该空段生成 ghost line；行循环 guard 100000
+  - 输入 fragments 必须按段落拆分；pending 保留原片段范围；每个非换行字出现且仅出现一次（glyphs 或 pending）
+  tests:
+  - ArticleLayoutTest
+  - ParagraphGapTest
+  - FractionalLayoutTest
+  - TextFlowConservationTest
+  status: verified
+  verified_against: B237
+  split_suggestion: layoutLegacy 与 layoutGeometry 大段重复（约 500 行），可抽公共行循环/片段消费；不建议本轮重构。
+- path: app/src/main/java/com/sideroca/shinian/core/layout/StreamLineShaper.kt
+  role: 单行 shaping：按跨度宽度换行（wrapX 只累计原始字形宽，字距只视觉）、上下偏移/旋转/俯仰、行尾闭标点回挂、行内对象盒子夹宽。
+  entry:
+  - StreamLineShaper.shapeLine
+  invariants:
+  - 换行判定不受 glyphAdjust/字距影响
+  - 回挂标点不计行宽/行高/光标槽；连续回挂总宽≤首标点推进宽
+  - 行内对象宽夹到剩余行宽不超屏
+  - wrapX 只累计原始字形宽度；spaceBefore/After、offsetX/Y、pitch/rotation 只影响视觉 x/命中，不影响换行判定
+  - 行内对象宽度按 right-x 剩余宽度夹住（对象原 width 数据不变，GlyphBox/命中盒按实际宽度）；对象放不下时整 object 换行（glyphs 非空时）
+  - 闭合标点回挂条件：contentRightEdge && 行尾 glyph 不是对象 && PunctuationRules.isHangable && (st.glyphAdjust?.hangToPrevLine==true || cfg.punctuationHangEnabled)；hang 不推进 wrapX/x，连续 hang 总宽≤首标点推进宽（B180），超出的标点正常换行
+  - 空行/病态：off==lineStart 一个 glyph 都放不下时强制消费一个 codepoint（防止死循环），但 FlowLayoutEngine 会检测超宽方字不吞
+  tests:
+  - PunctuationHangLayoutTest
+  - InlineAudioFitTest
+  - ParagraphGapTest
+  - GlyphAdjustTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/layout/TextBlockIndex.kt
+  role: 只读文字块索引：BlockTextIndex 规范有序 spans/objects 二分、非规范回退线性合并；hasManualPaper 快判；TextBlockIndexCache 按 block 引用缓存。
+  entry:
+  - BlockTextIndex
+  - TextBlockIndexCache
+  invariants:
+  - 结果必须与 TextStyleOps.styleAt 线性合并完全一致（含重叠 spans）
+  - block 引用变化才重建索引
+  - canonicalSpans 判定：spans 非空、sp.start<sp.end、且按列表顺序 sp.start>=prevEnd；满足时用 starts 二分找覆盖 offset 的唯一 span，否则回退线性 merged（与 TextStyleOps.styleAt 完全同结果）
+  - objects 同样按 start 二分（canonicalObjects）；缓存按 block 引用 === 校验，同 BlockId 不同实例会重建；hasManualPaper=spans.any{style.paperColor!=null}
+  tests:
+  - TextStyleLookupPerfTest
+  - EditorPerformanceTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/layout/TextRegions.kt
+  role: 旧矩形区域规则：MediaRect/TextRegion；TextRegions.compute 按媒体 y 切 slab 生成左/中/右/下方区域，太窄右缘保留 caretOnly；pickRegion 按锚点认领。
+  entry:
+  - TextRegions.compute
+  - TextRegion
+  - TextRegions.pickRegion
+  invariants:
+  - 满宽媒体整行无区域；右缘窄缝保留 caretOnly；上下同界区域合并
+  - compute 以媒体 y 边界切 slab；slab 内按媒体盘占 x 区间合并(含 pad)，左右间隙>=minW 成区；右侧 tailW>0.01 即使<minW 也生成 caretOnly；媒体贴右缘且非满宽生成零宽 caretOnly；媒体下方 maxBottom+verticalPad 生成整行无限区
+  - 上下同 x0/x1/caretOnly 相邻区域合并（y1 有限）；pickRegion 先 coversY 内横向最近，否则纵向距离*1000+横向距离
+  tests:
+  - ArticleLayoutTest
+  - AutoFallbackTest
+  status: verified
+  verified_against: B237
+flow: ArticleLayout.layout 或 ContourArticleLayout.layout（layoutMode!=LEGACY_RECT）→ TextRegions/ContourRegions 由媒体轮廓生成可写区域；每条 TextStream 用 home/column 在 fixedBase 里定 x 区间，simpleFlow 计算 reserved 保留列让位后用 extendSimpleRegion(RegionGeometry) 向下延伸；StreamLayoutEngine 用 StreamLineShaper 逐行消费 fragments（TextBlockIndex 查 style/object，MemoizingTextMeasurer 测宽），剩余片段进 pending/回退；最后生成 PageLayoutResult（含 hitTest/caretSlots/resolveCaret 与 synthetic 空流）。
+notes:
+- simpleFlow 生产路径固定：config.simpleFlow=true 且 layoutMode=POLYGON_V2（ShinianEditorView.configFor），但默认 StreamLayoutConfig 仍是 LEGACY_RECT 保持旧测试/旧笔记。
+- 改排版/命中后必须同时跑：core/layout 23 个测试 + core/edit 34 个 + CoreMalignantBugTest/UnifiedFootprintLayoutTest；重点验证文字守恒（glyphs 或 pending 一次覆盖非换行字符）、同高位置不漂。

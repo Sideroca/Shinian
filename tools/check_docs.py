@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import gen_facts  # noqa: E402
+import code_index  # noqa: E402  复用 code_map 扫描的代码索引/覆盖检查
 
 ROOT = HERE.parent
 DOCS = ROOT / "docs"
@@ -104,6 +105,22 @@ def main() -> int:
             elif cid not in controls and not cid.endswith("."):
                 warnings.append(f"[id] docs/{rel} 提到静态目录里没有的 `{cid}`（可能是动态发现控件）")
 
+    # 5. 代码索引/模块登记表检查（tools/code_index.py，内部复用 code_map 的结构扫描）
+    try:
+        ci = code_index.check_full(ROOT, strict=False)
+        errors.extend(ci.errors)
+        warnings.extend(ci.warnings)
+        try:
+            big = code_index.oversized_warnings(ROOT, code_index.load_modules(ROOT))
+            if big:
+                warnings.append(
+                    f"[code-index] 超大/职责混杂文件 {len(big)} 个（不阻断，见 docs/code-index/INDEX.md 末节）"
+                )
+        except Exception:
+            pass
+    except Exception as e:
+        errors.append(f"[code-index] 运行失败：{e}")
+
     if warnings:
         print(f"提醒 {len(warnings)} 条：")
         for w in warnings[:80]:
@@ -118,7 +135,7 @@ def main() -> int:
         print("\n可修复项：状态头/横幅手动补；自动区过期运行 `python3 tools/gen_facts.py`。")
         return 1
 
-    print("OK: 文档纪律检查通过（状态头 / 归档横幅 / 自动事实 / 旧符号引用）")
+    print("OK: 文档纪律检查通过（状态头 / 归档横幅 / 自动事实 / 旧符号引用 / 代码索引登记与覆盖）")
     return 0
 
 

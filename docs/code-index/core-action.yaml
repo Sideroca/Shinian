@@ -1,0 +1,39 @@
+module: core-action
+title: 底部工具动作层（EditorAction/BuiltInActions）
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 统一 EditorAction 接口/注册表/动作 id 与内置样式动作（B/I/U/中划线/阴影/字色/清色/透明/字号减增/字号/引用/段距/纸底/去纸底/清格式/撤销/重做）；面板按钮、AI、快捷键共用同一执行入口。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/action/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/action/*.kt
+depends_on:
+- core/edit（EditorSession 应用/待用样式）
+- core/model TextStyle
+forbidden:
+- 不 import android.*
+- 动作层不直接读写 UI/Settings
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/action/EditorAction.kt
+tests:
+- name: 动作层 id/状态/执行
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/action/*.kt
+  contract: 每个内置动作的选中/启用状态与执行结果（有选区改选区，无选区存 pendingStyle）。
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/action/EditorAction.kt
+  role: EditorAction 接口、EditorActionRegistry、EditorActionIds、BuiltInActions 内置样式/撤销动作；arg 传递参数卡/脚本数值。
+  entry:
+  - EditorAction
+  - EditorActionRegistry
+  - EditorActionIds
+  - BuiltInActions.registry
+  invariants:
+  - 无选区走 applyOrStoreStyle 待用样式；有选区改范围样式
+  - 所有 id 唯一；不支持的动作 arg 返回 false 不改状态
+  tests:
+  - EditorActionTest
+  status: verified
+  verified_against: B237

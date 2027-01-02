@@ -1,0 +1,36 @@
+module: appui-host
+title: 拾念 → 通用 UI 引擎宿主适配（appui/UiAppHostAdapter）
+status: verified
+verified_against: B237 / 2027-01-02
+owner: ui-engine
+scope:
+  summary: 把拾念专属数据/设置注入通用 UI 引擎：编辑器工具目录、Activity→页面映射、文本输入 View 判定、点击音设置、完整 UI 重置扩展；Settings.init 时幂等安装。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/appui/**
+  owns_tests: []
+depends_on:
+- ui/UiAppHost（注入接口）
+- Settings/Themes/SkinStore/UiEdit/EditorPanelSpecs/editor.ui
+forbidden:
+- ui/core 不得反向 import app；拾念耦合只集中在 appui
+entry_points:
+- app/src/main/java/com/sideroca/shinian/appui/UiAppHostAdapter.kt
+tests:
+- name: 宿主解耦契约（在 ui 测试目录）
+  paths:
+  - app/src/test/java/com/sideroca/shinian/ui/UiAppHostDecouplingTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiFullResetTest.kt
+  contract: 验证未安装宿主时 UI 引擎中性默认；安装后编辑器工具目录/重置扩展生效
+files:
+- path: app/src/main/java/com/sideroca/shinian/appui/UiAppHostAdapter.kt
+  role: 安装 UiAppHost 的全部注入点（extraDescriptors/pageForActivity/isTextInputView/clickSoundSettings/appReset），并实现 resetAppUi 清 SkinStore/Themes/Settings/壁纸/旧 UiEdit。
+  entry:
+  - UiAppHostAdapter
+  - install
+  - resetAppUi
+  invariants:
+  - '幂等安装；失败静默不阻塞 UI；恢复默认不碰笔记内容；reset 同时恢复 #2 光标/燃烧策略为 on'
+  tests:
+  - UiAppHostDecouplingTest
+  - UiFullResetTest
+  status: verified

@@ -1,0 +1,52 @@
+module: editor-scene
+title: 无限画布页面/视图/存储 MVP（editor/scene）
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 终局无限画布 MVP：FinalSceneActivity 页面、SceneCanvasView 多文章块+相机变换绘制/缩放策略/命中、SceneStore 分画布保存摆放/相机/z序/成员与旧格式迁移。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/editor/scene/*.kt
+  owns_tests: []
+depends_on:
+- core/model/layout
+- core/scene（SceneArticleBlock/PinchRotationGate）
+- 根目录 Repo/ArticleCodec/Settings/主题
+forbidden:
+- 文章内部仍走 ArticleLayout 本地排版，不随画布缩放改数据；低缩放禁编辑
+entry_points:
+- app/src/main/java/com/sideroca/shinian/editor/scene/FinalSceneActivity.kt
+- app/src/main/java/com/sideroca/shinian/editor/scene/SceneCanvasView.kt
+- app/src/main/java/com/sideroca/shinian/editor/scene/SceneStore.kt
+tests:
+- name: 画布/场景核心相关测试
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/scene/*.kt
+  - app/src/test/java/com/sideroca/shinian/CanvasViewTest.kt
+  - app/src/test/java/com/sideroca/shinian/CanvasMathTest.kt
+  contract: 场景模型/画布数学/双指门限；MVP UI 无独立测试。
+  status: partial
+files:
+- path: app/src/main/java/com/sideroca/shinian/editor/scene/FinalSceneActivity.kt
+  role: 无限画布页面 MVP：加载笔记到 SceneCanvasView、相机平移/缩放/旋转、缩放阈值编辑策略、长按拖块、进入终局编辑页。
+  entry:
+  - FinalSceneActivity
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头与主要流程。
+- path: app/src/main/java/com/sideroca/shinian/editor/scene/SceneCanvasView.kt
+  role: 无限画布视图 MVP：多文章块按相机/块变换绘制、本地文章排版缓存、低缩放禁编辑、屏幕→文章本地逆变换命中。
+  entry:
+  - SceneCanvasView
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/editor/scene/SceneStore.kt
+  role: 画布状态存储：canvas_<id>.json 保存文章块变换/相机/z序/成员，scene_index.json 映射 noteId→canvasId，旧 final_scene.json 迁移。
+  entry:
+  - SceneStore
+  invariants:
+  - 分文件保存；旧版首次访问迁移不丢成员
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。

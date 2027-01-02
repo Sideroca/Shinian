@@ -1,0 +1,635 @@
+module: ui-runtime
+title: 通用 UI 引擎 · Android 运行时 / 渲染 / 宿主 / 数据包（ui/）
+status: verified
+verified_against: B237 / 2027-01-02
+owner: ui-engine
+scope:
+  summary: PageSpec 的 Android 2D 渲染后端、控件覆盖应用器、命中旁路与点击音、弹窗/卡片/编辑器宿主、UiPack 打包/主题/壁纸/音频桥、命名方案桥。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/ui/**
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/ui/**
+depends_on:
+- core/ui（数据模型/PageSpec/主题/包）
+- appui/UiAppHost（宿主注入点）
+- Android UI/资源（Themes/Settings/editor 的若干桥接仍在 ui/ 内，见 forbidden_imports 警告）
+forbidden:
+- 理想方向：ui/ 不应直接依赖 app/editor，应经 UiAppHost/appui 注入；现状仍有部分直接 import（见警告清单）
+- 不得把渲染/布局规则写死在 Activity；PageSpec 数据来自 core/ui
+forbidden_imports:
+- com.sideroca.shinian.editor.
+entry_points:
+- app/src/main/java/com/sideroca/shinian/ui/UiControlRuntime.kt
+- app/src/main/java/com/sideroca/shinian/ui/UiPageSpecRenderer.kt
+- app/src/main/java/com/sideroca/shinian/ui/UiControlApplier.kt
+- app/src/main/java/com/sideroca/shinian/ui/UiHitOverlay.kt
+- app/src/main/java/com/sideroca/shinian/ui/UiPackZip.kt
+- app/src/main/java/com/sideroca/shinian/ui/UiEditorActivity.kt
+tests:
+- name: 运行时 / 渲染 / 卡片 / 覆盖 / 命中
+  paths:
+  - app/src/test/java/com/sideroca/shinian/ui/UiAppHostDecouplingTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiBugfixTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiCardHostViewTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiEngineFoundationViewTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiPageLayoutMathTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiPageNodeMathTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiPageSpecRendererTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiHitOverlayRuleTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/LookPageSpecViewTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiFullResetTest.kt
+  contract: 覆盖 PageSpec 渲染/布局纯规则/卡片宿主/控件覆盖基线/zIndex/hideText/命中路由/整页恢复
+- name: 点击音
+  paths:
+  - app/src/test/java/com/sideroca/shinian/ui/ClickSoundRuntimeTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/ClickSoundRuntimeViewTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/ClickSoundSettingsUiTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiClickSoundDataTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiClickSoundPlayerTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiEditorClickSoundTest.kt
+  contract: 覆盖点击音优先级/Window/Frame 手势/设置/播放/编辑器单控件点击音清除
+- name: 数据包 / 方案导入导出
+  paths:
+  - app/src/test/java/com/sideroca/shinian/ui/UiAllPagesPackTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiPackZipRoundTripTest.kt
+  contract: 覆盖 B/C zip JSON 往返、素材路径、主题/音频条/卡片、全页面 catalog
+notes:
+- ui/ 仍有多处直接 import Settings/Themes/editor.ui.SkinStore/editor.audio.AmbientAudioStore；解耦目标是把拾念专属差异迁入 UiAppHost/appui（后续批）。
+- UiTextStyleApplier 与 UiPageSpecTextStyleApplier 功能重复，后续可合并（本轮不改业务代码）。
+files:
+- path: app/src/main/java/com/sideroca/shinian/ui/ClickSoundRuntime.kt
+  role: 全局点击音分发：Window.Callback/ClickSoundFrameLayout 监听真实点击，按 UiClickSoundSpec 解析并播放；同时调用 UiHitOverlay.dispatchTouch 做覆盖命中路由。
+  entry:
+  - ClickSoundRuntime
+  - ClickSoundFrameLayout
+  invariants:
+  - 一次点击只响一次；DOWN→UP 单指/slop/300ms 内才算点击；无宿主设置时静默中性
+  tests:
+  - ClickSoundRuntimeTest
+  - ClickSoundRuntimeViewTest
+  - ClickSoundSettingsUiTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/DialogPageSpecs.kt
+  role: 静态/半静态弹窗 PageSpec 构造：reset/confirm/choice/input/slider/confirmWithExtra/panSpeed/lookHomeAmbient/lookAudioLink/nativeRoot/shell。
+  entry:
+  - DialogPageSpecs
+  invariants:
+  - 所有弹窗页可被 UiPack.pages 覆盖；动作 id 约定 $pageId.confirm/cancel/pick 等
+  tests:
+  - UiUiFreedomTest
+  - UiEngineFoundationViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/FileUiPackStore.kt
+  role: Android filesDir 的 UiPackStorage 文件适配（ui_pack*.json / 方案文件）。
+  entry:
+  - FileUiPackStore
+  - file
+  invariants:
+  - 文件名/格式与原 UiControlRuntime 一致
+  tests:
+  - UiPackStoreTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/HomePageSpec.kt
+  role: 首页 chrome 切片默认 PageSpec：topbar/canvas/bottom/pagebar/search 五切片以 NativeSlot 嵌回原 View；切片宿主固定。
+  entry:
+  - HomePageSpec
+  invariants:
+  - 切片之间不可互换；兼容 B125 旧单切片根；动态卡片画布仍原生
+  tests:
+  - UiBugfixTest
+  - UiEngineFoundationViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/InkOverlayService.kt
+  role: 封面/卡片写画的即时光栅服务草稿（Scene3d 写画 overlay bitmap + 脏区），未直接接页面；不属主 UI 流程。
+  entry:
+  - InkOverlayService
+  invariants:
+  - 服务层草稿，不依赖页面；仅 bitmap/strokes/脏区
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/ui/PageSpecDialogs.kt
+  role: 常用 PageSpec 弹窗薄封装：confirm/choice/input/slider/confirmWithExtra/shellDialog/nativeDialog，动作注册并关闭。
+  entry:
+  - PageSpecDialogs
+  - ShellAction
+  invariants:
+  - 取消/确认/返回行为与原 AlertDialog 一致；nativeDialog 整块原 View 通过 NativeSlot
+  tests:
+  - UiCustomHomeActivity/各种调用手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/SecondaryPageSpecs.kt
+  role: LabPageSpec（实验室，按用户要求不纳入自由度主线）与 CustomHomePageSpec（自定义主题总入口，含 A/B/C、方案、重置入口）。
+  entry:
+  - LabPageSpec
+  - CustomHomePageSpec
+  invariants:
+  - custom_home 可被 UiPack.pages 覆盖；actions 列表与默认节点一致
+  tests:
+  - UiControlModelTest
+  - UiCustomHomeActivity手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/SettingsPageSpec.kt
+  role: 外观页 look 的默认 PageSpec（4 个 Section：背景与声音/主题与样式/数据与工具/界面与自定义模式）+ 旧 NativeSlot 迁移。
+  entry:
+  - SettingsPageSpec
+  invariants:
+  - look 页面树可被 UiPack.pages.look 覆盖；旧 NativeSlot 迁移幂等且保留自定义节点
+  tests:
+  - UiUiFreedomTest
+  - UiFreedomContractTest
+  - LookPageSpecViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/TextTextureService.kt
+  role: Android 文字栅格化贴图服务（Canvas/StaticLayout；LRU 缓存/脏区），供 3D/GL 文本纹理后端，不是设置/卡片渲染主链。
+  entry:
+  - TextTextureService
+  invariants:
+  - 按 SceneTextTextureSpec.textureKey 缓存；LRU 条目/字节上限；只重绘脏区
+  status: partial
+- path: app/src/main/java/com/sideroca/shinian/ui/ThemeMixPageSpec.kt
+  role: 主题混搭页默认 PageSpec：Tabs 五页（配色/首页/笔记/设置页/无限画布）用 NativeSlot + 高级编辑入口。
+  entry:
+  - ThemeMixPageSpec
+  invariants:
+  - 页签顺序/高级入口可被 UiPack.pages.theme_mix 覆盖；Tab 内容仍原生槽
+  tests:
+  - ThemeMixActivity手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiAllPagesPack.kt
+  role: 路线 C 全页面 AI 数据包导出：manifest(catalog_all/guide/palettes/素材) + 当前整套 UiPack；用于外部 AI 读取。
+  entry:
+  - UiAllPagesPack
+  - export
+  - catalogAllJson
+  - guideText
+  invariants:
+  - manifest 即标准 UiPack，可被 B/C 导入；页面列表含静态卡片/运行时 catalog 页
+  tests:
+  - UiAllPagesPackTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiAnimatedAssetDrawable.kt
+  role: 动态图片皮肤 Drawable（GIF/动态 WebP/APNG）：fit/tint/状态静态图优先；动画帧绘制。
+  entry:
+  - UiAnimatedAssetDrawable
+  invariants:
+  - 状态图优先于动画帧；stop() 释放；API28+ AnimatedImageDrawable
+  tests:
+  - UiCardHostViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiAppHost.kt
+  role: 通用 UI 引擎 → 宿主应用注入点（extraDescriptors/pageForActivity/isTextInputView/clickSoundSettings/appReset），单向回调，未注入时中性默认。
+  entry:
+  - UiAppHost
+  - UiClickSoundHostSettings
+  invariants:
+  - ui/ 不得反向 import app/editor/Settings/Themes；只在此接口注入
+  tests:
+  - UiAppHostDecouplingTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiAssetDrawable.kt
+  role: 静态控件图片皮肤 Drawable：normal/pressed/selected/disabled 四态、FIT_CENTER/STRETCH/TILE、tint。
+  entry:
+  - UiAssetDrawable
+  invariants:
+  - 原图不裁剪；NINE_PATCH 目前等同 STRETCH
+  tests:
+  - UiCardHostViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiCardHost.kt
+  role: 统一参数卡宿主：PopupWindow 居中卡片 + PageSpecRenderer + UiControlApplier + UiHitOverlay；底部自定义内容区入口；nativeShell 旧卡兼容。
+  entry:
+  - UiCardHost
+  - show
+  - showNativeCard
+  invariants:
+  - 卡片内容可被 UiPack.pages[card.*] 覆盖；点外部关闭；maxHeight 62%
+  tests:
+  - UiCardHostViewTest
+  - UiEditorClickSoundTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiClickSound.kt
+  role: 全局点击音 SoundPool 播放器：多路径缓存/节流/并发、内置默认短音 WAV、无自定义音回退 FX_KEY_CLICK；导入音频文件。
+  entry:
+  - UiClickSound
+  - play
+  - preload
+  - importFile
+  - reset
+  invariants:
+  - 未知/缺失文件回退默认短音；45ms 节流；总开关在 Settings
+  tests:
+  - UiClickSoundPlayerTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlApplier.kt
+  role: 把合并后的 UiControlRegistry 外观应用到带 controlId tag 的 View：显隐/拆掉、图片/动图/Sprite/Lottie、文字/外形/effect、alpha/scale/rotation/offset、hideText、zIndex translationZ；快照恢复基线。
+  entry:
+  - UiControlApplier
+  invariants:
+  - 每次 apply 先抓基线再恢复上次覆盖；纯视觉覆盖不动命中；zIndex 不改布局只改 translationZ
+  tests:
+  - UiCardHostViewTest
+  - UiEngineFoundationViewTest
+  - LookPageSpecViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlAutoDiscovery.kt
+  role: 运行时自动发现未登记的可点击 TextView/ImageView/SeekBar/CompoundButton，按 id/文案/描述/路径生成 controlId 并登记。
+  entry:
+  - UiControlAutoDiscovery
+  - discover
+  invariants:
+  - 复用已有 tag 不重复；只收基础可点控件避免把容器当按钮；id 依赖文案/路径可能不稳定
+  tests:
+  - UiControlRuntime手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlBoundsStore.kt
+  role: 控件 bounds 文件存储 ui_bounds.json：记录相对页面根的控件矩形/页面尺寸，供编辑器预览/命中框换算。
+  entry:
+  - UiControlBoundsStore
+  invariants:
+  - 只记录可见且宽高>0 控件；每次写整文件；滚动/多实例可能只留最后位置
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlCatalog.kt
+  role: App 层静态控件目录：home 11 + note 8（含 surfaces）；编辑器工具目录由宿主 extraDescriptors 注入。
+  entry:
+  - UiControlCatalog
+  invariants:
+  - 静态 id 稳定；surface kind=SURFACE 默认 NONE 命中
+  tests:
+  - UiFreedomContractTest 等
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlCatalogStore.kt
+  role: 运行时发现控件目录 ui_catalog.json：单条/批量登记；线程内 beginBatch/endBatch 一页一写；供目录导出与后续 registry。
+  entry:
+  - UiControlCatalogStore
+  invariants:
+  - 批处理只写一次文件；已存在 controlId 不重复；坏文件回退空对象
+  tests:
+  - UiEngineFoundationViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlHotspotView.kt
+  role: 编辑器实时预览热点视图：底图=页面截图，上画控件热点框与标签；点画面选中控件。
+  entry:
+  - UiControlHotspotView
+  invariants:
+  - 热点按 pageW/H 映射到 stage；无截图时显示提示；点击倒序选中
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlPreviewStore.kt
+  role: 页面实时预览截图存储 ui_previews/<page>.png（1280 上限缩放），供 UI 编辑器。
+  entry:
+  - UiControlPreviewStore
+  invariants:
+  - 宽高<=0 跳过；失败静默；PNG 压缩100
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlPreviewView.kt
+  role: 编辑卡片里的控件预览：按真实尺寸缩放画外观+命中框；命中框可拖动并换算回模型 px。
+  entry:
+  - UiControlPreviewView
+  invariants:
+  - 拖动位移按缩放比例换算；只影响命中框，不改外观
+  tests:
+  - UiEditorActivity手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlRuntime.kt
+  role: UI 引擎 Android 门面：页面常量、descriptors/registry、UiPack 读写/备份/重置、PageSpec 存取/迁移、A/B/C 目录 JSON、自动发现/记录 bounds/截图/applyPage。
+  entry:
+  - UiControlRuntime
+  invariants:
+  - 页面优先使用 UiPack.pages；look 载入时迁移旧 NativeSlot；applyPage 顺序 autoDiscover→recordBounds→applier
+  tests:
+  - UiControlRuntimeTest? 无独立测试；Ui*Test 间接覆盖
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiControlTags.kt
+  role: 给 View 挂稳定 controlId/actionId/page 的 tag 工具（R.id.ui_control_id / ui_action_id / ui_page_id）。
+  entry:
+  - UiControlTags
+  invariants:
+  - 空白 id 不写；只作元数据不改变 View 行为
+  tests:
+  - UiCardHostViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiCustomHomeActivity.kt
+  role: 「自定义主题」总入口 Activity：PageSpec 渲染 custom_home；注册逐控件编辑/结构编辑/A/B/C/方案保存与管理/重置动作。
+  entry:
+  - UiCustomHomeActivity
+  - openSchemeManager
+  invariants:
+  - PageSpec 变化 onResume 自动 recreate；方案切换前备份
+  tests:
+  - UiCustomHomeActivity手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiDialogControls.kt
+  role: 弹窗/浮层统一接入：安装点击音 Window.Callback、对 dialog decor/popup 套 dialog 页覆盖并安装命中旁路。
+  entry:
+  - UiDialogControls
+  - attach
+  - attachPopup
+  - attachRoot
+  invariants:
+  - 仅 post 后 apply；原生弹窗也归 dialog 页控制；纯视觉覆盖不截触摸
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiEditorActivity.kt
+  role: 逐控件编辑器：当前页截图热点/下拉选控件；换图、点击音、数值改视觉/命中、拆掉/恢复/重置；A 模板图、B 包、C AI 数据包导入导出；外观弹窗支持 hideText 等。
+  entry:
+  - UiEditorActivity
+  invariants:
+  - 修改前 backupPack；导入预览统计；B/C 目前整包替换（merge/patch store API 尚未接 UI）；页签固定 home/note/look/dialog
+  tests:
+  - UiEditorClickSoundTest
+  - UiEditorActivity手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiFullReset.kt
+  role: 「恢复默认界面/主题」统一入口：清 UiPack（先备份）+ 宿主 appReset（SkinStore/Themes/Settings/壁纸/旧 UiEdit）+ 点击音缓存；不碰笔记内容。
+  entry:
+  - UiFullReset
+  invariants:
+  - 一次完整事务，不碰笔记/媒体/回收站
+  tests:
+  - UiFullResetTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiHitOverlay.kt
+  role: 命中旁路层：透明不消费 View 树触摸；窗口级 dispatchTouch 路由（DOWN 放行/滑动不触发/有效 UP CANCEL 原控件并执行动作）；按文件戳缓存 registry/候选/View 索引；保留 onTouchEvent 供直接调用。
+  entry:
+  - UiHitOverlay
+  - dispatchTouch
+  - interceptsTouch
+  invariants:
+  - 只拦截 actionId!=null 或非空 hit 补丁的覆盖，纯视觉覆盖留给原 View；不抢滚动；命中坐标控件本地
+  tests:
+  - UiHitOverlayRuleTest
+  - UiCardHostViewTest
+  - UiEngineFoundationViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiLottieSkin.kt
+  role: 本地 Lottie JSON 作为 View 背景动画播放（不联网、不执行脚本），离开窗口 cancel。
+  entry:
+  - UiLottieSkin
+  invariants:
+  - 只读本地文件；失败返回 false 不影响调用方
+  tests:
+  - UiCardHostViewTest? 间接
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiMediaSkin.kt
+  role: Android 媒体适配：资料扩展名推断、文件头 kind、AnimatedImageDrawable 解码（只动画返回，静态图继续 UiAssetDrawable）、stop 动画。
+  entry:
+  - UiMediaSkin
+  invariants:
+  - 静态 WebP 不误入动画路径；API<28 只首帧
+  tests:
+  - UiImageFormatTest核心 + view手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiMotionPlayer.kt
+  role: PageSpec 进场/退场 View 动画播放器：解释 UiMotionSpec（fade/slide/scale/rotate/spring 简化）；reset。
+  entry:
+  - UiMotionPlayer
+  invariants:
+  - 未知类型按 fade/默认；只动 alpha/scale/translation/rotation
+  tests:
+  - UiPageSpecRendererTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPackGuide.kt
+  role: 给 AI 的「UI 数据包说明」文本生成器：schema/字段/节点/示例/当前页控件清单。
+  entry:
+  - UiPackGuide
+  - text
+  invariants:
+  - 字段说明与真实 schema 对齐；只描述、不执行
+  tests:
+  - UiAllPagesPackTest? 间接
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPackSchemeBridge.kt
+  role: Android 界面方案桥：保存当前（withCurrentTheme）/应用（备份+主题/壁纸/音频）/重命名/删除。
+  entry:
+  - UiPackSchemeBridge
+  invariants:
+  - 应用方案前 backupPack；主题/壁纸/音频可为空
+  tests:
+  - UiCustomHomeActivity手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPackZip.kt
+  role: 路线 B：UiPack ZIP/JSON 导出与导入（manifest + images/anim/assets/wallpapers/audio 复制、路径解析）；C 数据包复用 exportPack。
+  entry:
+  - UiPackZip
+  invariants:
+  - 导入素材限制 16MB/条目；路径穿越按文件名净化；只读 manifest 预览不落盘
+  tests:
+  - UiPackZipRoundTripTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageLayoutMath.kt
+  role: PageSpec 布局纯计算：Column/Row/Grid/Stack 尺寸/权重/间距/锚点；数值与 Android -1/-2 兼容但无 Android 依赖。
+  entry:
+  - UiPageLayoutMath
+  invariants:
+  - pill/bubble ActionRef 按内容宽度；Styled 可覆盖宽高/weight/x/y/anchor
+  tests:
+  - UiPageLayoutMathTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageNodeMath.kt
+  role: 非容器节点纯规则：slider 范围/显示缩放格式化、Condition 可见、Repeat 次数、Action 文案/可用 alpha。
+  entry:
+  - UiPageNodeMath
+  invariants:
+  - min/max 非法退化保护；valueScale 仅显示不改存储值
+  tests:
+  - UiPageNodeMathTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageReveal.kt
+  role: 搜索定位：在 PageSpec 渲染树按文字找目标并自动展开 Section/切到对应 Tab；UiAndroidPageBackend 把 PageSpec 渲染成 Android View 的后端适配。
+  entry:
+  - UiPageReveal
+  - UiAndroidPageBackend
+  invariants:
+  - 只对带 RevealTag 的 section/tab 生效；找不到返回 null
+  tests:
+  - LookPageSpecViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecContainerAdapter.kt
+  role: PageSpec 容器节点 Android 渲染：Column/Row/Grid/Card/Section/Tabs/Stack/Free/Styled（含 video/sprite/lottie）；容器 controlId/hidden 打标；主题 ink/accent 透明色。
+  entry:
+  - UiPageSpecContainerAdapter
+  invariants:
+  - 布局参数走 UiPageLayoutMath；容器统一 controlTag/controlDiscovered；hidden=GONE
+  tests:
+  - UiPageSpecRendererTest
+  - UiEngineFoundationViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecDialog.kt
+  role: 用 PageSpec 构建居中紧凑弹窗：读 UiPack.pages[pageId]、渲染/滚动/窗口尺寸/IME 之外最小封装、dialog 页覆盖 attach、inputView/inputText 查询。
+  entry:
+  - UiPageSpecDialog
+  invariants:
+  - 默认紧凑卡片宽<=288dp、高<=72%；不可取消时 setCancelable(false)；tagControls 才登记
+  tests:
+  - UiCardHostViewTest
+  - UiEditorClickSoundTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecEditorActivity.kt
+  role: PageSpec 结构/文字编辑器：look/lab/custom_home/theme_mix + 全部 card.* 页面树重排/删除/折叠/Tabs 改名增删排序/节点改字/整页 JSON/校验/布局预览/卡片背景媒体。
+  entry:
+  - UiPageSpecEditorActivity
+  invariants:
+  - 改坏可恢复默认；保存前不写盘；JSON 有 error 不应用；当前只能重排已有节点，不能从控件库新增节点
+  tests:
+  - UiPageSpecEditorActivity手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecMediaBinder.kt
+  role: PageSpec Styled 的媒体/外形适配：TextureView+MediaPlayer 视频背景、SpriteSheet 背景、shapeStyle 应用；gradientOrientation 映射。
+  entry:
+  - UiPageSpecMediaBinder
+  invariants:
+  - 视频本地文件、默认静音循环、离开窗口释放；无文件跳过
+  tests:
+  - UiPageSpecRendererTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecNodeAdapter.kt
+  role: PageSpec 非容器节点渲染：Slider/Switch/SearchField/InputField/ChoiceList/Condition/Text/ActionRef/ControlRef/NativeSlot/Repeat/Spacer/Divider/Unknown；ActionRef 统一按钮高度/居中/主题透明色。
+  entry:
+  - UiPageSpecNodeAdapter
+  invariants:
+  - Slider/Switch 初值优先 UiActionState；ActionRef 禁用不可点；未知节点显示占位
+  tests:
+  - UiPageSpecRendererTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecRenderer.kt
+  role: PageSpec Android 2D 渲染后端入口：委托容器/节点 adapter；slot/control/repeat/theme/controlTag 注入；enterMotion/transition；渲染期间自动批处理控件目录发现。
+  entry:
+  - UiPageSpecRenderer
+  invariants:
+  - 不直接读 UiPack.pages（调用方 loadPageSpec）；只渲染，不执行动作绑定；render 外包裹 catalog beginBatch/endBatch
+  tests:
+  - UiPageSpecRendererTest
+  - LookPageSpecViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecTextStyleApplier.kt
+  role: PageSpec UiTextStyle → TextView 属性应用（字体/字号/字重斜体/颜色/字距/行距/gravity/maxLines/ellipsize/skew）；与 UiTextStyleApplier 功能重复。
+  entry:
+  - UiPageSpecTextStyleApplier
+  invariants:
+  - null 字段不改；异常吞掉
+  tests:
+  - UiPageSpecRendererTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecTransition.kt
+  role: PageSpec 转场接入：attach 后取 content 宿主、按 source/targetControlId 找 View 调 UiTransitionPlayer；支持 fade/zoom/sharedElement。
+  entry:
+  - UiPageSpecTransition
+  invariants:
+  - 不支持的 type 不播；尺寸为 0 跳过；不修改源/目标控件属性
+  tests:
+  - UiPageSpecRendererTest? 间接
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecViewQuery.kt
+  role: 按 controlId 查渲染出来的 View 并同步状态：setText/setSwitchChecked/setSliderProgress/setActionLabel。
+  entry:
+  - UiPageSpecViewQuery
+  invariants:
+  - 找不到返回 false；只在树内按 tag 深度查找
+  tests:
+  - UiPageSpecRendererTest
+  - LookPageSpecViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiResetDialog.kt
+  role: 恢复界面统一选择弹窗（dialog.reset PageSpec）：全部/首页/笔记/画布/设置页/弹窗恢复。
+  entry:
+  - UiResetDialog
+  invariants:
+  - 全部走 UiFullReset / UiControlRuntime.resetPage；完成回调并关窗
+  tests:
+  - UiFullResetTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiSeekRatchet.kt
+  role: 通用 SeekBar 棘轮/吸附/触感反馈/结束动画；调用方传 inkColor，不依赖主题。
+  entry:
+  - UiSeekRatchet
+  invariants:
+  - step>=1 吸附到 max；拖动才触发 onUserChanged；程序 setProgress 不触发
+  tests:
+  - UiPageSpecRendererTest? 手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiShapeStyleApplier.kt
+  role: UiShapeStyle → GradientDrawable/View 属性共用映射：填充/渐变/圆角/四角/描边/图片背景/padding/elevation/alpha/visible。
+  entry:
+  - UiShapeStyleApplier
+  invariants:
+  - 图片按扩展名走静态/动态；无背景需求返回 null；描边宽度至少 1px
+  tests:
+  - UiCardHostViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiSpriteSheetDrawable.kt
+  role: Sprite Sheet 逐帧 Drawable：cols/rows 切帧、fps 定时、loop/once、可见性暂停。
+  entry:
+  - UiSpriteSheetDrawable
+  invariants:
+  - frameCount/fps/start/end 夹紧；fps 延迟至少 16ms
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiSurfaceRenderer.kt
+  role: 统一 Surface Android 渲染：填充/静态位图/动态图；UiSurfaceBitmapDrawable 支持 crop、COVER 焦点裁切、FIT_CENTER/STRETCH/TILE。
+  entry:
+  - UiSurfaceRenderer
+  - UiSurfaceBitmapDrawable
+  invariants:
+  - 不可见 -> GONE；资源文件不存在回退 fill；alpha 应用到 View
+  tests:
+  - UiEngineFoundationViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiTemplateImage.kt
+  role: 路线 A 模板 PNG 导出（短码/占位 hash）与导入切片（只取 contentRect、未改格跳过、按模板合并 UiPack）。
+  entry:
+  - UiTemplateImage
+  invariants:
+  - 只合并非透明像素格；保留其它控件/页面/主题；临时 bitmap 回收
+  tests:
+  - UiTemplateImage/模板导入手测
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiTextStyleApplier.kt
+  role: 通用 UiTextStyle → TextView 应用/快照/恢复（供 UiControlApplier 与 PageSpec 渲染器共用）。
+  entry:
+  - UiTextStyleApplier
+  invariants:
+  - Snapshot 必须可完整恢复 typeface/字号/颜色/字距/斜体/行距/maxLines/ellipsize/gravity
+  tests:
+  - UiCardHostViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiThemeAdapter.kt
+  role: 拾念主题 → 通用 UiThemeTokens 适配：64 palette + SkinStore 覆盖叠加；唯一把 R.attr/Themes 带进通用渲染器的薄桥。
+  entry:
+  - shinianUiThemeTokens
+  invariants:
+  - SkinStore 色槽/形状/效果优先叠加；无 themeId 时用 R.attr 回退
+  tests:
+  - LookPageSpecViewTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiThemeAudio.kt
+  role: 应用主题包音频：delete→燃烧音效、click/tap/cursor→点击音、ambient→当前首页氛围；复制到私有目录并更新 Settings。
+  entry:
+  - UiThemeAudio
+  invariants:
+  - 按 key 覆盖并清理旧同槽文件；文件不存在跳过
+  tests:
+  - UiPackZipRoundTripTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiThemePackBridge.kt
+  role: 拾念现有主题/壁纸/音频与统一 UiThemeSpec/UiPack 的双向桥：currentTheme/withCurrentTheme/applyTheme。
+  entry:
+  - UiThemePackBridge
+  invariants:
+  - applyTheme 只应用非空项；旧数据缺省 audioBar 不改
+  tests:
+  - UiPackZipRoundTripTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiThemeWallpapers.kt
+  role: 应用主题包壁纸：按 fit/crop/focal 预处理成设备尺寸 JPG，再写入 Settings 首页/设置页/面板壁纸。
+  entry:
+  - UiThemeWallpapers
+  invariants:
+  - COVER/CONTAIN/STRETCH/TILE/crop；大图先采样降到 <=2048，防止 OOM
+  tests:
+  - UiPackZipRoundTripTest? 间接
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/ui/UiTransitionPlayer.kt
+  role: Android 2D 转场覆盖层播放器：按 UiTransitionPlan 用 ValueAnimator 动 overlay（源截图/纯色 scrim），结束清理回收。
+  entry:
+  - UiTransitionPlayer
+  invariants:
+  - 只动画覆盖层不改源/目标控件；清理旧 overlay；Bitmap 回收
+  tests:
+  - UiPageSpecRendererTest? 间接
+  status: verified

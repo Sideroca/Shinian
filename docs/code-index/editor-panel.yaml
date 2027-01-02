@@ -1,0 +1,75 @@
+module: editor-panel
+title: 底部操作面板（工具定义/控制器/抽屉/面板壁纸）
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 编辑器底部操作面板：工具规格与默认顺序（EditorPanelSpecs）、点击/长按参数卡/拖拽交换/频次记录/自定义工具路由（EditorPanelController）、4×5 抽屉+单行格式栏 UI（EditorToolPanel）、面板壁纸 drawable。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/editor/panel/*.kt
+  owns_tests: []
+depends_on:
+- core/action（BuiltInActions/registry）
+- core/edit（EditorSession）
+- editor/ui EditorUiKit
+- 根目录 Settings（默认参数/顺序）
+- ui PageSpec 视图查询
+forbidden:
+- 面板不直接实现样式/撤销规则；统一走动作层或 Activity 路由
+entry_points:
+- app/src/main/java/com/sideroca/shinian/editor/panel/EditorPanelSpec.kt
+- app/src/main/java/com/sideroca/shinian/editor/panel/EditorPanelController.kt
+- app/src/main/java/com/sideroca/shinian/editor/panel/EditorToolPanel.kt
+tests:
+- name: 动作/面板相关测试（在 editor/core.action 包）
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/action/EditorActionTest.kt
+  - app/src/test/java/com/sideroca/shinian/editor/FrontendPolishUiTest.kt
+  contract: 面板工具顺序/默认参数/新按钮与卡片字段；动作层行为。
+files:
+- path: app/src/main/java/com/sideroca/shinian/editor/panel/EditorPanelSpec.kt
+  role: PanelToolSpec 数据类与 EditorPanelSpecs.defaultTools 默认工具列表（含 search 搜索、gif 动态图、flow_region 画区等 33 项）。
+  entry:
+  - PanelToolSpec
+  - EditorPanelSpecs.defaultTools
+  invariants:
+  - id 唯一；actionId 可空（自定义工具走 Activity）；secondary 标记第二页/更多
+  tests:
+  - EditorPolishSettingsTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/panel/EditorPanelController.kt
+  role: 面板控制器（约 1090 行）：工具顺序读取/规范化（媒体顺序/书页新页相邻）、点按/长按参数卡路由（B/I/字号/下划线/中划线/阴影/纸底/引用/字距/透明等）、默认参数持久化、使用频次记录 tapTool、动作调用 registry 与 onChanged。
+  entry:
+  - EditorPanelController.tapTool
+  - invokeTool
+  - refresh
+  - handleTap/LongPress
+  invariants:
+  - 按钮参数经 normalizeArg 统一颜色/数值；改动经动作层 EditorAction/EditorSession
+  - 工具顺序/默认参数写 Settings；无变化不触发
+  tests:
+  - EditorActionTest
+  - FrontendPolishUiTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 1089 行：卡片构建方法多，可拆 panel/cards/ 子文件（字号/下划线/中划线/阴影/纸底/引用/参数卡），本轮不重构。
+- path: app/src/main/java/com/sideroca/shinian/editor/panel/EditorToolPanel.kt
+  role: 底部操作面板 View（约 800 行）：单行格式栏+上滑抽屉（4×5 分页）、把手拖拽收起、长按拖拽交换按钮位置并持久化、状态高亮、面板壁纸/主题色应用。
+  entry:
+  - EditorToolPanel.bind/refreshStates/setDrawerOpen/applyTheme
+  invariants:
+  - 不写业务规则；不关闭键盘；按钮顺序/状态由 controller 提供
+  tests:
+  - FrontendPolishUiTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/panel/PanelWallDrawable.kt
+  role: 面板壁纸 drawable：center-crop 铺满+圆角裁切+纸色半透明遮罩保证按钮可读。
+  entry:
+  - PanelWallDrawable
+  invariants:
+  - 只绘制背景，不接收触摸
+  tests: []
+  status: verified
+  verified_against: B237

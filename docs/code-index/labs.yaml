@@ -1,0 +1,24 @@
+module: labs
+title: 实验室原型试玩页（ProtoV3LabActivity）
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 实验室 v3 排版原型的 Android 试玩壳（不碰旧编辑器数据/存储）。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/labs/*.kt
+  owns_tests: []
+depends_on:
+- core/proto
+forbidden:
+- 不写正式笔记数据
+entry_points:
+- app/src/main/java/com/sideroca/shinian/labs/ProtoV3LabActivity.kt
+files:
+- path: app/src/main/java/com/sideroca/shinian/labs/ProtoV3LabActivity.kt
+  role: v3 原型试玩 Activity：左右独立段/段中插媒体/回车/点击/面积/重叠与形状占位的交互壳。
+  entry:
+  - ProtoV3LabActivity
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头，未逐行读 UI 细节。

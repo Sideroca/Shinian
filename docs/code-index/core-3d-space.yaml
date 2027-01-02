@@ -1,0 +1,226 @@
+module: core-3d-space
+title: 核心 3D / 空间 / 相机 / ∞ 场 / 画布场景纯 JVM 模型
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 3D 与无限空间纯 JVM 数学/模型：Mat4/Vec3/Quat、Camera3D/CameraController3D/投影/Portal 穿越、Scene3D/交互/渲染帧契约、文字贴图规格、∞ 142 槽/运动规律/文字区、相机关键帧轨道、无限画布文章块与双指旋转门限。只核对文件头/接口/测试映射，未逐行读实现。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/scene/*.kt
+  - app/src/main/java/com/sideroca/shinian/core/space/*.kt
+  - app/src/main/java/com/sideroca/shinian/core/scene3d/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/scene/*.kt
+  - app/src/test/java/com/sideroca/shinian/core/space/*.kt
+  - app/src/test/java/com/sideroca/shinian/core/scene3d/*.kt
+  excludes:
+  - infinity Android GL 后端（infinity 模块）
+  - editor/scene 无限画布 Activity
+depends_on:
+- 仅 Kotlin stdlib（scene3d 的 SceneUiPanel3D 引用 core/ui PageSpec/校验）
+- 被 editor/scene、infinity、magic 等 Android 层消费
+forbidden:
+- 除 SceneUiPanel3D 数据结构外不 import android.*
+- 渲染后端只消费 SceneFrame3D，不反向决定命中/层级
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/scene3d/Scene3D.kt
+- app/src/main/java/com/sideroca/shinian/core/scene3d/Scene3DProjector.kt
+- app/src/main/java/com/sideroca/shinian/core/scene3d/InfinityScene.kt
+- app/src/main/java/com/sideroca/shinian/core/scene/Scene.kt
+tests:
+- name: 3D/空间/相机/∞ 纯 JVM 测试
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/scene/*.kt
+  - app/src/test/java/com/sideroca/shinian/core/space/*.kt
+  - app/src/test/java/com/sideroca/shinian/core/scene3d/*.kt
+  contract: 矩阵/四元数/相机轨道/portal/投影/∞ 运动与文字区/场景交互状态；不依赖 GL。
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/scene/Scene.kt
+  role: 无限画布文章块 SceneArticleBlock（外层摆放变换/尺寸/缩放）与 ZoomEditPolicy 低缩放禁编辑策略。
+  entry:
+  - SceneArticleBlock
+  - ZoomEditPolicy
+  status: partial
+  verified_against: B237
+  todo: 未逐行细读；仅核对文件头与测试映射。
+- path: app/src/main/java/com/sideroca/shinian/core/scene/PinchGestureMath.kt
+  role: 双指旋转防误触门限 PinchRotationGate（累计超阈值才激活旋转）。
+  entry:
+  - PinchRotationGate
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/space/SpaceMath.kt
+  role: 空间数学：Vec2/Affine2D 等本地/世界/屏幕坐标变换。
+  entry:
+  - Vec2
+  - Affine2D
+  status: unverified
+  verified_against: B237
+  todo: 仅核对声明，未逐行读。
+- path: app/src/main/java/com/sideroca/shinian/core/space/CameraTimeline.kt
+  role: 相机时间线关键帧/缓动 CameraEase/CameraKeyframe。
+  entry:
+  - CameraKeyframe
+  - CameraEase
+  status: unverified
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/core/space/CameraTracks.kt
+  role: 相机多通道（X/Y/zoom/rotation/pitch/yaw）并行关键帧轨道与求值。
+  entry:
+  - CameraChannel
+  - ChannelKeyframe
+  status: unverified
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/Vec3.kt
+  role: 2D/3D 向量基础类型 Vec2/Vec3 运算。
+  entry:
+  - Vec2
+  - Vec3
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/Mat4.kt
+  role: 4×4 行主序矩阵（A*B 先 B 后 A、齐次除法）。
+  entry:
+  - Mat4
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/Quat.kt
+  role: 单位四元数（右手系，Euler 约定与 Transform3D 一致，旋转矩阵互换）。
+  entry:
+  - Quat
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/Camera3D.kt
+  role: 3D 相机正交基/投影模式/Viewport/视图与投影矩阵。
+  entry:
+  - Camera3D
+  - ProjectionMode
+  - Viewport3D
+  status: partial
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/CameraController3D.kt
+  role: 纯 JVM 相机控制器：lookAt/orbit/pan/dolly 与平滑插值，返回新 Camera3D。
+  entry:
+  - CameraController3D
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/Scene3D.kt
+  role: 3D 场景数据模型：Size3D/Transform3D/SceneObject3D/Scene3D，对象姿态与三轴尺寸。
+  entry:
+  - Scene3D
+  - SceneObject3D
+  - Transform3D
+  - Size3D
+  status: partial
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/Scene3DProjector.kt
+  role: 把 Scene3D 对象投影为屏幕中心/8 角屏幕点/相机深度。
+  entry:
+  - Scene3DProjector
+  - ProjectedSceneObject
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/Scene3DInteraction.kt
+  role: 3D 交互纯状态不可变：选中/最近命中/拖拽 ORBIT/PAN/portal 穿透状态。
+  entry:
+  - Scene3DInteractionState
+  - DragMode
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/SceneRenderer3D.kt
+  role: 3D 渲染后端契约：SceneDrawItem3D/SceneFrame3D/SceneRenderer（帧数据由核心生成，GL 后端只消费）。
+  entry:
+  - SceneRenderer
+  - SceneFrame3D
+  - SceneDrawItem3D
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/SceneRendererDriver3D.kt
+  role: 纯 JVM 帧驱动：Scene3D+相机+视口→SceneFrameBuilder→SceneRenderer.draw。
+  entry:
+  - SceneRendererDriver3D
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/SceneTextTextureSpec.kt
+  role: 3D 文字贴图声明式样式（对齐/字号/颜色/描边/阴影/行距等）与栅格化规格。
+  entry:
+  - SceneTextTextureSpec
+  - SceneTextAlign
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/SceneUiPanel3D.kt
+  role: 3D UI 面板显示状态（VISIBLE/HIDDEN/EXTRACTED）/命中区/PageSpec 面板校验与缓存 key。
+  entry:
+  - SceneUiPanel3D
+  - SceneUiPanelDisplayState
+  - SceneUiPanelHitRegion
+  status: partial
+  verified_against: B237
+  todo: 仅核对声明；依赖 core/ui PageSpec。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/Portal3D.kt
+  role: 传送门矩形框局部/世界坐标、局部→世界变换（portal 接口草稿）。
+  entry:
+  - PortalFrame
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/PortalTraversal.kt
+  role: portal 穿透状态/步骤/防环（穿过层数与历史）。
+  entry:
+  - PortalTraversalState
+  - PortalTraversalStep
+  status: partial
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/ArticlePlacement3D.kt
+  role: 文章在 3D 画布的姿态类别（VERTICAL/FLOOR/FREE）与摆放变换数据。
+  entry:
+  - ArticlePlacement3D
+  - ArticlePlacementMode
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/InfinityField.kt
+  role: ∞ 盒子阵列 142 槽纯数据（film gate 坐标/四元数/unitScale）。
+  entry:
+  - InfinityField
+  - InfinitySlot3D
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/InfinityMotionSpec.kt
+  role: ∞ 阵列运动规律参数（自转/lean/crane 窗口，对齐 RhineLabFilm），可 JSON 化。
+  entry:
+  - InfinityMotionSpec
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/InfinityScene.kt
+  role: ∞ 阵列纯 JVM 组装：槽位+运动+时间→Scene3D→SceneFrame3D；filmCamera。
+  entry:
+  - InfinityScene
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/core/scene3d/InfinityTextZone.kt
+  role: ∞ 原版 archive-cassette 盒面文字区定义（本地坐标范围）。
+  entry:
+  - InfinityTextZone
+  - InfinityTextZones
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。

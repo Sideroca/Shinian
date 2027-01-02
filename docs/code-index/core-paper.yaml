@@ -1,0 +1,49 @@
+module: core-paper
+title: 自动可读性纸底纯 JVM 算法（亮度采样/判定/缓存）
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 自动可读性纸底的纯 JVM 算法：下采样亮度图采样与 WCAG 相对亮度/对比度、按自然段决定是否垫纸底及颜色/高度/透明度、按壁纸源 key 的采样缓存。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/paper/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/paper/*.kt
+depends_on:
+- 仅 Kotlin stdlib；被 paper/Android 与 editor 渲染读取
+forbidden:
+- 不 import android.*
+- 不直接读写文档/设置状态
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/paper/PaperReadability.kt
+- app/src/main/java/com/sideroca/shinian/core/paper/AutoPaperCache.kt
+tests:
+- name: 纸底可读性算法与缓存
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/paper/*.kt
+  contract: 对比度/采样/决策阈值与颜色校正、缓存 key 失效与失败清空。
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/paper/PaperReadability.kt
+  role: PaperLumaImage 亮度图、PaperAutoProfile/Decision、相对亮度/对比度采样、decideRegion 决定自动纸底色/alpha/高度、viewportRectToNormalized。
+  entry:
+  - PaperReadability.analyze
+  - sampleNormalizedRect
+  - decideRegion
+  - viewportRectToNormalized
+  invariants:
+  - 只给难辨认段落垫底（阈值/强度/高度可调）；深/浅主题颜色对比度校正；手动纸底优先由调用方跳过
+  tests:
+  - PaperReadabilityTest
+  - PaperAutoEditorTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/paper/AutoPaperCache.kt
+  role: 自动纸底亮度图缓存：按来源 key（壁纸路径+尺寸/mtime 或 bitmap/solid 标识）只采样一次；来源变化失效。
+  entry:
+  - AutoPaperCache
+  invariants:
+  - 失败清缓存避免旧图误用；key 变化必重采
+  tests:
+  - AutoPaperCacheTest
+  status: verified
+  verified_against: B237

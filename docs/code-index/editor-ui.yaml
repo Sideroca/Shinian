@@ -1,0 +1,65 @@
+module: editor-ui
+title: 编辑器旧版 UI 积木/色板/皮肤色槽（EditorUiKit/ColorSwatchGridView/SkinStore）
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 编辑器页使用的旧版 UI 套件：卡片/按钮/滑条/色板/Popup 居中卡/颜色盘/两页卡（EditorUiKit）；单 View Canvas 色块网格（ColorSwatchGridView）避免数百 View 卡顿；主题混搭语义色槽解析 SkinStore。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/editor/ui/*.kt
+  owns_tests: []
+depends_on:
+- 根目录 Themes/TextPalette/Settings/Touch/R.drawable
+- Android UI
+forbidden:
+- 不直接改文档/EditorSession 业务状态；只做 UI 构建与颜色解析
+entry_points:
+- app/src/main/java/com/sideroca/shinian/editor/ui/EditorUiKit.kt
+- app/src/main/java/com/sideroca/shinian/editor/ui/ColorSwatchGridView.kt
+- app/src/main/java/com/sideroca/shinian/editor/ui/SkinStore.kt
+tests:
+- name: 编辑器卡片/色板/重置相关测试
+  paths:
+  - app/src/test/java/com/sideroca/shinian/editor/FrontendPolishUiTest.kt
+  - app/src/test/java/com/sideroca/shinian/ui/UiFullResetTest.kt
+  contract: 卡片文案/字段、主题色槽与完整重置不碰笔记内容。
+files:
+- path: app/src/main/java/com/sideroca/shinian/editor/ui/EditorUiKit.kt
+  role: 编辑器 UI 工具集：box/title/sectionLabel/hint/chip/actionButton/field/sliderRow（带 Ratchet 棘轮+拖动降透明）/showCard 居中 Popup（focusable 输入）/showTwoPageCard/颜色盘（传统色+64主题色+Alpha+Hex 输入）。
+  entry:
+  - EditorUiKit.showCard
+  - showTwoPageCard
+  - showColorPalette
+  - chip
+  - field
+  - sliderRowWithTracking
+  invariants:
+  - 卡片宽度最多304dp/屏高62%可滚动；滑条拖动只降卡片 alpha 不遮预览
+  - 颜色盘色块完整 7 列不截断；Popup 可点外关闭
+  tests:
+  - FrontendPolishUiTest
+  - UiCardHostViewTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/ui/ColorSwatchGridView.kt
+  role: 单 View Canvas 色块网格（7 列/30dp/gap 4dp）分页/选中回调，替代数百 TextView+GradientDrawable。
+  entry:
+  - ColorSwatchGridView.setColors/setSelection/columns/cellPx/gapPx/onPick
+  invariants:
+  - 只为可见色块创建绘制不建子 View；色块完整不裁切
+  tests:
+  - FrontendPolishUiTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/editor/ui/SkinStore.kt
+  role: 主题混搭基础：64 套语义色槽+用户覆盖层+组件皮肤（图片/颜色/点击特效）解析顺序 用户覆盖→主题→fallback。
+  entry:
+  - SkinStore.resolveColor
+  - ComponentSkin
+  - resolveComponent
+  invariants:
+  - 不覆盖不写盘；主题切换/恢复默认由 Settings/Themes 管
+  tests:
+  - SettingsPageProfileTest
+  status: verified
+  verified_against: B237

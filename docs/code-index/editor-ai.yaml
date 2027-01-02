@@ -1,0 +1,59 @@
+module: editor-ai
+title: 笔记内 AI 对话与厂商设置 UI（editor/ai）
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 编辑器内 AI 功能 UI：气泡式聊天卡片（流式回复/复制/插入到笔记）、多厂商配置弹窗（厂商选择/分组表单/模型候选/连接测试）、AI 配置档案存储。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/editor/ai/*.kt
+  owns_tests: []
+depends_on:
+- core/ai（HTTP/请求/流解析/预设）
+- 根目录 AiSettings/Settings/主题 UI
+- Android UI
+forbidden:
+- 不直接改 Article 文本（插入回复经 Activity/EditorSession 回调）
+entry_points:
+- app/src/main/java/com/sideroca/shinian/editor/ai/AiChatDialog.kt
+- app/src/main/java/com/sideroca/shinian/editor/ai/AiProviderSettingsDialog.kt
+- app/src/main/java/com/sideroca/shinian/editor/ai/AiSettingsStore.kt
+tests:
+- name: AI 纯核心测试（core/ai）
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/ai/*.kt
+  contract: HTTP/请求/流解析；UI 层无独立单测。
+  status: partial
+files:
+- path: app/src/main/java/com/sideroca/shinian/editor/ai/AiChatDialog.kt
+  role: 笔记内 AI 聊天卡片：上下文（标题/正文/选区/截图）提供者、气泡对话、流式回复、复制、整条回复插入笔记。
+  entry:
+  - AiChatDialog.show/构造函数
+  invariants:
+  - 网络后台线程/UI 回主线程；插入回复经回调不直接改文档；API key 普通输入+密码遮罩可切换显示、保留长按选区
+  tests: []
+  status: partial
+  verified_against: B237
+  todo: 未逐行读流式/滚动/键盘避让实现。
+- path: app/src/main/java/com/sideroca/shinian/editor/ai/AiProviderSettingsDialog.kt
+  role: 多厂商 AI 配置卡片：厂商气泡选择、分组表单、模型候选芯片、连接测试、系统提示词输入。
+  entry:
+  - AiProviderSettingsDialog.show
+  invariants:
+  - 配置保存到 AiSettingsStore；测试连接不覆盖已存配置；表单滚动避让键盘
+  tests: []
+  status: partial
+  verified_against: B237
+  todo: 未逐行读表单校验/样式细节。
+- path: app/src/main/java/com/sideroca/shinian/editor/ai/AiSettingsStore.kt
+  role: AI 配置档案（多厂商/多 Key/多模型 profile）读写存储。
+  entry:
+  - AiProfile
+  - AiSettingsStore
+  invariants:
+  - JSON 容错读取；不泄露/输出 key 到日志
+  tests:
+  - AiProviderAdapterTest
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头/接口。

@@ -1,7 +1,7 @@
 # 拾念 · AI 交接（当前状态 / 2027-01-02 B221）
 
 > 状态：现行交接｜事实以 `docs/00-当前事实.md` 与仓库代码为准；本文只写当前版本、构建、已完成主干、已知遗留、下一步与文档索引。
-> 读序：`docs/00-当前事实.md` → `docs/术语表.md` → `docs/代码地图-按系统.md` → `docs/设计规范/手画文字区域架构.md` → `docs/待办需求清单-2026-12-28.md §4.6` → 本文。
+> 读序：`docs/00-当前事实.md` → `docs/术语表.md` → `docs/代码地图-按系统.md` → `docs/code-index/INDEX.md`（文件级职责/入口/不变量/测试唯一登记；schema 见 `docs/code-index/README.md`）→ `docs/设计规范/手画文字区域架构.md` → `docs/待办需求清单-2026-12-28.md §4.6` → 本文。
 > 文档纪律：代码改动后运行 `python3 tools/gen_facts.py` → `python3 tools/check_docs.py`；旧稿归档到 `docs/archive/` 并加历史横幅，不留平行现行稿。
 
 ## 版本 / APK
@@ -39,7 +39,7 @@
 7. Flow 页自身仍需防“最小归属规则”边界：普通流无显式归属时按顺序分配、一个 story 多 region/多块、选区跨 story、FlowFrame 任意流向未接。
 8. 旧文档/设计口径：`docs/待办需求清单` §4.6 是路线图（含 FlowFrame/FILL/AI 同源），不要当下一批全做；旧交接已归档 `docs/archive/2027-01-01-AI交接-B177.md`。
 
-## 关键文件索引
+## 关键系统入口（文件级索引统一看 `docs/code-index/INDEX.md`，本节只留系统级入口）
 
 - 纯 JVM core：`core/flow/*`、`core/edit/EditorSession.kt`、`core/layout/LayoutModels.kt`、`core/model/Article.kt`、`core/model/MediaFootprint.kt`、`core/media/SimpleMediaAreaSolver.kt`
 - Android：`editor/ShinianEditorView.kt`、`EditorPageRenderer.kt`、`EditorChromeView.kt`、`FinalEditActivity.kt`、`AiApiServer.kt`

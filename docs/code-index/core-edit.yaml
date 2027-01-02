@@ -1,0 +1,230 @@
+module: core-edit
+title: 编辑会话与选区/样式/搜索/性能计数
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 编辑器核心状态机 EditorSession（Article 修改、撤销/重做、光标/选区、样式应用、插入/删除/媒体/flow 区域/页面/清理/缩进/折叠/搜索定位/窄列恢复）；选区数学/高亮/手柄；智能选词；自动配对；文本清理；样式区间操作；标题/长按/搜索辅助纯 JVM 逻辑与性能计数。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/edit/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/edit/*.kt
+  excludes:
+  - 排版几何 core/layout
+  - 手画区域内核 core/flow
+  - 媒体面积 core/media
+depends_on:
+- core/model
+- core/layout
+- core/flow
+- core/media
+- core/data（折叠快照编解码）
+forbidden:
+- 不 import android.*
+- 不直接依赖 editor/UI/Settings
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/edit/EditorSession.kt
+- app/src/main/java/com/sideroca/shinian/core/edit/SelectionMath.kt
+- app/src/main/java/com/sideroca/shinian/core/edit/TextStyleOps.kt
+- app/src/main/java/com/sideroca/shinian/core/edit/SmartSelection.kt
+lifecycle: EditorSession 是文档唯一可变状态：所有编辑先 pushUndo 快照（最多 100）→ 改 Article 不可变副本 → revision 自增；layout() 调 ArticleLayout/FlowPageAdapter（Flow 页）并缓存 PageLayoutResult；undo/redo 恢复 Snapshot 并失效布局缓存。
+tests:
+- name: 会话/选区/样式/输入/回归核心测试
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/edit/*.kt
+  contract: 插入/删除/IME/样式/选区/媒体/flow 切换/折叠/页面事务与恶性 bug 回归；纯 JVM（部分用 org.json 时 Robolectric）。
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/edit/EditorSession.kt
+  role: 编辑器核心会话（约 3700 行）：持有 Article/caret/selection/pendingStyle/textDefaults/undo-redo/revision；实现文本/换行/IME 输入、虚拟光标物化、选区删除、样式默认、flow 区域/锚点/排序/归属、媒体插入/删除/移动缩放碰撞、删页/拆页、清理/缩进/折叠展开、搜索选区/旧窄列恢复/FlowBreak 维护/布局缓存。
+  entry:
+  - EditorSession.insertText
+  - insertNewline
+  - insertAutoPairedText
+  - deleteBackward/deleteForward/deleteSelection
+  - insertMedia
+  - deleteMediaBlock
+  - updateMediaPlacement
+  - applyOrStoreStyle
+  - expandFold
+  - addFlowRegion/replaceFlowRegion/removeFlowRegion
+  - layout
+  - undo/redo
+  invariants:
+  - 所有实际文档变更入撤销栈一次；无变化不塞空 undo；undo/redo 继续增加 revision
+  - 文字不丢：删除/合并/拆分同步 spans/objects/anchors/flowBreaks/flowBlockRegions
+  - simpleFlow 删媒体不合并流/清 home；删媒体按 anchor 还原光标
+  - flow 页媒体不挤压文字、段中两字间拒插媒体
+  - 折叠占位符直接删除还原隐藏内容（一次 undo）
+  - old multi-narrow-column 默认不自动合并，需显式 recoverNarrowColumns
+  tests:
+  - EditorSessionTest
+  - BugfixRegressionTest
+  - CoreMalignantBugTest
+  - EditorFuzzTest
+  - ContourEditorFuzzTest
+  - EditorSessionReliabilityTest
+  - FlowCapacityAndUndoTest
+  - PageTransactionConsistencyTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 3695 行超大职责混杂：建议拆为 SessionCore(状态/事务/undo)、TextEditOps、StyleOps、MediaOps、FlowRegionOps、PageOps、折叠/搜索工具；方法多且互相共享私有状态，拆分需谨慎分批并保持测试。
+- path: app/src/main/java/com/sideroca/shinian/core/edit/SelectionMath.kt
+  role: 选区范围/顺序计算：逻辑顺序/同一流优先、跨块范围 textRanges、mediaIds、跨媒体光标吸附 caretBefore/AfterBlock、选中文字颜色统计 textColorStats（多色/默认色/去重顺序）。
+  entry:
+  - SelectionMath.textRanges
+  - ordered
+  - mediaIds
+  - textColorStats
+  - selectedTextColors
+  invariants:
+  - 同一文字流内按流内 blockIds 顺序，不把别的流块带入
+  - 颜色统计跳过换行、按首次出现去重、默认色 null 单列
+  tests:
+  - SelectionSafetyTest
+  - SelectionColorStatsTest
+  - SelectionHighlightTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/SelectionHighlight.kt
+  role: 选区高亮纯几何：按 glyph 生成连续横条、跨行合并、整行选中延伸到行右缘。
+  entry:
+  - SelectionHighlight.rects
+  invariants:
+  - 相邻选中行纵向无缝；字距空隙合并；行内对象不拆坏
+  tests:
+  - SelectionHighlightTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/SelectionHandles.kt
+  role: 选区两端手柄几何（起点/终点），绘制与触摸命中同一份坐标；跨页只返回当前页可解析手柄。
+  entry:
+  - SelectionHandles.resolve
+  - SelectionHandle.hit
+  invariants:
+  - 手柄位置由 CaretGeometry 解析，不另算一套
+  tests:
+  - SelectionHandleStyleTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/SmartSelection.kt
+  role: 长按智能选区：URL/邮箱/手机号/中文人名启发式 > ICU 分词 > 旧单字回退；行内裁剪/扩选到段/块/句子段落范围/链接识别与 URL 规范化。
+  entry:
+  - SmartSelection.rangeAt
+  - clampToLine
+  - expand
+  - linkKind
+  - normalizeUrl
+  invariants:
+  - 长按默认上限 40 字/不跨视觉行；实体识别优先；不修改文本
+  tests:
+  - SmartSelectionTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/WordSelection.kt
+  role: 旧选词回退：英文/数字连续词，CJK/标点单字。
+  entry:
+  - WordSelection.rangeAt
+  invariants:
+  - 空块返回 0..0；offset 夹紧
+  tests:
+  - WordSelectionTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/TextStyleOps.kt
+  role: 区间样式操作：styleAt 合并、applyStyleRange 规范切段变换、clipPrefix/clipSuffix、deleteRanges、concatWithShift；样式与行内对象随编辑平移。
+  entry:
+  - TextStyleOps.styleAt
+  - applyStyleRange
+  - deleteRanges
+  - concatWithShift
+  invariants:
+  - 输出不重叠规范区间、默认样式不落盘；对象/span 区间不越界
+  tests:
+  - BugfixRegressionTest
+  - InlineObjectEditTest
+  - TextDefaultsTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/TextCleanup.kt
+  role: 文本清理规则（整理空格/删零宽控制字符/删全部半角空格）纯计算待删区间。
+  entry:
+  - TextCleanupMode
+  - TextCleanup.rangesToDelete
+  invariants:
+  - 只返回字符删除区间，不直接改块
+  tests:
+  - TextCleanupIndentTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/EditInvariants.kt
+  role: 编辑不变量检查（fuzz/debug）：Article.validate + 页面非换行字符覆盖 + 媒体尺寸有限 + 光标可解析。
+  entry:
+  - EditInvariants.check
+  invariants:
+  - 返回空列表=通过；不修改状态
+  tests:
+  - EditorFuzzTest
+  - ContourEditorFuzzTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/AutoPairRules.kt
+  role: 中英文括号/引号自动配对表与反查（开→闭、是否闭合、是否成对）。
+  entry:
+  - AutoPairRules.closingFor
+  - isClosing
+  - isPair
+  invariants:
+  - 纯数据，跨输入法一致
+  tests:
+  - AutoPairTest
+  - ImeAutoPairViewTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/ArticleSearch.kt
+  role: 正文搜索纯 JVM：按 logicalOrder 扫描 TextBlock、大小写选项、摘要片段与关键词偏移、显式字色标记、跳过行内对象占位、选区跳转端点和摘要高亮范围。
+  entry:
+  - ArticleSearch.findAll
+  - snippetFor
+  - selectionFor
+  - snippetHighlight
+  invariants:
+  - 结果按 logicalOrder 顺序；跳过占位对象内部；摘要换行压空格
+  tests:
+  - ArticleSearchTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/EditorPerfCounters.kt
+  role: 编辑器轻量性能计数（默认关闭）：layout/draw 次数与耗时、styleLookups、measure 命中/未命中、requestLayout 次数/跳过、Picture 命中、chrome-only 刷新。
+  entry:
+  - EditorPerfCounters
+  invariants:
+  - enabled=false 时近零开销；单线程/主线程使用；仅供诊断测试
+  tests:
+  - EditorPerformanceTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/NarrowColumnRecovery.kt
+  role: 旧版误点产生的窄列显式恢复工具：只诊断候选、按最宽流合并计划、纯函数应用；默认不自动合并。
+  entry:
+  - NarrowColumnRecovery.candidates
+  - planMerge
+  - apply
+  invariants:
+  - 目标必须是最宽流；合并保 logicalOrder；不改文字块内容；无 merged 返回 null
+  tests:
+  - NarrowColumnRecoveryTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/edit/SelectionQuickTools.kt
+  role: 长按选区第一面板常用三按钮解析/编码：偏好优先、使用频次补齐、默认字距/字体/清理；只允许选区有意义候选。
+  entry:
+  - SelectionQuickTools.resolve
+  - parseUsage
+  - parsePreferred
+  invariants:
+  - 最多 3 个；过滤不可用/非候选；编码可往返
+  tests:
+  - SelectionQuickToolsTest
+  - EditorPolishSettingsTest
+  status: verified
+  verified_against: B237

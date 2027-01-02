@@ -1,0 +1,67 @@
+module: core-ai
+title: AI 请求/流式解析/厂商预设纯 JVM 客户端层
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: AI 聊天纯 JVM 网络/协议层：OpenAI 兼容 HTTP 客户端、多厂商配置与请求体构建、SSE/流式解析、厂商预设与思考档位；不依赖 Android。仅核对文件头/声明/测试映射。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/ai/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/ai/*.kt
+depends_on:
+- 仅 Kotlin stdlib / java.net（自带轻量 JSON 解析，不依赖 org.json）
+forbidden:
+- 不 import android.*
+- 不直接读写笔记数据
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/ai/AiHttpClient.kt
+- app/src/main/java/com/sideroca/shinian/core/ai/AiRequestBuilder.kt
+- app/src/main/java/com/sideroca/shinian/core/ai/AiStreamParser.kt
+tests:
+- name: AI HTTP/请求适配/流解析
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/ai/*.kt
+  contract: 请求 URL/头部/工具调用/流式 chunk 解析与错误。
+  status: partial
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/ai/AiHttpClient.kt
+  role: AI HTTP 客户端与连接测试（流式回调/取消/错误结果）。
+  entry:
+  - AiHttpClient
+  - ConnectionTestResult
+  status: unverified
+  verified_against: B237
+  todo: 仅核对文件头/声明，未逐行读。
+- path: app/src/main/java/com/sideroca/shinian/core/ai/AiProviderConfig.kt
+  role: AI 运行时配置（baseUrl/chatCompletionsUrl 规范化、thinking/temperature 等）。
+  entry:
+  - AiProviderConfig
+  status: unverified
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/core/ai/AiRequestBuilder.kt
+  role: OpenAI 兼容消息/tool_calls 请求体构建与厂商参数映射。
+  entry:
+  - AiRequestBuilder
+  - AiMessage
+  - AiToolCall
+  status: unverified
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/core/ai/AiStreamParser.kt
+  role: 流式响应解析（token 增量/tool_calls/usage/错误）。
+  entry:
+  - AiStreamParser
+  - AiUsage
+  status: unverified
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/core/ai/ProviderPresets.kt
+  role: 厂商预设列表/思考档位选项。
+  entry:
+  - ProviderPreset
+  - ThinkingLevelOption
+  status: unverified
+  verified_against: B237
+  todo: 仅核对声明。

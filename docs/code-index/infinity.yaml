@@ -1,0 +1,80 @@
+module: infinity
+title: ∞ 盒子阵列 Android GL 渲染与内容纹理提供（infinity/）
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: ∞ 盒子阵列 Android 侧：GLSurfaceView 宿主 InfinityRenderer/GLES3 后端 InfinitySceneRenderer（按材质分批 instancedMesh/内容纹理）、槽位存储 InfinitySlots、隔离原型页 InfinityProtoActivity、Note→文字贴图内容提供者。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/infinity/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/infinity/*.kt
+depends_on:
+- core/scene3d（InfinityField/InfinityScene/SceneFrame3D/SceneRenderer/SceneTextTextureSpec）
+- Android GLES3
+- 根目录 Note/Repo
+forbidden:
+- GL 后端只消费 SceneFrame3D，不自己算运动/命中/层级
+- 不修改笔记数据
+entry_points:
+- app/src/main/java/com/sideroca/shinian/infinity/InfinityRenderer.kt
+- app/src/main/java/com/sideroca/shinian/infinity/InfinitySceneRenderer.kt
+- app/src/main/java/com/sideroca/shinian/infinity/NoteInfinityContentProvider.kt
+tests:
+- name: ∞ 内容提供者与相关核心
+  paths:
+  - app/src/test/java/com/sideroca/shinian/infinity/*.kt
+  contract: Note 槽位→文字纹理 spec 映射/缺数据回退；GL 无自动化像素测试。
+files:
+- path: app/src/main/java/com/sideroca/shinian/infinity/InfinityRenderer.kt
+  role: ∞ GLSurfaceView.Renderer 宿主：生命周期/触摸相机/每帧 Scene3D→SceneFrame3D 交给 InfinitySceneRenderer。
+  entry:
+  - InfinityRenderer
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/infinity/InfinitySceneRenderer.kt
+  role: Android GLES3 后端实现 SceneRenderer：按材质分批 InstancedMesh、内容纹理贴盒子正面 UV、资源释放。
+  entry:
+  - InfinitySceneRenderer
+  status: partial
+  verified_against: B237
+  todo: 未逐行读 GL 实现。
+- path: app/src/main/java/com/sideroca/shinian/infinity/InfinityMesh.kt
+  role: ∞ 盒子 cassete.bin 网格解析（分批 part 顶点/索引）。
+  entry:
+  - InfinityMesh
+  status: unverified
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/infinity/InfinitySlots.kt
+  role: ∞ 槽位本地数据与 InfinitySlotStore（持久化/读取）。
+  entry:
+  - InfinitySlot
+  - InfinitySlotStore
+  status: unverified
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/infinity/InfinityProtoActivity.kt
+  role: ∞ 隔离原型试玩 Activity（142 槽假数据/Instanced/触摸相机/FPS），不影响 MainActivity。
+  entry:
+  - InfinityProtoActivity
+  status: unverified
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/infinity/SceneContentTextureProvider.kt
+  role: 内容纹理帧快照接口/SceneContentTextureFrame（key 变全量重传，dirtyRect 局部）。
+  entry:
+  - SceneContentTextureProvider
+  - SceneContentTextureFrame
+  status: partial
+  verified_against: B237
+  todo: 仅核对声明。
+- path: app/src/main/java/com/sideroca/shinian/infinity/NoteInfinityContentProvider.kt
+  role: ∞ contentKey(`infinity:<slot>`)→当前页 Note 标题/正文→SceneTextTextureSpec；槽位顺序对应 notes 顺序；缺数据返回 null 回退。
+  entry:
+  - NoteInfinityContentProvider
+  invariants:
+  - 只读 Note 不修改；槽位越界/空文本安全 null
+  status: partial
+  verified_against: B237

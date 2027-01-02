@@ -1,0 +1,253 @@
+module: core-flow
+title: 手画文字区域内核（FlowRegion/FlowLayoutEngine/FlowPageAdapter/AI 命令）
+status: verified
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 手画文字区域核心架构：FlowRegion rings/洞/order/mode/anchors/markers/flowFrame 数据与几何；FlowGraph 顺序/链接/环检测；FlowLayoutEngine 多 run/跨块/FlowBreak/锚点/固定容量 pending/任意流向排版；FlowPageAdapter 真实页面混合适配/命中/光标 hints；SketchCorrection/SketchRegularizer 手绘纠正；FlowRegionCodec 持久化；FlowCommandHandler AI 同源命令。纯 JVM（Codec/Command 用 org.json）。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/flow/*.kt
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/flow/*.kt
+  excludes:
+  - core/layout 旧排版/轮廓
+  - core/media 面积求解
+  - media shape 另属 core/model
+depends_on:
+- core/model
+- core/layout（复用 StreamLineShaper/BlockTextIndex/TextRegion 等）
+- core/edit（EditorSession 仅命令/会话层）
+- org.json（Codec/Command）
+forbidden:
+- 不 import android.*
+- 媒体不参与 FlowLayoutEngine 重排；媒体冲突只报告（FlowMediaConflict）
+- 不修改 SimpleMediaAreaSolver
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/flow/FlowRegion.kt
+- app/src/main/java/com/sideroca/shinian/core/flow/FlowLayoutEngine.kt
+- app/src/main/java/com/sideroca/shinian/core/flow/FlowPageAdapter.kt
+- app/src/main/java/com/sideroca/shinian/core/flow/FlowCommandHandler.kt
+lifecycle: FlowRegion/rings+flowFrame → FlowGraph.resolve 生成 sequences（story）→ FlowPageAdapter.layout：只有显式 flowBlockRegions/__flow_ 流进入 flow story，其余旧文字媒体走 legacy ArticleLayout；每 story 用 FlowLayoutEngine.layoutSequence 排版（FlowFrameSpace 转换流向/ribbon 坐标）→ 适配为 PageLayoutResult 给旧渲染/IME；命中 FlowPageAdapter.hit 顺序：媒体 footprint→flow 真字形→legacy 真文字→flow ghost/区域空白→legacy 兜底。
+tests:
+- name: Flow 区域/图/锚点/断点/纠错/布局/适配/命令/容量
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/flow/*.kt
+  contract: 区域合法性与几何、顺序图、锚点行网格、FlowBreak 维护、SketchCorrection 三档、FlowLayoutEngine 文字守恒/固定容量/撤销、FlowPageAdapter 混合归属/命中、任意流向/ribbon、命令 revision/expectedRevision。
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowRegion.kt
+  role: FlowPoint/Ring/Marker/Anchor/FlowBreak/FlowRegionMode/FlowFramePreset/FlowFrameSpec/FlowRegion 数据模型与 FlowRegionGeometry（去重/面积/自交拒绝/洞在内/even-odd spans/contains）。
+  entry:
+  - FlowRegion
+  - FlowRegionGeometry.sanitize
+  - spansAt
+  - contains
+  - FlowFrameSpec
+  invariants:
+  - rings 外环+洞 even-odd；自交/退化拒绝；洞必须在外环内；顶点不产生 glyph/span/caret
+  - flowFrame 默认 null=横排左上→右下；referenceWidth 用于换宽缩放 x
+  tests:
+  - FlowRegionModelTest
+  - FlowRegionCorrectionCodecTest
+  - FlowFrameIntegrationTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowGraph.kt
+  role: 手画区域排序/连接图：按 order 与显式 nextIds 解析 sequences，检测重复 id/未知目标/环；独立区域各自一条序列。
+  entry:
+  - FlowGraph.resolve
+  invariants:
+  - 显式 nextIds 优先于 order 串联；非法/环返回 errors；序列按首区域 order 排序
+  tests:
+  - FlowRegionModelTest
+  - FlowPageAdapterTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowFrame.kt
+  role: 任意流向数学：FlowVec/FlowFrame(page↔flow 仿射/剪切/极值角)与 FlowRibbonPath(s,t 弧长投影/采样/带状轮廓)。
+  entry:
+  - FlowFrame
+  - FlowFrame.toFlow/toPage
+  - FlowRibbonPath.sample/project
+  invariants:
+  - 默认 HORIZONTAL_LTR identity；退化行列式安全回退
+  tests:
+  - FlowFrameTest
+  - FlowFrameIntegrationTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowFrameSpace.kt
+  role: FlowRegion 与流向坐标适配：把 rings/anchors 映射到 flow 空间排版，再把 FlowLine/FlowGlyphBox/FlowCaret 映射回页面坐标；竖排交换轴 measurer；默认横排 identity 零变化。
+  entry:
+  - FlowFrameSpace.of
+  - pageToFlow/flowToPage
+  - mapLine/mapCaret
+  - measurerFor
+  invariants:
+  - 默认横排零变化；非法/空 ribbon 安全退回横排；非 identity 时页面坐标字段同步
+  tests:
+  - FlowFrameIntegrationTest
+  - FlowFrameEditingEdgeTest
+  - FlowPageAdapterTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowLayoutEngine.kt
+  role: 手画区域排版内核：复用 StreamLineShaper；多 span/run、跨块、FlowBreak、FlowAnchorPlan chunks、固定容量 pending/overflow、AUTO_GROW（默认关）、ghost line/caret、行网格/流向 frames；FlowEditRules 光标解析/run 归属。
+  entry:
+  - FlowLayoutEngine.layoutSequence
+  - layoutFromPending
+  - estimateRegionGrid
+  - FlowEditRules.resolveCaret
+  - FlowLayoutResult.hitCaretAt
+  invariants:
+  - 固定容量：区域外/超容量文字进 pending 不硬裁、不跳过字符
+  - FlowBreak 不回流前段；锚点非法不静默回退（ghost/errors）
+  - 行高按整行实际字形；媒体不参与重排
+  tests:
+  - FlowLayoutAndRuleTest
+  - FlowCapacityAndUndoTest
+  - FlowAnchorPlanTest
+  - FlowFrameTest
+  - FlowRegionCorrectionTest
+  status: verified
+  verified_against: B237
+  split_suggestion: 977 行核心排版+数据类+FlowEditRules 混在一文件，建议后续把数据类/Frame 适配/FlowEditRules 拆出，核心 layoutInternal 保留。
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowPageAdapter.kt
+  role: 真实页面 adapter：按 FlowGraph sequences 分 story；显式 flowBlockRegions/__flow_ 流归属；未归属旧文字/媒体走 legacy ArticleLayout 原地；FlowLine/run 适配 LineBox/PageLayoutResult；命中/光标 hints/媒体冲突/regionFrames。
+  entry:
+  - FlowPageAdapter.layout
+  - FlowPageAdapter.hit
+  - withCaretHints
+  - FlowAdapterGeometry
+  invariants:
+  - 不追溯吞并旧文字：仅显式归属/__flow_ 流进 flow
+  - 命中顺序：媒体真实轮廓→flow 真字形→legacy 真文字行→flow ghost/空白→legacy 兜底
+  - 固定区域容量 pending；媒体冲突只报告
+  tests:
+  - FlowPageAdapterTest
+  - FlowMediaNoSqueezeTest
+  - FlowFrameIntegrationTest
+  - FlowCapacityAndUndoTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowAnchorPlan.kt
+  role: 流动锚点行网格与计划：FlowRegionLineGrid（前端/AI/plan 统一网格）、按 order 认领同行不重叠区间+未认领自然尾、结构/整行带/行网格校验、吸附与任意流向映射。
+  entry:
+  - FlowRegionLineGrid
+  - FlowAnchorPlan.plan
+  - validate
+  - validateStructure
+  - snapAnchorPoint
+  invariants:
+  - 有锚点非法必须报错不静默回退；同行锚点 x 不重复；行带不纵向重叠；锚点须对齐区域顶+整数倍行高
+  tests:
+  - FlowAnchorPlanTest
+  - FlowAnchorGridTest
+  - FlowCommandHandlerTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowBreakMaintenance.kt
+  role: FlowBreak（段内跳段结构断点）与文本编辑同步：afterEdit/afterDeletedRanges/remapOnMerge/remapOnSplit/sanitize/addBreak。
+  entry:
+  - FlowBreakMaintenance.afterEdit
+  - sanitize
+  - remapOnSplit
+  - addBreak
+  invariants:
+  - 断点只保留 1..len-1、不贴换行、不在对象内部；去重；跨块删除/拆分同步映射
+  tests:
+  - FlowBreakMaintenanceTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowBlockRegionMaintenance.kt
+  role: flowBlockRegions（文字块→FlowRegion 归属）生命周期维护：merge/split/cross-block delete/copy/sanitize。
+  entry:
+  - FlowBlockRegionMaintenance.onMerge
+  - onCrossBlockDeleteMerge
+  - onSplit
+  - onCopy
+  - sanitize
+  invariants:
+  - 只保留存在且为文字块的归属、regionId 必须存在；拆分跨页不继承旧页 region
+  tests:
+  - FlowBlockRegionMaintenanceTest
+  - PageTransactionConsistencyTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowMediaConflict.kt
+  role: 媒体与手画区域重叠检测：只报告 Hit(regionId,blockId,pageIndex)，绝不挪媒体/改文字。
+  entry:
+  - FlowMediaConflict.find
+  invariants:
+  - 只读纯几何；媒体与文字区域互不控制
+  tests:
+  - FlowMediaNoSqueezeTest
+  - FlowPageAdapterTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowRegionCodec.kt
+  role: FlowRegion JSON 编解码：rings/order/mode/start/end/nextIds/markers/hiddenVertices/referenceWidth/anchors/sourceStroke/correctionMode/flowFrame。
+  entry:
+  - FlowRegionCodec.encode/decode
+  invariants:
+  - 解码后 FlowRegionGeometry.sanitize 过滤非法；坏字段安全回退
+  tests:
+  - FlowRegionCorrectionCodecTest
+  - FlowBlockRegionCodecTest
+  - ArticleCodecTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowRegionCorrection.kt
+  role: 三档纠正与 FlowRegion 单一真相接入：sourceStroke 永不改，按 correctionMode 派生 effectiveRings/rings，面积派生计算；提供 correct/createFromStroke/area/contains。
+  entry:
+  - FlowRegionCorrection.correct
+  - createFromStroke
+  - area
+  invariants:
+  - sourceStroke 不丢；切换档只重建 effective rings；失败返回 null 保持旧状态；面积不存死值
+  tests:
+  - FlowRegionCorrectionTest
+  - FlowRegionCorrectionCodecTest
+  - FlowCorrectionCommandTest
+  status: verified
+  verified_against: B237
+- path: app/src/main/java/com/sideroca/shinian/core/flow/SketchCorrection.kt
+  role: 三档手绘纠正算法：FILL 网格填满并集矩形组件、POLYGONIZE 去重/闭合/轻度 RDP、RAW 原样直线边；输出 components/area/cell 统计。
+  entry:
+  - SketchCorrectionMode
+  - SketchCorrectionOptions
+  - SketchCorrection.correct
+  invariants:
+  - 原始 sourceStroke 永不改；自交标记；FILL 多连通组件取主组件+洞
+  tests:
+  - SketchCorrectionTest
+  - FlowRegionCorrectionTest
+  status: partial
+  verified_against: B237
+  todo: 本轮未逐行复核 FILL/POLYGONIZE 算法细节，仅核对接口与测试契约；后续细化边界。
+- path: app/src/main/java/com/sideroca/shinian/core/flow/SketchRegularizer.kt
+  role: 手绘形状规整：歪矩形→矩形、歪三角→三角形、圆/椭圆→Ellipse、凹形/多边形保留；自交拒绝；marker 顶点编号跟随。
+  entry:
+  - SketchPrimitive
+  - SketchRegularizer
+  invariants:
+  - 失败不破坏原图；凹形不被硬纠正为矩形；编号随顶点
+  tests:
+  - SketchCorrectionTest
+  - FlowRegionModelTest
+  status: partial
+  verified_against: B237
+  todo: 仅核对 KDoc/入口；未逐行复核吸附阈值。
+- path: app/src/main/java/com/sideroca/shinian/core/flow/FlowCommandHandler.kt
+  role: AI/脚本与用户共用 Flow 语义层：flow.state/list/layout 只读；create_region/update_region/delete_region/set_order/set_anchors/create_anchor/assign_block/set_caret/set_correction/set_markers/hidden_vertices/clear_breaks/sanitize 写命令；expectedRevision/stale_revision。
+  entry:
+  - FlowCommandHandler.execute
+  - state
+  - layoutJson
+  invariants:
+  - 写命令先校验 expectedRevision；非法输入不改 Article/不入 undo；批量 order 原子一次 undo；响应带 revision
+  tests:
+  - FlowCommandHandlerTest
+  - FlowCorrectionCommandTest
+  - FlowCommandExtraTest
+  status: verified
+  verified_against: B237

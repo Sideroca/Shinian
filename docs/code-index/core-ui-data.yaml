@@ -1,0 +1,376 @@
+module: core-ui-data
+title: 通用 UI 引擎 · 纯 JVM 数据层（core/ui）
+status: verified
+verified_against: B237 / 2027-01-02
+owner: ui-engine
+scope:
+  summary: UI 自由化/PageSpec/主题/UiPack 的纯 JVM 数据与规则（无 Android 依赖）：增量补丁与默认基线、merge/diff/方案、页面树与校验、渲染后端接口。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/core/ui/**
+  owns_tests:
+  - app/src/test/java/com/sideroca/shinian/core/ui/**
+depends_on:
+- 仅 org.json / kotlin 标准库（不依赖 android、app、editor、Settings）
+forbidden:
+- core/ui 不得 import android.* / androidx.* / com.sideroca.shinian.*
+- 不执行任意代码；不持有 Activity/View；不直接读写磁盘（存储经 UiPackStorage 注入）
+forbidden_imports:
+- android.
+- androidx.
+- com.sideroca.shinian.
+entry_points:
+- app/src/main/java/com/sideroca/shinian/core/ui/UiControlModel.kt
+- app/src/main/java/com/sideroca/shinian/core/ui/UiPageSpec.kt
+- app/src/main/java/com/sideroca/shinian/core/ui/UiPackStore.kt
+- app/src/main/java/com/sideroca/shinian/core/ui/UiPackPatch.kt
+- docs/code-index/INDEX.md
+tests:
+- name: 数据模型 / PageSpec / 自由度契约
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiControlModelTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiControlRegistryBuilderTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiPageSpecTreeTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiFreedomContractTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiUiFreedomTest.kt
+  contract: 覆盖数据模型/命中/Pack 往返/PageSpec 树/卡片契约/look 迁移；Robolectric 也可跑
+- name: 补丁 / 存储 / 方案 / Surface
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiEngineFoundationTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiPackStoreTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiPackSchemeAndSurfaceTest.kt
+  contract: 覆盖增量补丁/旧包迁移/merge-diff 回滚/历史/方案 CRUD/Surface 优先级
+- name: 主题 / 音频条 / 点击音 / 动效 / 图像格式
+  paths:
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiAudioBarStyleTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiClickSoundSpecTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiEffectSpecTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiImageFormatTest.kt
+  - app/src/test/java/com/sideroca/shinian/core/ui/UiTransitionPlannerTest.kt
+  contract: 覆盖纯规则解析/默认值/回退
+files:
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiActionRegistry.kt
+  role: 页面级动作登记/执行/状态（enabled/selected/label/checked/value），不全局；异常吞掉返回 false。
+  entry:
+  - UiActionRegistry
+  - UiActionState
+  invariants:
+  - actionId 空忽略；state 异常回退默认；disabled 不执行
+  tests:
+  - UiControlModelTest
+  - UiFreedomContractTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiAudioBarSpec.kt
+  role: 音频条 5 槽配色规格与解析（accent/paper/text/#RRGGBB/#AARRGGBB），默认值保持旧视觉逐值一致。
+  entry:
+  - UiAudioBarSpec
+  - AudioBarColors
+  - AudioBarColorResolver
+  invariants:
+  - 缺省 audioBar 旧数据零变化；显式颜色 alpha 会乘既定透明度；对比度选播放图标色
+  tests:
+  - UiAudioBarStyleTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiBatchRule.kt
+  role: 批量涂装规则（targets/exclude 前缀/精确匹配、image/fit/tint/fill/alpha/backgroundOnly）。
+  entry:
+  - UiBatchRule
+  invariants:
+  - 显式 override 永远优先；只填充没有显式覆盖的已登记控件
+  tests:
+  - UiFreedomContractTest
+  - UiControlRegistryBuilderTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiCardSpecs.kt
+  role: 参数卡统一 PageSpec 契约：14 张完整卡、15 张 nativeShell 外壳卡、card.media 契约、paramInput 与 actionIds。
+  entry:
+  - UiCardSpecs
+  invariants:
+  - 卡片控件 controlId 稳定；动态值由 UiActionState 提供；旧 nativeShell 卡内部走 NativeSlot
+  tests:
+  - UiFreedomContractTest
+  - UiUiFreedomTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiClickSoundSpec.kt
+  role: 点击音效纯 JVM 解析优先级（控件/空白/光标；override>control>action>page>settings>global>默认）与点击手势判定。
+  entry:
+  - UiClickSoundSpec
+  - ClickGestureRules
+  invariants:
+  - 文件不存在自动降级；总开关关闭返回 disabled；单指 slop/300ms 内才算点击
+  tests:
+  - UiClickSoundSpecTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiControlModel.kt
+  role: UI 引擎核心数据模型：外观/命中增量补丁、Descriptor/Override/Pack、Registry 默认+补丁合并、统一命中（本地坐标）、模板表。
+  entry:
+  - UiControlOverride
+  - UiVisualSpec
+  - UiHitRegion
+  - UiControlRegistry
+  - UiControlHitTest
+  - UiPack
+  invariants:
+  - 空字段跟随默认基线；旧整份快照迁移丢旧默认；未登记覆盖不被丢弃；命中坐标=控件本地坐标；宽高 0 沿用控件尺寸
+  tests:
+  - UiControlModelTest
+  - UiEngineFoundationTest
+  - UiFreedomContractTest
+  - UiPackStoreTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiControlRegistryBuilder.kt
+  role: 合并静态/发现目录 + 显式覆盖 + batch；保留未登记控件覆盖。
+  entry:
+  - UiControlRegistryBuilder
+  invariants:
+  - 未知 controlId 覆盖不丢弃；batch 只填已有 descriptor 且无显式覆盖的控件
+  tests:
+  - UiControlRegistryBuilderTest
+  - UiEngineFoundationTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiEffectSpec.kt
+  role: 声明式 effectJson 解析：alpha/elevationDp/textColor/textShadow*/glow*；不执行代码。
+  entry:
+  - UiEffectSpec
+  invariants:
+  - 非法 JSON/颜色回退 null 或默认；alpha 夹 0..1
+  tests:
+  - UiEffectSpecTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiImageFormat.kt
+  role: 图片格式纯 JVM 判定：按文件头识别 gif/webp/apng/png（APNG 查 acTL/IDAT、WebP 查 ANIM）、保存扩展名推断。
+  entry:
+  - UiImageFormat
+  invariants:
+  - 不依赖扩展名/Android；静态 WebP 不误判动态
+  tests:
+  - UiImageFormatTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiJsonNumbers.kt
+  role: JSON 导出前清理 NaN/Infinity，避免 org.json 抛 JSONException。
+  entry:
+  - UiJsonNumbers
+  invariants:
+  - 正常有限值零变化
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiLottieSpec.kt
+  role: 本地 Lottie 动画皮肤声明（path/loop/autoPlay/speed），禁止远程 URL/脚本。
+  entry:
+  - UiLottieSpec
+  invariants:
+  - path 空返回 null；speed 夹 0.1..4
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiMotion.kt
+  role: 声明式动效/转场规格与缓动函数（UiMotionSpec/UiTransitionSpec/UiEasing）；参数仅注册集合。
+  entry:
+  - UiMotionSpec
+  - UiTransitionSpec
+  - UiEasing
+  invariants:
+  - 未知 easing 回退；damping/stiffness 当前仅数据（Android 播放器未消费，见边界）
+  tests:
+  - UiTransitionPlannerTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPackMutations.kt
+  role: UiPack 纯数据变更：按页清理、字段级 mergeOverrides/mergePack、A 模板外观合并。
+  entry:
+  - UiPackMutations
+  invariants:
+  - patch 字段叠加不覆盖未写字段；未知控件写入保留；页面/壁纸/音频/主题按 key 合并
+  tests:
+  - UiEngineFoundationTest
+  - UiFreedomContractTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPackPatch.kt
+  role: 差分补丁 UiPackPatch + UiPackDiff（diff/rollback/applyTo/JSON）：整条替换/删除和 theme/wallpaper/audio/batch 差异。
+  entry:
+  - UiPackPatch
+  - UiPackDiff
+  invariants:
+  - apply(diff(from,to))==to；rollback=diff(to,from)；JSON 往返稳定
+  tests:
+  - UiEngineFoundationTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPackSchemeStore.kt
+  role: 命名界面方案存储（ui_schemes.json，最多 40 套）：save 覆盖/列表/查找/重命名/删除/JSON 容错。
+  entry:
+  - UiPackScheme
+  - UiPackSchemeStore
+  invariants:
+  - 同名覆盖保留 id；新方案排最前；空名/重名拒绝；最多 LIMIT 条
+  tests:
+  - UiPackSchemeAndSurfaceTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPackStore.kt
+  role: UiPack 纯数据存储：编解码、20 步历史备份/回滚、mergePackJson/applyPatchJson、PageSpec 存取与单页重置。
+  entry:
+  - UiPackStore
+  - UiPackStorage
+  - FileUiPackStore(ui/)
+  invariants:
+  - 坏 JSON 读为空包；历史相同文本去重、最多 20；无变化不写历史；补丁应用前备份
+  tests:
+  - UiPackStoreTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPageSpec.kt
+  role: PageSpec 通用页面树（23 种 UiNode：容器/Section/Tabs/Slider/Switch/Input/Choice/Condition/Styled/Free/Repeat/ActionRef/ControlRef/NativeSlot 等）+ JSON codec；容器支持 controlId/hidden。
+  entry:
+  - UiPageSpec
+  - UiNode
+  - UiPageCodec
+  - UiTabSpec
+  invariants:
+  - 旧 JSON 不凭空写 controlId/hidden；未知节点降级 Unknown；不存屏幕像素；节点只描述语义
+  tests:
+  - UiControlModelTest
+  - UiPageSpecTreeTest
+  - UiEngineFoundationTest
+  - UiFreedomContractTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPageSpecCatalog.kt
+  role: 从 PageSpec 树提取可登记控件目录（Action/Slider/Switch/Search/Input/Choice/Text/Section/Styled/容器 controlId）。
+  entry:
+  - UiPageSpecCatalog
+  invariants:
+  - controlId 空忽略并去重；surface 命名控件 kind=SURFACE
+  tests:
+  - UiControlModelTest
+  - UiFreedomContractTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPageSpecMigrations.kt
+  role: 旧 UiPack.pages 的 NativeSlot 黑盒加载时原地替换成新 PageSpec 节点，其余节点/顺序/Tabs 保留（纯函数不改磁盘原文）。
+  entry:
+  - UiPageSpecMigrations
+  invariants:
+  - 迁移幂等；不修改原对象；未知节点保留
+  tests:
+  - UiUiFreedomTest
+  - UiFreedomContractTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPageSpecTree.kt
+  role: PageSpec 树纯函数操作：定位/替换/增删/移动子节点、Tabs 标签页与任意层嵌套路径（负段=tab）。
+  entry:
+  - UiPageSpecTree
+  invariants:
+  - 非法路径返回 null；Tabs 至少保留 1 个标签页；操作不原地修改
+  tests:
+  - UiPageSpecTreeTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPageValidation.kt
+  role: PageSpec 导入前校验：未知节点/空 pageId/版本/重复 id/缺 actionId 等错误与警告。
+  entry:
+  - UiPageValidator
+  - UiPageIssue
+  invariants:
+  - error/warning 分级；不校验 action 是否在 registry 注册（见边界）
+  tests:
+  - UiUiFreedomTest
+  - UiFreedomContractTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiPalette.kt
+  role: 64 套配色纯 JVM 模型与 codec（11 色槽/shape/effects/derived/alphaClean）。
+  entry:
+  - UiPalette
+  - UiPaletteCodec
+  invariants:
+  - 数值唯一来源 assets/palettes.json；derived 保存但渲染未消费
+  tests:
+  - UiControlModelTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiRenderBackend.kt
+  role: 多渲染后端接口：UiRenderEnvironment/UiRenderBackend<T>/UiSceneNode/UiSceneBackend 桩（同 PageSpec 可给非 Android 后端）。
+  entry:
+  - UiRenderBackend
+  - UiRenderEnvironment
+  - UiSceneNode
+  - UiSceneBackend
+  invariants:
+  - 核心不依赖 Android View；会映射 controlId/hidden 等属性
+  tests:
+  - UiControlModelTest
+  - UiEngineFoundationTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiShapeStyle.kt
+  role: 声明式外形样式（填充/图片/渐变/圆角/四角/描边/高度/padding/alpha/visible）+ mergePatchOnto。
+  entry:
+  - UiShapeStyle
+  invariants:
+  - 子字段可空=继承基线；旧 JSON 省略空字段
+  tests:
+  - UiControlModelTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiSpriteSheetSpec.kt
+  role: Sprite Sheet 逐帧动画规格（image/cols/rows/frameCount/fps/loop/start/end）。
+  entry:
+  - UiSpriteSheetSpec
+  invariants:
+  - columns/rows>=1；fps 夹 1..60；endFrame<0 表示末帧
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiSurfaceResolver.kt
+  role: 统一 Surface 解析：override → descriptor 默认 → UiPack.wallpapers 实时 → settingsWall → themeFill → none；含 cover/crop/focal/alpha/visible。
+  entry:
+  - UiSurfaceSpec
+  - UiSurfaceResolver
+  invariants:
+  - 显式 override 优先；removed/hidden 不可见；壁纸 COVER 带 cover=true 交渲染层裁切
+  tests:
+  - UiPackSchemeAndSurfaceTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiTemplateBuilder.kt
+  role: 路线 A 模板图的纯几何格子生成（短码/占位 hash/内容区避开编号条）。
+  entry:
+  - UiTemplateBuilder
+  invariants:
+  - 格子只是打包容器不裁剪最终图；按 page 过滤 descriptor
+  tests:
+  - UiControlModelTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiTextStyle.kt
+  role: 声明式文字样式（字体/字号/字重/斜体/倾斜/颜色/字距/行距/对齐/maxLines/ellipsize）+ mergePatchOnto。
+  entry:
+  - UiTextStyle
+  invariants:
+  - 空字段继承；Android 文案映射由 ui 层 applier 负责
+  tests:
+  - UiControlModelTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiThemeSpec.kt
+  role: 统一主题包规格：paletteId、11 色槽、shapes/effects、字体/正文字号/笔画、audioBar；旧数据缺省字段省略。
+  entry:
+  - UiThemeSpec
+  invariants:
+  - color/shape/effect 均按 key 覆盖；audioBar 默认不写 JSON 保持旧形状
+  tests:
+  - UiControlModelTest
+  - UiUiFreedomTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiThemeTokens.kt
+  role: 渲染后端语义 token（ink/sub/accent/line/danger/surface/card/panel*/bar*/cardStroke/radius/elev/solidBtn）与从 UiPalette 映射。
+  entry:
+  - UiThemeTokens
+  invariants:
+  - 渲染器只认 token 不依赖 Themes/R.attr；完整 11 槽+形状质感来自 64 套配色
+  tests:
+  - UiControlModelTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiTransitionPlan.kt
+  role: 2D 转场规划器：fade/zoom/sharedElement/none、时长夹 0..3000、缓动/矩形非法回退、关键帧采样。
+  entry:
+  - UiTransitionPlan
+  - UiTransitionPlanner
+  - UiTransitionRect
+  - UiTransitionFrame
+  - UiTransitionType
+  invariants:
+  - 未知类型回退 fade；非法矩形/时长回退并标 fallback；不执行代码
+  tests:
+  - UiTransitionPlannerTest
+  status: verified
+- path: app/src/main/java/com/sideroca/shinian/core/ui/UiWallpaperSpec.kt
+  role: 主题包壁纸声明（path/fit COVER|CONTAIN|STRETCH|TILE/crop 归一化/focalX/Y）。
+  entry:
+  - UiWallpaperSpec
+  invariants:
+  - crop 四值必须递增且在 0..1，否则丢弃；focal 夹 0..1
+  tests:
+  - UiPackSchemeAndSurfaceTest
+  status: verified

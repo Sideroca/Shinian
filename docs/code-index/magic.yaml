@@ -1,0 +1,64 @@
+module: magic
+title: 魔法报纸/拟真翻页 GL 渲染（PageCurl/PageMesh/LiveMedia/PageTurnRenderer/MagicPaperView）
+status: partial
+verified_against: B237
+owner: editor-core-agent
+scope:
+  summary: 翻页动画数学与 GL 渲染：PageCurl 卷页模型、PageMesh 三角网格/顶点缓冲、LiveMedia 视频/GIF 实时帧随页弯曲、PageTurnRenderer GL 渲染器、MagicPaperView GLSurfaceView 宿主（REST/TURN/HOLD 状态机）。
+  owns:
+  - app/src/main/java/com/sideroca/shinian/magic/*.kt
+  owns_tests: []
+depends_on:
+- Android GLES/GLSurfaceView/OpenGL
+- core/model（媒体/页面数据）
+- VideoFrameDecoder/GIF 层
+forbidden:
+- 翻页动画不改文档；不改正文布局，只消费截图/live 层描述
+entry_points:
+- app/src/main/java/com/sideroca/shinian/magic/MagicPaperView.kt
+- app/src/main/java/com/sideroca/shinian/magic/PageTurnRenderer.kt
+- app/src/main/java/com/sideroca/shinian/magic/PageCurl.kt
+tests:
+- name: 翻页/卡片数学相关测试
+  paths:
+  - app/src/test/java/com/sideroca/shinian/CardFlipMathTest.kt
+  contract: 翻页/卡片数学核心；GL 动画无自动化像素测试。
+  status: partial
+files:
+- path: app/src/main/java/com/sideroca/shinian/magic/PageCurl.kt
+  role: 纯 Kotlin 卷页数学：折线 foldX(t) 从右向左扫、平放/卷起区域/厚度阴影参数。
+  entry:
+  - PageCurl
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/magic/PageMesh.kt
+  role: 三角网格顶点缓冲 VertexSink（位置3+明暗1+uv2+页坐标2）。
+  entry:
+  - VertexSink
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/magic/LiveMedia.kt
+  role: 翻页 live 媒体层描述（元素/裁剪/可见区/UV/当前帧源）与采样。
+  entry:
+  - LiveMediaSpec
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
+- path: app/src/main/java/com/sideroca/shinian/magic/PageTurnRenderer.kt
+  role: GLSurfaceView.Renderer：编排卷页网格/两张纸页纹理/两页 live 媒体层着色器与逐帧绘制。
+  entry:
+  - PageTurnRenderer
+  - TurnSpec
+  status: partial
+  verified_against: B237
+  todo: 未逐行读 GL 着色器/纹理上传。
+- path: app/src/main/java/com/sideroca/shinian/magic/MagicPaperView.kt
+  role: 魔法报纸 GLSurfaceView 宿主：REST 仅画 live 小矩形透明露出下层编辑器、TURN 整屏卷页、HOLD 保持终态等切页；Listener。
+  entry:
+  - MagicPaperView.beginTurn/enterRest
+  - Listener
+  status: partial
+  verified_against: B237
+  todo: 仅核对文件头。
