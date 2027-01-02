@@ -57,3 +57,7 @@ files:
   status: partial
   verified_against: B237
   todo: 仅核对文件头/接口。
+notes:
+- 未逐行读对话框 UI 细节；只能作为定位索引，不等同于实现级说明。
+warnings:
+- 本模块仅文件头/入口级登记（partial）；改对话框/流式 UI 前读源码；core/ai 协议逻辑另有 core-ai 模块。

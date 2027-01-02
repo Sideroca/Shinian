@@ -59,6 +59,10 @@ files:
   - UiControlModelTest
   - UiFreedomContractTest
   status: verified
+  pitfalls:
+  - 动作表是页面级（Activity 各自注册），不是全局动作库；stateProvider 异常回退默认，handler 异常被吞并返回 false。
+  - ActionRef 初值只读取一次 state；状态变化后除点击后刷新 selected 外不会自动重绘（页面前端注意）。
+  impact: 改语义需检查所有 UiPageSpecRenderer/Slider/Switch/Condition 调用方与测试。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiAudioBarSpec.kt
   role: 音频条 5 槽配色规格与解析（accent/paper/text/#RRGGBB/#AARRGGBB），默认值保持旧视觉逐值一致。
   entry:
@@ -117,6 +121,11 @@ files:
   - UiFreedomContractTest
   - UiPackStoreTest
   status: verified
+  pitfalls:
+  - 改 patchFieldNames/applyPatchTo/toPatchJson 必须同时覆盖 Visual/Hit/Override 三层并同步旧快照迁移判断（visual 13 固定键 / hit 8 固定键 / override 固定字段）。
+  - UiControlHitTest.pick(registry,x,y) 假定所有候选处于同一坐标空间；Android 单控件命中必须用 containsLocal(hit, viewW, viewH, localX, localY)。
+  - UiPack/Descriptor 的默认字段变化要跑 UiFreedomContractTest 的旧 JSON golden（不新增旧包 key）与 fuzz 往返。
+  impact: 联动 UiControlRegistryBuilder/UiControlApplier/UiHitOverlay/UiPackGuide/所有 core/ui 与 ui 测试。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiControlRegistryBuilder.kt
   role: 合并静态/发现目录 + 显式覆盖 + batch；保留未登记控件覆盖。
   entry:
@@ -127,6 +136,10 @@ files:
   - UiControlRegistryBuilderTest
   - UiEngineFoundationTest
   status: verified
+  pitfalls:
+  - 不要恢复“只保留 descriptor 中存在控件”的旧过滤：弹窗/动态发现/旧 pack 在登记前覆盖会被静默丢弃。
+  - batch 只作用于没有显式 override 的已登记 descriptor；同控件多条 batch 取最后一条匹配。
+  impact: 联动 UiControlRegistry/UiControlRuntime.registry/UiFreedomContractTest。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiEffectSpec.kt
   role: 声明式 effectJson 解析：alpha/elevationDp/textColor/textShadow*/glow*；不执行代码。
   entry:
@@ -180,6 +193,10 @@ files:
   - UiEngineFoundationTest
   - UiFreedomContractTest
   status: verified
+  pitfalls:
+  - mergePack 仅 patch.batch 非空时替换 batch（无法用 merge 清空）；theme 未显式传 mergeThemeLayer=false 时按颜色/形状/效果叠加。
+  - withTemplateVisuals 只替换 visual 并清 removed/hidden，保留原 hit/action/zIndex；A 模板不能整条覆盖其它字段。
+  impact: 改合并规则必须同步 UiPackPatch 语义和 UiEngineFoundationTest。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiPackPatch.kt
   role: 差分补丁 UiPackPatch + UiPackDiff（diff/rollback/applyTo/JSON）：整条替换/删除和 theme/wallpaper/audio/batch 差异。
   entry:
@@ -190,6 +207,10 @@ files:
   tests:
   - UiEngineFoundationTest
   status: verified
+  pitfalls:
+  - diff 的 overrides/pages 是整条替换+remove 集合（不是字段级 merge）；applyTo(diff(from,to)) 必须精确等于 to，回滚=diff(to,from)。
+  - UiPackPatch.looksLikePatch 以 patchVersion/remove* 判断；plain pack 导入走 UiPackMutations.mergePack（尚未接 UiEditorActivity 导入 UI）。
+  impact: 改字段必须覆盖 toJson/fromJson/applyTo/diff 往返测试；联动 UiPackMutations/UiPackStore。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiPackSchemeStore.kt
   role: 命名界面方案存储（ui_schemes.json，最多 40 套）：save 覆盖/列表/查找/重命名/删除/JSON 容错。
   entry:
@@ -200,6 +221,10 @@ files:
   tests:
   - UiPackSchemeAndSurfaceTest
   status: verified
+  pitfalls:
+  - save 同名覆盖保留原 id 且新方案排最前；最多 40 套；rename 拒绝空名/与其它方案重名；delete 不存在返回 false。
+  - 这里只存 UiPack 快照，不包含 Settings 外观/旧 UiEdit 布局方案（UiPackSchemeBridge 保存时补当前主题/壁纸/音频）。
+  impact: 改格式需兼容旧 ui_schemes.json；联动 UiPackSchemeBridge/UiCustomHomeActivity/UiPackSchemeAndSurfaceTest。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiPackStore.kt
   role: UiPack 纯数据存储：编解码、20 步历史备份/回滚、mergePackJson/applyPatchJson、PageSpec 存取与单页重置。
   entry:
@@ -211,6 +236,10 @@ files:
   tests:
   - UiPackStoreTest
   status: verified
+  pitfalls:
+  - backupPack 只把变化前文本压入 20 步历史并更新 backup；restoreBackup 先弹历史最后一条，空了再回退 backup 文件（重复 restore 会回到最后一次 backup，见 UiPackStoreTest）。
+  - mergePackJson/applyPatchJson 只在 next != base 时备份并写入；坏 JSON/无变化返回 false；不要把 payload 写成空包覆盖。
+  impact: 改存储格式/备份语义必须更新 UiPackStoreTest、UiPackSchemeBridge、UiFullReset 与所有导入导出测试。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiPageSpec.kt
   role: PageSpec 通用页面树（23 种 UiNode：容器/Section/Tabs/Slider/Switch/Input/Choice/Condition/Styled/Free/Repeat/ActionRef/ControlRef/NativeSlot 等）+ JSON codec；容器支持 controlId/hidden。
   entry:
@@ -226,6 +255,11 @@ files:
   - UiEngineFoundationTest
   - UiFreedomContractTest
   status: verified
+  pitfalls:
+  - UiNode 是密封类，新增节点类型必须同时改：data class（字段加末尾）、UiPageCodec 双向、UiPageSpecCatalog、UiPageSpecTree(withChildren/children)、UiPageValidator、UiRenderBackend、Android 渲染器与迁移/树测试。
+  - 节点 id 不是控件 id：controlId 才映射 UiPack.overrides；NativeSlot 是宿主 black box（slotProvider 不认识就显示占位文本）。
+  - UiPageSpec 的 version 目前只是保存字段，没有自动迁移器；已保存整页树会冻结旧默认，改默认页面结构需考虑旧 UiPack.pages 兼容。
+  impact: 高度联动：codec/树/校验/目录/场景后端/Android 渲染适配器/卡片契约测试。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiPageSpecCatalog.kt
   role: 从 PageSpec 树提取可登记控件目录（Action/Slider/Switch/Search/Input/Choice/Text/Section/Styled/容器 controlId）。
   entry:
@@ -255,6 +289,9 @@ files:
   tests:
   - UiPageSpecTreeTest
   status: verified
+  pitfalls:
+  - 任意层 Tabs 用负段路径（-1=tab0...），toTreePath 在编辑器里处理根 Tabs 的伪 [0]；新增操作必须同时支持普通 children 与 tab 虚拟 children。
+  impact: 联动 UiPageSpecEditActivity/UiPageSpecTreeTest。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiPageValidation.kt
   role: PageSpec 导入前校验：未知节点/空 pageId/版本/重复 id/缺 actionId 等错误与警告。
   entry:
@@ -266,6 +303,9 @@ files:
   - UiUiFreedomTest
   - UiFreedomContractTest
   status: verified
+  pitfalls:
+  - 只校验结构（未知节点/空 id/重复 id/缺 actionId 等）；不会校验 actionId 是否在 UiActionRegistry 存在、参数/素材是否存在/大小 —— 写入坏 actionId 静默无效。
+  impact: 扩展校验时保持 error/warning 分级与旧测试；后续接入 action catalog schema 校验。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiPalette.kt
   role: 64 套配色纯 JVM 模型与 codec（11 色槽/shape/effects/derived/alphaClean）。
   entry:
@@ -315,6 +355,10 @@ files:
   tests:
   - UiPackSchemeAndSurfaceTest
   status: verified
+  pitfalls:
+  - 优先级不可乱：显式 override > descriptor 默认 > pack.wallpapers[key] 实时 > 传入 settingsWall > themeFill > none；removed/hidden 返回 visible=false。
+  - COVER 壁纸映射为 fit=FIT_CENTER + cover=true，真实裁切交 UiSurfaceRenderer；不要丢掉 crop/focal。
+  impact: 联动 UiSurfaceRenderer/UiThemeWallpapers/FinalEditActivity 笔记纸张与表面测试。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiTemplateBuilder.kt
   role: 路线 A 模板图的纯几何格子生成（短码/占位 hash/内容区避开编号条）。
   entry:
@@ -343,6 +387,10 @@ files:
   - UiControlModelTest
   - UiUiFreedomTest
   status: verified
+  pitfalls:
+  - 旧数据无 audioBar 时不写该字段（toJson 用 isDefault 省略）以保持旧包形状；paletteId/colors/shapes/effects 覆盖是叠加在 64 套主题/SkinStore 之上的。
+  - derived 色仅 UiPalette 保存，渲染层尚未消费；不要假设写进 theme 就自动生效。
+  impact: 联动 UiThemeTokens/UiThemePackBridge/UiThemeAdapter/UiPackZip 往返测试。
 - path: app/src/main/java/com/sideroca/shinian/core/ui/UiThemeTokens.kt
   role: 渲染后端语义 token（ink/sub/accent/line/danger/surface/card/panel*/bar*/cardStroke/radius/elev/solidBtn）与从 UiPalette 映射。
   entry:
@@ -374,3 +422,13 @@ files:
   tests:
   - UiPackSchemeAndSurfaceTest
   status: verified
+flow: 页面/卡片 JSON（UiPageSpec/UiPack）→ UiPack.fromJson（旧整份快照自动迁移为增量补丁） → UiControlRegistryBuilder/UiControlRegistry（descriptor 默认基线 + override 补丁合并；未登记覆盖保留） → ui 层 UiControlApplier/PageSpecRenderer；UiPackMutations.mergePack 做字段级增量合并，UiPackPatch/UiPackDiff 做整条替换/删除的差分与回滚；UiPackSchemeStore 存命名方案；UiSurfaceResolver 按 override→默认→UiPack.wallpapers→settingsWall→themeFill 解析表面。
+impact: 改 core/ui 数据结构/JSON 字段/默认值/锚点规则会波及全部 PageSpec/UiPack/主题/卡片/方案测试，以及 ui/ 的 Applier/Renderer/PackZip/PackGuide/AI 数据包、文档和真机旧包兼容；必须同时更新本 YAML、跑 tools/code_index.py index、core/ui 与 ui 相关单测。
+pitfalls:
+- UiControlOverride/Visual/Hit 是增量补丁不是快照：空字段/未显式字段=跟随 descriptor 默认基线；toJson 只写补丁字段；旧全量 JSON 在 fromJson 时丢弃等于旧内置默认的字段（保证 App 默认皮肤升级能进旧页）。
+- 要把字段显式设回内置默认（例如把基线 alpha=0.6 改回 1.0）必须 .explicit("alpha") 或在补丁 JSON 里实际写出该键，否则 patchFieldNames 会当作继承而失效。
+- UiHitRegion 坐标=控件本地坐标（原点控件左上，px）；width/height<=0 时 effectiveHit 用控件当前宽高且 x/y 归 0；旋转围绕命中区中心。不是父容器/页面坐标。
+- UiControlOverride/Visual/Hit 重写了语义 equals/hashCode（基于 patchFieldNames+值，忽略 explicitFields 表示差异）；不要改回默认 data class equals，否则 diff/merge/往返相等性会坏。
+- PageSpec 新字段必须加在 data class 末尾且默认值不写 JSON（旧 JSON 兼容）；容器 controlId/hidden 只在非默认时写出。
+- UiPackMutations.mergePack（字段级合并，pages/wallpapers/audio 按 key 覆盖，theme 合并，batch 非空才替换）≠ UiPackPatch.applyTo（整条 override/page 替换 + remove 集合）；导入补丁时不要混用语义。
+- core/ui 必须保持纯 JVM：禁止 import android/androidx/com.sideroca.shinian.*；不持有 View/Activity，磁盘存储经 UiPackStorage 注入。

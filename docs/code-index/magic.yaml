@@ -62,3 +62,7 @@ files:
   status: partial
   verified_against: B237
   todo: 仅核对文件头。
+notes:
+- 仅文件头级登记；GL 着色器/网格/卷页参数未逐行。
+warnings:
+- 本模块仅文件头级登记（partial）；GL 卷页/live 媒体/着色器未逐行读，改动前先读源码与真机验证。

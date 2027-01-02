@@ -534,6 +534,7 @@ def lookup(root: Path, file_q: str | None = None, module_q: str | None = None,
             "file": m.rel_path, "owns": m.owns, "owns_tests": m.owns_tests,
             "depends_on": m.depends_on, "forbidden": m.forbidden,
             "tests": m.tests, "files": m.files,
+            "flow": m.flow, "impact": m.impact, "pitfalls": m.pitfalls,
         }
 
     if module_q:
@@ -599,6 +600,12 @@ def lookup(root: Path, file_q: str | None = None, module_q: str | None = None,
                 print("- 依赖：" + ", ".join(h["depends_on"]))
             if h.get("forbidden"):
                 print("- 禁止：" + "；".join(h["forbidden"]))
+            if h.get("flow"):
+                print("- 关键流程：" + _fmt_val(h["flow"]))
+            if h.get("impact"):
+                print("- 修改影响：" + _fmt_val(h["impact"]))
+            for pf in h.get("pitfalls", []):
+                print("- 常见坑：" + str(pf))
             for f in h.get("files", []):
                 print(f"  - `{f.get('path', '')}` [{f.get('status', h['status'])}] {f.get('role', '')}")
                 if f.get("entry"):

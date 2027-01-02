@@ -34,3 +34,11 @@ files:
   - UiAppHostDecouplingTest
   - UiFullResetTest
   status: verified
+  pitfalls:
+  - install 由 Settings.init 调用且 @Synchronized 只装一次；回调内 try/catch 静默，避免初始化崩溃。
+  - editorToolDescriptors 来自 EditorPanelSpecs.defaultTools，controlId='editor.tool.<id>' shortCode=P01..；改工具目录无需改 UiControlCatalog。
+  impact: 联动 UiAppHost/UiAppHostDecouplingTest/UiFullResetTest。
+flow: Settings.init() → UiAppHostAdapter.install() 幂等设置 UiAppHost 各回调；引擎在无宿主时保持中性默认。
+pitfalls:
+- 新增宿主差异只加到 UiAppHost（接口）+ UiAppHostAdapter（实现），不要让 core/ui 或 ui/ 反向 import app/editor/Settings。
+- 'resetAppUi 是完整恢复默认的一部分：清 SkinStore/Themes/Settings 字体字号笔画/audioBar/点击音/壁纸/布局方案/旧 UiEdit，并把 #2 光标与燃烧策略重置为 on；不碰笔记内容。'

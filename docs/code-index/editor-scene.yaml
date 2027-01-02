@@ -50,3 +50,7 @@ files:
   status: partial
   verified_against: B237
   todo: 仅核对文件头。
+notes:
+- 仅文件头级登记；画布 MVP 细节未逐行。
+warnings:
+- 本模块仅文件头级登记（partial）；画布 MVP 细节未逐行，改动前读源码与 CanvasViewTest。

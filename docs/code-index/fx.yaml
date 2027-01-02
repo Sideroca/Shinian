@@ -32,6 +32,8 @@ files:
   - BurnFx.GlyphPos
   invariants:
   - 特效不改变数据/布局；系统关闭动画时按策略跳过（BurnEffectEnabled）
+  - 粒子类型 KIND_CHAR/FLAME/SPARK/SMOKE/ASH/SCORCH；MAX_PARTICLES=460、MAX_CHARS=12；fire(snippet,delStart,n) 用 TextView layout 行中心/primaryHorizontal 生成字身粒子；fireAt(items) 用预捕获 GlyphPos；fireRect(bitmap,rect,dur) 从下往上烧，默认时长 Settings.burnEffectDurationMs()=2000ms；Settings 关闭燃烧特效时上层跳过
+  - 只负责视觉粒子/绘制；不删数据，不决定撤销/布局
   status: partial
   verified_against: B237
   todo: 未逐行读粒子/绘制实现。
@@ -42,6 +44,9 @@ files:
   status: partial
   verified_against: B237
   todo: 仅核对文件头。
+  invariants:
+  - 自定义贴图导入：saveImported 复制流到 cache tmp → decodeScaled 缩略到 MAX_SIDE 检查 → sniffExt 识别格式([sniffExt]) → filesDir/burn_effect_custom.<ext>；customFile 找已导入文件；loadBitmap 按 mtime 缓存；decode 优先 ImageDecoder，回退 BitmapFactory inSampleSize
+  - GIF/动态图只取首帧；错误不崩返回 null/false
 - path: app/src/main/java/com/sideroca/shinian/fx/BurnOverlayView.kt
   role: 删除燃烧覆盖层 View：传入已捕获屏幕位图与烧除矩形，从下往上烧，结束移除。
   entry:
@@ -49,6 +54,8 @@ files:
   status: partial
   verified_against: B237
   todo: 仅核对文件头。
+  invariants:
+  - start(bitmap,left,top,right,bottom,durationMs) 叠在 outerRoot 上从下往上烧矩形；startTextBurn(snippet,items) 字身燃烧；draw 返回 fx.draw(canvas) 是否继续，结束后 onFinished 回调移除 View
 - path: app/src/main/java/com/sideroca/shinian/fx/BurnSound.kt
   role: 删除燃烧音效：内置/自定义音频、SoundPool 懒加载、140ms 节流、系统静音/策略判断。
   entry:
@@ -56,3 +63,9 @@ files:
   status: partial
   verified_against: B237
   todo: 仅核对文件头。
+  invariants:
+  - SoundPool 懒加载；play(c,force=false) 140ms 节流避免连删机关枪；force 用于预览；customFile 支持自定义导入音频（saveImported 复制到 filesDir/burn_custom.<ext>）；warmUp 预热；Settings.burnSoundEnabled 策略由调用方/内部判断（系统静音/关闭时跳过非 force）
+notes:
+- 仅文件头级登记；燃烧粒子/贴图/音效实现未逐行。
+warnings:
+- BurnFx/BurnEffect/BurnSound/BurnOverlayView 仅关键 API/常量级登记（partial）；粒子/着色实现改动前读源码，视觉不得降级（用户硬要求）。

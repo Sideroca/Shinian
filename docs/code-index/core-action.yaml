@@ -33,7 +33,13 @@ files:
   invariants:
   - 无选区走 applyOrStoreStyle 待用样式；有选区改范围样式
   - 所有 id 唯一；不支持的动作 arg 返回 false 不改状态
+  - 'BuiltInActions.ids: bold/italic/underline/strike/shadow/color/clear_color/alpha/size_down/size_up/font_size/quote/para_gap/paper/clear_paper/clear_format/undo/redo；isSelected 读 styleAtSelectionStart()；B/I 默认 arg boldWeight/italicSkew'
+  - bold arg 0.1..1.6；italic 0.05..0.8；alpha 0..255（默认128）；size_down 0.5..0.99 默认0.9；size_up 1.01..2 默认1.12；font_scale 0.5..3；quote 4..200；para_gap 任意 float；paper arg="colorARGB,heightPct"（pct 0..100 默认35）；registry.execute 若 isEnabled=false 返回 false
+  - TEXT 样式动作无选区一律 styleAction→session.applyOrStoreStyle；有选区 pushUndo→applyStyleRange；CLEAR_FORMAT 只清 TextStyle 不改文字
   tests:
   - EditorActionTest
   status: verified
   verified_against: B237
+notes:
+- 动作层唯一入口：面板 handleTap/LongPress、AI、脚本都走 EditorActionRegistry.execute；arg 传字符串（颜色 ARGB/浮点比例/段距等）。
+- 有选区 applyTextStyle 改范围；无选区 applyOrStoreStyle 写 pendingStyle（下次输入完整快照）；清格式 TextStyle() 会把字段回默认（去掉 pending 旧字段）。

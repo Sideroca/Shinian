@@ -47,6 +47,16 @@ files:
   - 媒体插入先走 blockMediaInsertIfTextSelected/MediaInsertionRule
   - flow 区域面板操作走 EditorSession 事务/撤销
   - 页面背景/纸底/主题读 Settings/主题语义色
+  - onCreate 初始化 themeBg/Ink/Sub/Accent/Card、计算 noteId/backMode（背面笔记 BackNoteStore），buildUi 后 loadArticle(note)；onPause flushSave + videoLayer.onPause/audio service 保持；onResume UiControlRuntime.applyPage/notePaperSurface/videoLayer/gifLayer/editor.refreshStyle/startAmbient；onDestroy flushSave+formulaCache.destroy+videoLayer/gifLayer release
+  - 'buildUi 结构：root(LinearLayout vertical)+insets 处理(padding bars/ime, applyPanelBottomMargin)，topRow(页码+字数+外观/画布/撤销/重做)，titleEdit，flowConfirmBar(✔使用/✘取消)，ScrollView→editorHost(FrameLayout: editor + videoLayer + gifLayer + chromeView 置顶)，selectionBar(colorRow/quickRow/linkChip/常用设置/8 选区按钮)，EditorToolPanel panel；回调 onArticleChanged(scheduleSave 等)、onCaretChanged、onSelectionChanged、onMediaTap(fullscreen)、onVideoSoundTap、onMediaLongPress、inline object tap/long、onTextDeleteFx(BurnOverlay)、onOutsidePanelTap'
+  - 加载：NoteArticleLoader.load；baseFontPx 用 Settings.noteFontBase(noteId) 或 noteFontSize；lineSpacingExtraPx=flowLineSpacingExtraDp；applyNotePaperSurfaceFromRuntime(UiSurfaceResolver note.surface.paper)；搜索当前选中文本/选区颜色/常用三按钮见 refreshSelectionBar
+  - 保存：scheduleSave 450ms 防抖；flushSave ArticleCodec.encode；若旧 raw 可解析且 plain 文本 oldLen>=100 且 newLen<oldLen*0.4 且差>60，写 filesDir/pre_shrink_backup/note_<id>_pre_shrink.json 并 Logs.w；v2 损坏/未知版本先 ensureLegacyBackupIfNeeded 写 legacy_note_backup 再允许覆盖；backMode 写 BackNoteStore 并更新 Repo.updatedAt
+  - 媒体插入：图片/视频/GIF 先 blockMediaInsertIfTextSelected（有选区 toast 拒绝）；文件复制到 filesDir/media，UiImageFormat.sniff/isAnimated 决定 IMAGE/GIF；MediaNaturalSize.forImage/forVideo(rot)；editor.mediaInsertionPlacement→MediaPlacement(page,x,y,w,h)；editor.insertMediaAtCaret；视频先 VideoNormalizer.normalizeIfNeeded 写 .rot0 再取尺寸，成功后删原 vid 临时；音频/录音 insertInlineObject kind=audio placeholder \uE004 width=170dp ascent=-1.4b descent=.4b
+  - 操作卡路由 handleCustomTool/handleCustomLongTool：image/video/gif/audio/formula/fold/link/divider/indent/big_space/flow_region/cleanup/new_page/book_mode/punct_hang/char_spacing/char_font/region_hint/ambient/ai/search 等；flow_region 点按 startFlowRegionDrawMode，长按弹矩形/多边形/锚点菜单；flow 列表/编辑面板 showFlowRegionListPanel/showFlowRegionEditPanel/flowFrame 弹窗；媒体卡片 showMediaCard 两页(操作/参数 + 多边形编辑模板)
+  - 删除：deleteMediaWithBurn/deleteSelectionWithBurn/deleteHole 走 BurnOverlayView 捕获 outerRoot 位图/媒体矩形，删除后通知 editor；连删/燃烧特效以 Settings 策略为准；动画时长 Settings.bhEatDuration/燃烧时长；不直接改 core 规则
+  - AI 宿主：AiEditorHost.aiState 返回 page/caret/selection/article/flow 等；aiAction 支持 actions/invoke_tool/insert_text/measure_text/newspaper_row/flow.*（FlowCommandHandler）/media.*（MediaCommandHandler）；AiApiBridge attach/detach；AiChatDialog 插入回调 editor.insertPlainText
+  - 缩略：搜索卡 showSearchCard 用 ArticleSearch.findAll、颜色读 Settings.searchHighlightColor、点片段 jumpToSearchMatch→selectTextRange+editor.setSearchHighlight；折叠卡 showFoldActionCard/ContentCard/TitleCard/deleteFoldObject；选区颜色条 SelectionMath.textColorStats；常用三按钮 SelectionQuickTools + Settings.toolUsageCounts/selectionQuickToolsPreferred
+  - 键盘/面板：updateEditingChrome 只有光标+键盘可见才显示面板；onBackPressed 先关抽屉/取消选区等；Ime insets 改面板 bottomMargin
   tests:
   - SmokeTest
   - EditorSelectionFoldSearchUiTest
@@ -55,6 +65,7 @@ files:
   status: verified
   verified_against: B237
   split_suggestion: 5735 行超大职责混杂：建议按 1) Activity基础设施/生命周期与标题 2) 背景/壁纸/纸底 3) 媒体/音频插入与卡片 4) 手画区域面板 5) 搜索/选区/常用面板 6) AI 宿主 拆分；先抽纯/半纯 UI 构建器与回调，避免 Activity 持有全部状态。
+  risk: 5735 行 Activity 同时管理加载/保存/UI/媒体/flow 面板/AI/背景；改任一处要搜相关回调与生命周期（onPause/flushSave、onDestroy、loadArticle）。保存前文字骤减保护/pre_shrink 备份不能删。
 - path: app/src/main/java/com/sideroca/shinian/editor/ShinianEditorView.kt
   role: 编辑器视图控制器（约 3860 行）：持有 EditorSession/PageLayoutResult/Picture 静态层缓存；configFor 传 simpleFlow=true+POLYGON_V2；触摸点击/长按选词/选区手柄/媒体拖动/音频条 seek/翻页手势；IME 桥与 onCheckIsTextEditor；画区矩形/多边形/锚点/纠正预览/编辑模式/顶点与区域变换；文本删除燃烧回调；requestLayout 同高跳过与 invalidateAssistOnly。
   entry:
@@ -72,6 +83,16 @@ files:
   - 'configFor: simpleFlow=true、POLYGON_V2、useDisplayShapeContour；布局模式可被测试覆盖'
   - 光标闪烁只 invalidateAssistOnly；Picture 静态层按 page/article/theme/selection/search/宽高校验，出现动画/媒体拖动预览直绘
   - 输入法 composing 先提交不丢字；同行空白点击转行尾不建窄列
+  - configFor(width)：contentWidth=max(width,1)；baseFontPx/lineSpacing/lineSpacingExtraPx；mediaGap=3dp；minTextWidth=baseFontPx*0.7；mediaVerticalPad=lineSpacingExtraPx；punctuationHangEnabled/defaultGlyphAdjust/glyphDefaults 读 Settings（try/catch）；layoutMode=layoutModeOverride?:POLYGON_V2；useDisplayShapeContour=layoutModeOverride!=LEGACY_RECT；simpleFlow=true
+  - onMeasure：desiredH=paddingTop+paddingBottom+pageContentHeight(page)+0.5（minHeight 约束）；pageContentHeight 取所有 stream line.bottom/pendingMinY、media bottom、flow lines/extensions/regions bounds，并在 flow anchorErrors/pending/mediaConflicts 存在时 +22dp*density 留诊断条
+  - setArticle/attachSession：新 EditorSession/清 composition/失效 page 缓存/invalidate+requestLayout/触发 onCaretChanged(null)/onSelectionChanged；refreshTextDefaults 更新 session.textDefaults 并 clearPendingStyle、清 cachedTheme/重绘；refreshStyle 重置 paint 尺寸/typeface、光标缓存、清 theme/page 缓存+requestLayout
+  - 触摸：bookMode 左右边缘 28dp 起手识别翻页；音频条按下先 audioTrackPending（超 slop 才 seek 预览）；movingMediaBlock 模式按住媒体拖动；媒体长按 300ms 弹卡片；选区手柄 26dp 命中（y 加 4dp 与 chrome 绘制一致）；文本长按 300ms startLongPressSelection（SmartSelection 选词+行内裁剪）；单击 ACTION_UP：onOutsidePanelTap 优先(抽屉打开只关抽屉)、有 composing 先 imeFinishComposing、placeCaretAt（flow 页 FlowPageAdapter.hit）、点媒体视频右下/设置角 44dp 热区走 onVideoSoundTap 否则 onMediaTap 全屏、点行内对象 onInlineObjectTap；拖动媒体走 EditorSession.updateMediaPlacementDuringGesture→手势碰撞 guard；松手 endMediaEdit 一次 undo，保持移动模式
+  - 画区：流区模式矩形拖画/polygon 点按闭合/锚点放置；pendingFlowRegion 仅预览不入 Article/undo（confirm 才 addFlowRegion；cancel/undo/切页清）；flowEditMode（kind1 顶点/2 锚点/3 整体移动/4 右下缩放）拖动/长按删；flow outline tempHiddenPages(按页会话)/Settings.flowRegionOutlineHidden 常驻；flowRegionGrid/candidate/order/start/end/marker/anchor API；FlowFrame 选择；drawFlowDrawOverlay/drawFlowDiagnostics
+  - Picture 静态层：onDraw 先纸色/纸面 bitmap → appear 动画直接 draw（360ms 淡入位移，不缓存）→ 正常：canCachePicture=!pictureCacheDisabled && previewMediaId==null && size>0；key(page===, article===, theme==, selection pair, searchHighlight, skipMediaIds, width/height) 命中 drawPicture；否则 Picture.beginRecording(width,height)+translate(padding)+pageRenderer.draw(drawAssist=false)+endRecording；drawRegionHints/drawFlowDiagnostics/drawFlowDrawOverlay 在静态层之上；invalidateAssistOnly 只 chromeOverlay.invalidate（blink 520ms 用）；requestLayout 计数但同高 afterDocumentChanged 跳过
+  - afterDocumentChanged：invalidatePageCache+resetBlink→buildPageIfNeeded 算 desiredH 对比 measuredHeight，不同才 requestLayout，同高计数 skipped→invalidate+notifyImeSelection+onArticleChanged/onCaretChanged/onSelectionChanged+post postLayoutChanged/bringCaretIntoView
+  - IME/输入：onCreateInputConnection 初始 selection 来自 session.imeCursorOffsets；imeCommit 清 composition→insertAutoPairedText；imeSetComposing 只暂存 composingText；imeFinishComposing 提交；imeDelete 先处理行首闭标点回挂→ notifyTextDeleteFx 燃烧→deleteBackwardUtf16/deleteForwardUtf16（codePoints 则 deleteBackward(n)）；imeNewline 先提交 composing 再 insertNewline；dropComposingTail 按 UTF-16/码点从 composing 尾部删；notifyImeSelection 调 IMM.updateSelection
+  - 文字出现动画/纸面/自动纸底/搜索高亮 setSearchHighlight(revealCaret)/region hints：PaperSurface 由 Activity 注入；autoPaperContext 保存 PaperAutoContext 由 theme() 生成 spec；选中文本颜色/选区高亮由 PageRenderer 根据 SelectionHighlight 画
+  - 工具：mediaInsertionPlacement 根据 flow/simpleFlow 分流（flow→FlowMediaInsertFit；simpleFlow→SimpleMediaAreaSolver 带 2dp/4dp 退化保护；否则旧 MediaInsertionAnchorResolver+MediaPlacementSolver）；insertMediaAtCaret 后插入光标 Core caretAfterMedia；insertPlainText 传当前 page 后 afterDocumentChanged；bigSpaceMaxCount 用 span 右缘与 baseFontPx 量空格宽、0.01 容差；flowRegion 编辑后 refreshAfterFlowRegionEdit
   tests:
   - ShinianEditorViewTest
   - ShinianEditorViewLayoutModeTest
@@ -82,7 +103,8 @@ files:
   - EditorPerformanceTest
   status: verified
   verified_against: B237
-  split_suggestion: 3867 行超大：建议按触摸状态机(点击/长按/拖媒体/拖手柄/翻页)、IME 输入桥、画区绘制与编辑、布局/缓存/主题 四块拆出辅助类；保留 ShinianEditorView 作为协调者。
+  split_suggestion: 3867 行超大：建议抽 触摸状态机、IME 输入桥、画区绘制与编辑、布局/Picture 缓存/主题 四块辅助类，View 保留协调与公开 API。
+  risk: 3867 行同时管触摸/IME/画区绘制/布局缓存；onTouchEvent 分支多（flowPick/flowEdit/flowPolygon/flowAnchor/flowDraw/正常点击），改动需同时测手势/选区/IME/画区 UI 测试和真机。
 - path: app/src/main/java/com/sideroca/shinian/editor/EditorPageRenderer.kt
   role: 纯绘制器：纸底/自动纸底/选区/搜索高亮/引用条/行内对象（公式/音频/折叠/分割线/跳转）/文字样式(粗斜/阴影/下划线/中划线/字距/旋转俯仰)/静态媒体按 footprint 裁切；drawAssistLayer 光标/组字/选区手柄/媒体选择框；跨绘制 TextBlockIndexCache 样式索引与免逐字 substring。
   entry:
@@ -93,6 +115,12 @@ files:
   - 不处理触摸/输入法/撤销；绘制不改文档
   - 所有媒体裁切用 MediaShapeRender/pageFootprint 同一轮廓；文字在媒体下、辅助层在视频/GIF 上
   - 非默认字色文字跳过搜索高亮覆盖；虚拟/真实光标统一高度
+  - draw 顺序：drawPaperBackdrops(先自动纸底再手动纸底按连续行合并羽化)→drawSelection(SelectionHighlight)→drawSearchHighlight(文字下方；style.color!=null 跳过)→drawQuoteBars+drawLine（逐行/字形；flow framed 用 FlowGlyphBox 页面中心绘制→drawFramedGlyph）→静态媒体 drawMedia(skip skipMediaIds)→drawAssistLayer(若 drawAssist=true；实际由 EditorChromeView 调用)
+  - drawAssistLayer：selectedMedia 占位框 caretColor 描边；无选区时 caret（framed flow 用 resolveFramedFlowCaret→drawFramedCaret 或组字 drawFramedComposing；普通用 page.resolveCaret→caretDrawable 按 geo 高缩放 hotspot 或细线 2.2dp*d）；SelectionHandles 手柄（bar/circle/teardrop/image，上移 4dp 与命中一致）
+  - 字形样式 applyTextStyle：fontScale 字号；fontFamily typefaceProvider；italicSkew skewX；bold>0 用 FILL_AND_STROKE strokeWidth=size*(0.045+0.030*bold.clamp0..1.8) 至少0.4；color 与 st.alpha 相乘；shadowLayer 用 Settings 阴影半径/dx/dy/颜色/alpha；下划线 y=glyphBase+offsetEm*size/默认2dp+width/2，粗/色可覆盖；中划线用 TextDecorationMath.strikeY/Width/Color
+  - 性能：跨绘制持久 styleIndexCache=TextBlockIndexCache（按 block 引用二分）；styleOf 计数；drawText 用 Canvas.drawText(String,start,end,x,y,paint) 6参避免逐字 substring；drawFramedGlyph 同样区间；手动纸底块无 hasManualPaper 时跳过逐字扫描但要 flush 上一段；搜索高亮也走 styleOf
+  - 行内对象：divider 5 线型 drawDividerObject；math 用 bitmap provider 居中 FIT；audio drawAudioBar（胶囊左4dp/上下2dp、播放钮/标题/时长/进度条，几何与 ShinianEditorView.audioTrackGeomAt 同公式）；fold 用 foldShapePath(pill/rect/round/circle/diamond/parallelogram/custom params) 填主题 accent alpha*foldChipAlphaPct、可选 fill 图片中心裁剪+纸色遮罩、标题 textColor+箭头；通用对象圆角底+label
+  - 媒体绘制：drawMedia 用 MediaGeometry.displayBox rect + MediaShapeRender.footprintPagePath；有 bitmap 走 centerCrop，且 rotation/fit 时 translate occ.center→scale(fit)→rotate(deg)→translate(-center)；无 bitmap 画 placeholder+类型文字；外描边 accent65；drawBitmapCenterFit/Crop 等比不拉伸
   tests:
   - EditorPageRendererStyleTest
   - PaperAutoEditorTest
@@ -106,6 +134,8 @@ files:
   - EditorInputConnection
   invariants:
   - 不把 Editable 当文档真相；deleteSurroundingText 按 UTF-16 码元交 view 换算码点；按键只处理编辑键
+  - commitText/setComposingText/finishComposingText 转 view.imeCommit/imeSetComposing/imeFinishComposing；deleteSurroundingText 传 UTF-16 units，deleteSurroundingTextInCodePoints 传码点（view 换算）；sendKeyEvent 仅 ACTION_DOWN 处理 DEL/FORWARD_DEL/ENTER，其余 false
+  - getTextBeforeCursor 返回正文光标前+composing 文本（截最后 length）；after 取 session.textAfterCursor；selectedText 用 selectedTextForCopy；setSelection 调 view.imeSetSelection；performEditorAction=false
   tests:
   - ImeAutoPairViewTest
   - ImeBoundaryViewTest
@@ -117,6 +147,7 @@ files:
   - EditorChromeView
   invariants:
   - onTouchEvent=false 不挡正文触摸；只绘制辅助层
+  - onDraw 调 editor.drawChromeOverlay(canvas)（内部平移 padding 后 pageRenderer.drawAssistLayer）；onTouchEvent=false；isClickable=false 不抢触摸；invalidate 由 ShinianEditorView.invalidateAssistOnly 驱动
   tests:
   - EditorPerformanceTest
   - SelectionHandleStyleTest
@@ -128,6 +159,7 @@ files:
   - EditorRenderTheme
   invariants:
   - 只外观参数，不含文档/排版状态；data class 作为 Picture 缓存 key 之一
+  - 字段：baseFontPx/lineSpacing/density/textColor/paperColor/caretColor/accentColor/mediaPlaceholderColor/baseTypeface/typefaceProvider/selectionColor/caretDrawable/caretHotspot/strike*/shadow*/audioBarColors/autoPaper/quote*/foldChipAlphaPct；阴影默认 radius5dp/alpha60（B234 提升，Settings 旧偏好不覆盖）
   tests:
   - EditorPageRendererStyleTest
   status: verified
@@ -138,6 +170,7 @@ files:
   - NoteArticleLoader.load
   invariants:
   - 新 v2 损坏绝不回落旧迁移成空文章，先恢复纯文本；所有加载入口统一面积/轮廓规范化；不丢文字
+  - raw 含 formatVersion 走 ArticleCodec.decode；decode null（损坏/未知版本）走 ArticleRecovery.recoverPlainText 不回落旧迁移；否则 LegacyRichTextMigration.migrate（contentWidth>=120、baseFontPx、density、AndroidLegacyMediaSizeProvider）；所有路径都经 VideoMediaNormalizer.normalize(方向) 再 ArticleGeometryNormalizer.normalize(统一面积/footprint)
   tests:
   - LegacyRichTextMigrationTest
   - MigrationGapsTest
@@ -150,6 +183,7 @@ files:
   - AndroidTextMeasurer
   invariants:
   - 测量与绘制使用同一字体/字号；不改变 Paint 全局状态外部
+  - base(fontSizePx) typefaceProvider(null) 或 baseTypeface；measure(cp,fontSize,style) 按 style.fontFamily 取 typeface、String(Character.toChars(cp)) 测量；返回 TextMetrics(width,paint.fontMetrics.ascent/descent)；与 EditorPageRenderer applyTextStyle 同字体/字号/笔画
   tests:
   - EditorPerformanceTest
   status: verified
@@ -181,6 +215,7 @@ files:
   - EditorMediaCache.bitmapFor
   invariants:
   - 按源 key 缓存不每帧解码；不把降采样当保存数据（用于页内显示）；失败键上限 256 清理
+  - key：VIDEO 含 totalRotation(block) 旋转后的 rot0 帧；IMAGE/GIF 按源路径；bitmapFor 不在每帧重解码；loadImage 用 inSampleSize 缩到长边约1280，视频首帧优先 VideoFrameDecoder.firstFrameRaw 再 MMR 兜底并 rotateByMetadata；缓存 LRU 64MB/max14 张，失败 key 集合<=256；不负责实时播放/视频层
   tests:
   - PaperAutoEditorTest
   status: verified
@@ -192,11 +227,12 @@ files:
   - EditorFormulaCache.bitmapFor/peek/destroy
   invariants:
   - 公式图片不入文档数据；缓存随 Activity destroy 释放
+  - 按 obj+颜色+字号缓存 Bitmap；未命中触发 MathRenderer 离线 KaTeX 渲染，回调完成后通知编辑视图重绘并用 resizeInlineObject 回写实际宽高/基线；LaTeX 原文始终在 InlineObject.payload.latex，不入文档图片
   tests:
   - InlineObjectInsertTest
   status: partial
   verified_against: B237
-  todo: 未逐行读缓存键/异步回调实现。
+  todo: 未逐行读缓存键/异步回调并发细节。
 - path: app/src/main/java/com/sideroca/shinian/editor/EditorVideoLayer.kt
   role: 页内实时视频覆盖层：TextureView+MediaPlayer，多个视频同一坐标链（取 mediaOverlaySpecs）；旋转/裁切矩阵、声音按钮热区、同时播放/有声上限、声音图标闪现。
   entry:
@@ -204,18 +240,20 @@ files:
   - setMuted/isAudible
   invariants:
   - 与文字/静态媒体同 padding 坐标；不消费编辑器触摸（MediaMaskedFrameLayout onTouch false）；静音/声源策略由 Settings 限制
+  - 'Holder: TextureView+MediaPlayer，container MediaMaskedFrameLayout 设 footprint 轮廓；坐标取 editor.mediaOverlaySpecs()（含 padding）；旋转 center=占用框中心; scale=visualRotationScale; soundIcon ImageView 右下44dp热区显示/闪现；applyVideoTransform 用 DynamicWall.videoMatrixRotated(vw,vh,videoW,videoH,rotationDeg,1f,.5f,.5f)；同时播放上限 Settings.videoPlayLimit，有声上限 Settings.videoSoundLimit；preferredSoundId 手动切声；new player 不铺黑底（静态首帧在下）'
   tests:
   - VideoMatrixTest
   - EditorPerformanceTest
   status: partial
   verified_against: B237
-  todo: 仅读几何/同步/上限主路径，未逐行读音频焦点/图标绘制。
+  todo: 未逐行读 prepare/complete/error 与 sound 图标动画。
 - path: app/src/main/java/com/sideroca/shinian/editor/EditorGifLayer.kt
   role: 页内 GIF/动态 WebP/APNG 覆盖层：AnimatedImageDrawable 播放，按 MediaOverlaySpec 定位/旋转/缩放/轮廓裁切。
   entry:
   - EditorGifLayer.sync/onPause/onResume/release
   invariants:
   - 与静态媒体/视频同一坐标链与轮廓；不消费触摸；暂停/恢复同步
+  - sync 过滤 MediaKind.GIF 且文件存在；容器 MediaMaskedFrameLayout+ImageView CENTER_CROP；DynamicWall.decodeDrawable；apply 设 layoutParams/leftMargin/topMargin/pivot(occCenter-disp.left)/rotation/scale(visualRotationScale)/shapeKey→setMaskPlacement；onPause stop/onResume start+sync/release removeView
   tests:
   - UiImageFormatTest
   status: verified
@@ -226,6 +264,7 @@ files:
   - MediaMaskedFrameLayout.setMaskPlacement
   invariants:
   - 路径与静态渲染/命中同一 MediaFootprint；onTouchEvent=false 触摸穿透
+  - dispatchDraw：maskPlacement null/size<=0 或 path empty 直接 super；否则 clipPath(MediaShapeRender.footprintLocalPath) 后 super.dispatchDraw；onTouchEvent 恒 false 触摸穿透
   tests:
   - MediaFootprintTest
   status: verified
@@ -240,6 +279,7 @@ files:
   - shapeKey
   invariants:
   - 只消费 MediaGeometry.footprintOf/pageFootprint；显式 footprint 优先；不另读旧 shape 字段
+  - 'pathFor 将 MediaGeometry.footprintOf rings 映射到目标 RectF（EVEN_ODD）；clip: 无 footprint 且 RECT 直接 clipRect 快路径；footprintPagePath 用 pageFootprint 页内轮廓；footprintLocalPath 用于视频/GIF 容器本地坐标；applyViewClip：RECT 关闭 clipToOutline，旧形状用 Outline，显式 footprint(可能凹/洞) setConvexPath 失败回退 rect；shapeKey 含 shape/corner/aspect/customShapePath/customPolygonPoints/footprint 用于刷新遮罩'
   tests:
   - MediaFootprintTest
   - MediaClipShapeBinderTest
@@ -251,17 +291,19 @@ files:
   - MediaFullscreenDialog.show
   invariants:
   - 全屏保持原比例/与页内显式旋转一致；视频独立音频通道；不改文档
+  - 纯黑沉浸全屏；单击关闭、双击 2.5x/复位、双指缩放 1..8x(全屏 0.15..12x)、单指平移；视频循环播放独立音频通道；保持显式旋转（baseRotationDeg+offset）；右下角横竖屏旋转按钮读取 Settings.fullscreenRotate* 但未逐行读
   tests:
   - VideoMatrixTest
   status: partial
   verified_against: B237
-  todo: 仅核对文件头/关键动作，未逐行读手势矩阵。
+  todo: 未逐行读手势矩阵/横竖屏按钮实现。
 - path: app/src/main/java/com/sideroca/shinian/editor/MediaNaturalSize.kt
   role: 新媒体插入原先尺寸：图片 BitmapFactory bounds、视频 MMR 宽高+显式 rotation 交换；带缓存。
   entry:
   - MediaNaturalSize.forImage/forVideo
   invariants:
   - 视频按显式 rotation 只交换一次；无文件/失败返回 null
+  - forImage：BitmapFactory inJustDecodeBounds 取 outWidth/outHeight，缓存 path；forVideo(path,rotationDeg)：MMR METADATA_KEY_VIDEO_WIDTH/HEIGHT，deg90/270 交换宽高，key=path|deg；无文件/失败返回 null
   tests:
   - MediaInsertionContourEdgeTest
   status: verified
@@ -274,6 +316,8 @@ files:
   - totalRotation
   invariants:
   - 真实方向显式存 block.baseRotationDeg；加载不静默缩放媒体尺寸；静态/视频/全屏共用 totalRotation
+  - normalize(article)：对每个 VIDEO MediaBlock source 存在则 VideoNormalizer.normalizeIfNeeded 得 normalized 路径/rotationDeg，source 换 .rot0；baseRotationDeg：若 normalized 且 rotationDeg!=0 且 base<0/0 则写入，<0 归0；不修改 placement 高宽（加载不静默缩放）
+  - totalRotation(block)=normalizeDeg(base(>=0?base:0)+rotationOffsetDeg)；normalizeDeg ((d%360)+360)%360
   tests:
   - VideoMatrixTest
   - LegacyRichTextMigrationTest
@@ -285,6 +329,7 @@ files:
   - MediaPolygonEditorView.setPoints/deleteSelectedPoint/insertPointOnLongestEdge/restoreRect
   invariants:
   - 至少3点；坐标夹 0..1；松手回调 MediaPolygonGeometry 结果；只改显示形状
+  - 默认点=MediaPolygonGeometry.defaultRect 归一化四角；顶点拖拽 movePoint(snapRadius=snapPx/min(box) 夹0.02..0.25) 支持凹多边形和吸并；点边插入点并开始拖；selectedIndex 回调；删点/最长边加点/恢复矩形按钮对应 API；draw 用 canvas.clipPath 裁预览图
   tests:
   - MediaPolygonGeometryTest
   status: verified
@@ -295,7 +340,13 @@ files:
   - RegionGrowRenderer.draw
   invariants:
   - 只画装饰；不改变文字/区域几何
+  - 绘制 RegionGrowStyle 的两条折线/淡出，只装饰；读取 HintRect/HintPath；不写布局/命中
   tests:
   - RegionGrowHintTest
   status: verified
   verified_against: B237
+flow: FinalEditActivity.onCreate → loadArticle(NoteArticleLoader) → ShinianEditorView.setArticle(EditorSession) → buildUi 创建 EditorVideoLayer/EditorGifLayer/EditorChromeView 叠在 editorHost（chrome 最上）→ ShinianEditorView.configFor(width)（simpleFlow=true、POLYGON_V2、useDisplayShapeContour=true、mediaGap=3dp、minTextWidth=baseFontPx*0.7）→ 排版 ArticleLayout/FlowPageAdapter → EditorPageRenderer.draw 画正文（Picture 缓存）→ EditorChromeView.drawChromeOverlay 画辅助层（光标/选区/手柄/媒体框/组字）→ onTouch/EditorInputConnection 改 EditorSession → afterDocumentChanged（同高不 requestLayout；invalidate chrome/page；调 Activity onArticleChanged→scheduleSave 450ms→flushSave ArticleCodec encode Repo）
+notes:
+- Android 层只做适配：业务规则不要堆进 Activity/View；复杂状态/事务应在 core/edit/flow/media/layout 内完成后再接线。
+- 改编辑器相关文件必须先看 docs/00-当前事实.md 手写边界（simpleFlow、FlowRegion、媒体三层次、折叠/搜索/选区规则）；真机 UI/IME 行为无法只靠单测保证，需列真机回归项。
+- 性能边界：Picture 缓存为全分辨率矢量（不降采样），key 包含 page/article/theme/选区端点/搜索高亮/skipMediaIds/宽高；光标闪烁只 invalidateAssistOnly；同高度输入不 requestLayout；测试 RecordingCanvas 可设 pictureCacheDisabled=true。

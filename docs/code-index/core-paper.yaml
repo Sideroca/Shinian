@@ -32,6 +32,8 @@ files:
   - viewportRectToNormalized
   invariants:
   - 只给难辨认段落垫底（阈值/强度/高度可调）；深/浅主题颜色对比度校正；手动纸底优先由调用方跳过
+  - 'PaperLumaImage: 归一化亮度图(0=黑,1=白) 行优先缓存；sampleAt(u,v) 双线性/最近夹紧；PaperAutoProfile(enabled,color,heightPct,strength,threshold,avgLuma,worstContrast,needsBackdrop)'
+  - analyze() 从亮度图+文字颜色/参数生成 profile；decideRegion(samples,textColors,scrimPct,scrimColor,threshold,strength,color,heightPct) 采样对比度不足才返回非0 alpha/color；viewportRectToNormalized 把页面/根坐标映射到 luma 0..1
   tests:
   - PaperReadabilityTest
   - PaperAutoEditorTest
@@ -43,7 +45,11 @@ files:
   - AutoPaperCache
   invariants:
   - 失败清缓存避免旧图误用；key 变化必重采
+  - 按 sourceKey 缓存 PaperLumaImage；peek 返回缓存；失败/来源变化清缓存避免旧壁纸误用
   tests:
   - AutoPaperCacheTest
   status: verified
   verified_against: B237
+notes:
+- 自动纸底默认关；手动纸底优先（段内任意 char paperColor!=null 或 paperAutoExclude 整段跳过自动纸底，渲染层判断）。
+- 改采样/判定参数需保持：不降分辨率画质（只看缓存亮度图）；输出 alpha=0 不画；阈值/强度/高度可来自 Settings 但算法不读 Settings。

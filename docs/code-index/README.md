@@ -51,6 +51,10 @@ tests:                           # 测试契约组（覆盖 tests paths）
     contract: 覆盖补丁默认基线/merge-diff、统一命中、容器 controlId/hidden
     notes: unverified 可选
 lifecycle: ……                    # 可选：生命周期/关键流程（复杂系统）
+flow: ……                         # 可选：端到端数据流/调用链（复杂系统强烈建议写，读一个模块不用翻源码）
+impact: ……                       # 可选：改本模块会波及哪些模块/回归
+pitfalls:                        # 可选但强烈建议：本模块最常见的错改/反例（改前必读）
+  - 不要把 UiHitOverlay 改回会消费触摸的顶层 View，否则滚动会被吃掉
 warnings: [ …… ]                 # 可选：模块级提醒
 notes: [ …… ]                    # 可选
 files:                           # 主要源文件（owns 范围内必须全覆盖）
@@ -62,11 +66,23 @@ files:                           # 主要源文件（owns 范围内必须全覆�
     status: verified             # 可选：覆盖模块状态
     verified_against: B237       # 可选
     risk: ……                     # 可选：风险/边界
+    pitfalls: [ …… ]             # 可选但强烈建议：该文件最容易改错/误解的点（1–3 条，带后果）
+    impact: ……                   # 可选：改这个文件必须连带检查/更新的文件/测试
     split_suggestion: ……         # 可选：巨型/职责混杂文件的拆分建议（本轮不改代码）
     todo: ……                     # 未读/待补时如实写
     notes: ……
 ```
-允许字段以 `tools/code_index.py` 的 `ALLOWED_*` 常量为准；未识别字段只警告。`forbidden_imports` 会复用 `tools/code_map.py` 的 imports 扫描给出依赖方向警告（只警告、不阻断）。**不熟就写 `status: unverified` + `todo`，不要编造。**
+允许字段以 `tools/code_index.py` 的 `ALLOWED_*` 常量为准；未识别字段只警告。
+
+### 信息密度要求（给写登记表的 AI）
+目的：别的 AI 只读登记表 + 少量入口，就能安全改代码，不必被迫通读全文。**宁可每条多写 2–4 行有效信息，也不要写空话漏掉会害人踩坑的约束。** 每个文件条目尽量覆盖：
+1. 为什么存在 / 边界（什么不归它管）；
+2. 公共入口与主要调用方；
+3. 隐藏不变量/数据契约（序列化默认值、旧数据兼容、坐标/单位、顺序、并发、状态机、资源生命周期）；
+4. **常见坑**（最容易被改错/误解的 1–3 点 + 错误后果，如破坏旧 JSON、吃掉滚动、丢默认值）；
+5. 对应测试/回归契约；
+6. 改它必须连带检查什么（如 codec 改字段要迁移 + 往返测试 + 渲染适配）。
+不要逐行解释代码；也不要只写“负责 X”这种无法防止踩坑的空话。模块级 `flow/pitfalls` 对跨文件链路尤其重要。`forbidden_imports` 会复用 `tools/code_map.py` 的 imports 扫描给出依赖方向警告（只警告、不阻断）。**不熟就写 `status: unverified` + `todo`，不要编造。**
 
 ## 3. 工具用法
 ```bash

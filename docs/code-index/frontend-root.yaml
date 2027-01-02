@@ -43,6 +43,10 @@ files:
   invariants:
   - 只监听 127.0.0.1；内容限制 128MB；无 token；/v1/state 仅当前打开笔记；/v1/notes 不返回正文；无 UI/主题包接口
   status: partial
+  pitfalls:
+  - 只监听 127.0.0.1:8791、无 token；/v1/state 与大多数动作依赖 AiApiBridge 当前 FinalEditActivity（弱引用）；/v1/notes 只列表不正文；没有 UI/主题/PageSpec/设置接口；/v1/action 的 set_text 会整篇替换成单块单流（危险）。
+  - capabilities 的 TOOL_IDS/actions 只是名字不含参数 schema；invoke_tool 对 actionId==null 的自定义工具返回 false。
+  impact: 外部 AI/笔记导入/搜索改造会动它；改接口必须同步 docs/接口/AI助手接口约定.md 与 UI/前端报告边界。
 - path: app/src/main/java/com/sideroca/shinian/App.kt
   role: 黑匣子：任何崩溃都把堆栈存下来，下次打开 App 时展示（方便截图反馈）
   status: unverified
@@ -167,6 +171,9 @@ files:
   tests:
   - SelectionHandleStyleTest? 非直接
   status: partial
+  pitfalls:
+  - 'Settings.cursorStyle() 已包含 #2 cursorPolicy 生效（off/system 系统关动画→default）；旧 EditText setTextCursorDrawable 仅 API29+；自定义光标图存 cursor_custom.png（高<=132 宽<=72）。'
+  impact: 联动 Settings.cursorStyle/#2 UI/EditorPageRenderer 光标绘制。
 - path: app/src/main/java/com/sideroca/shinian/CustomStyleActivity.kt
   role: '自定义外观页：光标（含 #2 策略 chips/导入）、燃烧音效/特效（预设/时长/自定义素材/#2 策略）、点击音（全局/空白/光标/音量）、选区手柄样式、卡片翻转、黑洞颜色等。'
   entry:
@@ -178,6 +185,10 @@ files:
   - ClickSoundSettingsUiTest? 非直接
   status: partial
   split_suggestion: 1919 行，建议拆成光标/燃烧/点击音/选区手柄/卡片翻转分节
+  pitfalls:
+  - 光标/燃烧/点击音/选区手柄/卡片翻转/黑洞色设置写 Settings 并即时刷新；#2 策略 chips 在光标行与燃烧节动态插入（findViewById(R.id.btnCursorDefault).parent 的父容器）。
+  - 自定义燃烧贴图/光标/选区手柄/音频导入走各 ActivityResult 回调写 filesDir；改动要与 UiThemeAudio/UiPackZip 资源路径兼容。
+  impact: 1919 行；改分节 UI 时保持 Setting key 不变，否则旧用户设置丢失。
 - path: app/src/main/java/com/sideroca/shinian/Db.kt
   role: SQLite 数据库初始化/迁移与 DAO 辅助。
   entry:
@@ -366,6 +377,10 @@ files:
   - SettingsPageProfileTest
   status: partial
   split_suggestion: 1994 行，建议拆出设置页入口/背景/搜索/弹窗 action 注册
+  pitfalls:
+  - 设置页 PageSpec 渲染后 UiControlTags look.chrome.* 仍原生；look.lookbar 通过 NativeSlot 嵌 LookBar；旧 look.settings_bg NativeSlot 由 SettingsPageSpec.migrateLegacy 迁移。
+  - 搜索框输入切换 resultsScroll 替换 bodyScroll（SettingsSearchIndex/SettingsSearchUi）；点击结果跳 Activity 或滚动高亮；onPause 抓页面预览截图给 UI 编辑器。
+  impact: 1994 行；改设置页入口/action 必须同步 SettingsPageSpec.actionIds 与 UiUiFreedomTest。
 - path: app/src/main/java/com/sideroca/shinian/LookBar.kt
   role: 首页/设置页壁纸条控件：壁纸选择/预设/相册/动态图视频取景/遮罩浓度/卡片浓度/顶部实时预览。
   entry:
@@ -389,6 +404,10 @@ files:
   - BlackHoleHiddenTest（未全通读）
   status: partial
   split_suggestion: 5473 行巨型文件，职责混杂（首页/画布/卡片/黑洞/滑条/设置入口/快捷键），后续按系统拆分首页画布、卡片视图、壁纸/滑条控制器
+  pitfalls:
+  - 首页 chrome 切片由 renderHomeSlice 分别渲染到既有容器；applyHomeChromePageSpec/applyHomePageBarPageSpec 先摘原 View 失败回退；动态卡片/拖拽/缩放/视频/黑洞不在 PageSpec。
+  - 'dispatchTouchEvent 顺序：音频按钮手势→滑条点屏收起吞手势→uiOverlayGesture 判定→scaleDetector→边缘长按→proxyBlock/proxyCanvas→super；改顺序会影响首页手势与 #37。'
+  impact: 巨型文件 5473 行；改前读本条目+对应片段；必须真机/至少 SmokeTest+CanvasViewTest 回归；优先拆出滑条控制器/卡片视图。
 - path: app/src/main/java/com/sideroca/shinian/MathRenderer.kt
   role: 公式渲染辅助（LaTeX → 绘制/缓存）。
   entry:
@@ -464,6 +483,9 @@ files:
   - ScopeEditSession手测
   status: partial
   split_suggestion: 1159 行，建议按手势/面板/文字编辑拆分或随旧 UiEdit 一起收口
+  pitfalls:
+  - 1159 行旧自定义交互会话：选 View、拖动偏移/缩放/旋转/透明/隐藏/改文字/文字色，写 UiEdit；不经过 UiPack/UiHitOverlay。
+  impact: 改它要考虑所有 AppCompat 页面；建议后续与 UiEdit 一同收口到统一引擎。
 - path: app/src/main/java/com/sideroca/shinian/SearchEditText.kt
   role: 首页搜索框：键盘弹起时系统返回键会先交给 IME（只收键盘，Activity.onBackPressed 收不到），
   status: unverified
@@ -481,6 +503,10 @@ files:
   - EditorPolishSettingsTest
   status: partial
   split_suggestion: 1843 行，建议按域拆 Settings 扩展/迁移常量
+  pitfalls:
+  - 全局 SharedPreferences 'shinian'，旧数据兼容优先：新增 key 独立命名与默认值；init 里做一次性迁移（壁纸/光标默认等）不可乱改；#2 策略默认 on/system 生效函数见 cursorStyle/burnSoundEnabled/burnEffectEnabled。
+  - 很多外观项尚未并入 UiPack/导出方案（光标/燃烧/手柄/点击音/卡片翻转/纸底/卡片形状等）——外部 AI 只改 UiPack 不会改这些。
+  impact: 1843 行；改默认值会影响 SettingsStyleDefaultsTest/SettingsPageProfileTest/EditorPolishSettingsTest 和所有旧用户行为。
 - path: app/src/main/java/com/sideroca/shinian/SettingsSearchIndex.kt
   role: 设置搜索索引：条目 title/category/activityClass/scrollText 的静态列表与搜索匹配。
   entry:
@@ -553,6 +579,9 @@ files:
   tests:
   - UiControlModelTest? 间接
   status: partial
+  pitfalls:
+  - 64 套配色从 assets/palettes.json 读，Themes.select 持久化 themeId 并刷新主题版本；Themes.color(ctx,R.attr) 是原生页面主要取色方式，与 UiThemeTokens/SkinStore 形成三层主题来源。
+  impact: 改主题读取会波及所有原生 Activity 与 PageSpec UiThemeAdapter。
 - path: app/src/main/java/com/sideroca/shinian/Touch.kt
   role: 统一触感：按下缩一点、影子收拢；松手带过冲弹回来（回弹感）
   status: unverified
@@ -577,6 +606,10 @@ files:
   - UiEdit? 无独立测试；手测
   status: partial
   split_suggestion: 注：本模块是旧自定义层，与 UiPack 未统一（见代码索引 UI 架构缺口报告）
+  pitfalls:
+  - 旧狙击镜持久化：keyFor 优先级 tag ui_edit_key > resource id > 视图树 class:index；非默认布局方案前缀 layout:<name>/；EditText 永不改文字；偏移按 DESIGN_WIDTH=1440 归一化。
+  - exportJson 导出 raw prefs entries+layoutProfiles+screen；importJson 会清空旧 entries 再导入（不是增量合并）；与 UiPack 不互通。
+  impact: 联动 UiEditHost/ScopeEditSession/UiEditBall/UiFullReset；改 key 规律会让旧自定义失效。
 - path: app/src/main/java/com/sideroca/shinian/UiEditBall.kt
   role: 自定义模式悬浮球（可拖动/长按隐藏/位置恢复）。
   entry:
@@ -594,6 +627,9 @@ files:
   invariants:
   - 只支持 AppCompatActivity（CropActivity 除外）；onPause 结束 session；不改页面业务
   status: partial
+  pitfalls:
+  - Application ActivityLifecycleCallbacks 对每个 AppCompatActivity（CropActivity 除外）onResume post UiEdit.applyAll 并挂悬浮球；进入 ScopeEditSession 时注册 OnBackPressedCallback，返回先退模式。
+  impact: 改生命周期会影响所有页面自定义重放/悬浮球；联动 ScopeEditSession/UiEditBall。
 - path: app/src/main/java/com/sideroca/shinian/VideoCropActivity.kt
   role: 视频/动态图取景 Activity（focusX/Y/zoom 返回给调用方）。
   entry:
@@ -636,3 +672,13 @@ files:
   - WallDrawable
   status: unverified
   todo: TODO：未由 UI 代理通读；待补 role/entry/invariants/tests（占位登记，不编造）
+flow: 启动 App → MainActivity 首页自由画布/卡片/壁纸/黑洞（PageSpec 5 切片渲染 chrome；UiControlRuntime.applyPage+UiHitOverlay）；外观入口 → LookActivity 渲染 UiPack.pages.look + LookBar 壁纸遮罩 + SettingsSearchIndex 搜索；自定义外观 → CustomStyleActivity（光标/燃烧/点击音/选区手柄/卡片翻转）；主题 → ThemeActivity/ThemeMixActivity（SkinStore）；旧自定义模式 → UiEditHost 每 Activity onResume 应用 UiEdit 并在悬浮球进入 ScopeEditSession（与 UiPack 并行）。
+impact: 改根目录 Activity/Settings/主题会波及首页/设置/卡片/旧 UiEdit 与大量根目录测试；改 Settings 默认值尤其会改变旧用户行为，需更新本 CSV 并跑 Settings*/Ui*/Smoke 测试。
+pitfalls:
+- 新业务规则不要写进 Activity：优先 core/ui 或独立系统文件夹；根目录大文件是历史债，拆分只登记不大改。
+- 旧 UiEdit（ui_edit_edit prefs，key 按 id/路径/layout:<方案> 前缀，JSON 含 raw entries+layoutProfiles+screen）与 UiPack 未统一：改 UiPack 不会改 UiEdit 文字/偏移；UiFullReset 两者都清。
+- MainActivity 首页 PageSpec 是固定 5 切片 NativeSlot（topbar/canvas/bottom/pagebar/search），切片间不能互换，动态卡片画布仍原生；不要假设 pages.home 能重排整个首页。
+- '#37 滑条：滑条显示时 mainContent/pageBar/bottomBar 按 Settings.wallPanSliderUiMode hide(默认 INVISIBLE)/dim(alpha .12) 处理，滑条与喇叭按钮在 bgImage 父层不受影响；滑条可见时非滑条/非喇叭 DOWN 会 hideWallPanSlider(immediate=true)（60ms）并吞掉该次手势，不能改成同时触发原点击。'
+- LookActivity onResume 对比 loadedPageSpecJson 变化会 recreate；pageActions 注册 id 必须与 SettingsPageSpec 一致，否则按钮静默无效。
+- Settings 是全局 SharedPreferences 门面：新增键保持默认兼容旧行为/旧用户；#2 cursorPolicy/burnSoundPolicy/burnEffectPolicy 默认 on；不要改已有 key 语义。
+- frontend-root 有 55 个 unverified 占位条目（未通读的根目录文件）：改这些文件前先通读并把条目补成 verified，不能把占位 role 当事实。

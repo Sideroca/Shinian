@@ -224,3 +224,7 @@ files:
   status: partial
   verified_against: B237
   todo: 仅核对文件头。
+notes:
+- 文件头级登记；未逐行读 scene3d 投影/矩阵/portal/∞ 运动实现。改动前必须先读目标文件 + 对应 core/scene3d 测试；本模块条目不足以独立改代码。
+warnings:
+- 本模块多数条目仅文件头/接口级登记（partial/unverified）；修改任何 3D/∞/相机文件前必须打开源码及 core/scene3d 测试，不要仅凭登记表实现。

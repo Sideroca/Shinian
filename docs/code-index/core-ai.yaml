@@ -65,3 +65,7 @@ files:
   status: unverified
   verified_against: B237
   todo: 仅核对声明。
+notes:
+- 文件头级登记；未逐行读 HTTP/流解析/工具调用。改动前读 AiHttpClient/AiRequestBuilder/AiStreamParser 与 core/ai 测试。
+warnings:
+- 本模块仅文件头/声明级登记（unverified）；改 HTTP/流解析前必须读对应源码与 core/ai 测试。

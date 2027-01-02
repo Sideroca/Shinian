@@ -69,6 +69,10 @@ files:
   - ClickSoundRuntimeViewTest
   - ClickSoundSettingsUiTest
   status: verified
+  pitfalls:
+  - onRootTouch 返回 true 表示 UP 已被覆盖层消费，ClickSoundWindowCallback/ClickSoundFrameLayout 必须据此不要 delegate/super 分发 UP；点击音判定在 hit 路由之前（一次点击只响一次）。
+  - Window.Callback 包装幂等（已是 ClickSoundWindowCallback 直接返回）；pack 缓存按 ui_pack.json 文件 lastModified/length；testSink/resetForTest 测试隔离。
+  impact: 改路由顺序会影响点击音 + 覆盖动作 + 原按钮点击；联动 UiHitOverlay/ClickSound*Test。
 - path: app/src/main/java/com/sideroca/shinian/ui/DialogPageSpecs.kt
   role: 静态/半静态弹窗 PageSpec 构造：reset/confirm/choice/input/slider/confirmWithExtra/panSpeed/lookHomeAmbient/lookAudioLink/nativeRoot/shell。
   entry:
@@ -206,6 +210,10 @@ files:
   - UiCardHostViewTest
   - UiEditorClickSoundTest
   status: verified
+  pitfalls:
+  - PopupWindow 根是 ClickSoundFrameLayout（点击音+命中路由依赖）；卡片内容用 UiPageSpecRenderer + UiControlApplier；底部自定义内容区入口仅 card.*（card.media 除外）且打开 UiEditorActivity(page=card.xxx)。
+  - show() 内部 post 才 measure/show/install UiHitOverlay；popup.isFocusable 由调用方控制；nativeShell 走 slotProvider 原 View。
+  impact: 联动 UiPackScheme/UiEditorActivity/UiCardHostViewTest。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiClickSound.kt
   role: 全局点击音 SoundPool 播放器：多路径缓存/节流/并发、内置默认短音 WAV、无自定义音回退 FX_KEY_CLICK；导入音频文件。
   entry:
@@ -230,6 +238,11 @@ files:
   - UiEngineFoundationViewTest
   - LookPageSpecViewTest
   status: verified
+  pitfalls:
+  - BaseState 存在 View tag R.id.ui_control_base 上且只抓第一次；恢复基线(restoreBase)必须恢复 visibility/background/alpha/scale/rotation/translation/translationZ/elevation/text/文字样式/子 TextView 快照/ImageView drawable。
+  - 应用顺序：父→子；纯父容器 textStyle 会作用于子 TextView，子无 override 时不要把它当基线恢复掉。
+  - 图片分支不会应用 shapeStyle/fillColor；无图才应用 textStyle/shapeStyle/effect.textColor；hideText 只把文字色变透明不改布局/文本。
+  impact: 联动 UiTextStyleApplier/UiShapeStyleApplier/UiCardHostViewTest/UiEngineFoundationViewTest。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiControlAutoDiscovery.kt
   role: 运行时自动发现未登记的可点击 TextView/ImageView/SeekBar/CompoundButton，按 id/文案/描述/路径生成 controlId 并登记。
   entry:
@@ -265,6 +278,10 @@ files:
   tests:
   - UiEngineFoundationViewTest
   status: verified
+  pitfalls:
+  - beginBatch/endBatch 是线程内队列，只由 UiPageSpecRenderer.render 包裹；直接调用 discoverControl 不开 batch 时每个新控件整文件读写。
+  - catalog 文件 ui_catalog.json 为运行期发现目录，与静态 UiControlCatalog 分离；UiAllPagesPack 依赖它导出 dialog 等动态控件。
+  impact: 联动 UiControlRuntime/UiPackGuide/UiAllPagesPack/UiEngineFoundationViewTest。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiControlHotspotView.kt
   role: 编辑器实时预览热点视图：底图=页面截图，上画控件热点框与标签；点画面选中控件。
   entry:
@@ -297,6 +314,10 @@ files:
   tests:
   - UiControlRuntimeTest? 无独立测试；Ui*Test 间接覆盖
   status: verified
+  pitfalls:
+  - descriptors(page) 对未知/卡片页面调 UiCardSpecs.defaultSpec + UiPageSpecCatalog；dialog 静态目录为空（靠运行时发现写入 ui_catalog.json），不要假设任意页面都有静态目录。
+  - applyPage 顺序固定 autoDiscover→recordBoundsTree→UiControlApplier；look 加载 PageSpec 会调用 SettingsPageSpec.migrateLegacy；resetPage 用 descriptors + page prefix 清覆盖。
+  impact: 改门面会波及全部 Activity 的 applyPage/overlay/catalog；联动 ui 测试。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiControlTags.kt
   role: 给 View 挂稳定 controlId/actionId/page 的 tag 工具（R.id.ui_control_id / ui_action_id / ui_page_id）。
   entry:
@@ -336,6 +357,11 @@ files:
   - UiEditorClickSoundTest
   - UiEditorActivity手测
   status: verified
+  pitfalls:
+  - 页面页签固定 home/note/look/dialog，不列卡片/其他页面；但 intent 可传 page/controlId 当前页；卡片页描述来自 UiCardSpecs.defaultSpec，无真实截图/热点。
+  - 每次修改前 backupPack；清除只有 clickSound 的覆盖必须同时从 explicitFields 去掉 clickSound 并整条移除，否则默认外观会被空覆盖盖住（UiEditorClickSoundTest）。
+  - B/C 导入仍整包替换；A 模板导入合并视觉；导入预览统计 added/changed/removed/pages。
+  impact: 联动 UiPackZip/UiControlRuntime/UiEditorClickSoundTest。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiFullReset.kt
   role: 「恢复默认界面/主题」统一入口：清 UiPack（先备份）+ 宿主 appReset（SkinStore/Themes/Settings/壁纸/旧 UiEdit）+ 点击音缓存；不碰笔记内容。
   entry:
@@ -358,6 +384,10 @@ files:
   - UiCardHostViewTest
   - UiEngineFoundationViewTest
   status: verified
+  pitfalls:
+  - findHit 用控件本地坐标（逆 View 矩阵后）+ UiControlHitTest.containsLocal；registry/候选/View 索引按 pack+catalog 文件时间戳缓存，布局变化置 indexDirty，新视图容器变化未触发 layout 时可能需重建索引。
+  - 只被 UiHitOverlay 命中的控件必须已打 UiControlTags.idOf tag；同 controlId 多实例按索引倒序（后加的更上层）判命中，动态重复卡片可能共用 id。
+  impact: 联动 ClickSoundRuntime.onRootTouch、UiCardHost/UiDialogControls 的 install、所有 overlay 测试。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiLottieSkin.kt
   role: 本地 Lottie JSON 作为 View 背景动画播放（不联网、不执行脚本），离开窗口 cancel。
   entry:
@@ -413,6 +443,10 @@ files:
   tests:
   - UiPackZipRoundTripTest
   status: verified
+  pitfalls:
+  - exportPack 会改写 pack JSON 里的路径为 zip 相对路径（images/anim/assets/wallpapers/audio/clicks），不要把改写后的 JSON 当原 pack 落盘。
+  - importUriToPack 只接受 manifest.json + images/wallpapers/audio/anim/assets 目录，单文件 <=16MB；复制到 ui_assets 并回填绝对路径；importUri 直接 savePack 整包替换。
+  impact: 联动 UiAllPagesPack/UiPackGuide/UiPackZipRoundTripTest/导入 UI。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiPageLayoutMath.kt
   role: PageSpec 布局纯计算：Column/Row/Grid/Stack 尺寸/权重/间距/锚点；数值与 Android -1/-2 兼容但无 Android 依赖。
   entry:
@@ -451,6 +485,10 @@ files:
   - UiPageSpecRendererTest
   - UiEngineFoundationViewTest
   status: verified
+  pitfalls:
+  - 容器 controlId/hidden：hidden=GONE，controlId 非空才 controlTag/controlDiscovered；Section 已有 RevealTag('section',header) 不能被覆盖；Tabs 所有 tab 内容都保留在树中（隐藏），供 UiPageReveal 搜索切换。
+  - 布局参数走 UiPageLayoutMath（依赖 UiNode 类型与 Styled 字段）；改动要同步纯 JVM 测试 UiPageLayoutMathTest。
+  impact: 联动 UiPageLayoutMath/UiPageReveal/页面渲染测试。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecDialog.kt
   role: 用 PageSpec 构建居中紧凑弹窗：读 UiPack.pages[pageId]、渲染/滚动/窗口尺寸/IME 之外最小封装、dialog 页覆盖 attach、inputView/inputText 查询。
   entry:
@@ -461,6 +499,10 @@ files:
   - UiCardHostViewTest
   - UiEditorClickSoundTest
   status: verified
+  pitfalls:
+  - 默认紧凑卡片宽<=288dp、高<=72% 屏；scrollable 用 bg_card 圆角卡片；windowWidth/windowHeight 只有调用方显式传入才覆盖。
+  - tagControls=true 才会 controlTag + dialog 页 discover；通过 inputView(dialog, controlId) 可按 controlId 找到 EditText（PageSpecDialog.input 依赖）。
+  impact: 联动 PageSpecDialogs/DialogPageSpecs/UiDialogControls/UiCardHostViewTest。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecEditorActivity.kt
   role: PageSpec 结构/文字编辑器：look/lab/custom_home/theme_mix + 全部 card.* 页面树重排/删除/折叠/Tabs 改名增删排序/节点改字/整页 JSON/校验/布局预览/卡片背景媒体。
   entry:
@@ -470,6 +512,10 @@ files:
   tests:
   - UiPageSpecEditorActivity手测
   status: verified
+  pitfalls:
+  - 编辑的是 UiPack.pages[currentPage] 整棵 PageSpec 树；只能重排/删除已有节点/折叠/Tabs 改名增删排序/节点改字/整页 JSON/校验/预览，没有从控件库新增节点的 UI。
+  - save 前 backupPack；JSON error 不应用；改坏可恢复默认；页面列表固定 look/lab/custom_home/theme_mix + 所有 card.*。
+  impact: 联动 UiPageSpecTree/UiPageSpecValidation/UiControlRuntime.savePageSpec。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecMediaBinder.kt
   role: PageSpec Styled 的媒体/外形适配：TextureView+MediaPlayer 视频背景、SpriteSheet 背景、shapeStyle 应用；gradientOrientation 映射。
   entry:
@@ -488,6 +534,11 @@ files:
   tests:
   - UiPageSpecRendererTest
   status: verified
+  pitfalls:
+  - Slider/Switch 初值优先 actions.state(actionId)，没有回退 node.value/checked；ActionRef 点击后只刷新 isSelected，label/enabled 不动态重绘。
+  - ActionRef 样式 button/primary/danger/pill/bubble/card/entry/dangerEntry 的最小高度/居中/主题透明底是 B232 统一约定，改样式要跑 UiPageSpecRendererTest/UiFreedomContractTest。
+  - Slider 通过 UiSeekRatchet.attach 写入 action 参数 value；Switch 写 checked；ChoiceList 写 index+item；SearchField IME_ACTION_SEARCH 写 query；InputField 目前不回调 action（仅做输入框）。
+  impact: 联动 UiSeekRatchet/UiPageNodeMath/PageSpec 渲染测试。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecRenderer.kt
   role: PageSpec Android 2D 渲染后端入口：委托容器/节点 adapter；slot/control/repeat/theme/controlTag 注入；enterMotion/transition；渲染期间自动批处理控件目录发现。
   entry:
@@ -498,6 +549,10 @@ files:
   - UiPageSpecRendererTest
   - LookPageSpecViewTest
   status: verified
+  pitfalls:
+  - 所有渲染必须经 renderNode 的容器/节点 adapter；新增节点类型需改 core UiNode+Codec+Catalog+Validator+SceneBackend+本 renderer+两个 adapter。
+  - render() 返回 View 的 tag='ui_page_spec:<pageId>@<version>'（点击音页识别依赖）；enterMotion/transition 在 render 后 post/schedule。
+  impact: 联动 UiPageSpecContainerAdapter/UiPageSpecNodeAdapter/UiRenderBackend/UiPageSpecRendererTest。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecTextStyleApplier.kt
   role: PageSpec UiTextStyle → TextView 属性应用（字体/字号/字重斜体/颜色/字距/行距/gravity/maxLines/ellipsize/skew）；与 UiTextStyleApplier 功能重复。
   entry:
@@ -507,6 +562,9 @@ files:
   tests:
   - UiPageSpecRendererTest
   status: verified
+  pitfalls:
+  - 与 UiTextStyleApplier 功能重复（后者带 Snapshot/restore，被 UiControlApplier 用）；改一边要确认两边是否需要同步，未来可合并。
+  impact: 联动 UiTextStyleApplier/UiPageSpecRenderer/UiControlApplier 测试。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiPageSpecTransition.kt
   role: PageSpec 转场接入：attach 后取 content 宿主、按 source/targetControlId 找 View 调 UiTransitionPlayer；支持 fade/zoom/sharedElement。
   entry:
@@ -570,6 +628,9 @@ files:
   tests:
   - UiEngineFoundationViewTest
   status: verified
+  pitfalls:
+  - 与 UiSurfaceResolver 配套；crop 优先于 cover；cover 用 focalX/Y 做 center-crop；FIT_CENTER 用等比留白；TILE 按原始像素平铺；动画图走 UiAnimatedAssetDrawable（不支持 crop）。
+  impact: 联动 UiSurfaceResolver/FinalEditActivity 笔记纸张/UiEngineFoundationViewTest。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiTemplateImage.kt
   role: 路线 A 模板 PNG 导出（短码/占位 hash）与导入切片（只取 contentRect、未改格跳过、按模板合并 UiPack）。
   entry:
@@ -597,6 +658,9 @@ files:
   tests:
   - LookPageSpecViewTest
   status: verified
+  pitfalls:
+  - token 优先级：SkinStore 覆盖 > 64 palette（UiThemeTokens.fromPalette）> R.attr 回退；derived 色未被使用；多数原生页面仍直读 Themes attr，改主题 token 不会自动改所有原生色。
+  impact: 修改会影响所有 PageSpec 渲染与卡片主题色；联动 LookPageSpecViewTest/UiPageSpecRenderer 测试。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiThemeAudio.kt
   role: 应用主题包音频：delete→燃烧音效、click/tap/cursor→点击音、ambient→当前首页氛围；复制到私有目录并更新 Settings。
   entry:
@@ -615,6 +679,10 @@ files:
   tests:
   - UiPackZipRoundTripTest
   status: verified
+  pitfalls:
+  - currentTheme 把 SkinStore 色槽/形状/效果 + Settings(themeId/font/字号/笔画/audioBar) 合成 UiThemeSpec；withCurrentTheme 在 pack 无 wallpapers/audio 时补当前 Settings 壁纸/音频。
+  - applyTheme 只应用非空项：paletteId 非空切 64 主题，colors/shapes/effects 非空写 SkinStore，audioBar 非默认才写 Settings；本文件仍直接 import editor/Settings，迁移需走 UiAppHost。
+  impact: 联动 UiThemeAdapter/UiThemeAudio/UiThemeWallpapers/UiPackSchemeBridge 与 UiPackZipRoundTripTest。
 - path: app/src/main/java/com/sideroca/shinian/ui/UiThemeWallpapers.kt
   role: 应用主题包壁纸：按 fit/crop/focal 预处理成设备尺寸 JPG，再写入 Settings 首页/设置页/面板壁纸。
   entry:
@@ -633,3 +701,16 @@ files:
   tests:
   - UiPageSpecRendererTest? 间接
   status: verified
+flow: Activity onCreate/onResume → UiControlRuntime.loadPageSpec/descriptors/registry → UiPageSpecRenderer.render（容器/节点适配、controlTag/发现；render 外层 beginBatch/endBatch 批量写 ui_catalog）→ UiControlRuntime.applyPage（autoDiscover→recordBounds→UiControlApplier 抓基线/恢复/应用 visual+translationZ）→ UiHitOverlay.install（透明锚点不消费触摸）。点击分发：ClickSoundRuntime Window.Callback（Activity/Dialog）或 ClickSoundFrameLayout（Popup）→ onRootTouch 先算点击音，再 UiHitOverlay.dispatchTouch：DOWN/MOVE 放行，有效 UP 给原目标 CANCEL 并执行重绑动作/performClick。卡片/弹窗：UiCardHost/UiPageSpecDialog；A/B/C：UiTemplateImage/UiPackZip/UiAllPagesPack；主题/壁纸/音频：UiThemePackBridge/Adapter/Audio/Wallpapers；方案：UiPackSchemeBridge。
+impact: 改 ui/ 的渲染/覆盖/命中/打包/编辑器入口会波及所有使用 PageSpec/UiControlRuntime 的 Activity 与 ~18 个 ui 测试；同时更新本 YAML、重新生成 INDEX、运行 check + ui 单测。
+pitfalls:
+- UiHitOverlay 不能改回会消费触摸的顶层子 View：dispatchTouchEvent 恒 false；真实点击路由依赖 ClickSoundRuntime.onRootTouch（Activity/Dialog Window.Callback + ClickSoundFrameLayout）。只拦截 interceptsTouch（actionId!=null 或 !hit.isPatchEmpty()）的覆盖，纯视觉覆盖必须放行原 View，否则滚动/原点击失效（B178 教训）。
+- UiHitOverlay.dispatchTouch：DOWN/MOVE 永远放行；移动超 slop/多指/超 300ms 取消覆盖动作；只有有效 UP 且 UP 仍命中同一 controlId 才发 ACTION_CANCEL 并执行动作，防止原按钮同时触发。不要在 DOWN 提前吞事件。
+- UiControlApplier 每次 apply 必须先 captureBase→restoreOverridden→walk；新增 visual 属性必须同步 BaseState 捕获/恢复，否则清覆盖后残留；removed/hidden 分支也要置 base.selfOverride=true；zIndex 用 translationZ 叠加（不改布局），elevation/alpha 仍走原 View。
+- registry.visual(id)/hit(id) 才是合并后最终外观/命中（default+patch）；不要直接读 override.visual 当最终值（少量旧代码仍如此，改时优先 registry）。
+- UiPageSpecRenderer.render 外层包了 UiControlCatalogStore.beginBatch/endBatch；自行渲染 PageSpec 绕开 renderer 会失去批量落盘；controlTag/controlDiscovered 由宿主回调注入，漏传会导致控件无 controlId 无法覆盖。
+- UiPageSpecDialog 的 dialog 控件统一归 DIALOG_PAGE('dialog') 做覆盖/发现/点击音，pageId 只用于 PageSpec 查找；overrides controlId 必须全局唯一（dialog.xxx.*）。
+- UiEditorActivity 的 B/C 导入仍整包替换（UiPackZip.importUri / UiControlRuntime.importPackJson）；新 mergePackJson/applyPatchJson/diff 只到 core/store，尚未接导入 UI。
+- UiPackZip 导入每文件上限 16MB、HTTP body 128MB；导入资源按文件名净化；导出把素材写进 images/anim/assets/wallpapers/audio 并改 manifest 相对路径，改字段要保 manifest 兼容。
+- UiThemeAdapter/UiThemePackBridge/UiThemeAudio 仍直接 import editor.ui.SkinStore / editor.audio.AmbientAudioStore（forbidden_imports 会警告），这是已知解耦遗留；迁移统一经 UiAppHost/appui，不要再新增反向 import。
+- PageSpec 渲染器是静态一次性构建：Condition/Repeat/Switch/Slider 初值只读一次 UiActionState，运行后不会自动响应状态变化；不要以为改 state 会实时重绘。

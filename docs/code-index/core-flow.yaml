@@ -45,6 +45,9 @@ files:
   invariants:
   - rings 外环+洞 even-odd；自交/退化拒绝；洞必须在外环内；顶点不产生 glyph/span/caret
   - flowFrame 默认 null=横排左上→右下；referenceWidth 用于换宽缩放 x
+  - FlowPoint(x,y) 页面内容坐标（x 随 referenceWidth 缩放）；FlowRegion.rings[0] 外环 rings[1..] 洞；order 小先流；mode INDEPENDENT/CHAINED；nextIds 显式串联优先 order；anchors 可选按 order 认领同行区间；flowFrame null=默认横排
+  - sanitize：dedupe 去相邻重复/首尾重复、每环>=3点、|signedArea|>=0.5、selfIntersects 拒绝、洞点必须在外环内、referenceWidth>0.01；referenceWidth 用于内容宽缩放 x
+  - spansAt(region,y,scaleX)：外环扫描线 even-odd 求 x 区间，再扣洞；contains 在外环内且不在洞
   tests:
   - FlowRegionModelTest
   - FlowRegionCorrectionCodecTest
@@ -70,6 +73,8 @@ files:
   - FlowRibbonPath.sample/project
   invariants:
   - 默认 HORIZONTAL_LTR identity；退化行列式安全回退
+  - FlowFrame.primary=字前进/主线方向(u)，secondary=换行/换列(v，默认 primary 顺时针90°)；toFlow 用行列式逆变换，det<1e-6 回退；angled(angleDeg,shearDeg) 支持剪切
+  - FlowRibbonPath：中心线折线累计弧长 s、法线偏移 t；sample(s,t) 按段线性；project(point) 返回最近段 (s,t)/distance；contains |t|<=width/2；ribbonOutline 仅预览
   tests:
   - FlowFrameTest
   - FlowFrameIntegrationTest
@@ -84,6 +89,9 @@ files:
   - measurerFor
   invariants:
   - 默认横排零变化；非法/空 ribbon 安全退回横排；非 identity 时页面坐标字段同步
+  - of(region,contentWidth)：rawSpec=region.flowFrame?:HORIZONTAL_LTR；HORIZONTAL_LTR 且 origin≈0 才 isIdentity=true 完全走旧路径；sx=contentWidth/referenceWidth
+  - 非 identity：origin 按 sx 缩放 x；rings/anchors 经 rawFlow 映射到 flow 坐标生成 layoutRegion(referenceWidth=contentWidth,flowFrame=null)；VERTICAL 用 SwappedAxisMeasurer(advance=原字形高，cross=原字宽)；RIBBON 用 FlowRibbonPath；非法/空 ribbon/退化 shear 回退 HORIZONTAL_LTR
+  - mapGlyph：flow 框四角映射回页面取 AABB(pageX/Y/Width/Height)，glyphFollowPath 时 rotation+=切线角；mapCaret：pageX/Y 取 flowToPage(x,centerV)，pageAngleDeg=tangentDeg
   tests:
   - FlowFrameIntegrationTest
   - FlowFrameEditingEdgeTest
@@ -102,6 +110,15 @@ files:
   - 固定容量：区域外/超容量文字进 pending 不硬裁、不跳过字符
   - FlowBreak 不回流前段；锚点非法不静默回退（ghost/errors）
   - 行高按整行实际字形；媒体不参与重排
+  - 'Options: contentWidth/baseFontPx/lineSpacingMultiplier/Extra/defaultLineHeight/autoGrowLastRegion(默认false)。layoutSequence 内部按 fragments 经 buildPieces 拆段落（newline 产生新 Piece/newlineAfter）；无 fragments 时为每个 region 造 ghost line/caret(或锚点计划首 chunk)'
+  - shapeSpans 对每个 span 用 StreamLineShaper.shapeLine(stopBeforeOffset=下一 FlowBreak) 填文字；遇到 piece.newlineAfter 结束本行；本 span 满则跳到下一 span（runIndex++）形成同一视觉行多 run；首个字形宽超过 span 宽+0.5 时拒绝（防病态宽字）
+  - FlowBreak：同一 block+offset 的 break 在 run 内触发换 span/换行；只在 hasNextSpan && spanStarted && runsRaw 非空时跳；无下一 span 消费断点不产生空行；consumedBreaks 收集消耗
+  - 行高：estimateLineHeight 扫描可能同行的连续码点(直到换行/256码点)取最大字号 metrics（不只看行首）；makeLine 高=max(minHeight,行内descent-ascent*mult+extra)；固定容量循环每行 y+=line.height，超区域底 b.bottom+0.5 break（不生成新行）；空段落/超宽无法放字也 break 进 pending
+  - 锚点区域：estimateRegionMaxLineHeight 全区域文字最大行高(4096码点上限)生成 FlowRegionLineGrid；FlowAnchorPlan.plan 得 chunks(锚点区间+自然尾)；invalid plan 加 anchorErrors 并保留 ghost 区域，不丢区不静默回退；layoutAnchoredRegion 顺序排 chunks（空段占一行）；AUTO_GROW 仅 isLastRegion&&autoGrowLastRegion 时复制尾行/底边 spans 到 extensions
+  - ghostLineFor：按区域 bounds 扫描 9 条 y 取最宽 span；line 高=min(defaultLineHeight,b.height)，fallbackX/Right=span，y=b.top（固定区域不越界）；空区域输入/点击靠 ghost
+  - pending 守恒：从当前 (pi,off) 起包含剩余字符与 newlineAfter，写入 FlowLayoutResult.pending；overflow=pending非空；extensions 含 AUTO_GROW 延伸；regionGrids/regionFrames 一并返回
+  - hitCaretAt(regionId,x,y,cw)：先用 regionFrames.pageToFlow 转 flow 坐标；y 在行带 [y-0.5,y+height+0.5] 中选 containsX 的行/最近行；空行只允许 fallbackX..fallbackRight；有 run 必须落在 run x 范围；按 glyph 中点精确返回 from/to UP/DOWN、runIndex/lineIndex，最后 mapCaret 回页面坐标
+  - FlowEditRules.resolveCaret：先 carets 精确 blockId+offset，可按 preferredLineIndex filtering，preferredRunIndex 优先；没有 exact 时对 run 内 offset 在 glyphs 间线性插值；runForInsertion 返回插入必须归属的 run
   tests:
   - FlowLayoutAndRuleTest
   - FlowCapacityAndUndoTest
@@ -122,6 +139,14 @@ files:
   - 不追溯吞并旧文字：仅显式归属/__flow_ 流进 flow
   - 命中顺序：媒体真实轮廓→flow 真字形→legacy 真文字行→flow ghost/空白→legacy 兜底
   - 固定区域容量 pending；媒体冲突只报告
+  - layout：只处理 pageIndex 当前页 flowRegions；FlowGraph.resolve errors 进 issues；ownedRegionByBlock 来自 article.flowBlockRegions（block 必须 TextBlock 且 region 在页）+ 未在其中则 __flow_<rid> 流的 blockIds；orderedBlocks 按 logicalOrder 再补漏；blocksPerStory 按 seqIndex
+  - legacyArticle：从 blocks/logicalOrder/streams 移除 owned 块（streams 若原非空而过滤后空则整个 stream 移除）；flowRegions/flowBreaks/flowBlockRegions 清空后跑 ArticleLayout；若本页无任何未归属 stream 走快速路径只生成 media PageLayoutResult 避免空排版
+  - FlowLayoutEngine.Options(autoGrowLastRegion=false=固定容量)；每个 story 得到 FlowStoryLayout(sequenceIndex,regions,flow,regionStreamIds,blockIds,lineIndexOffset)；合并 flow.lines lineIndex 加 storyOffset（用于诊断，实际编辑使用 story 局部）
+  - LineBox 适配：flow line 的每个 run→一个 LineBox(rowIndex=flow lineIndex, spanIndex=runIndex, regionKey="flow:<rid>")；非 framed x0=run.x0 x1=run.x1/glyph max；framed 用 pageX/pageY 包围盒；空段落生成 isGhost LineBox；region TextRegion 用 FlowAdapterGeometry(r,sx,ext) bottom=max(bounds.bottom,ext.bottom)
+  - mediaConflicts=FlowMediaConflict.find(orderedRegions,pagePlacements,cw) 只报告；issues 合并 legacy/issues/errors/anchorErrors/conflicts 文案
+  - hit(fp,x,y)：先媒体 footprint（逆序）→遍历 stories/regions hitCaretAt，blockId!=null 立即返回；空/ghost 暂存 flowGhostHit；legacyPage.hitTest 若命中真实文字行(blockId!=null 且 x/y 在行/glyph 范围)优先返回；再 flowGhostHit；再各 story/region inRegionAt(扩展/区域 contains) 空白 virtual caret（虚拟行号=最近 flow line）→ legacy hitTest 兜底→None
+  - flowCaretToPosition：用 story 局部 lineIndex（传入 fp.flow 全局 lineIndex 时减 story.lineIndexOffset）；rowHint=lineIndex，virtualY/X=pageY/pageX(blockId null)，flowLineIndex/flowRunIndex，run 开头时 flowRunStartOffset=run.startOffset；withCaretHints 用 FlowEditRules.resolveCaret 回填 hints（blockId!=null 才改）
+  - FlowAdapterGeometry：spansAt 扩展段用 ext.tailSpans，否则 FlowRegionGeometry.spansAt；spansForBand 取 y0/mid/y1 三采样交集（空则回退 y0 spans）；contains spans 或区域包含
   tests:
   - FlowPageAdapterTest
   - FlowMediaNoSqueezeTest
@@ -139,6 +164,10 @@ files:
   - snapAnchorPoint
   invariants:
   - 有锚点非法必须报错不静默回退；同行锚点 x 不重复；行带不纵向重叠；锚点须对齐区域顶+整数倍行高
+  - 'FlowRegionLineGrid: top=b.top,lineHeight, bottom=b.bottom; rowIndexForY=round((y-top)/lineHeight).coerceAtLeast(0); snapY=top+row*lineHeight; rowYs 返回 y+lineHeight<=bottom+0.5 的整行带'
+  - plan：space=FlowFrameSpace.of(region); 非 identity 递归 plan(space.layoutRegion)；无 anchors 返回空 chunks/errors；先 validate；锚点按 y 分组(|Δy|<=1合并)，行内按 x 排序，bandSpans 取整行交集，每个锚点认领 [ax, min(span.x1, nextX)]；自然尾按 lineHeight 网格从 b.top 扫到 y+LH<=b.bottom+0.5，扣除 claimed 与行带相交的区间；输出 anchors 按 order 排在前、natural 在后，order 唯一递增
+  - validate：锚点 regionId 匹配、id/order 唯一、y>=top-0.01 且 y+LH<=bottom+0.5、gridPos=(y-top)/LH 与 round 差<=0.05、ax 在 band spans 内且不贴右缘(<=x1-0.01)；同行 x 不重复、相邻行带不能重叠
+  - validateStructure：不依赖 contentWidth/LH，校验 id/order/regionId 坐标有限且点在区域内；snapAnchorPoint/rowIndexForPoint 走 pageToFlow→按 b.top+idx*LH→flowToPage
   tests:
   - FlowAnchorPlanTest
   - FlowAnchorGridTest
@@ -154,6 +183,8 @@ files:
   - addBreak
   invariants:
   - 断点只保留 1..len-1、不贴换行、不在对象内部；去重；跨块删除/拆分同步映射
+  - afterEdit：off<s 不变；off==s 若纯插入且 breakAtStartStays=false 则后移 insertedLen；off>e 平移 delta=insertedLen-(e-s)；off==e 移到 s+insertedLen；s<off<e 删除；输出按 (blockId,offset) 去重
+  - afterDeletedRanges 先合并排序区间再逆序 afterEdit，最后 sanitizeWithLen；remapOnMerge：dropId 的 break offset+keepOldLen 迁到 keepId；remapOnSplit：<splitAt 留原块，>splitAt 迁新块减 splitAt，==splitAt 丢；sanitize：只留存在的 TextBlock、len>1、off in 1..len-1、不贴 \n、不在 InlineObject 内部（off>o.start&&off<o.end 丢弃）；addBreak 去重
   tests:
   - FlowBreakMaintenanceTest
   status: verified
@@ -168,6 +199,7 @@ files:
   - sanitize
   invariants:
   - 只保留存在且为文字块的归属、regionId 必须存在；拆分跨页不继承旧页 region
+  - onMerge/remapOnMerge：remove dropId，若 keep 无归属且 drop 有则 keep 继承；onCrossBlockDeleteMerge：keep 自身归属优先，否则按 dropIds 顺序继承第一个；afterBlocksRemoved 删 key；onSplit：原块保留归属，新块仅 inheritOwner=true 时继承；onCopy 默认不继承；sanitize：只保留 blocks 为 TextBlock 且 rid 在 regionIds 中的项
   tests:
   - FlowBlockRegionMaintenanceTest
   - PageTransactionConsistencyTest
@@ -179,6 +211,7 @@ files:
   - FlowMediaConflict.find
   invariants:
   - 只读纯几何；媒体与文字区域互不控制
+  - find：对每 region(按 sx=contentWidth/referenceWidth) 与每 placement(同页)：检查媒体四个角是否在区域内、区域所有顶点是否在媒体占位框内、或沿媒体高度16等分采样扫描 region spansAt 与媒体 x 区间相交；命中记 Hit(regionId,blockId,pageIndex)；只读无副作用
   tests:
   - FlowMediaNoSqueezeTest
   - FlowPageAdapterTest
@@ -190,6 +223,8 @@ files:
   - FlowRegionCodec.encode/decode
   invariants:
   - 解码后 FlowRegionGeometry.sanitize 过滤非法；坏字段安全回退
+  - encodeRegion 字段：id/page/order/mode/referenceWidth/hiddenVertices/start/end/rings/nextIds/correctionMode/sourceStroke/flowFrame(preset,angleDeg,shearDeg,originX/Y,ribbonWidth,glyphFollowPath,ribbonCenterline)/anchors(id,regionId,x,y,order)/markers(id,x,y,number,vertexIndex)
+  - decode：rings 每环点数组；sourceStroke 至少2点；correctionMode 大小写转 SketchCorrectionMode；flowFrame 未知 preset 回退 HORIZONTAL_LTR；缺 referenceWidth <=0.01 回退300；最终 FlowRegionGeometry.sanitize 过滤坏区域
   tests:
   - FlowRegionCorrectionCodecTest
   - FlowBlockRegionCodecTest
@@ -204,6 +239,8 @@ files:
   - area
   invariants:
   - sourceStroke 不丢；切换档只重建 effective rings；失败返回 null 保持旧状态；面积不存死值
+  - 'correct(region,mode,options,closed=true)：source=region.sourceStroke ?: outer.points；SketchCorrection.correct(source,mode,options,closed)；selfIntersecting 返回 null；取第一个 component(主外环+洞) 生成 rings，sourceStroke 保留、correctionMode=mode，再 sanitize；失败调用方保持旧状态'
+  - createFromStroke 建 base FlowRegion后同样 correct；area(region,scaleX)=SketchCorrection.regionArea(外环减洞按 scaleX 缩放 x)；areaInContentWidth 用 sx=contentWidth/referenceWidth；contains 调 FlowRegionGeometry.contains
   tests:
   - FlowRegionCorrectionTest
   - FlowRegionCorrectionCodecTest
@@ -218,12 +255,14 @@ files:
   - SketchCorrection.correct
   invariants:
   - 原始 sourceStroke 永不改；自交标记；FILL 多连通组件取主组件+洞
+  - 'SketchCorrectionMode: FILL=线段经过格子涂满并闭合内部填满→输出格子并集矩形组件；POLYGONIZE=去重/闭合/RDP(epsilon1.5默认)轻简化；RAW=原样点(仅去重/直线闭合)'
+  - 'CorrectedSketch: sourceStroke 永不改；components(外环+洞)；area(FILL格子面积/POLY-RAW 鞋带外减洞)；cellSize/cellCount；selfIntersecting 标记；effectiveRings=首组件'
   tests:
   - SketchCorrectionTest
   - FlowRegionCorrectionTest
   status: partial
   verified_against: B237
-  todo: 本轮未逐行复核 FILL/POLYGONIZE 算法细节，仅核对接口与测试契约；后续细化边界。
+  todo: 本轮仅复核主要接口/约定与测试；FILL 网格并集、RDP 阈值边界尚未逐行对照，后续补细。
 - path: app/src/main/java/com/sideroca/shinian/core/flow/SketchRegularizer.kt
   role: 手绘形状规整：歪矩形→矩形、歪三角→三角形、圆/椭圆→Ellipse、凹形/多边形保留；自交拒绝；marker 顶点编号跟随。
   entry:
@@ -231,12 +270,13 @@ files:
   - SketchRegularizer
   invariants:
   - 失败不破坏原图；凹形不被硬纠正为矩形；编号随顶点
+  - 'SketchPrimitive: RECT/TRIANGLE/ELLIPSE/POLYGON；接近标准形吸附、凹形/尖角保留、自交拒绝；marker.vertexIndex 随吸附后顶点映射；失败不破坏输入'
   tests:
   - SketchCorrectionTest
   - FlowRegionModelTest
   status: partial
   verified_against: B237
-  todo: 仅核对 KDoc/入口；未逐行复核吸附阈值。
+  todo: 吸附阈值/顶点映射未逐行复核。
 - path: app/src/main/java/com/sideroca/shinian/core/flow/FlowCommandHandler.kt
   role: AI/脚本与用户共用 Flow 语义层：flow.state/list/layout 只读；create_region/update_region/delete_region/set_order/set_anchors/create_anchor/assign_block/set_caret/set_correction/set_markers/hidden_vertices/clear_breaks/sanitize 写命令；expectedRevision/stale_revision。
   entry:
@@ -245,9 +285,18 @@ files:
   - layoutJson
   invariants:
   - 写命令先校验 expectedRevision；非法输入不改 Article/不入 undo；批量 order 原子一次 undo；响应带 revision
+  - WRITE_ACTIONS 集合：create/update/delete_region,set_order,set_anchors,create_anchor,assign_block,set_caret,set_correction,set_markers,hidden_vertices,clear_breaks,sanitize；execute 先 expectedRevisionError（缺失/非数字也算 stale 并返回当前 revision），再分发；异常包装 ok=false error
+  - flow.state/list 返回 regions+present+revision+breaks/owners 等状态；flow.layout 返回 lines/carets/pending/anchorErrors/regionGrids/conflicts 等只读；操作结果一律 {:ok, revision,...}
+  - create_region 解析 args rings/points/order/mode/sourceStroke? correction? anchors? flowFrame?；校验 FlowRegionGeometry + FlowAnchorPlan.validateStructure + 当前布局 validate（anchors 严格/drop_invalid 策略）；update_region 改几何时旧 anchors 默认 strict 拒绝、显式 drop 才清理并返回 dropped；set_order 批量原子一次 undo；set_correction 用 FlowRegionCorrection；set_markers/hidden_vertices 更新对应字段并校验；clear_breaks/sanitize 调 EditorSession.clearFlowBreaks/sanitizeFlowData
   tests:
   - FlowCommandHandlerTest
   - FlowCorrectionCommandTest
   - FlowCommandExtraTest
   status: verified
   verified_against: B237
+flow: FlowRegion(rings/洞/order/mode/flowFrame/anchors/sourceStroke+correctionMode) → FlowGraph.resolve 得 sequences（CHAINED nextIds/order，环检测）；FlowPageAdapter.layout 把 page 里显式 flowBlockRegions 或 __flow_<region> 流块归入对应 story，其余旧文字/媒体交 legacyArticle(=ArticleLayout) 原地；每个 story 用 FlowLayoutEngine.layoutSequence（FlowFrameSpace 映射流向/T 竖排/Ribbon 坐标→水平内核排版→mapLine/mapCaret 回页面）；FlowLayoutResult/FlowLineRun/FlowLine/FlowCaret 再适配 LineBox/PageLayoutResult；hit 顺序：媒体 footprint→flow 真字形→legacy 真文字行→flow ghost/区域空白→legacy 兜底。
+notes:
+- 手画区域不追溯吞并旧文字/媒体：只有显式 flowBlockRegions 归属（或空白区输入新建的 __flow_<regionId> 流）才进入 flow；其余旧文字媒体仍在 legacy 排版。
+- 媒体不挤压文字：FlowLayoutEngine 完全不读媒体；FlowMediaConflict 只报告重叠。修改 Flow 排版不要碰 SimpleMediaAreaSolver 或 MediaGeometry；画区/顶点/锚点不是 glyph/span/caret。
+- 固定容量默认 autoGrowLastRegion=false：区域边界外文字进 pending/overflow，模型不丢字、UI 诊断显示“区域已满”；字号/字体/字距/区域宽高用真实 StreamLineShaper/TextMeasurer 动态算容量。
+- 改 Flow 相关至少跑 core/flow 20 个测试 + core/edit 的 FlowCapacity/PageTransaction/FlowMediaNoSqueeze/FlowCorrectionCommand 等，并关注画区 UI FlowRegionUiInteractionTest。

@@ -36,6 +36,8 @@ files:
   invariants:
   - 卡片宽度最多304dp/屏高62%可滚动；滑条拖动只降卡片 alpha 不遮预览
   - 颜色盘色块完整 7 列不截断；Popup 可点外关闭
+  - 'dp/color/ink/sub/accent/panel/cardStroke：优先 SkinStore.resolveColor(theme attr fallback)；box 统一 padding；chip=bg_btn_line/bg_chip_on；actionButton 最小高度44dp；showCard 居中弹窗+ScrollView 内容最大屏高62%+root 点击关闭；showTwoPageCard tabs 自动测量；showColorPalette: 传统色+64主题色分页、ColorSwatchGridView 7列30dp gap4、Alpha SeekBar、Hex输入/预览、选色回调'
+  - sliderRowWithTracking 用 Ratchet.attach 棘轮步进，onStartTracking 降低 ClickSoundFrameLayout alpha0.18，onStop 恢复1；不直接改业务数据
   tests:
   - FrontendPolishUiTest
   - UiCardHostViewTest
@@ -47,6 +49,7 @@ files:
   - ColorSwatchGridView.setColors/setSelection/columns/cellPx/gapPx/onPick
   invariants:
   - 只为可见色块创建绘制不建子 View；色块完整不裁切
+  - 单 View Canvas 绘制色块网格；columns/cellPx/gapPx；setColors(list)+setSelection(color)+onPick(color)；点击按坐标算索引，不创建子 View；所有色块完整绘制
   tests:
   - FrontendPolishUiTest
   status: verified
@@ -59,7 +62,11 @@ files:
   - resolveComponent
   invariants:
   - 不覆盖不写盘；主题切换/恢复默认由 Settings/Themes 管
+  - resolveColor(key,fallback)：用户覆盖 → 当前主题 64 套色槽(Settings语义色) → fallback；ComponentSkin 支持图片/颜色/点击特效；修改不影响文档
   tests:
   - SettingsPageProfileTest
   status: verified
   verified_against: B237
+notes:
+- EditorUiKit.showCard 是编辑器旧卡片统一 Popup：全屏透明 ClickSoundFrameLayout，wrap 居中，宽<=304dp，高<=屏高62% 可滚动，focusable=true 时 isOutsideTouchable 且可输入；点外/返回关闭；卡片内容只用主题色/公共 drawable。
+- 改卡片/滑条/色板注意已有测试：FrontendPolishUiTest、UiCardHostViewTest、EditorPolishSettingsTest；滑条 Ratchet 拖动只把卡片 alpha 降到0.18，不动页面。

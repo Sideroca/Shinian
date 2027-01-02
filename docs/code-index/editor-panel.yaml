@@ -34,6 +34,8 @@ files:
   - EditorPanelSpecs.defaultTools
   invariants:
   - id 唯一；actionId 可空（自定义工具走 Activity）；secondary 标记第二页/更多
+  - 'defaultTools 顺序：bold italic underline strike shadow color alpha font_size quote para_gap paper [secondary: image video gif audio formula fold link divider indent big_space cleanup search flow_region new_page book_mode punct_hang char_spacing char_font region_hint ai ambient] undo redo；id 唯一；actionId 可空=custom tool'
+  - defaultArg/paramHint/argRequiredOnTap 对应 core/action 期望参数（B 1.0、I .32、color 0xFFB33A3A、alpha 180、font_size 1.0、quote16、para_gap6、paper 0,35）
   tests:
   - EditorPolishSettingsTest
   status: verified
@@ -48,6 +50,9 @@ files:
   invariants:
   - 按钮参数经 normalizeArg 统一颜色/数值；改动经动作层 EditorAction/EditorSession
   - 工具顺序/默认参数写 Settings；无变化不触发
+  - 默认参数 defaultArgFor：saved toolDefaultArg → 特殊默认：BOLD boldWeight()、ITALIC italicSkew()、FONT_SIZE defaultTextFontScale()?:1f、ALPHA defaultTextAlpha()?:defaultArg、PAPER "paperColor(note),paperVeilHeight()"；saveDefaultArg 写 toolDefaultArg 并兼容写 bold/italic 旧 Settings
+  - handleTap：actionId null→onCustomTool；argRequiredOnTap→showParamDialog(defaultArgFor)；B/I 已选中则 execute(spec,null) 关闭，否则用默认 arg；其余 spec.defaultArg!=null 时用 defaultArgFor 再 execute；handleLongPress 仅 action.longPressDescription!=null 才 showParamDialog；invokeTool 仅 dispatch actionId 非空；tapTool=handleTap；recordUsage 在 tap/long/invoke/tapTool 里 Settings.recordToolUsage
+  - 'normalizeArg：PAPER 解析 color,pct(0..100 默认35)，COLOR 解析 #RRGGBB/#AARRGGBB/0x/十进制；parseColorToken 6位补FF'
   tests:
   - EditorActionTest
   - FrontendPolishUiTest
@@ -60,6 +65,7 @@ files:
   - EditorToolPanel.bind/refreshStates/setDrawerOpen/applyTheme
   invariants:
   - 不写业务规则；不关闭键盘；按钮顺序/状态由 controller 提供
+  - 结构：垂直 LinearLayout；barScroll 单行格式栏+drawer 抽屉(4x5/分页 HorizontalScrollView+grip 拖拽收缩+圆点)；bind(specs,onTap,onLongPress,onReorder) 重建按钮；refreshStates 更新 selected/enabled；长按拖动交换回调 onReorder；面板自身不写业务规则，不关闭键盘，壁纸/主题由 applyTheme/setPanelWallpaper 处理
   tests:
   - FrontendPolishUiTest
   status: verified
@@ -70,6 +76,12 @@ files:
   - PanelWallDrawable
   invariants:
   - 只绘制背景，不接收触摸
+  - center-crop 铺满，圆角裁切，叠纸色半透明遮罩保证可读；仅供面板背景，不拦截触摸
   tests: []
   status: verified
   verified_against: B237
+flow: 'EditorPanelController.init→orderedTools(): EditorPanelSpecs.defaultTools() 按 Settings.flowToolOrder() 排序并 normalizeSpecialOrder（size_up/down 并节、book_mode 紧跟 new_page、image/video/gif/audio 连续排）；bindTools 传 handleTap/handleLongPress/handleReorder 给 EditorToolPanel；tap 有 actionId→registry.execute 或 argRequiredOnTap→showParamDialog；custom id→onCustomTool/handleCustomTool。'
+notes:
+- 面板只做路由/参数卡/持久化，不实现样式规则：样式改 core/action EditorAction，自定义工具交 FinalEditActivity；改按钮 id/顺序会影响 Settings.flowToolOrder 兼容与 00-当前事实自动区。
+- 默认参数保存路径：Settings.toolDefaultArg(id) 优先；B/I 兼容 Settings.boldWeight()/italicSkew()；font_size 默认 Settings.defaultTextFontScale()；alpha defaultTextAlpha；paper 取 Settings.paperColor(note)+paperVeilHeight；每次 tap/long/invoke/tapTool 记录 Settings.recordToolUsage（常用三按钮用）。
+- 参数卡构建在 EditorPanelController 里（字号/下划线/中划线/阴影/纸底/引用/滑条），通过 EditorUiKit 与 UiPageSpecViewQuery 更新；卡片取消/应用/恢复默认状态改 Settings 并 onDefaultsChanged/refresh。改卡片字段要同步 FrontendPolishUiTest/UiCardSpecs 测试。

@@ -22,3 +22,7 @@ files:
   status: partial
   verified_against: B237
   todo: 仅核对文件头，未逐行读 UI 细节。
+notes:
+- 仅文件头级登记。
+warnings:
+- 仅文件头级登记；实验室原型页不接主线。

@@ -29,35 +29,49 @@ files:
   entry:
   - AutoPaperSource
   - AutoPaperSampler
-  status: partial
+  status: verified
   verified_against: B237
   todo: 未逐行读采样实现。
+  invariants:
+  - AutoPaperSource key：ImageFile=kind|absolutePath|length|lastModified；BitmapRef/DrawableRef=id；SolidColor=solid|color
+  - sample(source,maxSide=64)：视频/GIF 先 DynamicWall.firstFrameScaled(file,kind,target*2)，再 lumaFromBitmap；图片 inJustDecodeBounds 后 inSampleSize 缩到长边约>=target*2再 decode；lumaFromBitmap 等比缩到长边<=maxSide(默认64)，getPixels→PaperReadability.lumaImageFromPixels；scaled 临时 bitmap 用完 recycle
+  - lumaFromDrawable：WallDrawable/BitmapDrawable 直接取 bitmap；其它 drawable 用 constantState.newDrawable 按 intrinsic 宽高比画到 <=target 的 ARGB_8888 再采样；异常返回 null
+  - 只在壁纸/主题变化时由页面调用采样一次并缓存（AutoPaperCache）；不要每帧调用
 - path: app/src/main/java/com/sideroca/shinian/paper/PaperBackdropPainter.kt
   role: 局部纸底公共绘制：按行窗口映射壁纸 centerCrop 5×3 采样 WCAG、三层羽化圆角块；正文/标题共用。
   entry:
   - PaperBackdropPainter.drawFeathered
   - drawAuto
-  status: partial
+  status: verified
   verified_against: B237
   todo: 仅核对文件头与渲染调用。
+  invariants:
+  - drawFeathered(canvas,rect,color,alpha,heightPct,d)：alpha<=0 return；extraY=(0.5+heightPct*0.15)*d；三层圆角矩形外扩(8dp,4dp,1dp)，alpha 比例 0.24/0.52/1.0，圆角随 extraY；用于正文旧 RichText 与标题共用羽化
+  - drawAuto：要求 canvas 已 translate 到 Layout 坐标(totalPaddingLeft-scrollX, totalPaddingTop-scrollY)；bmp 为整页壁纸亮度/bitmap（rootView 尺寸 centerCrop 映射 offX/offY/sc）；按自然段合并（段结束于 \n/\r），整段内若 chars 是 Spanned 且含 PaperAutoExcludeSpan 或 PaperBackdropSpan 则跳过整段（手动纸底优先）
+  - 每行取 5×3 采样点映射到 root 壁纸像素，lum=bitmapLum*(1-scrimA)+paperLum*scrimA；取样本 15%低位/85%高位按文字亮度选更差侧算 contrastRatio；threshold=paperVeilThresholdX10/10，effect=clamp((threshold-contrast)/threshold,0,1)*strength；段内取最大 effect，alpha=255*maxEffect*0.8，颜色 Settings.paperVeilColor()?:paperColor(note)，heightPct=paperVeilHeight()
+  - lineColors：respectColor=true 且 Spanned 时收集 TextColorSpan/QuoteTextSpan(RichText.QUOTE_TEXT)/ForegroundColorSpan 的颜色 + 未被覆盖非空白字符的 base 色；否则只用 baseTextColor；分别按每个字色算对比度（白字等自定义字色在背景足够清晰时不垫纸底）
 - path: app/src/main/java/com/sideroca/shinian/paper/PagePaperBaker.kt
   role: 翻页纸页烘焙：透明页内容位图+纸色/背景图/视频帧/蒙层烘成不透明纸页位图供翻页 GL 纹理。
   entry:
   - PagePaperBaker.bake
   status: partial
   verified_against: B237
-  todo: 仅核对文件头。
+  todo: 未逐行读烘焙参数/视频帧蒙层实现。
 - path: app/src/main/java/com/sideroca/shinian/paper/PaperTitleEditText.kt
   role: 笔记标题 EditText：额外支持与正文一致的自动局部纸底。
   entry:
   - PaperTitleEditText
   status: partial
   verified_against: B237
-  todo: 仅核对文件头。
+  todo: 未逐行读标题纸底绘制细节。
 - path: app/src/main/java/com/sideroca/shinian/paper/ReadabilityLabView.kt
   role: 可读性实验室预览画布（四种模式：局部纸色/自动字明度/轻字影/组合），不碰正式笔记。
   entry:
   - ReadabilityLabView
   status: partial
   verified_against: B237
-  todo: 仅核对文件头。
+  todo: 未逐行读四种预览模式实现。
+notes:
+- 部分文件头级登记；纸底采样/烘焙细节未逐行。
+warnings:
+- AutoPaperSampler/PaperBackdropPainter 已按源码补详细不变量；PagePaperBaker/PaperTitleEditText/ReadabilityLabView 仍 partial，改动前读源码。

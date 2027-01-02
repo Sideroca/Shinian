@@ -56,6 +56,26 @@ files:
   - flow 页媒体不挤压文字、段中两字间拒插媒体
   - 折叠占位符直接删除还原隐藏内容（一次 undo）
   - old multi-narrow-column 默认不自动合并，需显式 recoverNarrowColumns
+  - undo 快照：pushUndo 在 restoring=true 时跳过；undoStack 上限100；undo() 把当前状态压 redoStack 再恢复；redo() 反向；clearHistory 清空。Article setter 只 field!=value 时 documentRevision++，故有变化的 undo/redo 也让 revision 增长，expectedRevision 防并发。
+  - layout 缓存：lastLayoutConfig/lastMeasurer/lastFallback/lastPage/lastPageArticle/lastFlowPage；cachedMeasurer 用 MemoizingTextMeasurer 包同一 measurer 源对象（===）跨 layout 复用；flowModeActive 页走 FlowPageAdapter.layout 并回填 caret hints(withCaretHints)。
+  - flow 区域事务：addFlowRegion sanitize+id 去重+pushUndo+清理 owners；replaceFlowRegion 校验结构/同 page/无变化直接 true 不塞 undo；setFlowRegionOrders 全部校验通过才一次 pushUndo 批量 copy；addFlowAnchor 校验结构+当前 layout 行带；removeFlowRegion 迁移 __flow_<id> 流块到同页普通流（无则 __migrated_<id>），清对应 FlowBreak/owners；flowRegionGrid 用缓存 FlowPageAdapter 网格或 estimateRegionGrid。
+  - placeCaretAt：flow 页用 FlowPageAdapter.hit，否则 page.hitTest；只改 caret/selectionAnchor/selectedMedia，不清 pendingStyle（#18 语义）；selectMedia 只认 mediaPlacements；setSelection 会 normalizeCaretForEdit 两端，非文字块/不存在块丢弃选区。
+  - '样式：styleAtSelectionStart 有选区取 ordered 起点 offsetInBlock.coerceIn(0,len-1) 的 TextStyleOps.styleAt；无选区返回 pendingStyle ?: inputStyleDefaults(仅 textDefaults.applyTo(TextStyle()))，绝不读左邻字；applyOrStoreStyle 有选区 applyTextStyleRange（pushUndo），无选区以 pendingStyle?:defaults 为基底写 pendingStyle；clearPendingStyle 不是丢弃而是把 textDefaults 显式字段 applyTo(pendingStyle)。'
+  - insertText：有选区先 pushUndo+deleteSelectionInternal 再 insertTextInternal(push=false)，失败 rollbackLastUndo；insertTextInternal：caret null 先建第一流虚拟光标；flow 页 blockId=null 走 insertTextIntoFlowGhost（按 virtualY 与最后行/区域顶算 leading 换行 1..256，建块+必要时建流，套 textDefaults 再 pendingStyle，写 flowBlockRegions，caret 到插入末尾）；caretOnly 槽先 narrowSlotFallbackCaret 回退媒体 anchor/最近行末，不建窄列
+  - simpleFlow 虚拟光标分行：先在当前 stream 找同一 y(±0.6) 的非空行→转该行 endOffset 真实光标；否则带 virtualX 分支算 span（minColW=max(minTextWidth,baseFontPx)），desiredX=clamp(virtualX,span.x0,span.x1-minColW)，只有 stream==null 或 (clickBelowContent && farFromSpanLeft && farFromExistingColumn) 才允许新固定列 stream(home desiredX..span.x1,startY=topY)，其余复用现流并补前导空行；新行逻辑：simpleFlow 按 targetY 与现有 stream bottom 差/行高补 1..256 个 \n；非 simpleFlow 按 virtualRow-existingLines。插入块后套 textDefaults 再 pendingStyle，caret 落新块末尾。
+  - 编辑已有 block：newText=前+text+后；spans shiftSpansInsert，objects shiftObjectsInsert；套 textDefaults applyTo 后再 pendingStyle 完整快照；若 flowModeActive && pos.flowRunIndex>0 && pos.flowRunStartOffset==at 则 addBreak；adjustMediaAnchorsForBlockEdit 同步 media anchor 与 FlowBreak；caret offset=at+text.length、rowHint 保留旧 hint 或 resolve 当前行、clear virtual/flow hints。
+  - insertAutoPairedText：单字符开括号→insert(open+close)+moveCaretInBlock(-1)；闭括号且无选区、光标处文本正好是该闭括号→只右移光标1 不重复插入；双字符完整成对文本且 newCursorPosition∈0..1→moveCaret(-1) 否则 applyImeCursorPosition；applyImeCursorPosition 语义：>0 相对提交末尾(1=紧跟)，<=0 相对提交开头(0=文本前,-1=再前一字符)
+  - deleteAtVirtualCaret：只能取 currentPageOrNull 不是 stale；simpleFlow 仅当上方同行带最近行 gap<=1.5*stepLineH 才跳行尾，隔着大空白时 virtualY 上移一格 virtualRowIndex--；非 simpleFlow 才走 MediaCaretDeletionRule 删媒体；空页只上移虚拟行不删字
+  - deleteBackward：at>0 先处理空成对括号整对删；fold 占位符精确 range [start,at) → expandFold 还原隐藏内容（一次 undo）；普通删 range 同步 shiftSpans/Objects+adjustMediaAnchorsForBlockEdit，caret=start、保留 rowHint；块首：非 simpleFlow 才 adjacentMedia 删媒体；否则合并同流上一块（concat spans/objects、remapMediaAnchorsOnMerge、owners remapOnMerge、caret=prevLen）；idx<=0 且无法合并时 moveCaretToPreviousVisualLine 先做导航（上一行末尾若右侧媒体→媒体右槽，否则上一视觉行末尾）。deleteForward 对称；simpleFlow 虚拟光标 Delete 返回 false。
+  - moveCaretToPreviousVisualLine：向上找 bottom<=curTop 且与当前行之间无文字行的媒体（gap<=mediaVerticalPad+textMediaGapPx+2*baseLineHeight+1），在其右侧 region 用 hitTest(x=max(region.x0,box.right)+0.5,y=max(region.y0,box.top)+1) 落媒体右侧槽；否则取上一视觉行(最大 bottom/x1) 末尾。
+  - 'insertMedia：先校验 MediaInsertionRule（有选区拒；flow 页段中两字之间拒）和正整数宽高/占位；pushUndo；flow 模式只加 MediaBlock+Placement+logicalOrder（有光标块则插其后，否则末尾），selectedMedia=媒体，不剪块/不建流/不动文字/光标；simpleFlow 模式同样只加媒体+placement.anchorBlockId/anchorOffset（为 null 时记录当前位置），若所属流 home==null 先写 curRegion 成 home，order 插块后，invalidate 后 caret=afterPage.caretAfterMedia(mediaId) ?: 原 pos；非 simpleFlow 旧路径才 clipPrefix/clipSuffix 切块+新建流（右侧窄则下方流），吃掉 suffix 开头换行，更新 owners/breaks'
+  - deleteMediaBlock：merge= !flowModeActive && !simpleFlowNow && prevBlock!=null && nextBlock!=null；删除块/placement/order，clean owners afterBlocksRemoved；merge 时 mergeTextBlockKeeping(prev+next 并 remap anchor/breaks/owners)；normalizeAfterMediaRemoved：先删空流(至少保留一), simpleFlow 到此为止不清 home/不合并，否则 normalizeStreamsWithoutMedia 合并无媒体页并清 home；caret/selection remap，若虚拟光标紧邻被删媒体→回 anchorBlockId/anchorOffset 或相邻块；rebalanceStreamsForMedia 是 no-op（保留流锚点/惯性）
+  - updateMediaPlacement/手势：guardMediaPlacementEdit：moved→x clamp 0..cw-occW,y>=0，MediaCollisionSolver.collides(真实 footprint+gap) 冲突返回 null；resized→先 squeezeRightNeighborsAfterGrow(MediaFit.squeezeRightNeighbors 挪右邻)，仍冲突则是 grew 时从 old 到 next 二分16次最大合法占位尺寸，!grew 不新引入碰撞；只旋转/改 shape 不改框直接通过；flowModeActive 不做 rebalance；beginMediaEdit 快照，updateDuringGesture 不入 undo，end 有变化才入一次，cancel 还原。
+  - deletePage：至少保留一页；删除该页 streams 块的 blocks/media placements/PageBreakBlock（向前找最近的 pb），streams/media/flowRegions 的 pageIndex>index 前移 1；清洗 flowBlockRegions/flowBreaks；重设 pageIndex/caret 到邻页首流首块或虚拟 anchor。splitOverflowToNextPage：找 first line bottom>pageHeight+0.5 且 y+0.5>=pageHeight-line.height；按 line.startOffset 切块(前缀留原页/后缀新块+新流)，插 PageBreakBlock+order；remap FlowBreak onSplit，owners onSplit(inherit 仅 ownerPage==newPage)，media anchors offset>=at 迁到 split 块；跨页边界光标/选区改新页。
+  - flow 模式判定：flowModeActive(pageIndex)=article.flowRegions.any{it.pageIndex==pageIndex}（不要求当前 block 有归属）；isCaretBetweenCharsInParagraph=true 仅当 0<offset<text.length 且前字与后字都不是 \n。
+  - selection delete：SelectionMath.textRanges 单块/同流/跨流；deleteSelectionInternal 单块删 range；跨块保留首块前缀+末块后缀 concat，删除中间块+selection mediaIds，映射 media anchors，FlowBreak 首块<=start 保留/末块>=end 映射/其余丢弃，owners onCrossBlockDeleteMerge，normalizeAfterMediaRemoved；caret=prefix.length。deleteSelection 选区恰好=fold 占位符范围时走 expandFold 还原隐藏内容。
+  - fold：foldSelection 拒绝与任何 fold 相交、payload 存 title/hidden/hiddenArticle(单块 mini Article JSON)，插占位 \uE000；expandFold 解 hiddenArticle(旧 RichText/纯文本兜底) 还原 hidden 文本+spans+objects，删除占位，adjustMediaAnchors，一次撤销，caret=s+hidden.length；foldPreviewText 只读解码不改状态；removeFoldRestoringContent=expandFold 别名用于显式删除；退格/Delete/选区删折叠占位同样走还原。
+  - 其他：indentParagraphs 只缩进非空段且已有全角/半角空格跳过，按选区过滤行；applyTextCleanup 选区或全文，deleteRanges 逆序删；insertInlineObject 对音频按媒体检选区(折叠不受限)，pushUndo→替换选区→插占位→建对象 payload；resizeInlineObject 不入 undo；updateInlineObject 保占位/位置可撤销；recoverNarrowColumns 默认不自动调用；clearFlowBreaks/sanitizeFlowData 有变化才 pushUndo。
   tests:
   - EditorSessionTest
   - BugfixRegressionTest
@@ -67,7 +87,8 @@ files:
   - PageTransactionConsistencyTest
   status: verified
   verified_against: B237
-  split_suggestion: 3695 行超大职责混杂：建议拆为 SessionCore(状态/事务/undo)、TextEditOps、StyleOps、MediaOps、FlowRegionOps、PageOps、折叠/搜索工具；方法多且互相共享私有状态，拆分需谨慎分批并保持测试。
+  split_suggestion: 3695 行超大职责混杂：建议拆 SessionCore(状态/undo/revision/layout缓存)、TextEditOps、StyleOps、MediaOps、FlowRegionOps、PageOps、FoldSearchRecovery 等 partial class/委托；共享私有状态多，拆分前先补接口/不变量测试。
+  risk: 任何编辑入口都必须过 pushUndo/撤销快照与 anchors/breaks/owners 同步；simpleFlow 与 flow 页是两套分支，改其中一条要跑对应两套测试。EditorSession 3700 行，建议按方法分组阅读，不要只改一半。
 - path: app/src/main/java/com/sideroca/shinian/core/edit/SelectionMath.kt
   role: 选区范围/顺序计算：逻辑顺序/同一流优先、跨块范围 textRanges、mediaIds、跨媒体光标吸附 caretBefore/AfterBlock、选中文字颜色统计 textColorStats（多色/默认色/去重顺序）。
   entry:
@@ -79,6 +100,11 @@ files:
   invariants:
   - 同一文字流内按流内 blockIds 顺序，不把别的流块带入
   - 颜色统计跳过换行、按首次出现去重、默认色 null 单列
+  - ordered：同 block 比 offset；同 stream 按 stream.blockIds 索引优先于 logicalOrder（避免并行流把别流块夹进来）；否则按 logicalOrder 索引；非法 block 返回 null
+  - textRanges：单块夹 0..len；同流按 start..end blockIds 遍历，首块从 start offset、末块到 end offset，中间全取；跨流按 logicalOrder 遍历 text block，媒体跳过
+  - mediaIds：同 block/同 stream 返回空（流内选文字不删全局 logicalOrder 中夹的媒体）；跨流才扫 logicalOrder 中间 MediaBlock
+  - caretBefore/AfterBlock：按 logicalOrder 向前/后找最近 TextBlock，从其所属流建末尾/开头 CaretPosition；找不到 return null
+  - textColorStats：走 textRanges；跳过 \n/\r；每码点取 TextStyleOps.styleAt.color，normalize (color&00FFFFFF)|FF000000；按首次出现 LinkedHashMap 计数；对象占位按该字符样式计；默认色 null 单列；totalChars 统计非换行字符
   tests:
   - SelectionSafetyTest
   - SelectionColorStatsTest
@@ -91,6 +117,8 @@ files:
   - SelectionHighlight.rects
   invariants:
   - 相邻选中行纵向无缝；字距空隙合并；行内对象不拆坏
+  - 按流/行遍历，只对该行 block 的 selection ranges 处理；glyph 与 range 相交部分按宽度比例算 l/r；相邻选中 glyph 合并（消除字距空隙）；整行选中(line范围被range覆盖)把最后条延伸到 line.x1
+  - 空行/空段若 range 覆盖 startOffset 且 line.x1>x0 也画整行；同 left/right 的纵向相邻矩形合并无缝
   tests:
   - SelectionHighlightTest
   status: verified
@@ -116,6 +144,9 @@ files:
   - normalizeUrl
   invariants:
   - 长按默认上限 40 字/不跨视觉行；实体识别优先；不修改文本
+  - rangeAt 优先级：URL/邮箱/裸域名/手机号(最长匹配) > 中文/英文人名启发式 > 传入 WordSegmenter(ICU) > WordSelection；offset=text.length 取最后字符
+  - clampToLine：若结果跨行或超 maxChars(默认40) 退化：先尝试 line 内词，其次以 offset 为中心窗口截断；rangeAtInLine 封装
+  - sentenceRange 终止符 。！？!?\n…；吞收尾引号/括号；paragraphRange 按 \n；expand 第一次从词扩到自然段，再扩到整块，否则 null；linkKind 识别 email/url；normalizeUrl 补 https://
   tests:
   - SmartSelectionTest
   status: verified
@@ -139,6 +170,9 @@ files:
   - concatWithShift
   invariants:
   - 输出不重叠规范区间、默认样式不落盘；对象/span 区间不越界
+  - applyStyleRange：以 0,len,s,e 和所有 span 边界切段；每段用 styleAt 合并当前样式，仅在 [s,e) 内 transform；默认样式段不输出；相邻同 style 合并
+  - clipPrefix/clipSuffix：文字 substring + spans/objects 区间裁剪/平移（对象跨边界截断）；deleteRanges 按区间从大到小删并平移 spans/objects（删除对象内范围会缩对象或丢弃）；concatWithShift 后缀偏移 prefix len
+  - 不变量：返回 spans 不重叠且按顺序；对象区间在 text 范围内
   tests:
   - BugfixRegressionTest
   - InlineObjectEditTest
@@ -152,6 +186,7 @@ files:
   - TextCleanup.rangesToDelete
   invariants:
   - 只返回字符删除区间，不直接改块
+  - TIDY_SPACES：删每行末尾空格/tab + 连续半角空格仅留第一个；REMOVE_ZERO_WIDTH：Character.FORMAT 类型 + U+034F/U+180E；REMOVE_HALF_SPACES：删全部 ' '；返回区间去重升序
   tests:
   - TextCleanupIndentTest
   status: verified
@@ -162,6 +197,7 @@ files:
   - EditInvariants.check
   invariants:
   - 返回空列表=通过；不修改状态
+  - check = article.validate() + 页面覆盖检查：对每个文字块非 \n/\r 字符必须被至少一条行 start..end 覆盖（合并 intervals）;媒体宽高/占位有限>0、x 非负(允许右溢警告)、rotation 绝对值<=3600;光标在 page 可解析
   tests:
   - EditorFuzzTest
   - ContourEditorFuzzTest
@@ -175,6 +211,7 @@ files:
   - isPair
   invariants:
   - 纯数据，跨输入法一致
+  - OPEN_TO_CLOSE 含 ASCII/中文括号、书名号《》〈〉、引号「」『』“”‘’、反引号、尖括号<>、中括号全角；CLOSERS=值集合；isPair(open,close)
   tests:
   - AutoPairTest
   - ImeAutoPairViewTest
@@ -189,6 +226,8 @@ files:
   - snippetHighlight
   invariants:
   - 结果按 logicalOrder 顺序；跳过占位对象内部；摘要换行压空格
+  - findAll：query 非空、按 article.logicalOrder 扫描 TextBlock；String.indexOf(q,from,ignoreCase=!caseSensitive)；hit..end 与任一 InlineObject 区间重叠则跳过（不搜占位符内）；snippet 半径18，换行/\r/\t 压成空格，前后加…；index 递增；maxMatches 默认300
+  - hasCustomColor：命中范围任一字符 TextStyleOps.styleAt.color != null 即 true；selectionFor 返回 stream 所在页 anchor(start,UPSTREAM)/focus(end,DOWNSTREAM) 的 CaretPosition；snippetHighlight 返回摘要中命中 IntRange
   tests:
   - ArticleSearchTest
   status: verified
@@ -199,6 +238,7 @@ files:
   - EditorPerfCounters
   invariants:
   - enabled=false 时近零开销；单线程/主线程使用；仅供诊断测试
+  - 所有字段为普通 Long，仅主线程/单测；enabled 默认 false；reset 清零；snapshot 取全部计数；不参与业务逻辑
   tests:
   - EditorPerformanceTest
   status: verified
@@ -211,6 +251,9 @@ files:
   - apply
   invariants:
   - 目标必须是最宽流；合并保 logicalOrder；不改文字块内容；无 merged 返回 null
+  - inferredWidth：home.width if >0.5且 finite 否则 contentWidth（无 home 视为整行流）
+  - candidates：pageIndex + 非 __ 流；width<contentWidth*0.5-0.5 且有非空白文字/对象且同页存在 width>w*1.3+0.5 的更宽流；返回 preview 前18非空字符
+  - planMerge：目标=同页最宽流；mergeIds=选中流去掉目标；空则 null；orderedBlockIds=target+selected 按 logicalOrder 排序；apply 只更新目标 blockIds/home=null 并移除 selected 流；不改块内容
   tests:
   - NarrowColumnRecoveryTest
   status: verified
@@ -223,8 +266,15 @@ files:
   - parsePreferred
   invariants:
   - 最多 3 个；过滤不可用/非候选；编码可往返
+  - ELIGIBLE_IDS 19 个样式/文本工具（bold italic underline strike shadow color alpha font_size quote para_gap paper formula fold link divider indent cleanup char_spacing char_font），不含 image/video/gif/audio/new_page/book_mode/flow_region/region_hint/punct_hang/big_space/ai/ambient/undo/redo/search；DEFAULT_IDS=[char_spacing,char_font,cleanup]；MAX_COUNT=3
+  - resolve：allowed=availableIds∩ELIGIBLE；先按 preferred 去重(最多3)，再 usage>0 按 count desc→ELIGIBLE 顺序→id 排，再 defaults，再 ELIGIBLE 补满；parseUsage id:count 逗号分隔忽略坏项；encodeUsage；parsePreferred/encodePreferred 逗号分隔 distinct
   tests:
   - SelectionQuickToolsTest
   - EditorPolishSettingsTest
   status: verified
   verified_against: B237
+flow: EditorSession 是编辑唯一可变状态：所有公开编辑入口（insert*/delete*/style/media/flow/page/cleanup/fold…）→ pushUndo 快照（article/caret/selectionAnchor/selectedMedia/pageIndex，最多100，redo 清空）→ 改 Article 不可变副本（article setter 仅 field!=value 时 documentRevision++，undo/redo 也增长）→ invalidateLayoutCache。layout() 按 flowModeActive(pageIndex)=article.flowRegions.any{it.pageIndex==page} 分流 FlowPageAdapter 或 ArticleLayout；configFor 的 simpleFlow 影响所有编辑路径（虚拟光标/删媒体/插媒体/回退）。
+notes:
+- 改 EditorSession 前先看 docs/00-当前事实.md 的 simpleFlow/FlowRegion/媒体边界，以及 CoreMalignantBugTest/SimpleFlowTest/FlowPageAdapterTest；很多 bug 是 simpleFlow 虚拟光标/同行右侧空白/多流 home/reserved 列引起（B233 已修：同行空白转行尾、不新建窄列、pending全宽恢复流）。
+- 每次修改必须保证：文字不丢（spans/objects/media anchors/FlowBreak/flowBlockRegions/折叠 hidden 内容随编辑同步）、一次操作一步 undo（无变化不塞空 undo）、光标落在正确流/块/offset。
+- 文档中的“历史已修边界”不能倒退：#6 书名号粘贴篇首、#21 下方粘贴上方、#22b 下一行输入前文隐身、#23 面板样式输入变窄列、#36 右侧空白回车变窄列/隐身、#3 空白退格不跨屏、#16/#18/#19 样式默认不读左邻字、#26 选区多色、#27 折叠展开只读预览/删除还原、#30 常用三按钮、#31 冒号间距。

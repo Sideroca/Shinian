@@ -33,3 +33,7 @@ files:
   status: partial
   verified_against: B237
   todo: 仅核对文件头。
+notes:
+- 仅文件头级登记；播放状态机/录音输出参数未知。
+warnings:
+- 本模块仅文件头级登记（partial）；播放状态机/录音输出参数未逐行，改动前读源码。
